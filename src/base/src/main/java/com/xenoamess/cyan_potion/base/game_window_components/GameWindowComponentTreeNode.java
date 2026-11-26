@@ -63,30 +63,21 @@ public class GameWindowComponentTreeNode implements Closeable {
 
     @EqualsAndHashCode.Exclude
     @ToString.Exclude
-    @Getter
     private final List<GameWindowComponentTreeNode> children =
             new ArrayList<>();
 
     private final AtomicBoolean alive = new AtomicBoolean(true);
 
-    /**
-     * Cache for sorted children list (by Z coordinate).
-     * <p>
-     * This is lazily computed when getSortedChildren() is called and sortDirty is true.
-     * For LEGACY_MODE, this is not used.
-     * </p>
-     */
     @EqualsAndHashCode.Exclude
     @ToString.Exclude
-    private List<GameWindowComponentTreeNode> sortedChildren = null;
+    private volatile List<GameWindowComponentTreeNode> childSnapshot;
 
-    /**
-     * Flag indicating whether the sorted children cache needs to be recomputed.
-     * <p>
-     * Set to true when a child's Z coordinate changes or when children are added/removed.
-     * </p>
-     */
-    private boolean sortDirty = true;
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    private volatile ZOrder zOrder;
+
+    private record ZOrder(List<GameWindowComponentTreeNode> draw, List<GameWindowComponentTreeNode> input) {
+    }
 
     /**
      * <p>Constructor for GameWindowComponentTreeNode.</p>
@@ -106,8 +97,8 @@ public class GameWindowComponentTreeNode implements Closeable {
         if (parent != null) {
             this.getGameWindowComponentTree().leafNodesRemove(this.getParent());
             this.getGameWindowComponentTree().leafNodesAdd(this);
-            this.getParent().childrenAdd(this);
             this.depth = this.getParent().getDepth() + 1;
+            this.getParent().childrenAdd(this);
         } else {
             this.depth = 0;
         }
@@ -119,16 +110,11 @@ public class GameWindowComponentTreeNode implements Closeable {
      */
     @Override
     public void close() {
-        if (!this.isAlive()) {
+        if (!this.alive.compareAndSet(true, false)) {
             return;
         }
-        this.setAlive(false);
-
-        ArrayList<GameWindowComponentTreeNode> tmpSons =
-                new ArrayList<>(childrenCopy());
-
-        for (GameWindowComponentTreeNode au : tmpSons) {
-            au.close();
+        for (GameWindowComponentTreeNode child : getChildren()) {
+            child.close();
         }
 
         AbstractGameWindowComponent gameWindowComponentLocal = this.getGameWindowComponent();
@@ -140,7 +126,7 @@ public class GameWindowComponentTreeNode implements Closeable {
 
         if (getParent() != null) {
             getParent().childrenRemove(this);
-            if (getParent().childrenCopy().isEmpty()) {
+            if (getParent().getChildren().isEmpty()) {
                 getGameWindowComponentTree().leafNodesAdd(getParent());
             }
         }
@@ -150,10 +136,15 @@ public class GameWindowComponentTreeNode implements Closeable {
      * <p>update.</p>
      */
     public void update() {
-        ArrayList<GameWindowComponentTreeNode> tmpSons =
-                new ArrayList<>(childrenCopy());
-        tmpSons.parallelStream().forEach(GameWindowComponentTreeNode::update);
-        this.getGameWindowComponent().update();
+        if (!isAlive()) {
+            return;
+        }
+        for (GameWindowComponentTreeNode child : getChildren()) {
+            child.update();
+        }
+        if (isAlive()) {
+            getGameWindowComponent().update();
+        }
     }
 
     /**
@@ -164,22 +155,13 @@ public class GameWindowComponentTreeNode implements Closeable {
      * </p>
      */
     public void draw() {
-        this.getGameWindowComponent().draw();
-        
-        // Choose children list based on coordinate system mode
-        List<GameWindowComponentTreeNode> childrenToDraw;
-        if (this.getGameWindowComponent().getEffectiveCoordinateSystemMode() 
-                == CoordinateSystemMode.Z_AXIS_MODE) {
-            // Z_AXIS_MODE: draw in Z order (low to high, so high Z appears on top)
-            childrenToDraw = this.getSortedChildren();
-        } else {
-            // LEGACY_MODE: draw in original order
-            childrenToDraw = this.childrenCopy();
+        if (!isAlive()) {
+            return;
         }
-        
-        ArrayList<GameWindowComponentTreeNode> tmpSons = new ArrayList<>(childrenToDraw);
-        for (GameWindowComponentTreeNode au : tmpSons) {
-            au.draw();
+        getGameWindowComponent().draw();
+        List<GameWindowComponentTreeNode> childrenToDraw = usesZOrder() ? getSortedChildren() : getChildren();
+        for (GameWindowComponentTreeNode child : childrenToDraw) {
+            child.draw();
         }
     }
 
@@ -201,56 +183,39 @@ public class GameWindowComponentTreeNode implements Closeable {
      * @return a boolean.
      */
     public boolean process(final Set<Event> res, final Event event) {
-        AtomicBoolean flag0 = new AtomicBoolean(false);
-
+        if (!isAlive()) {
+            return false;
+        }
         if (this.preProcess(res, event)) {
             return true;
         }
 
-        // Choose children list based on coordinate system mode
-        List<GameWindowComponentTreeNode> childrenToProcess;
-        if (this.getGameWindowComponent().getEffectiveCoordinateSystemMode() 
-                == CoordinateSystemMode.Z_AXIS_MODE) {
-            // Z_AXIS_MODE: Process in reverse Z order (high to low)
-            // This ensures components with higher Z (in front) get events first
-            childrenToProcess = ZIndexSorter.sortByZDescending(this.childrenCopy());
-        } else {
-            // LEGACY_MODE: Use original order
-            childrenToProcess = this.childrenCopy();
-        }
-
-        // Sequential processing for Z-axis mode (order matters)
-        // Parallel processing for legacy mode (order doesn't matter)
-        if (this.getGameWindowComponent().getEffectiveCoordinateSystemMode() 
-                == CoordinateSystemMode.Z_AXIS_MODE) {
-            // Sequential: Process highest Z first
-            for (GameWindowComponentTreeNode au : childrenToProcess) {
-                if (au.process(res, event)) {
-                    flag0.set(true);
-                    break; // Event consumed by higher Z component
+        boolean zOrdered = usesZOrder();
+        List<GameWindowComponentTreeNode> childrenToProcess = zOrdered ? getZOrder().input() : getChildren();
+        boolean consumed = false;
+        for (GameWindowComponentTreeNode child : childrenToProcess) {
+            if (child.process(res, event)) {
+                if (zOrdered) {
+                    return true;
                 }
-            }
-        } else {
-            // Parallel: Original behavior
-            childrenToProcess.parallelStream().forEach((GameWindowComponentTreeNode au) -> {
-                if (au.process(res, event)) {
-                    flag0.set(true);
-                }
-            });
-        }
-
-        if (flag0.get()) {
-            return true;
-        } else {
-            Event resEvent = this.getGameWindowComponent().process(event);
-            if (resEvent != event) {
-                if (resEvent != null) {
-                    res.add(resEvent);
-                }
-                return true;
+                consumed = true;
             }
         }
-        return false;
+        if (consumed || !isAlive()) {
+            return consumed;
+        }
+        Event result = getGameWindowComponent().process(event);
+        if (result == event) {
+            return false;
+        }
+        if (result != null) {
+            res.add(result);
+        }
+        return true;
+    }
+
+    private boolean usesZOrder() {
+        return getGameWindowComponent().getEffectiveCoordinateSystemMode() == CoordinateSystemMode.Z_AXIS_MODE;
     }
 
     /**
@@ -275,23 +240,13 @@ public class GameWindowComponentTreeNode implements Closeable {
             return this;
         }
 
-        final GameWindowComponentTreeNode[] res = new GameWindowComponentTreeNode[1];
-        final AtomicBoolean find = new AtomicBoolean(false);
-
-        this.childrenCopy().parallelStream().forEach((GameWindowComponentTreeNode gameWindowComponentTreeNode) -> {
-            if (find.get()) {
-                return;
+        for (GameWindowComponentTreeNode child : getChildren()) {
+            GameWindowComponentTreeNode found = child.findNode(gameWindowComponent);
+            if (found != null) {
+                return found;
             }
-            GameWindowComponentTreeNode tmp = gameWindowComponentTreeNode.findNode(gameWindowComponent);
-            if (tmp != null) {
-                if (!find.get()) {
-                    res[0] = tmp;
-                    find.set(true);
-                }
-                return;
-            }
-        });
-        return res[0];
+        }
+        return null;
     }
 
     /**
@@ -304,17 +259,12 @@ public class GameWindowComponentTreeNode implements Closeable {
         if (this == gameWindowComponentTreeNode) {
             return true;
         }
-        AtomicBoolean flag0 = new AtomicBoolean(false);
-
-        this.childrenCopy().parallelStream().forEach((GameWindowComponentTreeNode au) -> {
-            if (flag0.get()) {
-                return;
+        for (GameWindowComponentTreeNode child : getChildren()) {
+            if (child.childrenTreeContains(gameWindowComponentTreeNode)) {
+                return true;
             }
-            if (au.childrenTreeContains(gameWindowComponentTreeNode)) {
-                flag0.set(true);
-            }
-        });
-        return flag0.get();
+        }
+        return false;
     }
 
 
@@ -354,11 +304,25 @@ public class GameWindowComponentTreeNode implements Closeable {
      * @return return
      */
     public List<GameWindowComponentTreeNode> childrenCopy() {
-        List<GameWindowComponentTreeNode> res;
-        synchronized (this.children) {
-            res = new ArrayList<>(this.children);
+        return new ArrayList<>(getChildren());
+    }
+
+    /**
+     * Returns a read-only snapshot in insertion order. Use the node operations to change the tree.
+     *
+     * @return the current child snapshot
+     */
+    public List<GameWindowComponentTreeNode> getChildren() {
+        List<GameWindowComponentTreeNode> snapshot = childSnapshot;
+        if (snapshot != null) {
+            return snapshot;
         }
-        return res;
+        synchronized (children) {
+            if (childSnapshot == null) {
+                childSnapshot = List.copyOf(children);
+            }
+            return childSnapshot;
+        }
     }
 
     /**
@@ -369,8 +333,9 @@ public class GameWindowComponentTreeNode implements Closeable {
     public void childrenAdd(GameWindowComponentTreeNode gameWindowComponentTreeNode) {
         synchronized (this.children) {
             this.children.add(gameWindowComponentTreeNode);
+            this.childSnapshot = null;
+            this.zOrder = null;
         }
-        this.markSortDirty();
     }
 
     /**
@@ -380,9 +345,11 @@ public class GameWindowComponentTreeNode implements Closeable {
      */
     public void childrenRemove(GameWindowComponentTreeNode gameWindowComponentTreeNode) {
         synchronized (this.children) {
-            this.children.remove(gameWindowComponentTreeNode);
+            if (this.children.remove(gameWindowComponentTreeNode)) {
+                this.childSnapshot = null;
+                this.zOrder = null;
+            }
         }
-        this.markSortDirty();
     }
 
     /**
@@ -409,35 +376,35 @@ public class GameWindowComponentTreeNode implements Closeable {
                 ((AbstractControllableGameWindowComponent) this.getGameWindowComponent()).setVisible(visible);
             }
         }
-        for (GameWindowComponentTreeNode gameWindowComponentTreeNode : this.children) {
-            if (gameWindowComponentTreeNode != null) {
-                gameWindowComponentTreeNode.setVisible(visible);
-            }
+        for (GameWindowComponentTreeNode child : getChildren()) {
+            child.setVisible(visible);
         }
     }
 
     /**
-     * Get the sorted list of children by Z coordinate.
-     * <p>
-     * If the sortDirty flag is true, recomputes the sorted order using ZIndexSorter.
-     * Otherwise, returns the cached sorted list.
-     * </p>
-     * <p>
-     * Components are sorted by Z coordinate in ascending order (low to high).
-     * Components with the same Z coordinate maintain their original order (stable sort).
-     * </p>
+     * Returns a read-only snapshot in ascending Z order, preserving insertion order for equal Z.
      *
      * @return a list of children sorted by Z coordinate
      * @see ZIndexSorter
      */
     public List<GameWindowComponentTreeNode> getSortedChildren() {
-        if (sortDirty || sortedChildren == null) {
-            synchronized (this.children) {
-                sortedChildren = ZIndexSorter.sortByZ(this.children);
-                sortDirty = false;
-            }
+        return getZOrder().draw();
+    }
+
+    private ZOrder getZOrder() {
+        ZOrder order = zOrder;
+        if (order != null) {
+            return order;
         }
-        return sortedChildren;
+        synchronized (children) {
+            if (zOrder == null) {
+                List<GameWindowComponentTreeNode> snapshot = getChildren();
+                zOrder = snapshot.size() < 2 ? new ZOrder(snapshot, snapshot) : new ZOrder(
+                    List.copyOf(ZIndexSorter.sortByZ(snapshot)),
+                    List.copyOf(ZIndexSorter.sortByZDescending(snapshot)));
+            }
+            return zOrder;
+        }
     }
 
     /**
@@ -454,7 +421,9 @@ public class GameWindowComponentTreeNode implements Closeable {
      * </p>
      */
     public void markSortDirty() {
-        this.sortDirty = true;
+        synchronized (children) {
+            this.zOrder = null;
+        }
     }
 
 }

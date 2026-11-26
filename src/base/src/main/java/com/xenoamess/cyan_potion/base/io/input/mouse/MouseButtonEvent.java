@@ -171,7 +171,7 @@ public class MouseButtonEvent implements Event {
         switch (getAction()) {
             case GLFW.GLFW_RELEASE:
             case GLFW.GLFW_PRESS:
-                gameManager.getKeymap().keyFlipRaw(new Key(Key.TYPE_MOUSE, getKey()));
+                gameManager.getKeymap().setRawKeyDown(getKeyRaw(), getAction() == GLFW.GLFW_PRESS);
                 break;
             default:
         }

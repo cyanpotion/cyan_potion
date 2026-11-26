@@ -120,7 +120,7 @@ public class GamepadButtonEvent implements Event {
         switch (getAction()) {
             case GLFW.GLFW_RELEASE:
             case GLFW.GLFW_PRESS:
-                gameManager.getKeymap().keyFlipRaw(new Key(Key.TYPE_GAMEPAD, getKey()));
+                gameManager.getKeymap().setRawKeyDown(new Key(Key.TYPE_GAMEPAD, getKey()), getAction() == GLFW.GLFW_PRESS);
                 break;
             case GLFW.GLFW_REPEAT:
                 break;

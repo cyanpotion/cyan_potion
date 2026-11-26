@@ -257,11 +257,16 @@ public class Keymap {
      * @param myKey  a {@link com.xenoamess.cyan_potion.base.io.input.key.Key} object.
      * @return return
      */
-    public Key put(Key rawKey, Key myKey) {
+    public synchronized Key put(Key rawKey, Key myKey) {
         Key res = getKeymap().put(rawKey, myKey);
-        List<Key> rawInputKeys = getKeymapReverse().computeIfAbsent(myKey, k -> new ArrayList<>());
-        rawInputKeys.add(rawKey);
-
+        if (!myKey.equals(res)) {
+            if (res != null) {
+                getKeymapReverse().get(res).remove(rawKey);
+                updateMappedKey(res);
+            }
+            getKeymapReverse().computeIfAbsent(myKey, k -> new ArrayList<>()).add(rawKey);
+            updateMappedKey(myKey);
+        }
         return res;
     }
 
@@ -270,9 +275,45 @@ public class Keymap {
      *
      * @param rawKey rawKey
      */
-    public void keyFlipRaw(Key rawKey) {
-        keyFlip(getKeymap().get(rawKey));
-        flip(getRawKeys()[rawKey.getType()][rawKey.getKey()]);
+    public synchronized void keyFlipRaw(Key rawKey) {
+        setRawKeyDown(rawKey, !isKeyDownRaw(rawKey));
+    }
+
+    /**
+     * Applies a physical press or release. Mapped keys remain down while any of their bindings are held.
+     *
+     * @param rawKey physical key
+     * @param down whether the physical key is pressed
+     */
+    public synchronized void setRawKeyDown(Key rawKey, boolean down) {
+        if (!validRawKey(rawKey)) {
+            return;
+        }
+        rawKeys[rawKey.getType()][rawKey.getKey()].set(down);
+        Key mappedKey = keymap.get(rawKey);
+        if (mappedKey != null) {
+            updateMappedKey(mappedKey);
+        }
+    }
+
+    private void updateMappedKey(Key mappedKey) {
+        if (mappedKey.getType() != Key.TYPE_XENOAMESS_KEY) {
+            throw new KeyShallBeXenoAmessKeyButItIsNotException(mappedKey.toString());
+        }
+        boolean down = false;
+        for (Key binding : keymapReverse.get(mappedKey)) {
+            if (isKeyDownRaw(binding)) {
+                down = true;
+                break;
+            }
+        }
+        myKeys[mappedKey.getKey()].set(down);
+    }
+
+    private boolean validRawKey(Key key) {
+        int type = key.getType();
+        int code = key.getKey();
+        return type >= 0 && type < rawKeys.length && code >= 0 && code < rawKeys[type].length;
     }
 
     /**
@@ -311,6 +352,6 @@ public class Keymap {
      */
     @SuppressWarnings("unused")
     public boolean isKeyDownRaw(Key rawKey) {
-        return getRawKeys()[rawKey.getType()][rawKey.getKey()].get();
+        return validRawKey(rawKey) && rawKeys[rawKey.getType()][rawKey.getKey()].get();
     }
 }

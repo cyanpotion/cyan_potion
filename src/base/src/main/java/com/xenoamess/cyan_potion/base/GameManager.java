@@ -56,7 +56,6 @@ import lombok.Getter;
 import lombok.Setter;
 import lombok.ToString;
 import org.apache.commons.lang3.StringUtils;
-import org.apache.commons.lang3.tuple.ImmutablePair;
 import org.apache.commons.lang3.tuple.Pair;
 import org.apache.commons.vfs2.FileObject;
 import org.slf4j.Logger;
@@ -66,20 +65,22 @@ import java.io.Closeable;
 import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.Comparator;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
-import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.stream.Collectors;
+import java.util.concurrent.locks.LockSupport;
+import java.util.function.LongConsumer;
+import java.util.function.LongSupplier;
+import java.util.function.Supplier;
 
 import static com.xenoamess.cyan_potion.base.GameManagerConfig.getString;
 import static com.xenoamess.cyan_potion.base.plugins.CodePluginPosition.rightAfterAudioManagerInit;
@@ -115,9 +116,13 @@ public class GameManager implements Closeable {
      */
     public static final String LINE_SEGMENT = "----------------------------------------";
 
+    private static final int MAX_CATCH_UP_STEPS = 5;
+
     private final AtomicBoolean alive = new AtomicBoolean(false);
 
-    private final AtomicBoolean ifSolvingEventList = new AtomicBoolean();
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    private boolean solvingEvents;
 
     @EqualsAndHashCode.Exclude
     @ToString.Exclude
@@ -128,6 +133,10 @@ public class GameManager implements Closeable {
     @ToString.Exclude
     @Getter(AccessLevel.PROTECTED)
     private final List<Event> eventListCache = new ArrayList<>();
+
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    private List<Supplier<Event>> deferredEventProcessors = new ArrayList<>();
 
     @EqualsAndHashCode.Exclude
     @ToString.Exclude
@@ -315,18 +324,8 @@ public class GameManager implements Closeable {
         if (event == null) {
             return;
         }
-        if (!ifSolvingEventList.get()) {
-            List<Event> localEventList = getEventList();
-            //noinspection SynchronizationOnLocalVariableOrMethodParameter
-            synchronized (localEventList) {
-                localEventList.add(event);
-            }
-        } else {
-            List<Event> localEventListCache = getEventListCache();
-            //noinspection SynchronizationOnLocalVariableOrMethodParameter
-            synchronized (localEventListCache) {
-                localEventListCache.add(event);
-            }
+        synchronized (eventList) {
+            eventList.add(event);
         }
     }
 
@@ -526,7 +525,15 @@ public class GameManager implements Closeable {
     @Override
     public void close() {
         try {
-            Font.getDefaultFont().close();
+            this.getGameWindowComponentTree().close();
+        } catch (RuntimeException | Error failure) {
+            LOGGER.error("error when closing the component tree", failure);
+        }
+        try {
+            Font font = Font.getDefaultFont();
+            if (font != null) {
+                font.close();
+            }
         } catch (Error error) {
             LOGGER.error("error when close", error);
         }
@@ -558,12 +565,9 @@ public class GameManager implements Closeable {
             LOGGER.error("error when close", error);
         }
         try {
-            this.getGameWindowComponentTree().close();
-        } catch (Error error) {
-            LOGGER.error("error when close", error);
-        }
-        try {
-            this.getGameWindow().close();
+            if (this.getGameWindow() != null) {
+                this.getGameWindow().close();
+            }
         } catch (Error error) {
             LOGGER.error("error when close", error);
         }
@@ -623,7 +627,9 @@ public class GameManager implements Closeable {
             }
         }
 
-        getEventList().clear();
+        synchronized (eventList) {
+            eventList.clear();
+        }
 
         this.getGameWindow().setLogicWindowWidth(this.getDataCenter().getGameSettings().getLogicWindowWidth());
         this.getGameWindow().setLogicWindowHeight(this.getDataCenter().getGameSettings().getLogicWindowHeight());
@@ -681,30 +687,40 @@ public class GameManager implements Closeable {
      * the main loop of the game engine.
      */
     protected void loop() {
+        try {
+            runLoop(System::nanoTime, LockSupport::parkNanos);
+        } finally {
+            this.close();
+        }
+    }
+
+    void runLoop(LongSupplier clock, LongConsumer waitForFrame) {
         double timeForFPS = 0;
         int drawFramesForFPS = 0;
-
-        long time = System.currentTimeMillis();
-        this.setCurrentTimeMillis(time);
+        long lastTick = clock.getAsLong();
         double unprocessed = 0;
 
         while (this.isAlive()) {
-            long time2 = System.currentTimeMillis();
-            this.setCurrentTimeMillis(time2);
-            double passed = (time2 - time) / 1000.0;
-            time = time2;
-
+            long frameStart = clock.getAsLong();
+            double passed = (frameStart - lastTick) / 1_000_000_000.0;
+            lastTick = frameStart;
             unprocessed += passed;
             timeForFPS += passed;
 
-            if (this.getDataCenter().getGameSettings().getMaxFPS() > 0) {
-                double eachFrameTime = 1.0 / this.getDataCenter().getGameSettings().getMaxFPS();
-                while (unprocessed >= eachFrameTime) {
-                    unprocessed -= eachFrameTime;
+            int maxFps = this.getDataCenter().getGameSettings().getMaxFPS();
+            double step = maxFps > 0 ? 1.0 / maxFps : 0;
+            if (maxFps > 0) {
+                int updates = 0;
+                while (isAlive() && unprocessed >= step && updates < MAX_CATCH_UP_STEPS) {
+                    unprocessed -= step;
                     this.setCurrentTimeMillis(System.currentTimeMillis());
-                    this.setTimeToLastUpdate(eachFrameTime);
+                    this.setTimeToLastUpdate(step);
                     setCanRender(true);
                     this.loopOnce();
+                    updates++;
+                }
+                if (unprocessed >= step) {
+                    unprocessed %= step;
                 }
             } else {
                 this.setCurrentTimeMillis(System.currentTimeMillis());
@@ -714,27 +730,27 @@ public class GameManager implements Closeable {
                 this.loopOnce();
             }
 
+            if (!isAlive()) {
+                break;
+            }
             if (isCanRender()) {
+                setCanRender(false);
                 this.setCurrentTimeMillis(System.currentTimeMillis());
                 draw();
-
-                {//draw frame FPS calculate.
-                    drawFramesForFPS++;
-                    if (timeForFPS >= 10) {
-                        LOGGER.info("FPS : {}", drawFramesForFPS / timeForFPS);
-                        timeForFPS = 0;
-                        drawFramesForFPS = 0;
-                    }
+                drawFramesForFPS++;
+                if (timeForFPS >= 10) {
+                    LOGGER.info("FPS : {}", drawFramesForFPS / timeForFPS);
+                    timeForFPS = 0;
+                    drawFramesForFPS = 0;
                 }
-
+            } else if (maxFps > 0) {
+                long wait = (long) ((step - unprocessed) * 1_000_000_000) - (clock.getAsLong() - frameStart);
+                if (wait > 0) {
+                    waitForFrame.accept(wait);
+                }
             }
         }
-
-        this.close();
     }
-
-    private final ConcurrentLinkedQueue<ImmutablePair<EventProcessor, Event>>
-            mainThreadEventProcessPairs = new ConcurrentLinkedQueue<>();
 
     /**
      * Due to lwjgl's feature, some functions can only be invoked by main thread.
@@ -748,76 +764,92 @@ public class GameManager implements Closeable {
      * @param <T>            class of the event
      */
     public <T extends Event> void delayMainThreadEventProcess(EventProcessor<? super T> eventProcessor, T event) {
-        mainThreadEventProcessPairs.add(new ImmutablePair<>(eventProcessor, event));
+        synchronized (eventList) {
+            deferredEventProcessors.add(() -> {
+                Event result = eventProcessor.apply(event);
+                return result == event ? null : result;
+            });
+        }
     }
 
     /**
-     * <p>solveEvents.</p>
+     * Polls native input and dispatches one batch on the game thread. Events posted by
+     * handlers stay in the queue for the next batch.
      */
     public void solveEvents() {
-        ifSolvingEventList.set(true);
-
-        getGameWindow().pollEvents();
-        synchronized (this.getEventList()) {
-            /*
-             * notice that newEventList must be a thread safe collection.
-             */
-            final Collection<MainThreadEvent> mainThreadEvents = new ArrayList<>();
-            final Collection<Event> newEventList = new ConcurrentLinkedQueue<>();
-            final List<CharEvent> charEvents = new ArrayList<>();
-            for (Event event : this.getEventList()) {
-                if (event instanceof CharEvent) {
-                    charEvents.add((CharEvent) event);
-                }
+        synchronized (eventList) {
+            if (solvingEvents) {
+                return;
             }
-            if (!charEvents.isEmpty()) {
-                charEvents.sort(Comparator.comparingLong(CharEvent::getId));
-                this.getEventList().add(new TextEvent(this.getGameWindow().getWindow(), charEvents));
-            }
-            for (Event event : this.getEventList()) {
-                if (event instanceof MainThreadEvent) {
-                    mainThreadEvents.add((MainThreadEvent) event);
-                }
-            }
-
-
-            this.getEventList().parallelStream().forEach(event -> {
-                if (event instanceof MainThreadEvent) {
-                    //do nothing
-                } else {
-                    Set<Event> res = event.apply(GameManager.this);
-                    if (res != null) {
-                        newEventList.addAll(res);
-                    }
-                }
-            });
-
-            for (Event event : mainThreadEvents) {
-                Set<Event> res = event.apply(GameManager.this);
-                if (res != null) {
-                    newEventList.addAll(res);
-                }
-            }
-
-            mainThreadEventProcessPairs.forEach((ImmutablePair<EventProcessor, Event> pair) -> {
-                Event res = pair.left.apply(pair.right);
-                if (res != null && res != pair.right) {
-                    newEventList.add(res);
-                }
-            });
-            mainThreadEventProcessPairs.clear();
-
-            this.getEventList().clear();
-
-            synchronized (this.getEventListCache()) {
-                this.getEventList().addAll(this.getEventListCache());
-                this.getEventListCache().clear();
-            }
-
-            this.getEventList().addAll(newEventList.stream().distinct().collect(Collectors.toList()));
+            solvingEvents = true;
         }
+        Set<Event> followUps = new LinkedHashSet<>();
+        try {
+            getGameWindow().pollEvents();
+            synchronized (eventList) {
+                eventListCache.addAll(eventList);
+                eventList.clear();
+            }
+            List<CharEvent> charEvents = null;
+            for (Event event : eventListCache) {
+                if (event instanceof CharEvent character) {
+                    if (charEvents == null) {
+                        charEvents = new ArrayList<>();
+                    }
+                    charEvents.add(character);
+                }
+                if (!(event instanceof MainThreadEvent)) {
+                    applyEvent(event, followUps);
+                }
+            }
+            if (charEvents != null) {
+                charEvents.sort(Comparator.comparingLong(CharEvent::getId));
+                applyEvent(new TextEvent(getGameWindow().getWindow(), charEvents), followUps);
+            }
+            for (Event event : eventListCache) {
+                if (event instanceof MainThreadEvent) {
+                    applyEvent(event, followUps);
+                }
+            }
+            for (Supplier<Event> processor : takeDeferredEventProcessors()) {
+                try {
+                    Event result = processor.get();
+                    if (result != null) {
+                        followUps.add(result);
+                    }
+                } catch (RuntimeException failure) {
+                    LOGGER.error("Deferred event processor failed", failure);
+                }
+            }
+        } finally {
+            synchronized (eventList) {
+                eventList.addAll(followUps);
+                eventListCache.clear();
+                solvingEvents = false;
+            }
+        }
+    }
 
-        ifSolvingEventList.set(false);
+    private void applyEvent(Event event, Set<Event> followUps) {
+        try {
+            Set<Event> result = event.apply(this);
+            if (result != null) {
+                followUps.addAll(result);
+            }
+        } catch (RuntimeException failure) {
+            LOGGER.error("Failed to dispatch {}", event.getClass().getName(), failure);
+        }
+    }
+
+    private List<Supplier<Event>> takeDeferredEventProcessors() {
+        synchronized (eventList) {
+            if (deferredEventProcessors.isEmpty()) {
+                return List.of();
+            }
+            List<Supplier<Event>> processors = deferredEventProcessors;
+            deferredEventProcessors = new ArrayList<>();
+            return processors;
+        }
     }
 
     /**

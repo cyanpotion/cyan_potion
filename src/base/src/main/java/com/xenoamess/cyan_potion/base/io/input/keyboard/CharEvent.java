@@ -92,9 +92,7 @@ public class CharEvent implements Event {
         super();
         this.window = window;
         this.codepoint = codepoint;
-        synchronized (CURRENT_ID) {
-            this.id = CURRENT_ID.getAndAdd(1L);
-        }
+        this.id = CURRENT_ID.getAndIncrement();
     }
 
     /**

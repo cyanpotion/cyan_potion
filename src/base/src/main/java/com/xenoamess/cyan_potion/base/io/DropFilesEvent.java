@@ -55,7 +55,10 @@ public class DropFilesEvent implements Event {
 
     private final long window;
     private final int count;
+    /** @deprecated The address is only valid inside the native callback. Use {@link #getFileNames()}. */
+    @Deprecated
     private final long names;
+    private final List<String> fileNames;
 
     private static class EmptyDropFilesEvent extends DropFilesEvent implements EmptyEvent {
         EmptyDropFilesEvent() {
@@ -80,13 +83,21 @@ public class DropFilesEvent implements Event {
      *
      * @param window a long.
      * @param count  a int.
-     * @param names  a int.
+     * @param names  pointer to GLFW's array of UTF-8 paths, valid during construction
      */
     public DropFilesEvent(long window, int count, long names) {
         super();
         this.window = window;
         this.count = count;
         this.names = names;
+        List<String> paths = new ArrayList<>(count);
+        if (count > 0) {
+            PointerBuffer nameBuffer = memPointerBuffer(names, count);
+            for (int i = 0; i < count; i++) {
+                paths.add(memUTF8(memByteBufferNT1(nameBuffer.get(i))));
+            }
+        }
+        this.fileNames = List.copyOf(paths);
     }
 
     /**
@@ -102,11 +113,6 @@ public class DropFilesEvent implements Event {
 
     @SuppressWarnings("unused")
     public List<String> getFileNames() {
-        ArrayList<String> fileNames = new ArrayList<>();
-        PointerBuffer nameBuffer = memPointerBuffer(getNames(), getCount());
-        for (int i = 0; i < getCount(); i++) {
-            fileNames.add(memUTF8(memByteBufferNT1(nameBuffer.get(i))));
-        }
-        return fileNames;
+        return new ArrayList<>(fileNames);
     }
 }

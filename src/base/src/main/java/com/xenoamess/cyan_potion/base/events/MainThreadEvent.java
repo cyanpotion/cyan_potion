@@ -33,7 +33,7 @@ import java.util.Set;
  * Event that must be applied by main thread due to some reasons,
  * for Example, some native invoke for glfw or opengl by lwjgl.
  * <p>
- * Notice that due to reason of performance, we decide to solve  all non-MainThreadEvent first,
+ * For compatibility, the dispatcher processes all ordinary events first,
  * then we solve the MainThreadEvent s.
  *
  * @author XenoAmess

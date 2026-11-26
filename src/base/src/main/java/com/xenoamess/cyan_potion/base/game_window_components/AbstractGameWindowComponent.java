@@ -591,6 +591,9 @@ public abstract class AbstractGameWindowComponent implements Closeable, Abstract
      * @param z the new Z coordinate value
      */
     public void setZ(float z) {
+        if (Float.compare(this.z, z) == 0) {
+            return;
+        }
         this.z = z;
         // Mark parent's sorted children as dirty if this component is in a tree
         GameWindowComponentTreeNode node = this.getGameWindowComponentTreeNode();

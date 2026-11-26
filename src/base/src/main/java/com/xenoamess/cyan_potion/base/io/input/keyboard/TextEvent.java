@@ -93,9 +93,7 @@ public class TextEvent implements Event {
     }
 
     /**
-     * get String From a list of CharEvents.
-     * will reorder CharEvents according to id (which means generate order)
-     * then join them and return.
+     * Joins the supplied character events in list order.
      *
      * @param charEvents a {@link java.util.List} object.
      * @return a {@link java.lang.String} object.
@@ -103,7 +101,7 @@ public class TextEvent implements Event {
     public static String getStringFromCharEvents(List<CharEvent> charEvents) {
         StringBuilder stringBuilder = new StringBuilder();
         for (CharEvent event : charEvents) {
-            stringBuilder.append((char) event.getCodepoint());
+            stringBuilder.appendCodePoint(event.getCodepoint());
         }
         return stringBuilder.toString();
     }

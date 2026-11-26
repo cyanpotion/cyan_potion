@@ -1,0 +1,106 @@
+package com.xenoamess.cyan_potion.base.game_window_components;
+
+import com.xenoamess.cyan_potion.base.GameManager;
+import com.xenoamess.cyan_potion.base.GameWindow;
+import com.xenoamess.cyan_potion.base.events.Event;
+import com.xenoamess.cyan_potion.base.game_window_components.zsupport.CoordinateSystemMode;
+import org.junit.jupiter.api.Test;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
+
+class SceneTreeOrderTest {
+    @Test
+    void cachesChildrenAndReordersRenderingAndInputWhenZChanges() {
+        GameManager manager = new GameManager();
+        GameWindow window = new GameWindow(manager);
+        var tree = new GameWindowComponentTree(manager, new TestComponent(window));
+        var root = tree.getRoot();
+        root.getGameWindowComponent().setCoordinateSystemMode(CoordinateSystemMode.Z_AXIS_MODE);
+        List<String> calls = new ArrayList<>();
+        Probe front = new Probe(window, "front", 2, calls);
+        Probe back = new Probe(window, "back", -2, calls);
+        Probe tied = new Probe(window, "tied", 2, calls);
+        root.newNode(front);
+        var backNode = root.newNode(back);
+        root.newNode(tied);
+
+        assertSame(root.getChildren(), root.getChildren());
+        assertSame(root.getSortedChildren(), root.getSortedChildren());
+        tree.draw();
+        tree.process(new Pulse());
+        assertEquals(List.of("draw back", "draw front", "draw tied", "input front"), calls);
+
+        calls.clear();
+        back.setZ(3);
+        tree.draw();
+        tree.process(new Pulse());
+        assertEquals(List.of("draw front", "draw tied", "draw back", "input back"), calls);
+
+        calls.clear();
+        backNode.close();
+        tree.process(new Pulse());
+        assertEquals(List.of("input front"), calls);
+        assertEquals(2, root.getChildren().size());
+    }
+
+    @Test
+    void legacyModeVisitsAllSiblingsAndKeepsFollowUpOrder() {
+        var manager = new GameManager();
+        var window = new GameWindow(manager);
+        var tree = new GameWindowComponentTree(manager, new TestComponent(window));
+        List<String> calls = new ArrayList<>();
+        var first = new Probe(window, "first", 4, calls);
+        var second = new Probe(window, "second", -4, calls);
+        tree.getRoot().newNode(first);
+        tree.getRoot().newNode(second);
+
+        List<Event> output = new ArrayList<>(tree.process(new Pulse()));
+        assertEquals(List.of(first.followUp, second.followUp), output);
+        assertEquals(List.of("input first", "input second"), calls);
+    }
+
+    private static class TestComponent extends AbstractGameWindowComponent {
+        TestComponent(GameWindow window) {
+            super(window);
+        }
+
+        @Override
+        protected void initProcessors() {
+        }
+    }
+
+    private static class Probe extends TestComponent {
+        private final String name;
+        private final List<String> calls;
+        private final Event followUp = new Pulse();
+
+        Probe(GameWindow window, String name, float z, List<String> calls) {
+            super(window);
+            this.name = name;
+            this.calls = calls;
+            setZ(z);
+            registerProcessor(Pulse.class, input -> {
+                this.calls.add("input " + this.name);
+                return followUp;
+            });
+        }
+
+        @Override
+        public boolean draw() {
+            calls.add("draw " + name);
+            return true;
+        }
+    }
+
+    private static class Pulse implements Event {
+        @Override
+        public Set<Event> apply(GameManager gameManager) {
+            return Set.of();
+        }
+    }
+}

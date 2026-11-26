@@ -30,7 +30,6 @@ import com.xenoamess.cyan_potion.base.events.WindowResizeEvent;
 import com.xenoamess.cyan_potion.base.io.DropFilesEvent;
 import com.xenoamess.cyan_potion.base.io.input.keyboard.CharEvent;
 import com.xenoamess.cyan_potion.base.io.input.keyboard.KeyboardEvent;
-import com.xenoamess.cyan_potion.base.io.input.mouse.MouseButtonEvent;
 import com.xenoamess.cyan_potion.base.io.input.mouse.MouseScrollEvent;
 import lombok.EqualsAndHashCode;
 import lombok.Getter;
@@ -97,12 +96,16 @@ public class CallbackManager extends SubManager {
 
     @Override
     public void close() {
+        GameWindow window = getGameManager().getGameWindow();
+        if (window == null || window.getWindow() == 0) {
+            return;
+        }
         GLFWWindowCloseCallback glfwWindowCloseCallback =
-                glfwSetWindowCloseCallback(this.getGameManager().getGameWindow().getWindow(), null);
+                glfwSetWindowCloseCallback(window.getWindow(), null);
         if (glfwWindowCloseCallback != null) {
             glfwWindowCloseCallback.free();
         }
-        GLFWKeyCallback glfwKeyCallback = glfwSetKeyCallback(this.getGameManager().getGameWindow().getWindow(), null);
+        GLFWKeyCallback glfwKeyCallback = glfwSetKeyCallback(window.getWindow(), null);
         if (glfwKeyCallback != null) {
             glfwKeyCallback.free();
         }
@@ -141,14 +144,7 @@ public class CallbackManager extends SubManager {
     private GLFWMouseButtonCallbackI mouseButtonCallback =
             (long window, int button, int action, int mods) -> {
                 GameWindow gameWindow = getGameManager().getGameWindow();
-                Event event = new MouseButtonEvent(
-                        window,
-                        button,
-                        action,
-                        mods,
-                        gameWindow.getMousePosX(),
-                        gameWindow.getMousePosY()
-                );
+                Event event = gameWindow.readMouseButtonEvent(window, button, action, mods);
                 getGameManager().eventListAdd(event);
             };
 
@@ -266,7 +262,10 @@ public class CallbackManager extends SubManager {
      * @return a {@link org.lwjgl.glfw.GLFWWindowSizeCallbackI} object.
      */
     public GLFWWindowSizeCallbackI wrapWindowSizeCallback() {
-        return (window, width, height) -> CallbackManager.this.getWindowSizeCallback().invoke(window, width, height);
+        return (window, width, height) -> {
+            getGameManager().getGameWindow().setRealWindowSize(width, height);
+            getWindowSizeCallback().invoke(window, width, height);
+        };
     }
 
     /**

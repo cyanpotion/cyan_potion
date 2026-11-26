@@ -149,7 +149,14 @@ public class Model implements Closeable {
      */
     @Override
     public void close() {
+        if (getDrawCount() == INITIALIZED_VALUE) {
+            return;
+        }
         glDeleteBuffers(new int[]{getVertexObject(), getTextureCoordObject(), getIndexObject()});
+        setDrawCount(INITIALIZED_VALUE);
+        setVertexObject(INITIALIZED_VALUE);
+        setTextureCoordObject(INITIALIZED_VALUE);
+        setIndexObject(INITIALIZED_VALUE);
     }
 
     /**

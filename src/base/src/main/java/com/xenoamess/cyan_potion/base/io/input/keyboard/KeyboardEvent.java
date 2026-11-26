@@ -207,7 +207,7 @@ public class KeyboardEvent implements Event {
         switch (getAction()) {
             case GLFW_RELEASE:
             case GLFW_PRESS:
-                gameManager.getKeymap().keyFlipRaw(new Key(Key.TYPE_KEY, getKey()));
+                gameManager.getKeymap().setRawKeyDown(getKeyRaw(), getAction() == GLFW_PRESS);
                 break;
             case GLFW_REPEAT:
                 break;

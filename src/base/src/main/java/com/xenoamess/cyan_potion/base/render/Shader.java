@@ -83,16 +83,10 @@ public class Shader implements Closeable {
     private static final transient Logger LOGGER =
             LoggerFactory.getLogger(Shader.class);
 
-    /**
-     * try to clear when reach CLEAR_TIME_MILLIS to last clear time.
-     */
-    public static final int CLEAR_TIME_MILLIS = 10000;
-
     @Getter
     private final GameManager gameManager;
 
     @Getter
-    @Setter
     private int programObject;
 
     @Getter
@@ -104,14 +98,12 @@ public class Shader implements Closeable {
     private int fragmentShaderObject;
 
     @Getter
-    @Setter
-    private long lastClearTime = System.currentTimeMillis();
-
-    @Getter
     private final Map<String, Integer> uniformLocationMap = new ConcurrentHashMap<>();
 
     @Getter
     private final FloatBuffer matrixData = MemoryUtil.memAllocFloat(16);
+
+    private boolean closed;
 
     /**
      * <p>Constructor for Shader.</p>
@@ -168,14 +160,28 @@ public class Shader implements Closeable {
      */
     @Override
     public void close() {
+        if (closed) {
+            return;
+        }
+        closed = true;
         glDetachShader(getProgramObject(), getVertexShaderObject());
         glDetachShader(getProgramObject(), getFragmentShaderObject());
         glDeleteShader(getVertexShaderObject());
         glDeleteShader(getFragmentShaderObject());
         glDeleteProgram(getProgramObject());
         MemoryUtil.memFree(matrixData);
+        setProgramObject(0);
     }
 
+    /**
+     * Selects a program and invalidates the locations cached for the previous program.
+     *
+     * @param programObject the OpenGL program name
+     */
+    public void setProgramObject(int programObject) {
+        this.programObject = programObject;
+        uniformLocationMap.clear();
+    }
 
     /**
      * <p>iGetUniformLocation.</p>
@@ -184,18 +190,13 @@ public class Shader implements Closeable {
      * @return a int.
      */
     protected int iGetUniformLocation(String uniformName) {
-        long nowClearTime = System.currentTimeMillis();
-        if (nowClearTime - getLastClearTime() > CLEAR_TIME_MILLIS) {
-            this.getUniformLocationMap().clear();
-            setLastClearTime(nowClearTime);
+        Integer cached = uniformLocationMap.get(uniformName);
+        if (cached != null) {
+            return cached;
         }
-        if (getUniformLocationMap().containsKey(uniformName)) {
-            return getUniformLocationMap().get(uniformName);
-        } else {
-            int res = glGetUniformLocation(getProgramObject(), uniformName);
-            getUniformLocationMap().put(uniformName, res);
-            return res;
-        }
+        int location = glGetUniformLocation(getProgramObject(), uniformName);
+        uniformLocationMap.put(uniformName, location);
+        return location;
     }
 
     /**
@@ -247,8 +248,8 @@ public class Shader implements Closeable {
      */
     public void setUniform(String uniformName, Matrix4f value) {
         final int location = iGetUniformLocation(uniformName);
-        value.get(getMatrixData());
         if (location != -1) {
+            value.get(getMatrixData());
             glUniformMatrix4fv(location, false, getMatrixData());
         }
     }

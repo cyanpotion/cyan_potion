@@ -29,11 +29,13 @@ import com.xenoamess.cyan_potion.base.areas.AbstractMutableArea;
 import com.xenoamess.cyan_potion.base.areas.AbstractPoint;
 import com.xenoamess.cyan_potion.base.areas.SimpleImmutablePoint;
 import com.xenoamess.cyan_potion.base.exceptions.FailToCreateGLFWWindowException;
+import com.xenoamess.cyan_potion.base.io.input.mouse.MouseButtonEvent;
 import com.xenoamess.cyan_potion.base.memory.ResourceManager;
 import com.xenoamess.cyan_potion.base.modified_sources.code_pieces.ArtemisHD.ImageParser;
 import com.xenoamess.cyan_potion.base.render.Bindable;
 import com.xenoamess.cyan_potion.base.render.Model;
 import com.xenoamess.cyan_potion.base.render.Shader;
+import com.xenoamess.cyan_potion.base.visual.Colors;
 import com.xenoamess.cyan_potion.base.visual.DrawTextStruct;
 import com.xenoamess.cyan_potion.base.visual.Font;
 import com.xenoamess.cyan_potion.sdl_game_controller_db_util.SDL_GameControllerDB_Util;
@@ -44,7 +46,6 @@ import lombok.ToString;
 import org.apache.commons.vfs2.FileObject;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
-import org.joml.Vector4f;
 import org.joml.Vector4fc;
 import org.lwjgl.glfw.Callbacks;
 import org.lwjgl.glfw.GLFW;
@@ -150,6 +151,12 @@ public class GameWindow extends SubManager implements AbstractMutableArea {
     private int realWindowHeight = 1024;
 
     @Getter
+    private int framebufferWidth;
+
+    @Getter
+    private int framebufferHeight;
+
+    @Getter
     @Setter
     private boolean fullScreen;
 
@@ -179,6 +186,26 @@ public class GameWindow extends SubManager implements AbstractMutableArea {
     @Setter
     private float mousePosY;
 
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    private final double[] cursorX = new double[1];
+
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    private final double[] cursorY = new double[1];
+
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    private final Matrix4f pictureProjection = new Matrix4f();
+
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    private final Vector3f pictureHorizontal = new Vector3f();
+
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    private final Vector3f pictureVertical = new Vector3f();
+
     /**
      * <p>setLogicWindowSize.</p>
      *
@@ -197,10 +224,9 @@ public class GameWindow extends SubManager implements AbstractMutableArea {
      * @param windowWidth  a int.
      * @param windowHeight a int.
      */
-    @SuppressWarnings("unused")
     public void setRealWindowSize(int windowWidth, int windowHeight) {
         this.setRealWindowWidth(windowWidth);
-        this.setRealWindowWidth(windowHeight);
+        this.setRealWindowHeight(windowHeight);
     }
 
     /**
@@ -238,6 +264,9 @@ public class GameWindow extends SubManager implements AbstractMutableArea {
     }
 
     public void removeDebugMessageCallback() {
+        if (debugMessageCallback == null) {
+            return;
+        }
         GLCapabilities caps = GL.getCapabilities();
         if (caps.OpenGL43) {
             glDebugMessageCallback(null, NULL);
@@ -249,6 +278,7 @@ public class GameWindow extends SubManager implements AbstractMutableArea {
             glDebugMessageCallbackAMD(null, NULL);
         }
         CallbackManager.free(this.debugMessageCallback);
+        this.debugMessageCallback = null;
     }
 
     /**
@@ -256,19 +286,29 @@ public class GameWindow extends SubManager implements AbstractMutableArea {
      */
     @Override
     public void close() {
-        Callbacks.glfwFreeCallbacks(getWindow());
-        glfwDestroyWindow(getWindow());
-
-        this.removeDebugMessageCallback();
-        this.getGameManager().getCallbackManager().freeWrapperCallbacks(this);
-
-
-        glfwTerminate();
-        this.getShader().close();
-        Model.COMMON_MODEL.close();
-
-        GL.destroy();
-        GL.setCapabilities(null);
+        long windowHandle = getWindow();
+        if (windowHandle == NULL) {
+            return;
+        }
+        try {
+            if (getShader() != null) {
+                getShader().close();
+                setShader(null);
+            }
+            Model.COMMON_MODEL.close();
+        } finally {
+            try {
+                removeDebugMessageCallback();
+                getGameManager().getCallbackManager().freeWrapperCallbacks(this);
+                Callbacks.glfwFreeCallbacks(windowHandle);
+            } finally {
+                glfwDestroyWindow(windowHandle);
+                setWindow(NULL);
+                setShowing(false);
+                glfwTerminate();
+                GL.setCapabilities(null);
+            }
+        }
     }
 
     private void initGlfw() {
@@ -332,18 +372,26 @@ public class GameWindow extends SubManager implements AbstractMutableArea {
 
         this.getGameManager().getCallbackManager().setWrapperCallbacks(this);
 
+        int[] width = new int[1];
+        int[] height = new int[1];
+        glfwGetWindowSize(getWindow(), width, height);
+        setRealWindowSize(width[0], height[0]);
+        GLFW.glfwGetFramebufferSize(getWindow(), width, height);
+        framebufferWidth = width[0];
+        framebufferHeight = height[0];
+        GLFW.glfwSetFramebufferSizeCallback(getWindow(), (handle, pixelWidth, pixelHeight) -> {
+            framebufferWidth = pixelWidth;
+            framebufferHeight = pixelHeight;
+        });
+
         if (!isFullScreen()) {
             // make the window be at the center of the screen.
-            int[] pWidth = new int[1];
-            int[] pHeight = new int[1];
-            // Get the window size passed to glfwCreateWindow
-            glfwGetWindowSize(getWindow(), pWidth, pHeight);
             // Get the resolution of the primary monitor
             GLFWVidMode vidMode = glfwGetVideoMode(glfwGetPrimaryMonitor());
             Objects.requireNonNull(vidMode);
             // Center the window
-            glfwSetWindowPos(getWindow(), (vidMode.width() - pWidth[0]) / 2,
-                    (vidMode.height() - pHeight[0]) / 2);
+            glfwSetWindowPos(getWindow(), (vidMode.width() - getRealWindowWidth()) / 2,
+                    (vidMode.height() - getRealWindowHeight()) / 2);
         }
 
         // Make the OpenGL context current
@@ -533,16 +581,23 @@ public class GameWindow extends SubManager implements AbstractMutableArea {
      * <p>updateMousePos.</p>
      */
     protected void updateMousePos() {
-        double[] x = new double[1];
-        double[] y = new double[1];
-
-        glfwGetCursorPos(this.getWindow(), x, y);
+        glfwGetCursorPos(getWindow(), cursorX, cursorY);
         setLastMousePosX(getMousePosX());
         setLastMousePosY(getMousePosY());
-        float rawMousePosX = (float) (x[0] / this.getRealWindowWidth() * this.getLogicWindowWidth());
-        setMousePosX(Math.min(Math.max(rawMousePosX, 0), this.getLogicWindowWidth()));
-        float rawMousePosY = (float) (y[0] / this.getRealWindowHeight() * this.getLogicWindowHeight());
-        setMousePosY(Math.min(Math.max(rawMousePosY, 0), this.getLogicWindowHeight()));
+        setMousePosX(toLogicalCursor(cursorX[0], getRealWindowWidth(), getLogicWindowWidth()));
+        setMousePosY(toLogicalCursor(cursorY[0], getRealWindowHeight(), getLogicWindowHeight()));
+    }
+
+    MouseButtonEvent readMouseButtonEvent(long handle, int button, int action, int mods) {
+        glfwGetCursorPos(handle, cursorX, cursorY);
+        return new MouseButtonEvent(handle, button, action, mods,
+                toLogicalCursor(cursorX[0], getRealWindowWidth(), getLogicWindowWidth()),
+                toLogicalCursor(cursorY[0], getRealWindowHeight(), getLogicWindowHeight()));
+    }
+
+    private static float toLogicalCursor(double coordinate, int windowSize, int logicSize) {
+        float logical = (float) (coordinate / Math.max(1, windowSize) * logicSize);
+        return Math.min(Math.max(logical, 0), logicSize);
     }
 
     /**
@@ -569,7 +624,7 @@ public class GameWindow extends SubManager implements AbstractMutableArea {
         if (!this.isShowing()) {
             return;
         }
-        if (isIconified()) {
+        if (isIconified() || framebufferWidth <= 0 || framebufferHeight <= 0) {
             return;
         }
         glClearColor(0, 0, 0, 1);
@@ -605,7 +660,7 @@ public class GameWindow extends SubManager implements AbstractMutableArea {
                 width,
                 height,
                 Model.COMMON_MODEL,
-                new Vector4f(1, 1, 1, 1)
+                Colors.WHITE
         );
     }
 
@@ -633,7 +688,7 @@ public class GameWindow extends SubManager implements AbstractMutableArea {
                 width,
                 height,
                 Model.COMMON_MODEL,
-                new Vector4f(1, 1, 1, 1)
+                Colors.WHITE
         );
     }
 
@@ -663,7 +718,7 @@ public class GameWindow extends SubManager implements AbstractMutableArea {
                 width,
                 height,
                 model,
-                new Vector4f(1, 1, 1, 1)
+                Colors.WHITE
         );
     }
 
@@ -693,7 +748,7 @@ public class GameWindow extends SubManager implements AbstractMutableArea {
                 width,
                 height,
                 model,
-                new Vector4f(1, 1, 1, 1)
+                Colors.WHITE
         );
     }
 
@@ -889,35 +944,24 @@ public class GameWindow extends SubManager implements AbstractMutableArea {
         centerPosY -= .5f;
 
         if (colorScale == null) {
-            colorScale = new Vector4f(1, 1, 1, 1);
+            colorScale = Colors.WHITE;
         }
 
         this.getShader().bind();
         bindable.bind();
 
-        if (Float.compare(rotateRadius, 0f) == 0) {
-            Matrix4f projection = new Matrix4f(
-                    width / (float) this.getLogicWindowWidth(), 0, 0, 0,
-                    0, height / (float) this.getLogicWindowHeight(), 0, 0,
-                    0, 0, -1, 0,
-                    2 * centerPosX, -2 * centerPosY, 0, 1
-            );
-            this.getShader().setUniform("projection", projection);
-        } else {
-            Vector3f line0 = new Vector3f(width, 0, 0);
-            Vector3f line1 = new Vector3f(0, height, 0);
-            line0.rotateZ(rotateRadius);
-            line1.rotateZ(rotateRadius);
-
-            Matrix4f projection = new Matrix4f(
-                    line0.x / this.getLogicWindowWidth(), line0.y / this.getLogicWindowHeight(), 0, 0,
-                    line1.x / this.getLogicWindowWidth(), line1.y / this.getLogicWindowHeight(), 0, 0,
-                    0, 0, -1, 0,
-                    2 * centerPosX, -2 * centerPosY, 0, 1
-            );
-            this.getShader().setUniform("projection", projection);
+        pictureHorizontal.set(width, 0, 0);
+        pictureVertical.set(0, height, 0);
+        if (rotateRadius != 0f) {
+            pictureHorizontal.rotateZ(rotateRadius);
+            pictureVertical.rotateZ(rotateRadius);
         }
-
+        pictureProjection.set(
+                pictureHorizontal.x / getLogicWindowWidth(), pictureHorizontal.y / getLogicWindowHeight(), 0, 0,
+                pictureVertical.x / getLogicWindowWidth(), pictureVertical.y / getLogicWindowHeight(), 0, 0,
+                0, 0, -1, 0,
+                2 * centerPosX, -2 * centerPosY, 0, 1);
+        this.getShader().setUniform("projection", pictureProjection);
 
         this.getShader().setUniform("sampler", 0);
         this.getShader().setUniform("colorScale", colorScale);
@@ -1242,7 +1286,7 @@ public class GameWindow extends SubManager implements AbstractMutableArea {
             float height,
             String text
     ) {
-        return this.drawTextLeftTop(font, leftTopPosX, leftTopPosY, height, new Vector4f(1, 1, 1, 1), text);
+        return this.drawTextLeftTop(font, leftTopPosX, leftTopPosY, height, Colors.WHITE, text);
     }
 
     /**
@@ -1262,7 +1306,7 @@ public class GameWindow extends SubManager implements AbstractMutableArea {
             float height,
             String text
     ) {
-        return this.drawTextCenter(font, centerPosX, centerPosY, height, new Vector4f(1, 1, 1, 1), text);
+        return this.drawTextCenter(font, centerPosX, centerPosY, height, Colors.WHITE, text);
     }
 
     /**
@@ -1309,7 +1353,7 @@ public class GameWindow extends SubManager implements AbstractMutableArea {
      * <p>bindGlViewportToFullWindow.</p>
      */
     public void bindGlViewportToFullWindow() {
-        glViewport(0, 0, this.getRealWindowWidth(), this.getRealWindowHeight());
+        glViewport(0, 0, framebufferWidth, framebufferHeight);
     }
 
     //---shortcuts start---

@@ -32,10 +32,9 @@ import java.util.function.Function;
 /**
  * Event is an Event that notify GameManager of what happened.
  * <p>
- * Notice that events are not solved strictly follow time.
- * <p>
- * But we make sure that event appear in a frame will always be solved
- * (for the first time) before next frame start.
+ * The game thread dispatches a snapshot of pending events in each logic frame.
+ * Regular events run in enqueue order, followed by main-thread events and deferred processors.
+ * Follow-up events posted by handlers run in a later frame.
  *
  * @author XenoAmess
  * @version 0.162.3

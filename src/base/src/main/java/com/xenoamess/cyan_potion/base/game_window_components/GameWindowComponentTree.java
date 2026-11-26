@@ -42,6 +42,7 @@ import org.lwjgl.glfw.GLFW;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.Iterator;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
@@ -100,8 +101,8 @@ public class GameWindowComponentTree extends SubManager {
                                 });
                         this.registerProcessor(WindowResizeEvent.class,
                                 (WindowResizeEvent windowResizeEvent) -> {
-                                    this.getGameWindow().setRealWindowWidth(windowResizeEvent.getWidth());
-                                    this.getGameWindow().setRealWindowHeight(windowResizeEvent.getHeight());
+                                    this.getGameWindow().setRealWindowSize(windowResizeEvent.getWidth(),
+                                            windowResizeEvent.getHeight());
                                     return null;
                                 });
                     }
@@ -205,7 +206,7 @@ public class GameWindowComponentTree extends SubManager {
 
     private void getAllNodes(GameWindowComponentTreeNode nowNode,
                              List<GameWindowComponentTreeNode> res) {
-        for (GameWindowComponentTreeNode au : nowNode.childrenCopy()) {
+        for (GameWindowComponentTreeNode au : nowNode.getChildren()) {
             getAllNodes(au, res);
         }
         res.add(nowNode);
@@ -239,7 +240,7 @@ public class GameWindowComponentTree extends SubManager {
      */
     @NotNull
     public Set<Event> process(@Nullable Event event) {
-        Set<Event> res = new HashSet<>();
+        Set<Event> res = new LinkedHashSet<>();
         if (event == null) {
             return res;
         }

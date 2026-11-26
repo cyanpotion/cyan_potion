@@ -60,7 +60,7 @@ class LegacyCompatibilityTest {
     @Test
     void testLegacyModeIgnoresZ() {
         // In LEGACY_MODE, Z coordinate should be ignored for rendering
-        // This is verified by the draw() method using childrenCopy() instead of getSortedChildren()
+        // SceneTreeOrderTest exercises the traversal with real components.
         
         // Simulate component state
         float z = 10.0f;
@@ -130,18 +130,13 @@ class LegacyCompatibilityTest {
 
     /**
      * Test that LEGACY_MODE uses parallel processing for events
-     * (Z_AXIS_MODE uses sequential processing)
+     * (Z_AXIS_MODE stops at the first consuming child)
      */
     @Test
     void testLegacyModeEventProcessing() {
-        // This is verified by the implementation:
-        // LEGACY_MODE uses parallelStream() for events
-        // Z_AXIS_MODE uses sequential for loop
-        
         CoordinateSystemMode mode = CoordinateSystemMode.LEGACY_MODE;
-        
-        // In LEGACY_MODE, order doesn't matter for event processing
-        // (All children are processed, parallel execution is acceptable)
+
+        // SceneTreeOrderTest covers delivery to all siblings in insertion order.
         assertEquals(CoordinateSystemMode.LEGACY_MODE, mode);
     }
 
