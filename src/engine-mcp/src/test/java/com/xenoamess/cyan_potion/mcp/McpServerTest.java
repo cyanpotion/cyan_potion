@@ -1,5 +1,6 @@
 package com.xenoamess.cyan_potion.mcp;
 
+import com.fasterxml.jackson.annotation.JsonValue;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.sun.nio.file.ExtendedOpenOption;
 import java.awt.image.BufferedImage;
@@ -379,5 +380,95 @@ class McpServerTest {
     private static void assertTimeoutMessage(JsonNode result, String message) {
         assertTrue(result.path("isError").asBoolean(), result::toString);
         assertTrue(result.path("content").get(0).path("text").asText().contains(message), result::toString);
+    }
+
+    @Test void keepsStatusSnapshotWhileLaterCommandMutatesTheGame(@TempDir Path directory) throws Exception {
+        assertResponseSnapshot(directory, false);
+    }
+
+    @Test void keepsCommandResponseConsistentWithItsEvent(@TempDir Path directory) throws Exception {
+        assertResponseSnapshot(directory, true);
+    }
+
+    private static void assertResponseSnapshot(Path directory, boolean commandResponse) throws Exception {
+        Path session = directory.resolve("session.json");
+        var gate = new ResponseEncodingGate();
+        var current = AutomationBridge.JSON.createObjectNode().putPOJO("gate", gate);
+        var position = current.putObject("position").put("x", 1);
+        AutomationTarget target = new AutomationTarget() {
+            @Override public JsonNode state() {
+                return current;
+            }
+
+            @Override public List<Command> commands() {
+                var schema = AutomationBridge.JSON.createObjectNode().put("type", "object");
+                return List.of(new Command("sample", "Sample position", schema),
+                        new Command("advance", "Advance position", schema));
+            }
+
+            @Override public JsonNode execute(String name, JsonNode arguments) {
+                if ("sample".equals(name)) {
+                    return current;
+                }
+                position.put("x", 2);
+                return AutomationBridge.JSON.createObjectNode().put("x", 2);
+            }
+
+            @Override public byte[] screenshot() {
+                return new byte[0];
+            }
+        };
+        var owner = Executors.newSingleThreadScheduledExecutor();
+        var caller = Executors.newSingleThreadExecutor();
+        try (AutomationBridge bridge = new AutomationBridge(target, session, 0)) {
+            owner.scheduleAtFixedRate(bridge::drain, 0, 5, TimeUnit.MILLISECONDS);
+            var first = new McpServer(session);
+            var next = new McpServer(session);
+            initialize(first);
+            initialize(next);
+            String status = rpc(2, "tools/call", Map.of("name", "engine_status"));
+            String sample = rpc(2, "tools/call", Map.of("name", "engine_command", "arguments",
+                    Map.of("name", "sample", "arguments", Map.of())));
+            var pending = caller.submit(() -> first.process(commandResponse ? sample : status).path("result"));
+            try {
+                assertTrue(gate.started.await(5, TimeUnit.SECONDS), "First response did not reach its encoder");
+                JsonNode moved = next.process(rpc(2, "tools/call", Map.of("name", "engine_command", "arguments",
+                        Map.of("name", "advance", "arguments", Map.of())))).path("result");
+                assertFalse(moved.path("isError").asBoolean(), moved::toString);
+                assertEquals(2, moved.at("/structuredContent/data/x").asInt());
+                assertFalse(pending.isDone());
+            } finally {
+                gate.release.countDown();
+            }
+
+            JsonNode original = pending.get(5, TimeUnit.SECONDS);
+            assertFalse(original.path("isError").asBoolean(), original::toString);
+            assertEquals(1, original.at("/structuredContent/data/position/x").asInt());
+            JsonNode latest = next.process(rpc(3, "tools/call", Map.of("name", "engine_status"))).path("result");
+            assertEquals(2, latest.at("/structuredContent/data/position/x").asInt());
+            JsonNode history = readEvents(next, 0).path("structuredContent").path("data");
+            assertEquals(commandResponse ? 2 : 1, history.size());
+            if (commandResponse) {
+                assertEquals("sample", history.get(0).path("command").asText());
+                assertEquals(original.at("/structuredContent/data"), history.get(0).path("result"));
+            }
+        } finally {
+            owner.shutdownNow();
+            caller.shutdownNow();
+        }
+    }
+
+    public static final class ResponseEncodingGate {
+        private final CountDownLatch started = new CountDownLatch(1);
+        private final CountDownLatch release = new CountDownLatch(1);
+
+        @JsonValue
+        public boolean encode() throws InterruptedException {
+            started.countDown();
+            if (!release.await(8, TimeUnit.SECONDS)) {
+                throw new IllegalStateException("Test did not release the response encoder");
+            }
+            return true;
+        }
     }
 }

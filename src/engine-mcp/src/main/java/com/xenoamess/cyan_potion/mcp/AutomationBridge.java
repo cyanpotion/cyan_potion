@@ -176,7 +176,10 @@ public final class AutomationBridge implements AutoCloseable {
         }
 
         JsonNode response = switch (operation) {
-            case "status" -> target.state();
+            case "status" -> {
+                JsonNode state = target.state();
+                yield state == null ? null : state.deepCopy();
+            }
             case "commands" -> JSON.valueToTree(target.commands());
             case "command" -> {
                 String name = request.path("name").asText();
@@ -185,9 +188,9 @@ public final class AutomationBridge implements AutoCloseable {
                 }
                 JsonNode arguments = request.path("arguments");
                 if (!arguments.isObject()) throw new IllegalArgumentException("arguments must be an object");
-                JsonNode result = target.execute(name, arguments);
-                record(name, arguments, result);
-                yield result;
+                JsonNode resultSnapshot = target.execute(name, arguments).deepCopy();
+                appendEvent(name, arguments, resultSnapshot);
+                yield resultSnapshot;
             }
             case "events" -> eventsAfter(request.path("after").asLong(0));
             default -> throw new IllegalArgumentException("Unknown automation operation");
@@ -206,10 +209,13 @@ public final class AutomationBridge implements AutoCloseable {
     }
 
     public void record(String name, JsonNode arguments, JsonNode result) {
-        // History nodes are snapshots and can be serialized after they leave the queue owner.
+        appendEvent(name, arguments, result.deepCopy());
+    }
+
+    private void appendEvent(String name, JsonNode arguments, JsonNode resultSnapshot) {
         ObjectNode event = JSON.createObjectNode().put("sequence", ++sequence).put("time", Instant.now().toString()).put("command", name);
         event.set("arguments", arguments.deepCopy());
-        event.set("result", result.deepCopy());
+        event.set("result", resultSnapshot);
         events.addLast(event);
         while (events.size() > 256) events.removeFirst();
     }
