@@ -11,6 +11,7 @@ import com.esotericsoftware.spine.SkeletonJson;
 
 import java.io.BufferedInputStream;
 import java.io.IOException;
+import java.util.HashSet;
 import java.util.Locale;
 
 final class SpineData {
@@ -30,12 +31,10 @@ final class SpineData {
 
                 var reader = new SkeletonJson(atlas);
                 reader.setScale(scale);
-                SkeletonData data = reader.readSkeletonData(root);
-                data.setName(file.nameWithoutExtension());
-                return data;
+                return finishImport(reader.readSkeletonData(root), file);
             }
             if (name.endsWith(".skel") || name.endsWith(".skel.bytes")) {
-                return readBinary(file, atlas, scale);
+                return finishImport(readBinary(file, atlas, scale), file);
             }
         } catch (SerializationException failure) {
             String source = file.path();
@@ -62,11 +61,22 @@ final class SpineData {
             reader.setScale(scale);
             SkeletonData data = reader.readSkeletonData(stream);
             requireVersion(data.getVersion(), file);
-            data.setName(file.nameWithoutExtension());
             return data;
         } catch (IOException failure) {
             throw new IllegalArgumentException("Cannot read the Spine binary header in " + file, failure);
         }
+    }
+
+    private static SkeletonData finishImport(SkeletonData data, FileHandle file) {
+        var boneNames = new HashSet<String>();
+        for (var bone : data.getBones()) {
+            String boneName = bone.getName();
+            if (!boneNames.add(boneName)) {
+                throw new IllegalArgumentException("Duplicate Spine bone name '" + boneName + "' in " + file);
+            }
+        }
+        data.setName(file.nameWithoutExtension());
+        return data;
     }
 
     private static void requireVersion(String version, FileHandle file) {

@@ -65,35 +65,74 @@ class SpineDataTest {
     }
 
     @Test
+    void rejectsDuplicateJsonBoneNames() throws IOException {
+        Path export = Files.writeString(directory.resolve("duplicate-bones.json"), """
+            {
+              "skeleton": {"spine": "4.2.43"},
+              "bones": [{"name": "root"}, {"name": "hand", "parent": "root", "x": 10},
+                        {"name": "hand", "parent": "root", "x": 20}],
+              "slots": [{"name": "weapon", "bone": "hand"}]
+            }
+            """);
+
+        assertDuplicateBoneFailure(export);
+    }
+
+    @Test
+    void rejectsDuplicateBinaryBoneNames() throws IOException {
+        Path export = directory.resolve("duplicate-bones.skel");
+        writeBinarySkeleton(export, "hand");
+
+        assertDuplicateBoneFailure(export);
+    }
+
+    @Test
     void preservesTheNamesAndScaledBonesForSupportedExports() throws IOException {
         Path json = Files.writeString(directory.resolve("example.JSON"), """
-            {"skeleton": {"spine": "4.2.43"}, "bones": [{"name": "root", "x": 4}]}
+            {
+              "skeleton": {"spine": "4.2.43"},
+              "bones": [{"name": "root", "x": 4}, {"name": "hand", "parent": "root", "x": 10},
+                        {"name": "Hand", "parent": "root", "x": 20}]
+            }
             """);
         Path binary = directory.resolve("example.skel.bytes");
-        try (var output = new DataOutput(Files.newOutputStream(binary))) {
+        writeBinarySkeleton(binary, "Hand");
+
+        assertSupportedExport(read(json), "example");
+        var binaryFile = new CountingFileHandle(binary);
+        assertSupportedExport(SpineData.read(binaryFile, new TextureAtlas(), 2), "example.skel");
+        assertEquals(1, binaryFile.opens);
+    }
+
+    private static void writeBinarySkeleton(Path export, String secondHandName) throws IOException {
+        try (var output = new DataOutput(Files.newOutputStream(export))) {
             writeBinaryHeader(output, "4.2.43");
             for (float value : new float[]{0, 0, 0, 0, 100}) {
                 output.writeFloat(value);
             }
             output.writeBoolean(false); // No editor-only fields.
             output.writeInt(0, true); // String table size.
-            output.writeInt(1, true); // Bone count.
-            output.writeString("root");
-            for (float value : new float[]{0, 4, 0, 1, 1, 0, 0, 0}) {
-                output.writeFloat(value);
-            }
-            output.writeByte(0); // Normal inheritance.
-            output.writeBoolean(false); // The root does not require a skin.
+            output.writeInt(3, true); // Bone count.
+            writeBinaryBone(output, "root", -1, 4);
+            writeBinaryBone(output, "hand", 0, 10);
+            writeBinaryBone(output, secondHandName, 0, 20);
             // Empty slots, IK/transform/path/physics constraints, skins, events and animations.
             for (int section = 0; section < 9; section++) {
                 output.writeInt(0, true);
             }
         }
+    }
 
-        assertSupportedExport(read(json), "example");
-        var binaryFile = new CountingFileHandle(binary);
-        assertSupportedExport(SpineData.read(binaryFile, new TextureAtlas(), 2), "example.skel");
-        assertEquals(1, binaryFile.opens);
+    private static void writeBinaryBone(DataOutput output, String name, int parent, float x) throws IOException {
+        output.writeString(name);
+        if (parent >= 0) {
+            output.writeInt(parent, true);
+        }
+        for (float value : new float[]{0, x, 0, 1, 1, 0, 0, 0}) {
+            output.writeFloat(value);
+        }
+        output.writeByte(0); // Normal inheritance.
+        output.writeBoolean(false); // The bone does not require a skin.
     }
 
     private static void writeBinaryHeader(DataOutput output, String version) throws IOException {
@@ -114,7 +153,7 @@ class SpineDataTest {
             """.formatted(version));
     }
 
-    private static void assertSourcePath(SerializationException failure, Path export) {
+    private static void assertSourcePath(RuntimeException failure, Path export) {
         String source = new FileHandle(export.toFile()).path();
         assertTrue(failure.getMessage().contains(source), failure::getMessage);
     }
@@ -126,10 +165,21 @@ class SpineDataTest {
         assertTrue(failure.getMessage().contains(export.getFileName().toString()), failure::getMessage);
     }
 
+    private static void assertDuplicateBoneFailure(Path export) {
+        var failure = assertThrows(IllegalArgumentException.class, () -> read(export));
+        assertTrue(failure.getMessage().contains("Duplicate Spine bone name 'hand'"), failure::getMessage);
+        assertSourcePath(failure, export);
+    }
+
     private static void assertSupportedExport(SkeletonData data, String name) {
         assertEquals("4.2.43", data.getVersion());
         assertEquals(name, data.getName());
-        assertEquals(8, data.findBone("root").getX());
+        var root = data.findBone("root");
+        assertEquals(8, root.getX());
+        assertEquals(20, data.findBone("hand").getX());
+        assertEquals(40, data.findBone("Hand").getX());
+        assertEquals(root, data.findBone("hand").getParent());
+        assertEquals(root, data.findBone("Hand").getParent());
     }
 
     private static SkeletonData read(Path export) {
