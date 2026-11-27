@@ -8,10 +8,12 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ModManagerReloadTest {
     private static final String MOD_ID = "example-mod";
@@ -50,20 +52,32 @@ class ModManagerReloadTest {
                 """);
     }
 
+    @Test
+    void defaultEnabledSettingDoesNotActivateALoadedModDuringReload(@TempDir Path directory) throws Exception {
+        writeMod(directory);
+
+        try (ModManager manager = new ModManager(directory)) {
+            ModContainer original = ModContainer.loadFromDirectory(directory);
+            assertTrue(original.getMetadata().isEnabledByDefault());
+            assertFalse(original.isEnabled());
+            manager.loadMod(original);
+            assertEquals(ModState.LOADED, original.getState());
+            assertFalse(original.isEnabled());
+
+            manager.reloadMod(MOD_ID);
+            ModContainer replacement = manager.getMod(MOD_ID);
+
+            assertNotSame(original, replacement);
+            assertEquals(ModState.LOADED, replacement.getState());
+            assertFalse(replacement.isEnabled());
+            manager.enableDefaultMods();
+            assertEquals(ModState.ACTIVE, replacement.getState());
+            assertTrue(replacement.isEnabled());
+        }
+    }
+
     private static void assertReloadPreservesActiveMod(Path directory, String invalidReplacement) throws Exception {
-        Path metadataFile = Files.writeString(directory.resolve("mod.json"), metadata(MOD_ID, "1.0.0"));
-        Files.writeString(directory.resolve("ReloadEntry.groovy"), """
-                import com.xenoamess.cyan_potion.base.mod.annotation.Mod
-
-                @Mod(id = 'example-mod', version = '1.0.0')
-                class ReloadEntry {
-                    int cleanupCalls
-
-                    void cleanup() {
-                        cleanupCalls++
-                    }
-                }
-                """);
+        Path metadataFile = writeMod(directory);
 
         try (ModManager manager = new ModManager(directory)) {
             ModContainer original = ModContainer.loadFromDirectory(directory);
@@ -88,6 +102,22 @@ class ModManagerReloadTest {
             assertEquals("1.1.0", replacement.getVersion());
             assertEquals(1, originalInstance.getProperty("cleanupCalls"));
         }
+    }
+
+    private static Path writeMod(Path directory) throws Exception {
+        Files.writeString(directory.resolve("ReloadEntry.groovy"), """
+                import com.xenoamess.cyan_potion.base.mod.annotation.Mod
+
+                @Mod(id = 'example-mod', version = '1.0.0')
+                class ReloadEntry {
+                    int cleanupCalls
+
+                    void cleanup() {
+                        cleanupCalls++
+                    }
+                }
+                """);
+        return Files.writeString(directory.resolve("mod.json"), metadata(MOD_ID, "1.0.0"));
     }
 
     private static String metadata(String id, String version) {

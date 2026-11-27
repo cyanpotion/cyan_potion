@@ -107,12 +107,6 @@ public class ModContainer {
     private Throwable errorCause;
 
     /**
-     * Whether the mod is currently enabled.
-     */
-    @Getter
-    private boolean enabled;
-
-    /**
      * Creates a new mod container.
      *
      * @param metadata the mod metadata
@@ -124,7 +118,6 @@ public class ModContainer {
         this.state = ModState.UNLOADED;
         this.loadedClasses = new ArrayList<>();
         this.instances = new HashMap<>();
-        this.enabled = metadata.isEnabledByDefault();
     }
 
     /**
@@ -278,12 +271,10 @@ public class ModContainer {
                 }
             }
 
-            enabled = true;
             setState(ModState.ACTIVE);
             log.info("Mod enabled: {} v{}", metadata.getId(), metadata.getVersion());
         } catch (Exception e) {
             setError("Failed to enable mod: " + metadata.getId(), e);
-            enabled = false;
             cleanupInstances();
             instances.clear();
             throw new ModLoadException("Failed to enable mod: " + metadata.getId(), e);
@@ -300,7 +291,6 @@ public class ModContainer {
 
         cleanupInstances();
         instances.clear();
-        enabled = false;
         setState(ModState.DISABLED);
         log.info("Mod disabled: {} v{}", metadata.getId(), metadata.getVersion());
     }
@@ -334,7 +324,6 @@ public class ModContainer {
 
         loadedClasses.clear();
         instances.clear();
-        enabled = false;
         setState(ModState.UNLOADED);
         log.info("Mod unloaded: {} v{}", metadata.getId(), metadata.getVersion());
     }
@@ -359,6 +348,13 @@ public class ModContainer {
         this.errorCause = cause;
         this.state = ModState.ERROR;
         log.error(message, cause);
+    }
+
+    /**
+     * @return whether the mod is currently active
+     */
+    public boolean isEnabled() {
+        return state == ModState.ACTIVE;
     }
 
     /**
