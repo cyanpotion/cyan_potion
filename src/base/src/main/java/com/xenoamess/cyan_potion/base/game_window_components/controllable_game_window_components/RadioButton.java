@@ -48,13 +48,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * {@link com.xenoamess.cyan_potion.base.game_window_components.controllable_game_window_components.RadioButton#isSelected()} is true.
  * If the option is not selected,
  * {@link com.xenoamess.cyan_potion.base.game_window_components.controllable_game_window_components.RadioButton#isSelected()} is false.
- * When one RadioButton invoke
- * {@link com.xenoamess.cyan_potion.base.game_window_components.controllable_game_window_components.RadioButton#select()},
- * it will invoke
- * {@link com.xenoamess.cyan_potion.base.game_window_components.controllable_game_window_components.RadioButtonGroup#select(RadioButton)},
- * and then if the selected RadioButton s' number
- * ({@link com.xenoamess.cyan_potion.base.game_window_components.controllable_game_window_components.RadioButtonGroup#getSelectedRadioButtons()}'s size) in {@link com.xenoamess.cyan_potion.base.game_window_components.controllable_game_window_components.RadioButtonGroup} is larger than {@link com.xenoamess.cyan_potion.base.game_window_components.controllable_game_window_components.RadioButtonGroup#getSelectLimit()},
- * it will deselect the overdose RadioButton one by one according to the timeline.
+ * The associated {@link RadioButtonGroup} records selections and deselects the oldest entries
+ * when selection exceeds its limit.
  *
  * @author XenoAmess
  * @version 0.162.3
@@ -320,11 +315,7 @@ public class RadioButton extends Button {
         this.setBindableDeselected(bindableDeselected);
         this.registerOnMouseButtonLeftDownCallback(
                 event -> {
-                    if (this.isSelected()) {
-                        this.deselect();
-                    } else {
-                        this.select();
-                    }
+                    this.radioButtonGroup.toggle(this);
                     return null;
                 }
         );
@@ -340,13 +331,7 @@ public class RadioButton extends Button {
      */
     @SuppressWarnings("UnusedReturnValue")
     public boolean select() {
-        synchronized (this) {
-            boolean res = this.selected.compareAndSet(false, true);
-            if (res) {
-                this.getRadioButtonGroup().select(this);
-            }
-            return res;
-        }
+        return radioButtonGroup.selectIfUnselected(this);
     }
 
     /**
@@ -356,13 +341,15 @@ public class RadioButton extends Button {
      */
     @SuppressWarnings("UnusedReturnValue")
     public boolean deselect() {
-        synchronized (this) {
-            boolean res = this.selected.compareAndSet(true, false);
-            if (res) {
-                this.getRadioButtonGroup().deselect(this);
-            }
-            return res;
-        }
+        return radioButtonGroup.deselect(this);
+    }
+
+    final boolean belongsTo(RadioButtonGroup group) {
+        return radioButtonGroup == group;
+    }
+
+    final boolean setSelectedByGroup(boolean selected) {
+        return this.selected.getAndSet(selected) != selected;
     }
 
 

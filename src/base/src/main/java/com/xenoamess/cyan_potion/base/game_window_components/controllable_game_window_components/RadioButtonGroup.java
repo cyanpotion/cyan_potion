@@ -25,13 +25,13 @@
 package com.xenoamess.cyan_potion.base.game_window_components.controllable_game_window_components;
 
 import lombok.EqualsAndHashCode;
-import lombok.Getter;
 import lombok.ToString;
 
 import java.io.Closeable;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.List;
-import java.util.concurrent.ConcurrentLinkedDeque;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -56,8 +56,7 @@ public class RadioButtonGroup implements Closeable {
     private final AtomicInteger selectLimit = new AtomicInteger();
     @EqualsAndHashCode.Exclude
     @ToString.Exclude
-    @Getter
-    private final ConcurrentLinkedDeque<RadioButton> selectedRadioButtons = new ConcurrentLinkedDeque<>();
+    private final Deque<RadioButton> selectedRadioButtons = new ArrayDeque<>();
 
     /**
      * <p>Constructor for RadioButtonGroup.</p>
@@ -96,23 +95,36 @@ public class RadioButtonGroup implements Closeable {
      *
      *     {@link com.xenoamess.cyan_potion.base.game_window_components.controllable_game_window_components.RadioButton}
      *                    object.
-     * @return select succeed.
+     * @return whether the button became selected. Selecting it again refreshes its order.
+     * @throws IllegalArgumentException if the button belongs to a different group
      */
     @SuppressWarnings("UnusedReturnValue")
     public synchronized boolean select(RadioButton radioButton) {
-        assert (radioButton.getRadioButtonGroup() == this);
-        if (!this.selectedRadioButtons.contains(radioButton)) {
-            radioButton.select();
-            this.selectedRadioButtons.remove(radioButton);
-            this.selectedRadioButtons.addLast(radioButton);
-            this.ensureSelectedRatioButtonsToSelectLimit();
-            return true;
-        } else {
-            this.selectedRadioButtons.remove(radioButton);
-            this.selectedRadioButtons.addLast(radioButton);
-            this.ensureSelectedRatioButtonsToSelectLimit();
-            return false;
+        return select(radioButton, true);
+    }
+
+    synchronized boolean selectIfUnselected(RadioButton radioButton) {
+        return select(radioButton, false);
+    }
+
+    synchronized void toggle(RadioButton radioButton) {
+        if (!deselect(radioButton)) {
+            select(radioButton, false);
         }
+    }
+
+    private boolean select(RadioButton radioButton, boolean refreshOrder) {
+        requireMember(radioButton);
+        boolean changed = radioButton.setSelectedByGroup(true);
+        if (!changed) {
+            if (!refreshOrder) {
+                return false;
+            }
+            selectedRadioButtons.removeIf(button -> button == radioButton);
+        }
+        selectedRadioButtons.addLast(radioButton);
+        ensureSelectedRatioButtonsToSelectLimit();
+        return changed;
     }
 
     /**
@@ -136,17 +148,22 @@ public class RadioButtonGroup implements Closeable {
      *
      *     {@link com.xenoamess.cyan_potion.base.game_window_components.controllable_game_window_components.RadioButton}
      *                    object.
-     * @return deselect succeed.
+     * @return whether the button was deselected
+     * @throws IllegalArgumentException if the button belongs to a different group
      */
     @SuppressWarnings("UnusedReturnValue")
     public synchronized boolean deselect(RadioButton radioButton) {
-        assert (radioButton.getRadioButtonGroup() == this);
-        if (this.selectedRadioButtons.contains(radioButton)) {
-            radioButton.deselect();
-            this.selectedRadioButtons.remove(radioButton);
-            return true;
-        } else {
-            return false;
+        requireMember(radioButton);
+        boolean changed = radioButton.setSelectedByGroup(false);
+        if (changed) {
+            selectedRadioButtons.removeIf(button -> button == radioButton);
+        }
+        return changed;
+    }
+
+    private void requireMember(RadioButton radioButton) {
+        if (!radioButton.belongsTo(this)) {
+            throw new IllegalArgumentException("Radio button belongs to a different selection group");
         }
     }
 
@@ -174,7 +191,7 @@ public class RadioButtonGroup implements Closeable {
      */
     public synchronized void ensureSelectedRatioButtonsToSelectLimit() {
         while (selectedRadioButtons.size() > this.getSelectLimit()) {
-            selectedRadioButtons.removeFirst().deselect();
+            selectedRadioButtons.removeFirst().setSelectedByGroup(false);
         }
     }
 
@@ -184,7 +201,7 @@ public class RadioButtonGroup implements Closeable {
      */
     public synchronized void clear() {
         while (!selectedRadioButtons.isEmpty()) {
-            selectedRadioButtons.removeFirst().deselect();
+            selectedRadioButtons.removeFirst().setSelectedByGroup(false);
         }
     }
 
@@ -201,7 +218,7 @@ public class RadioButtonGroup implements Closeable {
      *
      * @return a {@link java.util.List} object.
      */
-    public List<RadioButton> getSelectedRadioButtons() {
+    public synchronized List<RadioButton> getSelectedRadioButtons() {
         return new ArrayList<>(selectedRadioButtons);
     }
 }
