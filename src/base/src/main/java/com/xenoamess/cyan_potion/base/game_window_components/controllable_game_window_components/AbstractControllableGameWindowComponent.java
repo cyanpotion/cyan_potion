@@ -69,6 +69,10 @@ public abstract class AbstractControllableGameWindowComponent extends AbstractGa
      */
     private final AtomicBoolean visible = new AtomicBoolean(true);
 
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    private Boolean previousMouseInArea;
+
     /**
      * blockClick means this can block a {@link MouseButtonEvent} inside of it.
      * if blockClick is true, then if we can not process a {@link MouseButtonEvent} inside of this,
@@ -572,17 +576,15 @@ public abstract class AbstractControllableGameWindowComponent extends AbstractGa
      * @return return
      */
     protected Event processMouseEnterAreaAndLeaveArea() {
-        boolean ifPosInAreaNow =
-                this.ifMouseInArea();
-        boolean ifPosInAreaLast =
-                this.ifPosInArea(this.getGameWindow().getLastMousePosX(),
-                        this.getGameWindow().getLastMousePosY());
-        if (ifPosInAreaNow && !ifPosInAreaLast) {
-            return this.onMouseEnterArea();
-        } else if (!ifPosInAreaNow && ifPosInAreaLast) {
-            return this.onMouseLeaveArea();
+        boolean mouseInArea = ifMouseInArea();
+        Boolean previous = previousMouseInArea;
+        boolean wasInArea = previous != null ? previous
+                : ifPosInArea(getGameWindow().getLastMousePosX(), getGameWindow().getLastMousePosY());
+        previousMouseInArea = mouseInArea;
+        if (mouseInArea == wasInArea) {
+            return null;
         }
-        return null;
+        return mouseInArea ? onMouseEnterArea() : onMouseLeaveArea();
     }
 
     /**
