@@ -168,6 +168,25 @@ class PhysicsWorld2DTest {
     }
 
     @Test
+    void positionCorrectionChecksLaterPairsAtTheirUpdatedPositions() {
+        var settings = new PhysicsSolverSettings(1, 1, 0, 1, 0, 0);
+        var world = new PhysicsWorld2D(STEP, 0, 0, settings);
+        var box = new ColliderShape.Box(0.5, 0.5);
+        world.createBody(new BodyDefinition(BodyType.STATIC, box, -0.75, 0, 0, 0, 0,
+                PhysicsMaterial.DEFAULT, false));
+        world.createBody(new BodyDefinition(BodyType.DYNAMIC, box, 0, 0, 0, 0, 1,
+                PhysicsMaterial.DEFAULT, true));
+        BodyHandle body = world.createBody(dynamicCircle(0, 0, 0));
+        world.createBody(new BodyDefinition(BodyType.KINEMATIC, box, 1.1, 0, 0, 0, 0,
+                PhysicsMaterial.DEFAULT, false));
+
+        world.step();
+
+        // The left wall pushes the body to 0.2, creating an overlap with the right wall in the same pass.
+        assertEquals(0.12, world.state(body).x(), EPSILON);
+    }
+
+    @Test
     void finiteColliderSpanningBillionsOfLegacyCellsReportsEveryContactOnce() {
         PhysicsWorld2D world = new PhysicsWorld2D(STEP, 0, 0);
         BodyHandle sensor = world.createBody(new BodyDefinition(BodyType.STATIC, new ColliderShape.Box(1e15, 1e15),

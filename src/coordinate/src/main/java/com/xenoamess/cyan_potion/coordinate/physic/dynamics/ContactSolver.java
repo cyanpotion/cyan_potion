@@ -98,32 +98,51 @@ final class ContactSolver {
     }
 
     private static void correctPositions(List<Body> bodies, List<VelocityRow> joints, PhysicsSolverSettings settings) {
+        List<Body> movableBodies = new ArrayList<>();
+        for (Body body : bodies) {
+            if (body.inverseMass > 0 && !body.definition.sensor()) {
+                movableBodies.add(body);
+            }
+        }
         for (int iteration = 0; iteration < settings.positionIterations(); iteration++) {
             boolean correctedJoint = false;
             for (VelocityRow joint : joints) {
                 correctedJoint |= joint.correctPosition(settings.positionCorrectionLimit());
             }
-            if (!correctContacts(bodies, settings) && !correctedJoint) {
+            if (!correctContacts(bodies, movableBodies, settings) && !correctedJoint) {
                 return;
             }
         }
         if (!joints.isEmpty()) {
             // A conflicting joint can keep reintroducing penetration during the coupled passes.
             for (int iteration = 0; iteration < settings.positionIterations(); iteration++) {
-                if (!correctContacts(bodies, settings)) {
+                if (!correctContacts(bodies, movableBodies, settings)) {
                     break;
                 }
             }
         }
     }
 
-    private static boolean correctContacts(List<Body> bodies, PhysicsSolverSettings settings) {
+    private static boolean correctContacts(List<Body> bodies, List<Body> movableBodies, PhysicsSolverSettings settings) {
+        if (movableBodies.isEmpty()) {
+            return false;
+        }
         boolean corrected = false;
+        int nextMovable = 0;
         for (int first = 0; first < bodies.size(); first++) {
             Body a = bodies.get(first);
-            for (int second = first + 1; second < bodies.size(); second++) {
-                Body b = bodies.get(second);
-                if (!requiresResponse(a, b)) {
+            if (a.definition.sensor()) {
+                continue;
+            }
+            boolean movable = a.inverseMass > 0;
+            if (movable) {
+                nextMovable++;
+            }
+            // Each movable body is encountered in ID order, so only its successors remain in either list.
+            List<Body> candidates = movable ? bodies : movableBodies;
+            for (int second = movable ? first + 1 : nextMovable; second < candidates.size(); second++) {
+                Body b = candidates.get(second);
+                if (b.definition.sensor() || !a.allowsContactWith(b)) {
                     continue;
                 }
                 // Earlier corrections in this iteration may have changed this contact.
