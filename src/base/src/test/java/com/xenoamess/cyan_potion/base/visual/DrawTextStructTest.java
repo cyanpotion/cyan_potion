@@ -6,6 +6,8 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.io.TempDir;
+import org.lwjgl.stb.STBTTAlignedQuad;
+import org.lwjgl.system.MemoryStack;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -62,6 +64,48 @@ class DrawTextStructTest {
         assertEquals(20 + layout.getHeight() / 2, layout.getCenterPosY(), TOLERANCE);
         assertNull(font.getGameWindow());
         assertTrue(font.getFontTextures().isEmpty());
+    }
+
+    @Test
+    void missingSupplementaryCodePointUsesOneReplacementGlyph() {
+        assertEquals(font.measureText("\uFFFD", 0), font.measureText("\uD83D\uDE80", 0));
+    }
+
+    @Test
+    void createsCpuAtlasPagesOnlyForRequestedSupportedCodePoints() {
+        font.close();
+        assertTrue(font.load());
+        long bmpMemory = font.getMemorySize();
+        int replacementPage = '\uFFFD' / Font.EACH_CHAR_NUM;
+        assertEquals(replacementPage, glyphPage(0x1F680));
+        long sourceMemory = font.getMemorySize();
+        assertTrue(sourceMemory > bmpMemory);
+        assertEquals(replacementPage, glyphPage(0x20000));
+        assertEquals(sourceMemory, font.getMemorySize());
+
+        int page = glyphPage(0x20BB7);
+        assertTrue(page >= Font.PIC_NUM);
+        long packedMemory = font.getMemorySize();
+        assertTrue(packedMemory > sourceMemory);
+        assertEquals(page, glyphPage(0x20BB7));
+        assertEquals(packedMemory, font.getMemorySize());
+        assertEquals(packedMemory, manager.getResourceManager().getTotalMemorySize());
+        assertTrue(font.getFontTextures().isEmpty());
+
+        Font.TextMetrics beforeClose = font.measureText("\uD842\uDFB7", 0);
+        font.close();
+        assertEquals(0, manager.getResourceManager().getTotalMemorySize());
+        assertEquals(beforeClose, font.measureText("\uD842\uDFB7", 0));
+        assertTrue(font.getFontTextures().isEmpty());
+    }
+
+    private int glyphPage(int codePoint) {
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            var quad = STBTTAlignedQuad.malloc(stack);
+            int page = font.writeGlyphQuad(codePoint, stack.floats(0), stack.floats(0), quad);
+            assertTrue(quad.x1() > quad.x0() && quad.y1() > quad.y0());
+            return page;
+        }
     }
 
     @Test

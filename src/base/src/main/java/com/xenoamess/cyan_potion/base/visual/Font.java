@@ -59,7 +59,9 @@ import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -67,6 +69,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
+import java.util.zip.CRC32;
 
 import static com.xenoamess.commons.as_final_field.AsFinalFieldUtils.asFinalFieldSet;
 import static org.lwjgl.glfw.GLFW.glfwGetCurrentContext;
@@ -108,6 +111,7 @@ import static org.lwjgl.opengl.GL15.glBindBuffer;
 import static org.lwjgl.opengl.GL21.GL_PIXEL_UNPACK_BUFFER;
 import static org.lwjgl.opengl.GL21.GL_PIXEL_UNPACK_BUFFER_BINDING;
 import static org.lwjgl.stb.STBImageWrite.stbi_write_bmp;
+import static org.lwjgl.stb.STBTruetype.stbtt_FindGlyphIndex;
 import static org.lwjgl.stb.STBTruetype.stbtt_GetFontOffsetForIndex;
 import static org.lwjgl.stb.STBTruetype.stbtt_GetPackedQuad;
 import static org.lwjgl.stb.STBTruetype.stbtt_InitFont;
@@ -115,6 +119,7 @@ import static org.lwjgl.stb.STBTruetype.stbtt_PackBegin;
 import static org.lwjgl.stb.STBTruetype.stbtt_PackEnd;
 import static org.lwjgl.stb.STBTruetype.stbtt_PackFontRange;
 import static org.lwjgl.stb.STBTruetype.stbtt_PackSetOversampling;
+import static org.lwjgl.stb.STBTruetype.stbtt_PackSetSkipMissingCodepoints;
 
 /**
  * <p>Font class.</p>
@@ -123,7 +128,7 @@ import static org.lwjgl.stb.STBTruetype.stbtt_PackSetOversampling;
  * @version 0.162.3
  */
 @EqualsAndHashCode(callSuper = true)
-@ToString(exclude = "maxCharHeight")
+@ToString(exclude = {"maxCharHeight", "supplementary"})
 public class Font extends NormalResource {
 
     @JsonIgnore
@@ -243,6 +248,8 @@ public class Font extends NormalResource {
      * so please does never use it after that.
      */
     private final List<ByteBuffer> bitmaps = new ArrayList<>(PIC_NUM);
+    @EqualsAndHashCode.Exclude
+    private final SupplementaryAtlas supplementary = new SupplementaryAtlas();
     private long textureContext;
     private GLCapabilities textureCapabilities;
     private GameWindow textureWindow;
@@ -252,6 +259,132 @@ public class Font extends NormalResource {
             MemoryUtil.memFree(bitmap);
             characters.free();
         }
+    }
+
+    private static final int SUPPLEMENTARY_PAGE_GLYPHS = 128;
+    private static final int SUPPLEMENTARY_PAGE_SIZE = 512;
+
+    private static final class SupplementaryPage {
+        private final STBTTPackedchar.Buffer characters;
+        private ByteBuffer bitmap;
+        private int texture;
+
+        private SupplementaryPage(AtlasPage page) {
+            characters = page.characters();
+            bitmap = page.bitmap();
+        }
+
+        private void releaseBitmap() {
+            MemoryUtil.memFree(bitmap);
+            bitmap = null;
+        }
+    }
+
+    private final class SupplementaryAtlas {
+        private final Map<Integer, SupplementaryPage> pages = new HashMap<>();
+        private FileObject source;
+        private long sourceChecksum;
+        private ByteBuffer data;
+        private STBTTFontinfo face;
+
+        void prepare(FileObject source, long checksum) {
+            this.source = source;
+            this.sourceChecksum = checksum;
+        }
+
+        private boolean loadFace() {
+            if (face != null) {
+                return true;
+            }
+            FileObject pending = source;
+            source = null;
+            if (pending == null) {
+                return false;
+            }
+            ByteBuffer candidate = null;
+            STBTTFontinfo candidateFace = null;
+            try {
+                candidate = readFont(pending);
+                if (checksum(candidate) != sourceChecksum) {
+                    throw new IOException("Font source changed after the BMP atlas was loaded");
+                }
+                candidateFace = STBTTFontinfo.malloc();
+                int offset = stbtt_GetFontOffsetForIndex(candidate, 0);
+                if (offset < 0 || !stbtt_InitFont(candidateFace, candidate, offset)) {
+                    throw new IOException("Unsupported OpenType font face");
+                }
+                data = candidate;
+                face = candidateFace;
+                account((long) data.capacity() + STBTTFontinfo.SIZEOF);
+                return true;
+            } catch (IOException failure) {
+                LOGGER.warn("Cannot load supplementary glyphs from {}", pending, failure);
+                return false;
+            } finally {
+                if (face == null) {
+                    if (candidateFace != null) {
+                        candidateFace.free();
+                    }
+                    MemoryUtil.memFree(candidate);
+                }
+            }
+        }
+
+        SupplementaryPage lookup(int pageNumber, int codePoint) {
+            SupplementaryPage page = pages.get(pageNumber);
+            if (page == null) {
+                if (!loadFace() || stbtt_FindGlyphIndex(face, codePoint) == 0) {
+                    return null;
+                }
+                AtlasPage packed = packPage(data, pageNumber, SUPPLEMENTARY_PAGE_GLYPHS, SUPPLEMENTARY_PAGE_SIZE, true);
+                page = new SupplementaryPage(packed);
+                pages.put(pageNumber, page);
+                account((long) SUPPLEMENTARY_PAGE_SIZE * SUPPLEMENTARY_PAGE_SIZE
+                        + SUPPLEMENTARY_PAGE_GLYPHS * STBTTPackedchar.SIZEOF);
+            }
+            // Packed rectangles have a one-pixel guard. Skipped and unplaced entries remain zeroed.
+            return page.characters.get(codePoint % SUPPLEMENTARY_PAGE_GLYPHS).x0() == 0 ? null : page;
+        }
+
+        int texture(int pageNumber) {
+            SupplementaryPage page = pages.get(pageNumber);
+            if (page.texture == 0) {
+                requireTextureContext(glfwGetCurrentContext(), GL.getCapabilities());
+                page.texture = uploadTextures(List.of(page.bitmap), SUPPLEMENTARY_PAGE_SIZE,
+                        SUPPLEMENTARY_PAGE_SIZE, textureCapabilities)[0];
+                page.releaseBitmap();
+            }
+            return page.texture;
+        }
+
+        void close(boolean deleteTextures) {
+            for (SupplementaryPage page : pages.values()) {
+                if (deleteTextures && page.texture != 0) {
+                    glDeleteTextures(page.texture);
+                }
+                page.releaseBitmap();
+                page.characters.free();
+            }
+            pages.clear();
+            if (face != null) {
+                face.free();
+                face = null;
+            }
+            MemoryUtil.memFree(data);
+            data = null;
+            source = null;
+        }
+
+        private void account(long bytes) {
+            setMemorySize(getMemorySize() + bytes);
+            getResourceManager().load(Font.this);
+        }
+    }
+
+    private static long checksum(ByteBuffer data) {
+        CRC32 crc = new CRC32();
+        crc.update(data.duplicate());
+        return crc.getValue();
     }
 
     /**
@@ -281,7 +414,9 @@ public class Font extends NormalResource {
                 }
             }
             packPages(ttf, staged);
+            long sourceChecksum = checksum(ttf);
             forceClose();
+            supplementary.prepare(fileObject, sourceChecksum);
             for (AtlasPage page : staged) {
                 bitmaps.add(page.bitmap());
                 charDatas.add(page.characters());
@@ -366,7 +501,7 @@ public class Font extends NormalResource {
             for (int page = 0; page < PIC_NUM; page++) {
                 int index = page;
                 tasks.add(() -> {
-                    staged[index] = packPage(ttf, index);
+                    staged[index] = packPage(ttf, index, EACH_CHAR_NUM, BITMAP_W, false);
                     return null;
                 });
             }
@@ -393,25 +528,26 @@ public class Font extends NormalResource {
         }
     }
 
-    private static AtlasPage packPage(ByteBuffer ttf, int page) {
+    private static AtlasPage packPage(ByteBuffer ttf, int page, int glyphCount, int size, boolean skipMissing) {
         ByteBuffer bitmap = null;
         STBTTPackedchar.Buffer characters = null;
         boolean complete = false;
         try (STBTTPackContext context = STBTTPackContext.malloc()) {
-            bitmap = MemoryUtil.memAlloc(BITMAP_W * BITMAP_H);
-            characters = STBTTPackedchar.calloc(EACH_CHAR_NUM);
-            if (!stbtt_PackBegin(context, bitmap, BITMAP_W, BITMAP_H, 0, 1, 0)) {
+            bitmap = MemoryUtil.memAlloc(size * size);
+            characters = STBTTPackedchar.calloc(glyphCount);
+            if (!stbtt_PackBegin(context, bitmap, size, size, 0, 1, 0)) {
                 throw new IllegalStateException("Cannot begin packing font atlas page " + page);
             }
             try {
                 stbtt_PackSetOversampling(context, 1, 1);
+                stbtt_PackSetSkipMissingCodepoints(context, skipMissing);
                 // A font can fill the page before fitting every glyph. Unpacked entries retain zero metrics.
-                stbtt_PackFontRange(context, ttf, 0, SCALE, page * EACH_CHAR_NUM, characters);
+                stbtt_PackFontRange(context, ttf, 0, SCALE, page * glyphCount, characters);
             } finally {
                 stbtt_PackEnd(context);
             }
             if (testPrintFontBmp) {
-                stbi_write_bmp("font_texture" + page + ".bmp", BITMAP_W, BITMAP_H, 1, bitmap);
+                stbi_write_bmp("font_texture" + page + ".bmp", size, size, 1, bitmap);
             }
             AtlasPage result = new AtlasPage(bitmap, characters);
             complete = true;
@@ -445,8 +581,20 @@ public class Font extends NormalResource {
             return;
         }
 
+        int[] textures = uploadTextures(bitmaps, BITMAP_W, BITMAP_H, capabilities);
+        for (int texture : textures) {
+            fontTextures.addPrimitive(texture);
+        }
+        textureContext = context;
+        textureCapabilities = capabilities;
+        textureWindow = gameWindow;
+        this.gameWindow = gameWindow;
+        releaseBitmaps();
+    }
+
+    private static int[] uploadTextures(List<ByteBuffer> images, int width, int height, GLCapabilities capabilities) {
         int maxTextureSize = glGetInteger(GL_MAX_TEXTURE_SIZE);
-        if (BITMAP_W > maxTextureSize || BITMAP_H > maxTextureSize) {
+        if (width > maxTextureSize || height > maxTextureSize) {
             throw new IllegalStateException("Font atlas page exceeds the maximum OpenGL texture dimension");
         }
         int previousTexture = glGetInteger(GL_TEXTURE_BINDING_2D);
@@ -455,7 +603,7 @@ public class Font extends NormalResource {
         int unpackRowLength = glGetInteger(GL_UNPACK_ROW_LENGTH);
         int unpackSkipRows = glGetInteger(GL_UNPACK_SKIP_ROWS);
         int unpackSkipPixels = glGetInteger(GL_UNPACK_SKIP_PIXELS);
-        int[] staged = new int[PIC_NUM];
+        int[] staged = new int[images.size()];
         boolean complete = false;
         try {
             if (unpackBuffer != 0) {
@@ -465,35 +613,28 @@ public class Font extends NormalResource {
             glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
             glPixelStorei(GL_UNPACK_SKIP_ROWS, 0);
             glPixelStorei(GL_UNPACK_SKIP_PIXELS, 0);
-            for (int page = 0; page < PIC_NUM; page++) {
+            for (int page = 0; page < images.size(); page++) {
                 int texture = glGenTextures();
                 if (texture == 0) {
                     throw new IllegalStateException("Cannot create font atlas texture " + page);
                 }
                 staged[page] = texture;
                 glBindTexture(GL_TEXTURE_2D, texture);
-                glTexImage2D(GL_TEXTURE_2D, 0, GL_ALPHA, BITMAP_W, BITMAP_H, 0,
-                        GL_ALPHA, GL_UNSIGNED_BYTE, bitmaps.get(page));
-                if (glGetTexLevelParameteri(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH) != BITMAP_W
-                        || glGetTexLevelParameteri(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT) != BITMAP_H) {
+                glTexImage2D(GL_TEXTURE_2D, 0, GL_ALPHA, width, height, 0,
+                        GL_ALPHA, GL_UNSIGNED_BYTE, images.get(page));
+                if (glGetTexLevelParameteri(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH) != width
+                        || glGetTexLevelParameteri(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT) != height) {
                     throw new IllegalStateException("Cannot upload font atlas texture " + page);
                 }
                 glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
                 glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
             }
-            for (int texture : staged) {
-                fontTextures.addPrimitive(texture);
-            }
-            textureContext = context;
-            textureCapabilities = capabilities;
-            textureWindow = gameWindow;
-            this.gameWindow = gameWindow;
             complete = true;
+            return staged;
         } finally {
             glBindTexture(GL_TEXTURE_2D, previousTexture);
             if (!complete) {
                 glDeleteTextures(staged);
-                fontTextures.clear();
             }
             glPixelStorei(GL_UNPACK_ALIGNMENT, unpackAlignment);
             glPixelStorei(GL_UNPACK_ROW_LENGTH, unpackRowLength);
@@ -503,7 +644,6 @@ public class Font extends NormalResource {
                 glBindBuffer(GL_PIXEL_UNPACK_BUFFER, unpackBuffer);
             }
         }
-        releaseBitmaps();
     }
 
     private void requireAtlas() {
@@ -633,22 +773,22 @@ public class Font extends NormalResource {
             FloatBuffer penX = stack.floats(0.0f);
             FloatBuffer penY = stack.floats(0.0f);
             STBTTAlignedQuad quad = STBTTAlignedQuad.malloc(stack);
-            for (int i = 0; i < text.length(); i++) {
-                char character = text.charAt(i);
+            for (int i = 0; i < text.length();) {
+                int character = text.codePointAt(i);
+                i += Character.charCount(character);
                 if (character < ' ') {
                     continue;
                 }
-                int page = character / EACH_CHAR_NUM;
+                int page = writeGlyphQuad(character, penX, penY, quad);
                 if (page != activePage) {
                     if (activePage >= 0) {
                         glEnd();
                         activePage = -1;
                     }
-                    glBindTexture(GL_TEXTURE_2D, fontTextures.getPrimitive(page));
+                    glBindTexture(GL_TEXTURE_2D, atlasTexture(page));
                     glBegin(GL_QUADS);
                     activePage = page;
                 }
-                getPackedQuad(character, penX, penY, quad);
                 drawBoxTC(
                         left + quad.x0() * layout.getScaleX(), baseline + quad.y0() * layout.getScaleY(),
                         left + quad.x1() * layout.getScaleX(), baseline + quad.y1() * layout.getScaleY(),
@@ -660,6 +800,38 @@ public class Font extends NormalResource {
                 glEnd();
             }
         }
+    }
+
+    /**
+     * Advances the pen by one code point, writes its atlas coordinates and returns the atlas page.
+     * Unsupported supplementary code points and isolated UTF-16 surrogates use one replacement glyph.
+     * This method uses CPU font data and can be called before binding a window.
+     */
+    public synchronized int writeGlyphQuad(int codePoint, FloatBuffer penX, FloatBuffer penY, STBTTAlignedQuad quad) {
+        if (charDatas.isEmpty()) {
+            requireAtlas();
+        }
+        if (Character.isSupplementaryCodePoint(codePoint)) {
+            int pageNumber = codePoint / SUPPLEMENTARY_PAGE_GLYPHS;
+            SupplementaryPage page = supplementary.lookup(pageNumber, codePoint);
+            if (page != null) {
+                stbtt_GetPackedQuad(page.characters, SUPPLEMENTARY_PAGE_SIZE, SUPPLEMENTARY_PAGE_SIZE,
+                        codePoint % SUPPLEMENTARY_PAGE_GLYPHS, penX, penY, quad, false);
+                return pageNumber;
+            }
+        }
+        char character = codePoint >= 0 && codePoint <= Character.MAX_VALUE && !Character.isSurrogate((char) codePoint)
+                ? (char) codePoint : '\uFFFD';
+        getPackedQuad(character, penX, penY, quad);
+        return character / EACH_CHAR_NUM;
+    }
+
+    /**
+     * Returns the selected page's texture. Bind the font first and keep this call outside a drawing batch
+     * so that supplementary pages can be uploaded lazily.
+     */
+    public synchronized int atlasTexture(int page) {
+        return page < PIC_NUM ? fontTextures.getPrimitive(page) : supplementary.texture(page);
     }
 
     private void getPackedQuad(char character, FloatBuffer penX, FloatBuffer penY, STBTTAlignedQuad quad) {
@@ -683,12 +855,13 @@ public class Font extends NormalResource {
             FloatBuffer penX = stack.floats(0.0f);
             FloatBuffer penY = stack.floats(0.0f);
             STBTTAlignedQuad quad = STBTTAlignedQuad.malloc(stack);
-            for (int i = 0; i < text.length(); i++) {
-                char character = text.charAt(i);
+            for (int i = 0; i < text.length();) {
+                int character = text.codePointAt(i);
+                i += Character.charCount(character);
                 if (character < ' ') {
                     continue;
                 }
-                getPackedQuad(character, penX, penY, quad);
+                writeGlyphQuad(character, penX, penY, quad);
                 float glyphRight = Character.isSpaceChar(character) ? penX.get(0) : quad.x1();
                 right = Math.max(right, glyphRight);
                 height = Math.max(height, quad.y1() - quad.y0());
@@ -776,7 +949,8 @@ public class Font extends NormalResource {
      */
     @Override
     public synchronized void forceClose() {
-        if (textureContext != 0 && textureWindow.getWindow() == textureContext) {
+        boolean deleteTextures = textureContext != 0 && textureWindow.getWindow() == textureContext;
+        if (deleteTextures) {
             requireTextureContext(glfwGetCurrentContext(), GL.getCapabilities());
             IntIterator textures = fontTextures.iterator();
             while (textures.hasNext()) {
@@ -784,6 +958,7 @@ public class Font extends NormalResource {
             }
         }
         fontTextures.clear();
+        supplementary.close(deleteTextures);
         textureContext = 0;
         textureCapabilities = null;
         textureWindow = null;

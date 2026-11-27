@@ -3,19 +3,24 @@ package com.xenoamess.cyan_potion.base.visual;
 import com.xenoamess.cyan_potion.base.GameManager;
 import com.xenoamess.cyan_potion.base.GameWindow;
 import com.xenoamess.cyan_potion.base.game_window_components.controllable_game_window_components.InputBox;
+import com.xenoamess.cyan_potion.base.render.FramebufferCapture;
 import com.xenoamess.cyan_potion.base.setting_file.GameSettings;
 import com.xenoamess.multi_language.MultiLanguageStructure;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.joml.Vector2f;
+import org.lwjgl.stb.STBTTAlignedQuad;
+import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
 
 import java.nio.ByteBuffer;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.List;
 
 import static com.xenoamess.multi_language.MultiLanguageStructure.ENGLISH;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -144,6 +149,61 @@ class NativeFontRenderingTest {
         } finally {
             Font.setCurrentFont(previous);
         }
+    }
+
+    @Test
+    void drawsSupportedSupplementaryGlyphAndReusesItsTexture() {
+        GameManager manager = createManager();
+        GameWindow window = manager.getGameWindow();
+        Font previous = Font.getCurrentFont();
+        try (window) {
+            window.init();
+            window.showWindow();
+            try (Font font = DrawTextStructTest.fixtureFont(manager)) {
+                Font.setCurrentFont(font);
+                InputBox input = new InputBox(window);
+                input.init(30, 30, 240, 100);
+                input.setCharHeight(48);
+                input.setUseAllowCharSet(false);
+                input.setCursorColor(0, 0, 0, 0);
+                input.setCursorShineTime(0);
+
+                int glyphPage;
+                try (MemoryStack stack = MemoryStack.stackPush()) {
+                    glyphPage = font.writeGlyphQuad(0x20BB7, stack.floats(0), stack.floats(0),
+                            STBTTAlignedQuad.malloc(stack));
+                }
+                assertTrue(font.getFontTextures().isEmpty());
+
+                int[] glyphPixels = drawInput(window, input, "A\uD842\uDFB7Z");
+                int[] glyphOnly = drawInput(window, input, "\uD842\uDFB7");
+                assertTrue(Arrays.stream(glyphOnly).anyMatch(rgb -> (rgb & 0xFFFFFF) != 0));
+                int texture = font.atlasTexture(glyphPage);
+                assertTrue(glIsTexture(texture));
+                assertArrayEquals(glyphPixels, drawInput(window, input, "A\uD842\uDFB7Z"));
+                assertEquals(texture, font.atlasTexture(glyphPage));
+
+                int[] replacementPixels = drawInput(window, input, "A\uFFFDZ");
+                assertArrayEquals(replacementPixels, drawInput(window, input, "A\uD83D\uDE80Z"));
+                assertFalse(Arrays.equals(glyphPixels, replacementPixels));
+
+                font.close();
+                assertFalse(glIsTexture(texture));
+                assertEquals(GL_NO_ERROR, glGetError());
+            }
+        } finally {
+            Font.setCurrentFont(previous);
+        }
+    }
+
+    private static int[] drawInput(GameWindow window, InputBox input, String text) {
+        input.setContentString(text);
+        glClearColor(0, 0, 0, 1);
+        glClear(GL_COLOR_BUFFER_BIT);
+        input.ifVisibleThenDraw();
+        var frame = FramebufferCapture.readBackBuffer(window, false);
+        assertEquals(GL_NO_ERROR, glGetError());
+        return frame.getRGB(0, 0, frame.getWidth(), frame.getHeight(), null, 0, frame.getWidth());
     }
 
     private static void assertDrawsSelectionAndCaret(GameWindow window, InputBox input) {

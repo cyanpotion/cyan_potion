@@ -48,7 +48,6 @@ import java.util.HashSet;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-import static com.xenoamess.cyan_potion.base.visual.Font.EACH_CHAR_NUM;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_A;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_BACKSPACE;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_C;
@@ -74,7 +73,6 @@ import static org.lwjgl.opengl.GL11.glDisable;
 import static org.lwjgl.opengl.GL11.glEnable;
 import static org.lwjgl.opengl.GL11.glEnd;
 import static org.lwjgl.opengl.GL11.glRectf;
-import static org.lwjgl.stb.STBTruetype.stbtt_GetPackedQuad;
 
 
 /**
@@ -538,19 +536,14 @@ public class InputBox extends AbstractControllableGameWindowComponent {
                     int codePoint = text.codePointAt(offset);
                     int next = offset + Character.charCount(codePoint);
                     if (codePoint >= ' ') {
-                        // The existing atlas covers the BMP. Give an unsupported code point one glyph and advance.
-                        int glyph = codePoint > Character.MAX_VALUE || Character.isSurrogate((char) codePoint)
-                                ? '\uFFFD' : codePoint;
-                        int page = glyph / EACH_CHAR_NUM;
-                        stbtt_GetPackedQuad(font.getCharDatas().get(page), Font.BITMAP_W, Font.BITMAP_H,
-                                glyph % EACH_CHAR_NUM, penX, penY, quad, false);
+                        int page = font.writeGlyphQuad(codePoint, penX, penY, quad);
                         if (ifDraw) {
                             if (page != activePage) {
                                 if (activePage >= 0) {
                                     glEnd();
                                     activePage = -1;
                                 }
-                                glBindTexture(GL_TEXTURE_2D, font.getFontTextures().getPrimitive(page));
+                                glBindTexture(GL_TEXTURE_2D, font.atlasTexture(page));
                                 glBegin(GL_QUADS);
                                 activePage = page;
                             }
