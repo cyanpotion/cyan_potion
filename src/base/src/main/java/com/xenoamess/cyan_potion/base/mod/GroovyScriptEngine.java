@@ -42,6 +42,8 @@ import java.io.StringReader;
 import java.net.URL;
 import java.security.AccessController;
 import java.security.PrivilegedAction;
+import java.security.PrivilegedActionException;
+import java.security.PrivilegedExceptionAction;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -204,15 +206,13 @@ public class GroovyScriptEngine implements AutoCloseable {
         GroovyCodeSource codeSource = new GroovyCodeSource(file);
         codeSource.setCachable(false);
         
-        CompiledScript compiled = AccessController.doPrivileged(
-                (PrivilegedAction<CompiledScript>) () -> {
-                    try {
-                        return compile(new StringReader(codeSource.getScriptText()));
-                    } catch (ScriptException e) {
-                        throw new RuntimeException("Failed to compile script file: " + file.getName(), e);
-                    }
-                }
-        );
+        CompiledScript compiled;
+        try {
+            compiled = AccessController.doPrivileged((PrivilegedExceptionAction<CompiledScript>)
+                    () -> compile(new StringReader(codeSource.getScriptText())));
+        } catch (PrivilegedActionException failure) {
+            throw (ScriptException) failure.getException();
+        }
         return compiled.eval(bindings);
     }
 
