@@ -24,72 +24,95 @@
 
 package com.xenoamess.cyan_potion.coordinate.physic.dynamics;
 
+import com.xenoamess.cyan_potion.coordinate.physic.dynamics.PhysicsWorld2D.Body;
+
 import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 
 /**
  * Tracks contacts at the end of each committed physics step.
  */
 final class ContactTracker {
-    private static final Comparator<ContactEvent> PAIR_ORDER =
-            Comparator.comparingLong((ContactEvent event) -> event.first().id())
-                    .thenComparingLong(event -> event.second().id());
+    private record Pair(BodyHandle first, BodyHandle second, boolean sensor) {
+        int compareTo(BodyHandle otherFirst, BodyHandle otherSecond) {
+            int firstOrder = Long.compare(first.id(), otherFirst.id());
+            return firstOrder != 0 ? firstOrder : Long.compare(second.id(), otherSecond.id());
+        }
 
-    private record Pair(BodyHandle first, BodyHandle second) {
-        ContactEvent event(long tick, ContactEvent.Type type, boolean sensor) {
+        ContactEvent event(long tick, ContactEvent.Type type) {
             return new ContactEvent(tick, type, first, second, sensor);
         }
     }
 
-    private Map<Pair, Boolean> activeContacts = Map.of();
+    private List<Pair> activeContacts = List.of();
 
     /**
-     * Compares final staged poses in body ID order before replacing the previous contact set.
+     * Merges contacts in body ID order before publishing the new contact set.
      */
-    List<ContactEvent> update(long tick, List<PhysicsWorld2D.Body> bodies) {
-        Map<Pair, Boolean> nextContacts = new LinkedHashMap<>();
+    List<ContactEvent> update(long tick, List<Body> bodies) {
+        var update = new ContactUpdate(tick, activeContacts);
+        BodyBroadPhase.visitCandidates(bodies, Body::allowsContactWith, update::visit);
+        List<ContactEvent> result = update.finish();
+        activeContacts = update.nextContacts;
+        return result;
+    }
+
+    List<ContactEvent> remove(long tick, BodyHandle body) {
+        if (activeContacts.isEmpty()) {
+            return List.of();
+        }
         List<ContactEvent> events = new ArrayList<>();
-        BodyBroadPhase.visitCandidates(bodies, PhysicsWorld2D.Body::allowsContactWith, (first, second) -> {
+        activeContacts.removeIf(contact -> {
+            if (contact.first() != body && contact.second() != body) {
+                return false;
+            }
+            events.add(contact.event(tick, ContactEvent.Type.END));
+            return true;
+        });
+        return List.copyOf(events);
+    }
+
+    private static final class ContactUpdate {
+        private final long tick;
+        private final List<Pair> previous;
+        private final List<Pair> nextContacts = new ArrayList<>();
+        private final List<ContactEvent> events = new ArrayList<>();
+        private int previousIndex;
+
+        private ContactUpdate(long tick, List<Pair> previous) {
+            this.tick = tick;
+            this.previous = previous;
+        }
+
+        private void visit(Body first, Body second) {
             if (!CollisionGeometry.intersects(first.definition.shape(), first.nextX, first.nextY,
                     second.definition.shape(), second.nextX, second.nextY)) {
                 return;
             }
 
-            Pair pair = new Pair(first.handle, second.handle);
-            boolean sensor = first.definition.sensor() || second.definition.sensor();
-            nextContacts.put(pair, sensor);
-            if (!activeContacts.containsKey(pair)) {
-                events.add(pair.event(tick, ContactEvent.Type.BEGIN, sensor));
+            while (previousIndex < previous.size()) {
+                Pair contact = previous.get(previousIndex);
+                int order = contact.compareTo(first.handle, second.handle);
+                if (order > 0) {
+                    break;
+                }
+                previousIndex++;
+                if (order == 0) {
+                    nextContacts.add(contact);
+                    return;
+                }
+                events.add(contact.event(tick, ContactEvent.Type.END));
             }
-        });
-
-        for (Map.Entry<Pair, Boolean> contact : activeContacts.entrySet()) {
-            Pair pair = contact.getKey();
-            if (!nextContacts.containsKey(pair)) {
-                events.add(pair.event(tick, ContactEvent.Type.END, contact.getValue()));
-            }
+            var contact = new Pair(first.handle, second.handle, first.definition.sensor() || second.definition.sensor());
+            nextContacts.add(contact);
+            events.add(contact.event(tick, ContactEvent.Type.BEGIN));
         }
 
-        events.sort(PAIR_ORDER);
-        List<ContactEvent> result = List.copyOf(events);
-        activeContacts = nextContacts;
-        return result;
-    }
-
-    List<ContactEvent> remove(long tick, BodyHandle body) {
-        List<ContactEvent> events = new ArrayList<>();
-        var iterator = activeContacts.entrySet().iterator();
-        while (iterator.hasNext()) {
-            Map.Entry<Pair, Boolean> contact = iterator.next();
-            Pair pair = contact.getKey();
-            if (pair.first() == body || pair.second() == body) {
-                events.add(pair.event(tick, ContactEvent.Type.END, contact.getValue()));
-                iterator.remove();
+        private List<ContactEvent> finish() {
+            for (; previousIndex < previous.size(); previousIndex++) {
+                events.add(previous.get(previousIndex).event(tick, ContactEvent.Type.END));
             }
+            return List.copyOf(events);
         }
-        return List.copyOf(events);
     }
 }

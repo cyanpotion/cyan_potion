@@ -152,6 +152,29 @@ class PhysicsWorld2DTest {
     }
 
     @Test
+    void mergesStartingAndEndingSensorContactsInPairOrder() {
+        var world = new PhysicsWorld2D(1, 0, 0);
+        var right = world.createBody(new BodyDefinition(BodyType.STATIC, CIRCLE, 4, 0, 0, 0, 0,
+                PhysicsMaterial.DEFAULT, true));
+        var left = world.createBody(new BodyDefinition(BodyType.STATIC, CIRCLE, 0, 0, 0, 0, 0,
+                PhysicsMaterial.DEFAULT, true));
+        var fartherRight = world.createBody(new BodyDefinition(BodyType.STATIC, CIRCLE, 4.25, 0, 0, 0, 0,
+                PhysicsMaterial.DEFAULT, true));
+        var moving = world.createBody(new BodyDefinition(BodyType.KINEMATIC, CIRCLE, 0, 0, 0, 0, 0,
+                PhysicsMaterial.DEFAULT, true));
+        assertEquals(List.of(new ContactEvent(1, ContactEvent.Type.BEGIN, right, fartherRight, true),
+                new ContactEvent(1, ContactEvent.Type.BEGIN, left, moving, true)), world.step());
+
+        world.setVelocity(moving, 4, 0);
+        assertEquals(List.of(new ContactEvent(2, ContactEvent.Type.BEGIN, right, moving, true),
+                new ContactEvent(2, ContactEvent.Type.END, left, moving, true),
+                new ContactEvent(2, ContactEvent.Type.BEGIN, fartherRight, moving, true)), world.step());
+        assertEquals(List.of(new ContactEvent(2, ContactEvent.Type.END, right, moving, true),
+                new ContactEvent(2, ContactEvent.Type.END, fartherRight, moving, true)), world.removeBody(moving));
+        assertTrue(world.step().isEmpty());
+    }
+
+    @Test
     void movingSensorsStillIntegrateAndReportOrderedContactsWithoutSolidDynamicBodies() {
         PhysicsWorld2D world = new PhysicsWorld2D(1, 0, 0);
         BodyHandle left = world.createBody(new BodyDefinition(BodyType.STATIC, CIRCLE, 0, 0, 0, 0, 0,

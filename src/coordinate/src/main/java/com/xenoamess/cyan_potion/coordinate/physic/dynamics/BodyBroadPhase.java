@@ -20,6 +20,7 @@ final class BodyBroadPhase {
     private BodyBroadPhase() {
     }
 
+    /** Visits pairs in ascending handle ID order, with the input bodies also in ID order. */
     static void visitCandidates(List<Body> bodies, BiPredicate<Body, Body> eligible, BiConsumer<Body, Body> visitor) {
         if (bodies.size() < 2) {
             return;
