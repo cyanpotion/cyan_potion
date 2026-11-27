@@ -449,12 +449,13 @@ public class ModManager implements AutoCloseable {
             throw new ModLoadException("Mod not loaded: " + modId);
         }
 
-        Path modDir = oldMod.getModDirectory();
+        ModContainer newMod = ModContainer.loadFromDirectory(oldMod.getModDirectory());
+        if (!modId.equals(newMod.getId())) {
+            throw new ModLoadException("Cannot reload mod " + modId + " with a different ID: " + newMod.getId());
+        }
         boolean wasEnabled = oldMod.isEnabled();
 
         unloadMod(modId);
-
-        ModContainer newMod = ModContainer.loadFromDirectory(modDir);
         loadMod(newMod);
 
         if (wasEnabled) {
