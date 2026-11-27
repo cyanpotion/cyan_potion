@@ -44,6 +44,29 @@ class WaveDataDecodingTest {
         assertUnsignedPcm(directory.resolve("stereo8.aiff"), AudioFileFormat.Type.AIFF, true, 2);
     }
 
+    @Test
+    void decodesMuLawWavSamples(@TempDir Path directory) throws IOException {
+        byte[] encoded = {(byte) 0xff, 0x7f, (byte) 0x80, 0x00};
+        short[] expected = {0, 0, 32124, -32124};
+        assertCompandedPcm(directory.resolve("mono-ulaw.wav"), AudioFormat.Encoding.ULAW, 1, encoded, expected);
+        assertCompandedPcm(directory.resolve("stereo-ulaw.wav"), AudioFormat.Encoding.ULAW, 2, encoded, expected);
+    }
+
+    @Test
+    void decodesALawWavSamples(@TempDir Path directory) throws IOException {
+        byte[] encoded = {(byte) 0xd5, 0x55, (byte) 0xaa, 0x2a};
+        short[] expected = {8, -8, 32256, -32256};
+        assertCompandedPcm(directory.resolve("mono-alaw.wav"), AudioFormat.Encoding.ALAW, 1, encoded, expected);
+        assertCompandedPcm(directory.resolve("stereo-alaw.wav"), AudioFormat.Encoding.ALAW, 2, encoded, expected);
+    }
+
+    private static void assertCompandedPcm(Path file, AudioFormat.Encoding encoding, int channels, byte[] input,
+                                           short[] expected) throws IOException {
+        AudioFormat format = new AudioFormat(encoding, 8_000, 8, channels, channels, 8_000, false);
+        WaveData decoded = writeAndDecode(file, AudioFileFormat.Type.WAVE, format, input);
+        assertNativeShortSamples(decoded, channels, expected);
+    }
+
     private static void assertUnsignedPcm(Path file, AudioFileFormat.Type fileType, boolean signed, int channels)
             throws IOException {
         byte[] expected = {(byte) 128, 0, 64, 127, (byte) 129, (byte) 192, (byte) 255, (byte) 128};
@@ -63,6 +86,10 @@ class WaveDataDecodingTest {
         bytes.asShortBuffer().put(expected);
         AudioFormat format = new AudioFormat(48_000, 16, channels, true, sourceOrder == ByteOrder.BIG_ENDIAN);
         WaveData decoded = writeAndDecode(file, fileType, format, bytes.array());
+        assertNativeShortSamples(decoded, channels, expected);
+    }
+
+    private static void assertNativeShortSamples(WaveData decoded, int channels, short[] expected) {
         assertEquals(channels == 1 ? AL10.AL_FORMAT_MONO16 : AL10.AL_FORMAT_STEREO16, decoded.format);
         assertEquals(ByteOrder.nativeOrder(), decoded.data.order());
         var pcm = decoded.data.asShortBuffer();
@@ -79,7 +106,7 @@ class WaveDataDecodingTest {
         }
         WaveData decoded = WaveData.create(file.toUri().toURL());
         assertNotNull(decoded);
-        assertEquals(48_000, decoded.sampleRate);
+        assertEquals((int) format.getSampleRate(), decoded.sampleRate);
         return decoded;
     }
 }

@@ -196,8 +196,12 @@ public class WaveData {
      * @return WaveData containing data, or null if a failure occurred
      */
     public static WaveData create(AudioInputStream ais) {
-        //get format of data
         AudioFormat audioformat = ais.getFormat();
+        AudioFormat.Encoding encoding = audioformat.getEncoding();
+        if (AudioFormat.Encoding.ULAW.equals(encoding) || AudioFormat.Encoding.ALAW.equals(encoding)) {
+            ais = AudioSystem.getAudioInputStream(AudioFormat.Encoding.PCM_SIGNED, ais);
+            audioformat = ais.getFormat();
+        }
 
         // get channels
         int channels;
