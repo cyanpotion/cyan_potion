@@ -25,18 +25,20 @@
 package com.xenoamess.cyan_potion.base;
 
 /**
- * <p>GameEntrance class.</p>
+ * Command-line entry point for starting an engine game with {@link GameManager}.
  *
  * @author XenoAmess
  * @version 0.162.3
  */
 public class GameEntrance {
     /**
-     * default entrance of the game engine.
-     * notice that it is not required to enter it here.
-     * you can write a similar function yourself.
+     * Starts a game on the calling thread using the supplied options.
+     * Pass {@code SettingFilePath} as a single {@code key=value} argument to select its configuration.
+     * From the repository root, {@code SettingFilePath=settings/ChessSettings.x8l} starts the chess example
+     * when its module and runtime dependencies are on the classpath.
+     * Without a path, the engine looks for a game-supplied {@code settings/DefaultSettings.x8l}.
      *
-     * @param args an array of {@link java.lang.String} objects.
+     * @param args game options in {@code key=value} form
      */
     public static void main(String[] args) {
         GameManager gameManager = new GameManager(args);
