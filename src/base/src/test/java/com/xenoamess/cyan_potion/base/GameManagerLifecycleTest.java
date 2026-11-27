@@ -26,6 +26,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static com.xenoamess.commons.as_final_field.AsFinalFieldUtils.asFinalFieldSet;
@@ -42,6 +44,25 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class GameManagerLifecycleTest {
+    @Test
+    void nativeResourceOwnershipFollowsTheThreadThatStartsTheGame() {
+        var finished = new IllegalStateException("resource ownership checked");
+        var manager = new GameManager() {
+            @Override
+            protected void initGameSettings() {
+                assertTrue(getResourceManager().isGameThread());
+                throw finished;
+            }
+        };
+        assertTrue(manager.getResourceManager().isGameThread());
+
+        CompletableFuture.runAsync(() -> {
+            assertFalse(manager.getResourceManager().isGameThread());
+            assertSame(finished, assertThrows(IllegalStateException.class, manager::startup));
+            assertFalse(manager.getResourceManager().isGameThread());
+        }).orTimeout(15, TimeUnit.SECONDS).join();
+    }
+
     @Test
     void preservesStartupFailureAndLeavesForeignFontAndColdAudioAlone() {
         var startupFailure = new IllegalStateException("settings");

@@ -27,7 +27,6 @@ package com.xenoamess.cyan_potion.base.audio;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.xenoamess.commons.io.FileObjectUtilsx;
 import com.xenoamess.commons.main_thread_only.MainThreadOnly;
-import com.xenoamess.cyan_potion.base.DataCenter;
 import com.xenoamess.cyan_potion.base.GameManager;
 import com.xenoamess.cyan_potion.base.exceptions.FailedToOpenOggVorbisFileException;
 import com.xenoamess.cyan_potion.base.exceptions.UnexpectedBufferClassTypeException;
@@ -212,7 +211,7 @@ public class WaveData extends NormalResource {
 
     @MainThreadOnly
     private boolean loadAsMusicWaveData(ResourceInfo<WaveData> resourceInfo) {
-        if (!DataCenter.ifMainThread()) {
+        if (!getResourceManager().isGameThread()) {
             return false;
         }
 

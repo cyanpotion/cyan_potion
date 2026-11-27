@@ -24,7 +24,6 @@
 
 package com.xenoamess.cyan_potion.base.game_window_components;
 
-import com.xenoamess.cyan_potion.base.DataCenter;
 import com.xenoamess.cyan_potion.base.GameWindow;
 import com.xenoamess.cyan_potion.base.audio.WaveData;
 import com.xenoamess.cyan_potion.base.io.input.key.Keymap;
@@ -147,7 +146,7 @@ public final class MadeWithLogo extends AbstractGameWindowComponent {
             this.willClose.set(true);
         }
 
-        if (DataCenter.ifMainThread() && willClose.get() && Font.getDefaultFont().isInMemory()) {
+        if (getGameManager().isGameThread() && willClose.get() && Font.getDefaultFont().isInMemory()) {
             if (initNext.compareAndSet(false, true)) {
                 Font.getDefaultFont().init(this.getGameWindow());
                 AbstractGameWindowComponent title =

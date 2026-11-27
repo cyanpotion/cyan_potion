@@ -123,6 +123,10 @@ public class GameManager implements Closeable {
 
     @EqualsAndHashCode.Exclude
     @ToString.Exclude
+    private final Thread constructionThread = Thread.currentThread();
+
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
     private volatile Thread gameThread;
 
     @EqualsAndHashCode.Exclude
@@ -816,8 +820,8 @@ public class GameManager implements Closeable {
     }
 
     /**
-     * Returns whether the current thread owns the game loop or is dispatching a
-     * batch before the loop has started.
+     * Returns whether the current thread owns the game loop or has the current
+     * batch before startup. Outside dispatch, an unstarted manager uses its construction thread.
      *
      * @return whether game-thread processors can run immediately
      */
@@ -826,7 +830,7 @@ public class GameManager implements Closeable {
         if (owner == null) {
             owner = eventDispatchThread;
         }
-        return owner == null ? DataCenter.ifMainThread() : owner == Thread.currentThread();
+        return Thread.currentThread() == (owner == null ? constructionThread : owner);
     }
 
     /**

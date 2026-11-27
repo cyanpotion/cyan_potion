@@ -27,7 +27,6 @@ package com.xenoamess.cyan_potion.base.render;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.xenoamess.commons.main_thread_only.MainThreadOnly;
 import com.xenoamess.commonx.java.lang.IllegalArgumentExceptionUtilsx;
-import com.xenoamess.cyan_potion.base.DataCenter;
 import com.xenoamess.cyan_potion.base.GameManager;
 import com.xenoamess.cyan_potion.base.exceptions.TextureStateDisorderException;
 import com.xenoamess.cyan_potion.base.memory.NormalResource;
@@ -267,7 +266,7 @@ public class Texture extends NormalResource implements Bindable {
     @MainThreadOnly
     public static boolean loadAsPictureTexture(Texture texture) {
         IllegalArgumentExceptionUtilsx.isAnyNullInParamsThenThrowIllegalArgumentException(texture);
-        if (!DataCenter.ifMainThread()) {
+        if (!texture.getResourceManager().isGameThread()) {
             return false;
         }
 
@@ -302,7 +301,7 @@ public class Texture extends NormalResource implements Bindable {
     @MainThreadOnly
     public static boolean loadAsPureColorTexture(Texture texture) {
         IllegalArgumentExceptionUtilsx.isAnyNullInParamsThenThrowIllegalArgumentException(texture);
-        if (!DataCenter.ifMainThread()) {
+        if (!texture.getResourceManager().isGameThread()) {
             return false;
         }
         ResourceInfo<Texture> resourceInfo = texture.getResourceInfo();
@@ -343,7 +342,7 @@ public class Texture extends NormalResource implements Bindable {
     @MainThreadOnly
     public static boolean loadAsSvgTexture(Texture texture) {
         IllegalArgumentExceptionUtilsx.isAnyNullInParamsThenThrowIllegalArgumentException(texture);
-        if (!DataCenter.ifMainThread()) {
+        if (!texture.getResourceManager().isGameThread()) {
             return false;
         }
 

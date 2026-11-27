@@ -25,7 +25,6 @@
 package com.xenoamess.cyan_potion.base.memory;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
-import com.xenoamess.cyan_potion.base.DataCenter;
 import com.xenoamess.cyan_potion.base.GameManager;
 import com.xenoamess.cyan_potion.base.SubManager;
 import lombok.EqualsAndHashCode;
@@ -143,7 +142,7 @@ public class ResourceManager extends SubManager {
      */
     public long getMaxTextureSize() {
         if (maxTextureSize == 0) {
-            if (DataCenter.ifMainThread()) {
+            if (isGameThread()) {
                 int[] maxTextureSizeArray = new int[1];
                 glGetIntegerv(GL11.GL_MAX_TEXTURE_SIZE, maxTextureSizeArray);
                 maxTextureSize = 1L * maxTextureSizeArray[0] * maxTextureSizeArray[0];
@@ -173,6 +172,17 @@ public class ResourceManager extends SubManager {
 
     @Getter
     private final GameManager gameManager;
+
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    private final Thread constructionThread = Thread.currentThread();
+
+    /**
+     * @return whether the current thread can use this manager's native loading paths
+     */
+    public boolean isGameThread() {
+        return gameManager == null ? Thread.currentThread() == constructionThread : gameManager.isGameThread();
+    }
 
     @Getter
     private volatile long totalMemorySize;

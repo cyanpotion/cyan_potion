@@ -27,7 +27,6 @@ package com.xenoamess.cyan_potion.rpg_module.render;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.xenoamess.commons.main_thread_only.MainThreadOnly;
 import com.xenoamess.commonx.java.lang.IllegalArgumentExceptionUtilsx;
-import com.xenoamess.cyan_potion.base.DataCenter;
 import com.xenoamess.cyan_potion.base.exceptions.TextureStateDisorderException;
 import com.xenoamess.cyan_potion.base.exceptions.URITypeNotDefinedException;
 import com.xenoamess.cyan_potion.base.memory.ResourceInfo;
@@ -90,7 +89,7 @@ public class TextureUtils {
      */
     @MainThreadOnly
     public static boolean loadAsWalkingTexture(Texture texture) {
-        if (!DataCenter.ifMainThread()) {
+        if (!texture.getResourceManager().isGameThread()) {
             return false;
         }
 
@@ -171,7 +170,7 @@ public class TextureUtils {
      */
     @MainThreadOnly
     public static boolean loadAsTilesetTextures8(Texture texture) {
-        if (!DataCenter.ifMainThread()) {
+        if (!texture.getResourceManager().isGameThread()) {
             return false;
         }
 
@@ -267,7 +266,7 @@ public class TextureUtils {
                                                             int singleSingleHeight,
                                                             int[] pixelsRaws0, int[] pixelsRaws1, int[] pixelsRaws2,
                                                             int[] pixelsRaws3) {
-        if (!DataCenter.ifMainThread()) {
+        if (!resourceManager.isGameThread()) {
             return false;
         }
 
@@ -358,7 +357,7 @@ public class TextureUtils {
                                                        int singleHeight, int entireWidth,
                                                        @SuppressWarnings("unused") int entireHeight, int startWidth,
                                                        int startHeight, int[] pixelsRaw) {
-        if (!DataCenter.ifMainThread()) {
+        if (!resourceManager.isGameThread()) {
             return false;
         }
 
@@ -686,7 +685,7 @@ public class TextureUtils {
      */
     @MainThreadOnly
     public static boolean loadAsTilesetTexturesA2(Texture texture) {
-        if (!DataCenter.ifMainThread()) {
+        if (!texture.getResourceManager().isGameThread()) {
             return false;
         }
 
