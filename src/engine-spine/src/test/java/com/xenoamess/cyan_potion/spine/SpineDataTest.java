@@ -13,6 +13,8 @@ import org.junit.jupiter.api.io.TempDir;
 import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.MalformedInputException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -102,6 +104,33 @@ class SpineDataTest {
         var failure = assertThrows(SerializationException.class, () -> read(export));
         assertInstanceOf(SerializationException.class, failure.getCause());
         assertSourcePath(failure, export);
+    }
+
+    @Test
+    void reportsInvalidUtf8InsteadOfReplacingCharactersInAnimationNames() throws IOException {
+        Path export = Files.writeString(directory.resolve("invalid-utf8.json"),
+            jsonWithNamedAnimation("caf\u00e9"), StandardCharsets.ISO_8859_1);
+
+        var failure = assertThrows(SerializationException.class, () -> read(export));
+        assertTrue(failure.getMessage().contains("Invalid UTF-8 in Spine JSON export"), failure::getMessage);
+        assertSourcePath(failure, export);
+        Throwable decodingFailure = failure.getCause();
+        if (decodingFailure instanceof SerializationException) {
+            decodingFailure = decodingFailure.getCause();
+        }
+        assertInstanceOf(MalformedInputException.class, decodingFailure);
+    }
+
+    @Test
+    void playsAnAnimationWithValidUtf8IncludingTheReplacementCharacter() throws IOException {
+        String animationName = "caf\u00e9\uFFFD";
+        Path export = Files.writeString(directory.resolve("utf8.json"),
+            jsonWithNamedAnimation(animationName), StandardCharsets.UTF_8);
+
+        var playback = new SpinePlayback(read(export));
+        playback.play(animationName, false);
+
+        assertEquals(10, playback.skeleton().getRootBone().getWorldX(), 0.001f);
     }
 
     @Test
@@ -342,6 +371,16 @@ class SpineDataTest {
               }}}}]
             }
             """.formatted(version));
+    }
+
+    private static String jsonWithNamedAnimation(String animationName) {
+        return """
+            {
+              "skeleton": {"spine": "4.2.43"},
+              "bones": [{"name": "root"}],
+              "animations": {"%s": {"bones": {"root": {"translate": [{"x": 5}]}}}}
+            }
+            """.formatted(animationName);
     }
 
     private static void writeJsonWithAnimation(Path export, String endTime) throws IOException {

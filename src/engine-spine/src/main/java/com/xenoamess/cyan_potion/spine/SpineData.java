@@ -13,8 +13,10 @@ import com.esotericsoftware.spine.SkeletonJson;
 
 import java.io.BufferedInputStream;
 import java.io.IOException;
+import java.io.InputStreamReader;
 import java.io.PushbackReader;
 import java.io.Reader;
+import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 import java.util.HashSet;
 import java.util.Locale;
@@ -55,7 +57,7 @@ final class SpineData {
     private static JsonValue readJson(FileHandle file) {
         Reader source;
         try {
-            source = file.reader(StandardCharsets.UTF_8.name());
+            source = new InputStreamReader(file.read(), StandardCharsets.UTF_8.newDecoder());
         } catch (RuntimeException failure) {
             throw new SerializationException("Error reading file: " + file, failure);
         }
@@ -68,7 +70,10 @@ final class SpineData {
             }
             root = new JsonReader().parse(reader);
         } catch (IOException | RuntimeException failure) {
-            throw new SerializationException("Error parsing file: " + file, failure);
+            boolean invalidUtf8 = failure instanceof CharacterCodingException
+                || failure.getCause() instanceof CharacterCodingException;
+            String message = invalidUtf8 ? "Invalid UTF-8 in Spine JSON export " : "Error parsing file: ";
+            throw new SerializationException(message + file, failure);
         }
         if (root == null) {
             throw new SerializationException("Empty Spine JSON document in " + file);
