@@ -293,6 +293,58 @@ class McpServerTest {
         };
     }
 
+    @Test void lostCommandResponseReportsUnknownOutcome(@TempDir Path directory) throws Exception {
+        Path commandSession = directory.resolve("command.json");
+        Path observerSession = directory.resolve("observer.json");
+        var bridgeToClose = new AtomicReference<AutomationBridge>();
+        AutomationTarget target = new AutomationTarget() {
+            private int value;
+
+            @Override public JsonNode state() {
+                return AutomationBridge.JSON.createObjectNode().put("value", value);
+            }
+
+            @Override public List<Command> commands() {
+                return List.of(new Command("apply", "Apply before closing the bridge",
+                        AutomationBridge.JSON.createObjectNode().put("type", "object")));
+            }
+
+            @Override public JsonNode execute(String command, JsonNode arguments) {
+                value++;
+                bridgeToClose.get().close();
+                return state();
+            }
+
+            @Override public byte[] screenshot() {
+                return new byte[0];
+            }
+        };
+        var owner = Executors.newSingleThreadScheduledExecutor();
+        try (var closing = new AutomationBridge(target, commandSession, 0);
+             var observer = new AutomationBridge(target, observerSession, 0)) {
+            bridgeToClose.set(closing);
+            owner.scheduleAtFixedRate(() -> {
+                closing.drain();
+                observer.drain();
+            }, 0, 5, TimeUnit.MILLISECONDS);
+            var caller = new McpServer(commandSession);
+            initialize(caller);
+            JsonNode result = caller.process(rpc(2, "tools/call", Map.of("name", "engine_command",
+                    "arguments", Map.of("name", "apply", "arguments", Map.of())))).path("result");
+            assertTrue(result.path("isError").asBoolean(), result::toString);
+            String message = result.at("/content/0/text").asText();
+            assertTrue(message.contains("Command outcome is unknown"), message);
+            assertTrue(message.contains("engine_status or engine_events"), message);
+
+            var readOnly = new McpServer(observerSession);
+            initialize(readOnly);
+            JsonNode status = readOnly.process(rpc(3, "tools/call", Map.of("name", "engine_status")));
+            assertEquals(1, status.at("/result/structuredContent/data/value").asInt(-1));
+        } finally {
+            owner.shutdownNow();
+        }
+    }
+
     @Test void interruptedToolCallKeepsInterrupt(@TempDir Path directory) throws Exception {
         Path session = directory.resolve("session.json");
         var statusEntered = new CountDownLatch(1);

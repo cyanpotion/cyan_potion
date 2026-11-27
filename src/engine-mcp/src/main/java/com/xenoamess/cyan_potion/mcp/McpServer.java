@@ -5,10 +5,13 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectReader;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.io.BufferedReader;
+import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.PrintWriter;
+import java.net.ConnectException;
 import java.net.URI;
 import java.net.http.HttpClient;
+import java.net.http.HttpConnectTimeoutException;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
@@ -179,8 +182,19 @@ public final class McpServer {
         if (!"http".equals(uri.getScheme()) || !"127.0.0.1".equals(uri.getHost()) || !"/automation".equals(uri.getPath())) throw new IllegalArgumentException("Session endpoint must be the local engine bridge");
         HttpRequest request = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(12)).header("Content-Type", "application/json")
                 .header("Authorization", "Bearer " + session.path("token").asText()).POST(HttpRequest.BodyPublishers.ofString(AutomationBridge.JSON.writeValueAsString(operation))).build();
-        HttpResponse<byte[]> response = client.send(request, HttpResponse.BodyHandlers.ofByteArray());
-        JsonNode body = "events".equals(operation.path("operation").asText())
+        String operationName = operation.path("operation").asText();
+        HttpResponse<byte[]> response;
+        try {
+            response = client.send(request, HttpResponse.BodyHandlers.ofByteArray());
+        } catch (IOException failure) {
+            if ("command".equals(operationName) && !(failure instanceof ConnectException)
+                    && !(failure instanceof HttpConnectTimeoutException)) {
+                throw new IOException("Command outcome is unknown. Check engine_status or engine_events before retrying. "
+                        + failure, failure);
+            }
+            throw failure;
+        }
+        JsonNode body = "events".equals(operationName)
                 ? EVENT_RESPONSES.readTree(response.body())
                 : AutomationBridge.JSON.readTree(response.body());
         if (response.statusCode() != 200) throw new IllegalStateException(body.path("error").asText("Engine request failed"));
