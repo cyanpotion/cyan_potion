@@ -46,7 +46,6 @@ import lombok.Setter;
 import lombok.ToString;
 import org.apache.commons.vfs2.FileObject;
 import org.joml.Matrix4f;
-import org.joml.Vector3f;
 import org.joml.Vector4fc;
 import org.lwjgl.PointerBuffer;
 import org.lwjgl.glfw.Callbacks;
@@ -235,11 +234,15 @@ public class GameWindow extends SubManager implements AbstractMutableArea {
 
     @EqualsAndHashCode.Exclude
     @ToString.Exclude
-    private final Vector3f pictureHorizontal = new Vector3f();
+    private float pictureRotation;
 
     @EqualsAndHashCode.Exclude
     @ToString.Exclude
-    private final Vector3f pictureVertical = new Vector3f();
+    private float pictureSine;
+
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    private float pictureCosine;
 
     /**
      * <p>setLogicWindowSize.</p>
@@ -1134,17 +1137,7 @@ public class GameWindow extends SubManager implements AbstractMutableArea {
             bindable.bind();
             bound = true;
 
-            pictureHorizontal.set(width, 0, 0);
-            pictureVertical.set(0, height, 0);
-            if (rotateRadius != 0f) {
-                pictureHorizontal.rotateZ(rotateRadius);
-                pictureVertical.rotateZ(rotateRadius);
-            }
-            pictureProjection.set(
-                    pictureHorizontal.x / getLogicWindowWidth(), pictureHorizontal.y / getLogicWindowHeight(), 0, 0,
-                    pictureVertical.x / getLogicWindowWidth(), pictureVertical.y / getLogicWindowHeight(), 0, 0,
-                    0, 0, -1, 0,
-                    2 * centerPosX, -2 * centerPosY, 0, 1);
+            updatePictureProjection(width, height, rotateRadius, centerPosX, centerPosY);
             shader.setUniform("projection", pictureProjection);
             shader.setUniform("sampler", 0);
             shader.setUniform("colorScale", colorScale);
@@ -1172,6 +1165,28 @@ public class GameWindow extends SubManager implements AbstractMutableArea {
                 Shader.unbind();
             }
         }
+    }
+
+    private void updatePictureProjection(float width, float height, float rotation, float centerX, float centerY) {
+        float horizontalX = width;
+        float horizontalY = 0f;
+        float verticalX = 0f;
+        float verticalY = height;
+        if (rotation != 0f) {
+            if (pictureRotation != rotation) {
+                pictureSine = org.joml.Math.sin(rotation);
+                pictureCosine = org.joml.Math.cosFromSin(pictureSine, rotation);
+                pictureRotation = rotation;
+            }
+            // Keep the operation order of JOML's rotateZ for the two basis vectors.
+            horizontalX = width * pictureCosine - 0f * pictureSine;
+            horizontalY = width * pictureSine + 0f * pictureCosine;
+            verticalX = 0f * pictureCosine - height * pictureSine;
+            verticalY = 0f * pictureSine + height * pictureCosine;
+        }
+        pictureProjection.set(horizontalX / getLogicWindowWidth(), horizontalY / getLogicWindowHeight(), 0, 0,
+                verticalX / getLogicWindowWidth(), verticalY / getLogicWindowHeight(), 0, 0,
+                0, 0, -1, 0, 2 * centerX, -2 * centerY, 0, 1);
     }
 
     private static void renderWithTextureParameters(Model model) {

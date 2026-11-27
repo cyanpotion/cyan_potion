@@ -6,7 +6,9 @@ import com.xenoamess.cyan_potion.base.render.Bindable;
 import com.xenoamess.cyan_potion.base.render.Model;
 import com.xenoamess.cyan_potion.base.render.Texture;
 import com.xenoamess.cyan_potion.base.setting_file.GameSettings;
+import com.xenoamess.cyan_potion.base.visual.Colors;
 import com.xenoamess.multi_language.MultiLanguageStructure;
+import org.joml.Vector3f;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.lwjgl.glfw.GLFWErrorCallback;
@@ -216,6 +218,54 @@ class GameWindowLifecycleTest {
                 assertDrawsRedPixel(window);
             } finally {
                 glDeleteTextures(texture);
+            }
+        }
+    }
+
+    @Test
+    void drawsRotatedAndUnrotatedPicturesInTheSameWindow() {
+        try (GameWindow window = createWindow(); MemoryStack stack = MemoryStack.stackPush()) {
+            window.init();
+            window.setLogicWindowSize(160, 120);
+            GL11.glViewport(0, 0, 160, 120);
+            GL11.glDrawBuffer(GL11.GL_BACK);
+            GL11.glReadBuffer(GL11.GL_BACK);
+            glClearColor(0, 0, 0, 1);
+            int program = window.getShader().getProgramObject();
+            int projection = GL20.glGetUniformLocation(program, "projection");
+            float[] uniform = new float[16];
+            var texture = window.getResourceManager().fetchResource(Texture.class,
+                    Texture.STRING_PURE_COLOR, "picture-projection-test", "1,0,0,1");
+            try (texture) {
+                var red = stack.bytes((byte) 255, (byte) 0, (byte) 0, (byte) 255);
+                texture.bake(1, 1, red);
+                var pixel = stack.malloc(4);
+                float angle = (float) Math.toRadians(45);
+                float[] rotations = {angle, 0f, angle, -angle, 0f, -angle};
+                int[] expectedEdges = {1, 2, 1, 3, 2, 3};
+                int[][] samples = {{80, 60}, {101, 81}, {112, 60}, {101, 39}};
+
+                for (int draw = 0; draw < rotations.length; draw++) {
+                    float rotation = rotations[draw];
+                    float width = draw < 3 ? 96f : 104f;
+                    var horizontal = new Vector3f(width, 0, 0).rotateZ(rotation);
+                    var vertical = new Vector3f(0, 32, 0).rotateZ(rotation);
+                    glClear(GL_COLOR_BUFFER_BIT);
+                    window.drawBindableRelativeCenter(texture, 80, 60, width, 32,
+                            Model.COMMON_MODEL, Colors.WHITE, rotation);
+                    GL20.glGetUniformfv(program, projection, uniform);
+                    assertEquals(horizontal.x / 160, uniform[0], 0f);
+                    assertEquals(horizontal.y / 120, uniform[1], 0f);
+                    assertEquals(vertical.x / 160, uniform[4], 0f);
+                    assertEquals(vertical.y / 120, uniform[5], 0f);
+
+                    for (int sample = 0; sample < samples.length; sample++) {
+                        glReadPixels(samples[sample][0], samples[sample][1], 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel);
+                        int expected = sample == 0 || sample == expectedEdges[draw] ? 255 : 0;
+                        assertEquals(expected, Byte.toUnsignedInt(pixel.get(0)), "draw " + draw + ", sample " + sample);
+                    }
+                }
+                assertEquals(GL_NO_ERROR, glGetError());
             }
         }
     }
