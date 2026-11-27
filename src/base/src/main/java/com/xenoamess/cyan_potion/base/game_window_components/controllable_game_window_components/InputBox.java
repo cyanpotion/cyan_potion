@@ -675,6 +675,8 @@ public class InputBox extends AbstractControllableGameWindowComponent {
         float caretX = left;
         float caretTop = top;
         int activePage = -1;
+        boolean reuseGlyphColor = ifDraw && font.getClass() == Font.class;
+        Vector4fc activeColor = null;
 
         if (ifDraw) {
             font.bind();
@@ -724,10 +726,14 @@ public class InputBox extends AbstractControllableGameWindowComponent {
                                 glBindTexture(GL_TEXTURE_2D, font.atlasTexture(page));
                                 glBegin(GL_QUADS);
                                 activePage = page;
+                                activeColor = null;
                             }
                             Vector4fc color = selectionStart >= 0 && offset >= selectionStart && offset < selectionEnd
                                     ? textSelectColor : textColor;
-                            glColor4f(color.x(), color.y(), color.z(), color.w());
+                            if (!reuseGlyphColor || activeColor != color) {
+                                glColor4f(color.x(), color.y(), color.z(), color.w());
+                                activeColor = color;
+                            }
                             Font.drawBoxTC(left + quad.x0() * scale, baseline + quad.y0() * scale,
                                     left + quad.x1() * scale, baseline + quad.y1() * scale,
                                     quad.s0(), quad.t0(), quad.s1(), quad.t1());
