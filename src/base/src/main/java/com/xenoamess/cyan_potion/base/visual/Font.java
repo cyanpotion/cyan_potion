@@ -1028,6 +1028,7 @@ public class Font extends NormalResource {
         float top = Float.POSITIVE_INFINITY;
         float bottom = Float.NEGATIVE_INFINITY;
         float right = 0.0f;
+        boolean adjustSpacing = Float.floatToRawIntBits(characterSpace) != 0;
         boolean previousDeferred = supplementary.retryDeferred;
         supplementary.retryDeferred = true;
         try (MemoryStack stack = MemoryStack.stackPush()) {
@@ -1049,7 +1050,9 @@ public class Font extends NormalResource {
                     top = Math.min(top, glyphTop);
                     bottom = Math.max(bottom, glyphBottom);
                 }
-                penX.put(0, penX.get(0) - characterSpace);
+                if (adjustSpacing) {
+                    penX.put(0, penX.get(0) - characterSpace);
+                }
             }
         } finally {
             supplementary.retryDeferred = previousDeferred;

@@ -148,6 +148,10 @@ class DrawTextStructTest {
         assertTrue(natural.width() > font.measureText("HH", spacing).width());
         assertEquals(font.measureText(MIXED_TEXT, 0).width() - 2 * spacing, natural.width(), TOLERANCE);
         assertEquals(natural, font.measureText("H\t\u4E2D\nH", spacing));
+        Font.TextMetrics trailingSpace = font.measureText("H\uD842\uDFB7 ", 0f);
+        assertEquals(trailingSpace, font.measureText("H\uD842\uDFB7 ", -0.0f));
+        assertEquals(trailingSpace.width() + 2 * spacing,
+                font.measureText("H\uD842\uDFB7 ", -spacing).width(), TOLERANCE);
 
         DrawTextStruct layout = layout(MIXED_TEXT);
         layout.setCharacterSpace(spacing);
