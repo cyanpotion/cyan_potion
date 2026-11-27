@@ -25,13 +25,15 @@
 package com.xenoamess.cyan_potion.coordinate.physic.dynamics;
 
 import com.xenoamess.cyan_potion.coordinate.physic.dynamics.CollisionGeometry.Contact;
+import com.xenoamess.cyan_potion.coordinate.physic.dynamics.DistanceJoint.VelocityRow;
 import com.xenoamess.cyan_potion.coordinate.physic.dynamics.PhysicsWorld2D.Body;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** Resolves contacts for one fixed step in ascending body-handle order. */
+/** Resolves joints and contacts for one fixed step in stable handle order. */
 final class ContactSolver {
     private static final int VELOCITY_ITERATIONS = 8;
     private static final int POSITION_ITERATIONS = 8;
@@ -48,14 +50,21 @@ final class ContactSolver {
     private ContactSolver() {
     }
 
-    static Step solveVelocitiesBeforeMove(List<Body> bodies, Cache cache) {
+    static Step solveVelocitiesBeforeMove(List<Body> bodies, Collection<DistanceJoint> joints, Cache cache) {
         Map<BodyPair, VelocityConstraint> constraints = collect(bodies, Map.of());
+        List<VelocityRow> rows = new ArrayList<>(joints.size());
+        for (DistanceJoint joint : joints) {
+            rows.add(joint.prepareVelocity(cache.jointImpulses.get(joint.handle)));
+        }
         // All restitution targets must use velocities captured before the first cached impulse.
         for (var entry : constraints.entrySet()) {
             entry.getValue().warmStart(cache.impulses.get(entry.getKey()));
         }
-        solveVelocities(constraints.values());
-        return new Step(constraints);
+        for (VelocityRow row : rows) {
+            row.warmStart();
+        }
+        solveVelocities(constraints.values(), rows);
+        return new Step(constraints, rows);
     }
 
     private static Map<BodyPair, VelocityConstraint> collect(List<Body> bodies,
@@ -85,39 +94,58 @@ final class ContactSolver {
         return constraints;
     }
 
-    private static void solveVelocities(Collection<VelocityConstraint> constraints) {
-        if (constraints.isEmpty()) {
+    private static void solveVelocities(Collection<VelocityConstraint> constraints, List<VelocityRow> joints) {
+        if (constraints.isEmpty() && joints.isEmpty()) {
             return;
         }
         for (int iteration = 0; iteration < VELOCITY_ITERATIONS; iteration++) {
+            for (VelocityRow joint : joints) {
+                joint.solveVelocity();
+            }
             for (VelocityConstraint constraint : constraints) {
                 constraint.solve();
             }
         }
     }
 
-    private static void correctPositions(List<Body> bodies) {
+    private static void correctPositions(List<Body> bodies, List<VelocityRow> joints) {
         for (int iteration = 0; iteration < POSITION_ITERATIONS; iteration++) {
-            boolean corrected = false;
-            for (int first = 0; first < bodies.size(); first++) {
-                Body a = bodies.get(first);
-                for (int second = first + 1; second < bodies.size(); second++) {
-                    Body b = bodies.get(second);
-                    if (!requiresResponse(a, b)) {
-                        continue;
-                    }
-                    // Earlier corrections in this iteration may have changed this contact.
-                    Contact contact = contactBetween(a, b);
-                    if (contact != null && contact.depth() > POSITION_SLOP) {
-                        correctPosition(a, b, contact);
-                        corrected = true;
-                    }
-                }
+            boolean correctedJoint = false;
+            for (VelocityRow joint : joints) {
+                correctedJoint |= joint.correctPosition(MAX_POSITION_CORRECTION);
             }
-            if (!corrected) {
+            if (!correctContacts(bodies) && !correctedJoint) {
                 return;
             }
         }
+        if (!joints.isEmpty()) {
+            // A conflicting joint can keep reintroducing penetration during the coupled passes.
+            for (int iteration = 0; iteration < POSITION_ITERATIONS; iteration++) {
+                if (!correctContacts(bodies)) {
+                    break;
+                }
+            }
+        }
+    }
+
+    private static boolean correctContacts(List<Body> bodies) {
+        boolean corrected = false;
+        for (int first = 0; first < bodies.size(); first++) {
+            Body a = bodies.get(first);
+            for (int second = first + 1; second < bodies.size(); second++) {
+                Body b = bodies.get(second);
+                if (!requiresResponse(a, b)) {
+                    continue;
+                }
+                // Earlier corrections in this iteration may have changed this contact.
+                Contact contact = contactBetween(a, b);
+                if (contact != null && contact.depth() > POSITION_SLOP) {
+                    correctPosition(a, b, contact);
+                    corrected = true;
+                }
+            }
+        }
+        return corrected;
     }
 
     private static void correctPosition(Body a, Body b, Contact contact) {
@@ -147,15 +175,18 @@ final class ContactSolver {
 
     static final class Step {
         private final Map<BodyPair, VelocityConstraint> beforeMove;
+        private final List<VelocityRow> jointsBeforeMove;
 
-        private Step(Map<BodyPair, VelocityConstraint> beforeMove) {
+        private Step(Map<BodyPair, VelocityConstraint> beforeMove, List<VelocityRow> jointsBeforeMove) {
             this.beforeMove = beforeMove;
+            this.jointsBeforeMove = jointsBeforeMove;
         }
 
         Cache solveAfterMove(List<Body> bodies) {
             Map<BodyPair, VelocityConstraint> afterMove = collect(bodies, beforeMove);
-            solveVelocities(afterMove.values());
-            correctPositions(bodies);
+            List<VelocityRow> joints = jointsBeforeMove.stream().map(VelocityRow::afterMove).toList();
+            solveVelocities(afterMove.values(), joints);
+            correctPositions(bodies, joints);
             Map<BodyPair, CachedImpulse> impulses = new LinkedHashMap<>();
             for (var entry : afterMove.entrySet()) {
                 CachedImpulse impulse = entry.getValue().cacheImpulse();
@@ -163,17 +194,24 @@ final class ContactSolver {
                     impulses.put(entry.getKey(), impulse);
                 }
             }
-            return impulses.isEmpty() ? Cache.EMPTY : new Cache(impulses);
+            Map<DistanceJointHandle, DistanceJoint.Impulse> jointImpulses = new LinkedHashMap<>();
+            for (VelocityRow joint : joints) {
+                jointImpulses.put(joint.handle(), joint.committedImpulse());
+            }
+            return impulses.isEmpty() && jointImpulses.isEmpty() ? Cache.EMPTY : new Cache(impulses, jointImpulses);
         }
     }
 
     static final class Cache {
-        static final Cache EMPTY = new Cache(Map.of());
+        static final Cache EMPTY = new Cache(Map.of(), Map.of());
 
         private final Map<BodyPair, CachedImpulse> impulses;
+        private final Map<DistanceJointHandle, DistanceJoint.Impulse> jointImpulses;
 
-        private Cache(Map<BodyPair, CachedImpulse> impulses) {
+        private Cache(Map<BodyPair, CachedImpulse> impulses,
+                      Map<DistanceJointHandle, DistanceJoint.Impulse> jointImpulses) {
             this.impulses = Map.copyOf(impulses);
+            this.jointImpulses = Map.copyOf(jointImpulses);
         }
     }
 
@@ -183,8 +221,8 @@ final class ContactSolver {
     private record BodyPair(BodyHandle a, BodyHandle b) {
     }
 
-    private record MassShares(double a, double b) {
-        private static MassShares of(Body a, Body b) {
+    record MassShares(double a, double b) {
+        static MassShares of(Body a, Body b) {
             // Divide by the larger inverse mass before adding to avoid overflow.
             double scale = Math.max(a.inverseMass, b.inverseMass);
             double scaledA = a.inverseMass / scale;

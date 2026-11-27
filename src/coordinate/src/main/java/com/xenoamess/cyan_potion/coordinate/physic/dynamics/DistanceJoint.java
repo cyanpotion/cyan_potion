@@ -1,0 +1,171 @@
+/*
+ * MIT License
+ *
+ * Copyright (c) 2020 XenoAmess
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ */
+
+package com.xenoamess.cyan_potion.coordinate.physic.dynamics;
+
+import com.xenoamess.cyan_potion.coordinate.physic.dynamics.ContactSolver.MassShares;
+import com.xenoamess.cyan_potion.coordinate.physic.dynamics.PhysicsWorld2D.Body;
+
+/** The fixed center distance of a pair of bodies. Working impulses belong to a single step. */
+final class DistanceJoint {
+    private static final double SAME_DIRECTION_DOT = 1 - 1e-12;
+
+    final DistanceJointHandle handle;
+    private final Body a;
+    private final Body b;
+    private final double restLength;
+    private final MassShares shares;
+
+    DistanceJoint(DistanceJointHandle handle, Body a, Body b, double restLength) {
+        this.handle = handle;
+        this.a = a;
+        this.b = b;
+        this.restLength = restLength;
+        this.shares = MassShares.of(a, b);
+    }
+
+    boolean references(Body body) {
+        return a == body || b == body;
+    }
+
+    VelocityRow prepareVelocity(Impulse previous) {
+        return new VelocityRow(previous);
+    }
+
+    private Direction direction(double fallbackX, double fallbackY) {
+        double dx = b.nextX - a.nextX;
+        double dy = b.nextY - a.nextY;
+        double scale = Math.max(Math.abs(dx), Math.abs(dy));
+        if (scale == 0) {
+            return new Direction(fallbackX, fallbackY, 0);
+        }
+        double x = dx / scale;
+        double y = dy / scale;
+        double length = Math.hypot(x, y);
+        double distance = length * scale;
+        if (!Double.isFinite(distance)) {
+            throw new ArithmeticException("Distance exceeds the supported range for joint " + handle.id());
+        }
+        return new Direction(x / length, y / length, distance);
+    }
+
+    private record Direction(double x, double y, double distance) {
+        private double project(Impulse impulse) {
+            double dot = x * impulse.normalX + y * impulse.normalY;
+            return dot >= SAME_DIRECTION_DOT ? Math.min(1, dot) * impulse.relativeChange : 0;
+        }
+    }
+
+    record Impulse(double normalX, double normalY, double relativeChange) {
+    }
+
+    final class VelocityRow {
+        private final Direction axis;
+        private double relativeChange;
+
+        private VelocityRow(Impulse previous) {
+            if (previous == null) {
+                double sign = a.handle.id() < b.handle.id() ? 1 : -1;
+                axis = direction(sign, 0);
+            } else {
+                axis = direction(previous.normalX, previous.normalY);
+                relativeChange = axis.project(previous);
+            }
+        }
+
+        DistanceJointHandle handle() {
+            return handle;
+        }
+
+        void warmStart() {
+            applyVelocity(relativeChange);
+        }
+
+        VelocityRow afterMove() {
+            // The earlier row has already applied its accumulated velocity changes.
+            return prepareVelocity(impulse());
+        }
+
+        void solveVelocity() {
+            double speed = 0;
+            if (axis.x != 0) {
+                speed += (b.nextVelocityX - a.nextVelocityX) * axis.x;
+            }
+            if (axis.y != 0) {
+                speed += (b.nextVelocityY - a.nextVelocityY) * axis.y;
+            }
+            double updatedChange = relativeChange - speed;
+            if (!Double.isFinite(updatedChange)) {
+                throw new ArithmeticException("Velocity exceeds the supported range for joint " + handle.id());
+            }
+            applyVelocity(-speed);
+            relativeChange = updatedChange;
+        }
+
+        private void applyVelocity(double change) {
+            if (change == 0) {
+                return;
+            }
+            if (shares.a() > 0) {
+                double changeA = shares.a() * change;
+                a.nextVelocityX -= changeA * axis.x;
+                a.nextVelocityY -= changeA * axis.y;
+            }
+            if (shares.b() > 0) {
+                double changeB = shares.b() * change;
+                b.nextVelocityX += changeB * axis.x;
+                b.nextVelocityY += changeB * axis.y;
+            }
+        }
+
+        boolean correctPosition(double cap) {
+            Direction current = direction(axis.x, axis.y);
+            double error = current.distance - restLength;
+            if (error == 0) {
+                return false;
+            }
+            double correction = Math.max(-cap, Math.min(cap, error));
+            double x = correction * current.x;
+            double y = correction * current.y;
+            if (shares.a() > 0) {
+                a.nextX += shares.a() * x;
+                a.nextY += shares.a() * y;
+            }
+            if (shares.b() > 0) {
+                b.nextX -= shares.b() * x;
+                b.nextY -= shares.b() * y;
+            }
+            return true;
+        }
+
+        Impulse committedImpulse() {
+            Direction current = direction(axis.x, axis.y);
+            return new Impulse(current.x, current.y, current.project(impulse()));
+        }
+
+        private Impulse impulse() {
+            return new Impulse(axis.x, axis.y, relativeChange);
+        }
+    }
+}

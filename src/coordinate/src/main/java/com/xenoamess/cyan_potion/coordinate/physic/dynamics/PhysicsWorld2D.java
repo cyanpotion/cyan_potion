@@ -26,6 +26,7 @@ package com.xenoamess.cyan_potion.coordinate.physic.dynamics;
 
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -40,9 +41,11 @@ public final class PhysicsWorld2D {
     private final double gravityY;
     private final List<Body> bodies = new ArrayList<>();
     private final Map<BodyHandle, Body> bodiesByHandle = new IdentityHashMap<>();
+    private final Map<DistanceJointHandle, DistanceJoint> distanceJoints = new LinkedHashMap<>();
     private final ContactTracker contacts = new ContactTracker();
-    private ContactSolver.Cache contactCache = ContactSolver.Cache.EMPTY;
+    private ContactSolver.Cache solverCache = ContactSolver.Cache.EMPTY;
     private long lastBodyId;
+    private long lastDistanceJointId;
     private long tick;
 
     public PhysicsWorld2D(double stepSeconds, double gravityX, double gravityY) {
@@ -64,8 +67,47 @@ public final class PhysicsWorld2D {
         bodies.add(body);
         bodiesByHandle.put(handle, body);
         lastBodyId = id;
-        contactCache = ContactSolver.Cache.EMPTY;
+        solverCache = ContactSolver.Cache.EMPTY;
         return handle;
+    }
+
+    /**
+     * Connects two body centers at a fixed distance. At least one body must be dynamic.
+     * The bodies continue to collide, and the solver gives contact priority when a joint conflicts with it.
+     *
+     * @param first first body in this world
+     * @param second second body in this world
+     * @param restLength finite positive distance in world units
+     * @return a handle valid in this world until the joint or either body is removed
+     */
+    public DistanceJointHandle createDistanceJoint(BodyHandle first, BodyHandle second, double restLength) {
+        Body a = getBody(first);
+        Body b = getBody(second);
+        if (a == b || (a.inverseMass == 0 && b.inverseMass == 0)) {
+            throw new IllegalArgumentException("A distance joint requires two distinct bodies and a dynamic body");
+        }
+        if (!Double.isFinite(restLength) || restLength <= 0) {
+            throw new IllegalArgumentException("Distance joint length must be finite and positive");
+        }
+        long id = Math.incrementExact(lastDistanceJointId);
+        DistanceJointHandle handle = new DistanceJointHandle(id);
+        distanceJoints.put(handle, new DistanceJoint(handle, a, b, restLength));
+        lastDistanceJointId = id;
+        solverCache = ContactSolver.Cache.EMPTY;
+        return handle;
+    }
+
+    /**
+     * Removes a distance joint and releases its bodies from the constraint.
+     *
+     * @param handle an active distance joint in this world
+     */
+    public void removeDistanceJoint(DistanceJointHandle handle) {
+        Objects.requireNonNull(handle, "handle");
+        if (distanceJoints.remove(handle) == null) {
+            throw new IllegalArgumentException("Distance joint handle does not refer to an active joint in this world");
+        }
+        solverCache = ContactSolver.Cache.EMPTY;
     }
 
     /** Returns the latest committed state of a body. */
@@ -123,12 +165,12 @@ public final class PhysicsWorld2D {
             body.stageState(gravityX, gravityY, stepSeconds);
             body.checkStagedState();
         }
-        ContactSolver.Step solver = ContactSolver.solveVelocitiesBeforeMove(bodies, contactCache);
+        ContactSolver.Step solver = ContactSolver.solveVelocitiesBeforeMove(bodies, distanceJoints.values(), solverCache);
         for (Body body : bodies) {
             body.advancePosition(stepSeconds);
             body.checkStagedState();
         }
-        ContactSolver.Cache nextContactCache = solver.solveAfterMove(bodies);
+        ContactSolver.Cache nextSolverCache = solver.solveAfterMove(bodies);
         for (Body body : bodies) {
             body.checkStagedState();
         }
@@ -136,18 +178,19 @@ public final class PhysicsWorld2D {
         for (Body body : bodies) {
             body.commit();
         }
-        contactCache = nextContactCache;
+        solverCache = nextSolverCache;
         tick = nextTick;
         return events;
     }
 
-    /** Removes a body and immediately returns its contact end events at the current tick. */
+    /** Removes a body and its joints, and returns its contact end events at the current tick. */
     public List<ContactEvent> removeBody(BodyHandle handle) {
         Body body = getBody(handle);
         List<ContactEvent> ended = contacts.remove(tick, handle);
         bodiesByHandle.remove(handle);
         bodies.remove(body);
-        contactCache = ContactSolver.Cache.EMPTY;
+        distanceJoints.values().removeIf(joint -> joint.references(body));
+        solverCache = ContactSolver.Cache.EMPTY;
         return ended;
     }
 
@@ -164,7 +207,7 @@ public final class PhysicsWorld2D {
         if (Double.compare(body.velocityX, x) != 0 || Double.compare(body.velocityY, y) != 0) {
             body.velocityX = x;
             body.velocityY = y;
-            contactCache = ContactSolver.Cache.EMPTY;
+            solverCache = ContactSolver.Cache.EMPTY;
         }
     }
 
