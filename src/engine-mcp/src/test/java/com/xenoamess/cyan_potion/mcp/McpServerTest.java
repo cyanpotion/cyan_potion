@@ -402,6 +402,55 @@ class McpServerTest {
         }
     }
 
+    @Test void nullCommandResultsAreSuccessfulAndRecorded(@TempDir Path directory) throws Exception {
+        Path session = directory.resolve("session.json");
+        AutomationTarget target = new AutomationTarget() {
+            private int value;
+
+            @Override public JsonNode state() {
+                return AutomationBridge.JSON.createObjectNode().put("value", value);
+            }
+
+            @Override public List<Command> commands() {
+                return List.of(new Command("increment", "Increment without a result",
+                        AutomationBridge.JSON.createObjectNode().put("type", "object")));
+            }
+
+            @Override public JsonNode execute(String name, JsonNode arguments) {
+                value++;
+                return null;
+            }
+
+            @Override public byte[] screenshot() {
+                return new byte[0];
+            }
+        };
+        var owner = Executors.newSingleThreadScheduledExecutor();
+        try (AutomationBridge bridge = new AutomationBridge(target, session, 0)) {
+            owner.scheduleAtFixedRate(bridge::drain, 0, 5, TimeUnit.MILLISECONDS);
+            var server = new McpServer(session);
+            initialize(server);
+            JsonNode response = server.process(rpc(2, "tools/call", Map.of("name", "engine_command",
+                    "arguments", Map.of("name", "increment", "arguments", Map.of())))).path("result");
+            assertFalse(response.path("isError").asBoolean(true), response::toString);
+            assertTrue(response.at("/structuredContent/data").isNull());
+            assertEquals("null", response.at("/content/0/text").asText());
+            assertEquals(1, server.process(rpc(3, "tools/call", Map.of("name", "engine_status")))
+                    .at("/result/structuredContent/data/value").asInt(-1));
+
+            owner.submit(() -> bridge.record("local-input", AutomationBridge.JSON.createObjectNode(), null))
+                    .get(5, TimeUnit.SECONDS);
+            JsonNode history = readEvents(server, 0).at("/structuredContent/data");
+            assertEquals(2, history.size());
+            assertEquals("increment", history.at("/0/command").asText());
+            assertTrue(history.at("/0/result").isNull());
+            assertEquals("local-input", history.at("/1/command").asText());
+            assertTrue(history.at("/1/result").isNull());
+        } finally {
+            owner.shutdownNow();
+        }
+    }
+
     @Test void commandHistoryCapturesParametersBeforeTheGameNormalizesThem(@TempDir Path directory) throws Exception {
         Path session = directory.resolve("session.json");
         AutomationTarget target = new AutomationTarget() {

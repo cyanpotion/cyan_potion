@@ -7,7 +7,10 @@ import java.util.List;
 public interface AutomationTarget {
     JsonNode state();
     List<Command> commands();
+
+    /** Executes a command and returns its JSON result, or {@code null} for a successful command without data. */
     JsonNode execute(String command, JsonNode arguments);
+
     byte[] screenshot() throws Exception;
 
     /**

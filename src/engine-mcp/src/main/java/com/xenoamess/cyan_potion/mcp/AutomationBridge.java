@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.ObjectReader;
 import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.NullNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
@@ -193,7 +194,7 @@ public final class AutomationBridge implements AutoCloseable {
                 JsonNode arguments = request.path("arguments");
                 if (!arguments.isObject()) throw new IllegalArgumentException("arguments must be an object");
                 JsonNode argumentsSnapshot = arguments.deepCopy();
-                JsonNode resultSnapshot = target.execute(name, arguments).deepCopy();
+                JsonNode resultSnapshot = copyResult(target.execute(name, arguments));
                 appendEvent(name, argumentsSnapshot, resultSnapshot);
                 yield resultSnapshot;
             }
@@ -223,8 +224,13 @@ public final class AutomationBridge implements AutoCloseable {
         return history;
     }
 
+    /** Records a completed local command. A {@code null} result is stored as JSON null. */
     public void record(String name, JsonNode arguments, JsonNode result) {
-        appendEvent(name, arguments.deepCopy(), result.deepCopy());
+        appendEvent(name, arguments.deepCopy(), copyResult(result));
+    }
+
+    private static JsonNode copyResult(JsonNode result) {
+        return result == null ? NullNode.getInstance() : result.deepCopy();
     }
 
     private void appendEvent(String name, JsonNode argumentsSnapshot, JsonNode resultSnapshot) {
