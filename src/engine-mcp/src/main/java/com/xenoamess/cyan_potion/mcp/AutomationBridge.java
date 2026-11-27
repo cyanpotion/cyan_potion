@@ -195,7 +195,7 @@ public final class AutomationBridge implements AutoCloseable {
                                 PNG_HEADER_PREFIX, 0, PNG_HEADER_PREFIX.length) != -1) {
                     throw new IOException("Screenshot encoder did not produce a PNG image");
                 }
-                return Map.of("mimeType", "image/png", "data", Base64.getEncoder().encodeToString(png));
+                return Map.of("mimeType", "image/png", "data", png);
             };
         }
 

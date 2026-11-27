@@ -957,7 +957,7 @@ class McpServerTest {
                     .path("result").path("content").get(0);
             assertEquals("image", image.path("type").asText());
             assertEquals("image/png", image.path("mimeType").asText());
-            assertArrayEquals(png, Base64.getDecoder().decode(image.path("data").asText()));
+            assertEquals(Base64.getEncoder().encodeToString(png), image.path("data").asText());
             byte[] wrongFirstChunk = png.clone();
             wrongFirstChunk[13] = 'X';
             int requestId = 20;
