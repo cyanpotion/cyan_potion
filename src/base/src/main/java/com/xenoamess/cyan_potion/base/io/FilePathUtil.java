@@ -28,7 +28,6 @@ import org.apache.commons.lang3.SystemUtils;
 
 import java.io.File;
 import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.util.regex.Pattern;
 
 /**
@@ -95,7 +94,8 @@ public final class FilePathUtil {
      * Gets the platform-specific configuration directory.
      * <ul>
      *   <li>Windows: %APPDATA%/cyan_potion</li>
-     *   <li>Linux: ~/.config/cyan_potion</li>
+     *   <li>Linux: {@code $XDG_CONFIG_HOME/cyan_potion} for an absolute override,
+     *       otherwise {@code ~/.config/cyan_potion}</li>
      *   <li>macOS: ~/Library/Application Support/cyan_potion</li>
      * </ul>
      *
@@ -111,13 +111,7 @@ public final class FilePathUtil {
         } else if (SystemUtils.IS_OS_MAC) {
             configDir = System.getProperty("user.home") + "/Library/Application Support";
         } else {
-            // Linux and other Unix-like systems
-            String xdgConfig = System.getenv("XDG_CONFIG_HOME");
-            if (xdgConfig != null) {
-                configDir = xdgConfig;
-            } else {
-                configDir = System.getProperty("user.home") + "/.config";
-            }
+            return xdgApplicationDirectory("XDG_CONFIG_HOME", ".config");
         }
         return normalize(configDir + "/cyan_potion");
     }
@@ -126,7 +120,8 @@ public final class FilePathUtil {
      * Gets the platform-specific data directory.
      * <ul>
      *   <li>Windows: %LOCALAPPDATA%/cyan_potion</li>
-     *   <li>Linux: ~/.local/share/cyan_potion</li>
+     *   <li>Linux: {@code $XDG_DATA_HOME/cyan_potion} for an absolute override,
+     *       otherwise {@code ~/.local/share/cyan_potion}</li>
      *   <li>macOS: ~/Library/Application Support/cyan_potion</li>
      * </ul>
      *
@@ -142,15 +137,20 @@ public final class FilePathUtil {
         } else if (SystemUtils.IS_OS_MAC) {
             dataDir = System.getProperty("user.home") + "/Library/Application Support";
         } else {
-            // Linux and other Unix-like systems
-            String xdgData = System.getenv("XDG_DATA_HOME");
-            if (xdgData != null) {
-                dataDir = xdgData;
-            } else {
-                dataDir = System.getProperty("user.home") + "/.local/share";
-            }
+            return xdgApplicationDirectory("XDG_DATA_HOME", ".local/share");
         }
         return normalize(dataDir + "/cyan_potion");
+    }
+
+    private static String xdgApplicationDirectory(String environmentVariable, String defaultDirectory) {
+        String baseDirectory = System.getenv(environmentVariable);
+        String relativePath = "cyan_potion";
+        if (baseDirectory == null || !baseDirectory.startsWith("/")) {
+            baseDirectory = System.getProperty("user.home");
+            relativePath = defaultDirectory + "/" + relativePath;
+        }
+        String separator = baseDirectory.endsWith("/") ? "" : "/";
+        return normalize(baseDirectory + separator + relativePath);
     }
 
     /**

@@ -24,10 +24,18 @@
 
 package com.xenoamess.cyan_potion.base.io;
 
+import org.apache.commons.lang3.SystemUtils;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -169,6 +177,54 @@ public class PathUtilTest {
         assertNotNull(dataDir);
         assertTrue(dataDir.endsWith("cyan_potion"));
         assertFalse(dataDir.contains("\\"));
+    }
+
+    @Test
+    public void testXdgDirectoriesRequireAbsoluteOverrides(@TempDir Path tempDirectory)
+            throws IOException, InterruptedException {
+        String config = "XDG_CONFIG_HOME";
+        String data = "XDG_DATA_HOME";
+        String defaultConfig = "/home/path-probe/.config/cyan_potion";
+        String defaultData = "/home/path-probe/.local/share/cyan_potion";
+        verifyXdgDirectories(tempDirectory, Map.of(), defaultConfig, defaultData);
+        verifyXdgDirectories(tempDirectory, Map.of(config, "", data, ""), defaultConfig, defaultData);
+        verifyXdgDirectories(tempDirectory, Map.of(config, "relative/config", data, "C:/data"),
+                defaultConfig, defaultData);
+        verifyXdgDirectories(tempDirectory, Map.of(config, "/override config/", data, "/"),
+                "/override config/cyan_potion", "/cyan_potion");
+        verifyXdgDirectories(tempDirectory, Map.of(config, "/etc/custom", data, "./relative"),
+                "/etc/custom/cyan_potion", defaultData);
+    }
+
+    private static void verifyXdgDirectories(Path tempDirectory, Map<String, String> overrides,
+                                             String expectedConfig, String expectedData)
+            throws IOException, InterruptedException {
+        Path java = Path.of(System.getProperty("java.home"), "bin", SystemUtils.IS_OS_WINDOWS ? "java.exe" : "java");
+        String classpath = System.getProperty("surefire.test.class.path", System.getProperty("java.class.path"));
+        var builder = new ProcessBuilder(java.toString(), "-Dos.name=Linux", "-Duser.home=/home/path-probe",
+                "-Djava.io.tmpdir=" + tempDirectory, "-cp", classpath, XdgDirectoryProbe.class.getName(),
+                expectedConfig, expectedData);
+        Map<String, String> environment = builder.environment();
+        environment.remove("XDG_CONFIG_HOME");
+        environment.remove("XDG_DATA_HOME");
+        environment.putAll(overrides);
+        Path log = tempDirectory.resolve("xdg-probe.log");
+        Process probe = builder.redirectErrorStream(true).redirectOutput(log.toFile()).start();
+        if (!probe.waitFor(30, TimeUnit.SECONDS)) {
+            probe.destroyForcibly();
+            fail("The XDG directory probe timed out");
+        }
+        assertEquals(0, probe.exitValue(), Files.readString(log));
+    }
+
+    public static final class XdgDirectoryProbe {
+        public static void main(String[] args) {
+            var expected = List.of(args);
+            var observed = List.of(FilePathUtil.getConfigDir(), FilePathUtil.getDataDir());
+            if (!observed.equals(expected)) {
+                throw new AssertionError("Expected " + expected + " but got " + observed);
+            }
+        }
     }
 
     @Test
