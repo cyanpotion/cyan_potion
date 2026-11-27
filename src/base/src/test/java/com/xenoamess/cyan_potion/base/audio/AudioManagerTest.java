@@ -342,6 +342,57 @@ public class AudioManagerTest {
         });
     }
 
+    @Test
+    @EnabledIfEnvironmentVariable(named = "CYAN_POTION_NATIVE_AUDIO_TESTS", matches = "true")
+    void retriesPoolAllocationAfterNativeSourceExhaustion(@TempDir Path directory) throws IOException {
+        withLoopback(stack -> {
+            try (var game = new GameManager()) {
+                var pool = game.getAudioManager();
+                var wave = lookupWave(game, directory);
+                wave.bake(stack.shorts((short) 10, (short) 20), AL10.AL_FORMAT_MONO16, 48_000);
+                Source playing = pool.useSource();
+                playing.setLooping(true);
+                playing.play(wave);
+
+                List<Integer> occupied = new ArrayList<>();
+                try {
+                    while (true) {
+                        int source = AL10.alGenSources();
+                        int error = AL10.alGetError();
+                        if (error != AL10.AL_NO_ERROR) {
+                            assertEquals(AL10.AL_OUT_OF_MEMORY, error);
+                            break;
+                        }
+                        occupied.add(source);
+                    }
+                    assertFalse(occupied.isEmpty());
+
+                    for (int attempt = 0; attempt < 2; attempt++) {
+                        assertAll(
+                                () -> assertThrows(IllegalStateException.class, () -> {
+                                    Source unexpected = pool.useSource();
+                                    assertTrue(AL10.alIsSource(unexpected.getAlSourceInt()),
+                                            "Invalid native source " + unexpected.getAlSourceInt() + " issued by pool");
+                                }),
+                                () -> assertEquals(AL10.AL_NO_ERROR, AL10.alGetError()),
+                                () -> assertTrue(playing.isPlaying()));
+                    }
+
+                    AL10.alDeleteSources(occupied.remove(occupied.size() - 1));
+                    Source recovered = pool.useSource();
+                    assertTrue(AL10.alIsSource(recovered.getAlSourceInt()));
+                    assertTrue(playing.isPlaying());
+
+                    pool.gc();
+                    assertSame(recovered, pool.useSource());
+                    assertEquals(AL10.AL_NO_ERROR, AL10.alGetError());
+                } finally {
+                    occupied.forEach(AL10::alDeleteSources);
+                }
+            }
+        });
+    }
+
     private static Vector3f readSourceVector(MemoryStack stack, Source source, int property) {
         var values = stack.mallocFloat(3);
         AL10.alGetSourcefv(source.getAlSourceInt(), property, values);

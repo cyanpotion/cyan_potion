@@ -26,7 +26,6 @@ package com.xenoamess.cyan_potion.base.audio;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.xenoamess.commons.main_thread_only.MainThreadOnly;
-import com.xenoamess.commonx.java.util.Arraysx;
 import com.xenoamess.cyan_potion.base.GameManager;
 import com.xenoamess.cyan_potion.base.SubManager;
 import com.xenoamess.cyan_potion.base.events.Event;
@@ -47,7 +46,6 @@ import org.slf4j.LoggerFactory;
 
 import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
-import java.util.Arrays;
 import java.util.Collection;
 import java.util.Iterator;
 import java.util.List;
@@ -158,7 +156,14 @@ public class AudioManager extends SubManager {
         this.setListenerPosition(new Vector3f(0, 0, 0));
         this.setListenerVelocity(new Vector3f(0, 0, 0));
 
-        this.getUnusedSources().addAll(Arrays.asList(Arraysx.fillNewSelf(new Source[INITIAL_TEMP_SOURCES_NUM])));
+        for (int i = 0; i < INITIAL_TEMP_SOURCES_NUM; i++) {
+            try {
+                getUnusedSources().add(new Source());
+            } catch (Source.SourceLimitException exhausted) {
+                LOGGER.debug("OpenAL initialized with {} temporary sources", getUnusedSources().size());
+                break;
+            }
+        }
     }
 
     private static void ensureOpenAlLibrary() {

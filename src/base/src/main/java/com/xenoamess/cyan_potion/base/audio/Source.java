@@ -100,8 +100,35 @@ public class Source implements Closeable {
      * <p>Constructor for Source.</p>
      */
     public Source() {
-        this.setAlSourceInt(AL10.alGenSources());
-        this.clean();
+        requireNoOpenAlError("Check OpenAL before allocating a source");
+        int source = AL10.alGenSources();
+        int error = AL10.alGetError();
+        if (error == AL10.AL_OUT_OF_MEMORY) {
+            throw new SourceLimitException();
+        }
+        if (error != AL10.AL_NO_ERROR || source == 0) {
+            throw new IllegalStateException("Could not allocate an OpenAL source. Source: " + source
+                    + ", OpenAL error 0x" + Integer.toHexString(error));
+        }
+
+        this.alSourceInt = source;
+        boolean initialized = false;
+        try {
+            this.clean();
+            requireNoOpenAlError("Initialize audio source");
+            initialized = true;
+        } finally {
+            if (!initialized) {
+                AL10.alDeleteSources(source);
+            }
+        }
+    }
+
+    static final class SourceLimitException extends IllegalStateException {
+        SourceLimitException() {
+            super("Could not allocate another OpenAL source. OpenAL error 0x"
+                    + Integer.toHexString(AL10.AL_OUT_OF_MEMORY));
+        }
     }
 
 
