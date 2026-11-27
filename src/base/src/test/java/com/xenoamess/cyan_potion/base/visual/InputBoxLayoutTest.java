@@ -17,6 +17,7 @@ import java.nio.FloatBuffer;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_BACKSPACE;
@@ -225,6 +226,36 @@ class InputBoxLayoutTest {
         assertEquals(4, input.getNowInsertPos());
         assertEquals(3, font.measuredGlyphs);
         assertTrue(font.getFontTextures().isEmpty());
+    }
+
+    @Test
+    void clickingAnEmptyInputKeepsTheFontUnloaded() {
+        assertFalse(font.isInMemory());
+        input.process(new MouseButtonEvent(0, GLFW_MOUSE_BUTTON_LEFT, GLFW_PRESS, 0, 22, 32));
+
+        assertEquals(0, input.getNowInsertPos());
+        Vector2f caret = new Vector2f();
+        input.drawTextGivenHeightLeftTopAndGetIndex(Float.NaN, Float.NaN, false, caret);
+        assertEquals(new Vector2f(10, 30), caret);
+        assertFalse(font.isInMemory());
+    }
+
+    @Test
+    void queryingTheOriginOfALongLineOnlyLoadsFontWhenGlyphsAreNeeded() {
+        input.setContentString("A\uD842\uDFB7B".repeat(4096));
+        input.setNowInsertPos(0);
+        assertFalse(font.isInMemory());
+        Vector2f caret = new Vector2f();
+
+        input.drawTextGivenHeightLeftTopAndGetIndex(Float.NaN, Float.NaN, false, caret);
+
+        assertEquals(new Vector2f(10, 30), caret);
+        assertFalse(font.isInMemory());
+
+        input.setNowInsertPos(1);
+        input.drawTextGivenHeightLeftTopAndGetIndex(Float.NaN, Float.NaN, false, caret);
+        assertTrue(caret.x > 10);
+        assertTrue(font.isInMemory());
     }
 
     @Test

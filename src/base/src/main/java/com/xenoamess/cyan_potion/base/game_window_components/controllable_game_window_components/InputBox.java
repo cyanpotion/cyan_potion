@@ -642,9 +642,15 @@ public class InputBox extends AbstractControllableGameWindowComponent {
         if (font == null) {
             return hitLine < 0 ? 0 : textBoundary(getNowInsertPos());
         }
-        float scale = font.getScale(rowHeight);
         String text = getContentString();
         int cursor = needCaret ? textBoundary(text, getNowInsertPos()) : -1;
+        if (!ifDraw && (text.isEmpty() || (hitLine < 0 && cursor == 0))) {
+            if (insertPos != null) {
+                insertPos.set(left, top + rowHeight / 2);
+            }
+            return 0;
+        }
+        float scale = font.getScale(rowHeight);
         int selectionStart = ifDraw && hasSelection() ? Math.min(getNowSelectStartPos(), getNowSelectEndPos()) : -1;
         int selectionEnd = selectionStart < 0 ? -1 : Math.max(getNowSelectStartPos(), getNowSelectEndPos());
         int hit = 0;
