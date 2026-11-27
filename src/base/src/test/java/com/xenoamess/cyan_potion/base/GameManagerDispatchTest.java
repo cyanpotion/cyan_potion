@@ -6,6 +6,8 @@ import com.xenoamess.cyan_potion.base.events.MainThreadEvent;
 import com.xenoamess.cyan_potion.base.game_window_components.AbstractGameWindowComponent;
 import com.xenoamess.cyan_potion.base.game_window_components.controllable_game_window_components.InputBox;
 import com.xenoamess.cyan_potion.base.game_window_components.controllable_game_window_components.MainThreadEventProcessor;
+import com.xenoamess.cyan_potion.base.game_window_components.controllable_game_window_components.Panel;
+import com.xenoamess.cyan_potion.base.game_window_components.zsupport.CoordinateSystemMode;
 import com.xenoamess.cyan_potion.base.io.DropFilesEvent;
 import com.xenoamess.cyan_potion.base.io.input.key.Key;
 import com.xenoamess.cyan_potion.base.io.input.keyboard.CharEvent;
@@ -125,6 +127,66 @@ class GameManagerDispatchTest {
         manager.eventListAdd(event(calls, "next"));
         manager.solveEvents();
         assertEquals(List.of("current", "next"), calls);
+    }
+
+    @Test
+    void dispatchesPanelFollowUpsInChildOrderAcrossBatches() {
+        TestGameManager manager = new TestGameManager();
+        Panel panel = new Panel(manager.getGameWindow());
+        List<String> calls = new ArrayList<>();
+        Event first = new FollowUpEvent(9, event(calls, "first follow-up"));
+        Event second = new FollowUpEvent(2, event(calls, "second follow-up"));
+        for (String name : List.of("first child", "second child", "third child")) {
+            TestComponent child = new TestComponent(manager.getGameWindow());
+            child.registerProcessor(PanelInput.class, input -> {
+                calls.add(name);
+                return name.equals("second child") ? second : first;
+            });
+            panel.addContent(child);
+        }
+        manager.getGameWindowComponentTree().getRoot().newNode(panel);
+        manager.eventListAdd(new PanelInput(true));
+        List<String> childCalls = List.of("first child", "second child", "third child");
+
+        manager.solveEvents();
+        assertEquals(childCalls, calls);
+        manager.solveEvents();
+        assertEquals(childCalls, calls);
+        manager.solveEvents();
+        assertEquals(List.of("first child", "second child", "third child", "first follow-up", "second follow-up"), calls);
+    }
+
+    @Test
+    void panelStopsConsumedInputAndForwardsUnhandledInputToLowerSiblings() {
+        TestGameManager manager = new TestGameManager();
+        List<String> calls = new ArrayList<>();
+        Panel panel = new Panel(manager.getGameWindow());
+        panel.setZ(1);
+        panel.registerProcessor(PanelInput.class, input -> {
+            calls.add("panel");
+            return input;
+        });
+        TestComponent child = new TestComponent(manager.getGameWindow());
+        child.registerProcessor(PanelInput.class, input -> {
+            calls.add(input.consume() ? "child consumed" : "child passed");
+            return input.consume() ? null : input;
+        });
+        panel.addContent(child);
+        TestComponent behind = new TestComponent(manager.getGameWindow());
+        behind.registerProcessor(PanelInput.class, input -> {
+            calls.add("behind");
+            return null;
+        });
+        var root = manager.getGameWindowComponentTree().getRoot();
+        root.getGameWindowComponent().setCoordinateSystemMode(CoordinateSystemMode.Z_AXIS_MODE);
+        root.newNode(behind);
+        root.newNode(panel);
+        manager.eventListAdd(new PanelInput(true));
+        manager.eventListAdd(new PanelInput(false));
+
+        manager.solveEvents();
+
+        assertEquals(List.of("child consumed", "child passed", "panel", "behind"), calls);
     }
 
     @Test
@@ -505,6 +567,25 @@ class GameManagerDispatchTest {
             calls.add(name);
             return Set.of();
         };
+    }
+
+    private record PanelInput(boolean consume) implements Event {
+        @Override
+        public Set<Event> apply(GameManager manager) {
+            return manager.getGameWindowComponentTree().process(this);
+        }
+    }
+
+    private record FollowUpEvent(int hash, Event handler) implements Event {
+        @Override
+        public int hashCode() {
+            return hash;
+        }
+
+        @Override
+        public Set<Event> apply(GameManager manager) {
+            return handler.apply(manager);
+        }
     }
 
     private static class TestComponent extends AbstractGameWindowComponent {

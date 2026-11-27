@@ -41,6 +41,7 @@ import lombok.ToString;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.Vector;
@@ -223,12 +224,11 @@ public class Panel extends AbstractControllableGameWindowComponent {
             return null;
         }
         synchronized (this) {
-            Set<Event> res = this.getSubGameWindowComponentTree().process(event);
-            if (!res.isEmpty()) {
-                return new EventsEvent(res);
-            } else {
-                return super.process(event);
+            Set<Event> followUps = new LinkedHashSet<>();
+            if (getSubGameWindowComponentTree().getRoot().process(followUps, event)) {
+                return followUps.isEmpty() ? null : new EventsEvent(followUps);
             }
+            return super.process(event);
         }
     }
 

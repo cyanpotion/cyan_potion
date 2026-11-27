@@ -28,13 +28,11 @@ import com.xenoamess.cyan_potion.base.GameManager;
 import lombok.Data;
 
 import java.util.Collection;
-import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.Set;
 
 /**
- * EventsEvent.
- * EventsEvent is a Event which contains set of Events.
- * that is done
+ * Emits distinct follow-up events in insertion order.
  *
  * @author XenoAmess
  * @version 0.162.3
@@ -47,7 +45,7 @@ public class EventsEvent implements Event {
      * <p>Constructor for EventsEvent.</p>
      */
     public EventsEvent() {
-        this.events = new HashSet<>();
+        this.events = new LinkedHashSet<>();
     }
 
     /**
@@ -56,7 +54,7 @@ public class EventsEvent implements Event {
      * @param events a {@link java.util.Set} object.
      */
     public EventsEvent(Set<Event> events) {
-        this.events = new HashSet<>(events);
+        this.events = new LinkedHashSet<>(events);
     }
 
     /**
@@ -94,6 +92,6 @@ public class EventsEvent implements Event {
      */
     @SuppressWarnings("unused")
     public Set<Event> getEvents() {
-        return new HashSet<>(this.events);
+        return new LinkedHashSet<>(this.events);
     }
 }
