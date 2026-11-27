@@ -16,6 +16,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -25,7 +26,7 @@ class WalkingAnimationDirectionTest {
     @Test
     void usesTheStartingFacingWhenTheFirstStepIsDiagonal() {
         try (GameManager manager = createManager()) {
-            var downward = walkingUnit(manager, 180);
+            var downward = walkingUnit(manager, 180, 0);
             step(downward.getUnit(), 1, 1);
             assertEquals(135, downward.getUnit().getFaceDir());
             assertEquals(1, downward.getUnit().getCenterPosX());
@@ -34,7 +35,7 @@ class WalkingAnimationDirectionTest {
             Texture tile = assertInstanceOf(Texture.class, assertInstanceOf(Picture.class, picture).getBindable());
             assertEquals("0", tile.getResourceInfo().getValues()[1]);
 
-            var leftward = walkingUnit(manager, 270);
+            var leftward = walkingUnit(manager, 270, 0);
             step(leftward.getUnit(), 1, 1);
             assertDirection(manager, leftward, 270);
         }
@@ -43,7 +44,7 @@ class WalkingAnimationDirectionTest {
     @Test
     void keepsAStandingTurnAndStillPrefersAnExactDiagonalTrack() {
         try (GameManager manager = createManager()) {
-            var animation = walkingUnit(manager, 180);
+            var animation = walkingUnit(manager, 180, 0);
             Unit unit = animation.getUnit();
             unit.setFaceDir(270);
             unit.update();
@@ -64,6 +65,36 @@ class WalkingAnimationDirectionTest {
         }
     }
 
+    @Test
+    void preparesOnlyTheRequestedCharactersFrames() {
+        try (GameManager manager = createManager()) {
+            var resources = manager.getResourceManager();
+            var lastCharacter = walkingUnit(manager, 180, 7);
+            Texture lastCharacterFrame = currentTexture(manager, lastCharacter);
+            assertArrayEquals(new String[]{"7", "1"}, lastCharacterFrame.getResourceInfo().getValues());
+            var registeredTextures = resources.getDefaultResourcesURIMap().get(Texture.class);
+            assertEquals(12, registeredTextures.size(), "registered textures after one character");
+
+            assertSame(lastCharacterFrame, currentTexture(manager, walkingUnit(manager, 180, 7)));
+            assertEquals(12, registeredTextures.size());
+            Texture anotherCharacterFrame = currentTexture(manager, walkingUnit(manager, 180, 2));
+            assertArrayEquals(new String[]{"2", "1"}, anotherCharacterFrame.getResourceInfo().getValues());
+            assertEquals(24, registeredTextures.size());
+
+            var allCharacters = TextureUtils.getWalkingTextures(resources, lastCharacterFrame.getResourceInfo().getFileString());
+            assertEquals(8, allCharacters.size());
+            assertTrue(allCharacters.stream().allMatch(frames -> frames.size() == 12));
+            assertSame(lastCharacterFrame, allCharacters.get(7).get(1));
+            assertSame(anotherCharacterFrame, allCharacters.get(2).get(1));
+            assertEquals(96, registeredTextures.size());
+        }
+    }
+
+    private static Texture currentTexture(GameManager manager, WalkingAnimation4Dirs animation) {
+        Picture picture = assertInstanceOf(Picture.class, animation.getCurrentPicture(manager));
+        return assertInstanceOf(Texture.class, picture.getBindable());
+    }
+
     private static GameManager createManager() {
         GameManager manager = new GameManager();
         manager.getDataCenter().setGameSettings(new GameSettings(null));
@@ -72,7 +103,7 @@ class WalkingAnimationDirectionTest {
         return manager;
     }
 
-    private static WalkingAnimation4Dirs walkingUnit(GameManager manager, int faceDir) {
+    private static WalkingAnimation4Dirs walkingUnit(GameManager manager, int faceDir, int characterIndex) {
         Path resources = Files.isDirectory(Path.of("resources")) ? Path.of("resources") : Path.of("../../resources");
         Path atlas = resources.resolve("www/img/characters/r2c_male_test.png");
         assertTrue(Files.isRegularFile(atlas));
@@ -84,7 +115,7 @@ class WalkingAnimationDirectionTest {
         var unit = new Unit(scene, 0, 0, 4, 4, 0, null, (AbstractShape) null);
         unit.setFaceDir(faceDir);
         unit.loadWalkingAnimations(ResourceInfo.of(WalkingAnimation4DirsResource.class, TextureUtils.STRING_CHARACTER,
-                atlas.toUri().toString(), "0"), manager.getResourceManager());
+                atlas.toUri().toString(), Integer.toString(characterIndex)), manager.getResourceManager());
         return assertInstanceOf(WalkingAnimation4Dirs.class, unit.getPicture());
     }
 

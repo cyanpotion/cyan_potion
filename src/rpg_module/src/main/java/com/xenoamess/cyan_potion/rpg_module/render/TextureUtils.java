@@ -46,6 +46,7 @@ import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * <p>TextureUtils class.</p>
@@ -58,6 +59,8 @@ public class TextureUtils {
      * Constant <code>STRING_CHARACTER="characters"</code>
      */
     public static final String STRING_CHARACTER = "characters";
+    private static final int WALKING_ATLAS_CHARACTER_COUNT = 8;
+    private static final int WALKING_CHARACTER_FRAME_COUNT = 12;
     /**
      * Constant <code>STRING_A5="A5"</code>
      */
@@ -437,28 +440,22 @@ public class TextureUtils {
      */
     public static List<List<Texture>> getWalkingTextures(ResourceManager resourceManager,
                                                          String walkingTexturesFilepath) {
-        final List<List<Texture>> res = new ArrayList<>();
-
-        for (int k = 0; k < 8; k++) {
-            final List<Texture> nowTextures = new ArrayList<>();
-            for (int i = 0; i < 4; i++) {
-
-                for (int j = 0; j < 3; j++) {
-                    Texture nowTexture =
-                            resourceManager.fetchResource(
-                                    Texture.class,
-                                    STRING_CHARACTER,
-                                    walkingTexturesFilepath,
-                                    Integer.toString(k),
-                                    Integer.toString(i * 3 + j)
-                            );
-                    nowTextures.add(nowTexture);
-                }
-            }
-            res.add(nowTextures);
+        List<List<Texture>> characters = new ArrayList<>(WALKING_ATLAS_CHARACTER_COUNT);
+        for (int character = 0; character < WALKING_ATLAS_CHARACTER_COUNT; character++) {
+            characters.add(getWalkingCharacterTextures(resourceManager, walkingTexturesFilepath, character));
         }
+        return characters;
+    }
 
-        return res;
+    static List<Texture> getWalkingCharacterTextures(ResourceManager resourceManager, String atlasPath, int character) {
+        Objects.checkIndex(character, WALKING_ATLAS_CHARACTER_COUNT);
+        String characterKey = Integer.toString(character);
+        List<Texture> frames = new ArrayList<>(WALKING_CHARACTER_FRAME_COUNT);
+        for (int frame = 0; frame < WALKING_CHARACTER_FRAME_COUNT; frame++) {
+            frames.add(resourceManager.fetchResource(Texture.class, STRING_CHARACTER, atlasPath,
+                    characterKey, Integer.toString(frame)));
+        }
+        return frames;
     }
 
 

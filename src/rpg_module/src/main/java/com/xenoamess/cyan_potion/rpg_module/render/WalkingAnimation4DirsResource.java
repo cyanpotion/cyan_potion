@@ -74,8 +74,8 @@ public class WalkingAnimation4DirsResource extends NormalResource {
             case STRING_CHARACTER:
                 int peopleIndex = Integer.parseInt(resourceInfo.getValues()[0]);
                 walkingAnimation4DirsResource.walkingTextures =
-                        TextureUtils.getWalkingTextures(walkingAnimation4DirsResource.getResourceManager(),
-                                resourceFilePath).get(peopleIndex);
+                        TextureUtils.getWalkingCharacterTextures(walkingAnimation4DirsResource.getResourceManager(),
+                                resourceFilePath, peopleIndex);
                 return true;
             default:
                 throw new URITypeNotDefinedException(resourceInfo);
