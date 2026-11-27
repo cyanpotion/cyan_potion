@@ -40,6 +40,7 @@ import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.util.Objects;
 
 /**
  * SaveManager
@@ -60,7 +61,6 @@ public class SaveManager extends SubManager {
                     + "/cyan_potion_saves/";
 
     @Getter
-    @Setter
     private String currentSaveFilePath = DEFAULT_SAVE_FILE_PATH;
 
     @Getter
@@ -80,13 +80,23 @@ public class SaveManager extends SubManager {
      * <p>Constructor for SaveManager.</p>
      *
      * @param gameManager         a {@link com.xenoamess.cyan_potion.base.GameManager} object.
-     * @param currentSaveFilePath a {@link java.lang.String} object.
+     * @param currentSaveFilePath the save root directory
+     * @throws NullPointerException if the save root is null
      */
     public SaveManager(GameManager gameManager, String currentSaveFilePath) {
         this(gameManager);
-        this.currentSaveFilePath = currentSaveFilePath;
+        this.currentSaveFilePath = Objects.requireNonNull(currentSaveFilePath, "A save root is required");
     }
 
+    /**
+     * Sets the root directory used for subsequent slot resolution.
+     *
+     * @param currentSaveFilePath the save root directory
+     * @throws NullPointerException if the save root is null
+     */
+    public void setCurrentSaveFilePath(String currentSaveFilePath) {
+        this.currentSaveFilePath = Objects.requireNonNull(currentSaveFilePath, "A save root is required");
+    }
 
     /**
      * get SaveFileObject
@@ -105,8 +115,8 @@ public class SaveManager extends SubManager {
     private String resolveSlotPath(int index) {
         String root = currentSaveFilePath;
         String relativeSlot = getGameManager().getDataCenter().getGameSettings().getGameName() + "/" + index + "/";
-        if (root == null || root.isEmpty()) {
-            return root + relativeSlot;
+        if (root.isEmpty()) {
+            return relativeSlot;
         }
         boolean separated = root.endsWith("/") || root.endsWith(File.separator);
         String prefix = separated ? root : root + "/";

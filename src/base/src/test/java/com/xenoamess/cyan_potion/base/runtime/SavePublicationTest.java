@@ -1374,6 +1374,40 @@ class SavePublicationTest {
     }
 
     @Test
+    void rejectingANullRootPreservesTheConfiguredSlot() throws Exception {
+        GameManager manager = manager();
+        SaveManager saves = manager.getSaveManager();
+        Path root = temp.resolve("configured root");
+        saves.setCurrentSaveFilePath(root.toString());
+        saves.init();
+        SaveFileObject original = saves.getCurrentSaveFileObject();
+        RuntimeManager runtime = manager.getRuntimeManager();
+        Payload live = new Payload(7);
+        live.registerTo(runtime);
+        runtime.save();
+
+        Path otherRoot = temp.resolve("independent root");
+        SaveFileObject independent = openSaveRoot(otherRoot.toString());
+        independent.save(List.of(new Payload(42)));
+        Path otherStatus = otherRoot.resolve("save-test/0/status");
+        String untouched = Files.readString(otherStatus);
+
+        assertAll(
+                () -> assertThrows(NullPointerException.class, () -> new SaveManager(manager, null)),
+                () -> assertThrows(NullPointerException.class, () -> saves.setCurrentSaveFilePath(null)),
+                () -> assertEquals(root.toString(), saves.getCurrentSaveFilePath()),
+                () -> assertSame(original, saves.getCurrentSaveFileObject()),
+                () -> assertEquals("", new SaveManager(manager, "").getCurrentSaveFilePath())
+        );
+
+        live.value = 8;
+        runtime.save(0);
+        assertEquals(8, readGeneration(root.resolve("save-test/0"), 1));
+        assertEquals(untouched, Files.readString(otherStatus));
+        assertEquals(42, loadValue(independent));
+    }
+
+    @Test
     void saveRootWithoutSeparatorIsSharedAcrossPathAndUriSessions() throws Exception {
         Path saveRoot = Files.createDirectory(temp.resolve("custom save directory"));
         openSaveRoot(saveRoot.toString()).save(List.of(new Payload(7)));
