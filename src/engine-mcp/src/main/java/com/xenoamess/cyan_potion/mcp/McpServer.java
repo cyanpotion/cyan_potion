@@ -1,6 +1,8 @@
 package com.xenoamess.cyan_potion.mcp;
 
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectReader;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
@@ -17,6 +19,9 @@ import java.util.Map;
 
 /** MCP stdio transport pinned to the 2025-11-25 handshake protocol. */
 public final class McpServer {
+    private static final ObjectReader REQUESTS = AutomationBridge.JSON.reader()
+            .with(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS);
+
     private final Path sessionFile;
     private final HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
     private boolean initialized;
@@ -41,7 +46,7 @@ public final class McpServer {
 
     public JsonNode process(String line) {
         JsonNode request;
-        try { request = AutomationBridge.JSON.readTree(line); }
+        try { request = REQUESTS.readTree(line); }
         catch (Exception invalid) { return error(null, -32700, "Parse error"); }
         if (request == null || !request.isObject() || !"2.0".equals(request.path("jsonrpc").asText())
                 || !request.path("method").isTextual() || (request.has("id") && !request.get("id").isTextual() && !request.get("id").isIntegralNumber())) {
@@ -76,7 +81,7 @@ public final class McpServer {
                 tool("engine_commands", "Discover game commands and their JSON schemas", Map.of(), List.of(), true),
                 tool("engine_command", "Execute a discovered command on the game thread", Map.of("name", Map.of("type", "string"), "arguments", Map.of("type", "object")), List.of("name", "arguments"), false),
                 tool("engine_screenshot", "Capture the current rendered game frame as PNG", Map.of(), List.of(), true),
-                tool("engine_events", "Read recent executed commands after a sequence number", Map.of("after", Map.of("type", "integer", "minimum", 0)), List.of(), true));
+                tool("engine_events", "Read recent executed commands after a sequence number", Map.of("after", Map.of("type", "integer", "minimum", 0, "maximum", Long.MAX_VALUE)), List.of(), true));
     }
 
     private static Map<String, Object> tool(String name, String description, Map<String, ?> properties, List<String> required, boolean readOnly) {
@@ -96,10 +101,7 @@ public final class McpServer {
                 case "engine_status" -> operation.put("operation", "status");
                 case "engine_commands" -> operation.put("operation", "commands");
                 case "engine_screenshot" -> operation.put("operation", "screenshot");
-                case "engine_events" -> {
-                    if (arguments.has("after") && (!arguments.get("after").canConvertToLong() || arguments.get("after").asLong() < 0)) throw new IllegalArgumentException("after must be a nonnegative integer");
-                    operation.put("operation", "events").put("after", arguments.path("after").asLong(0));
-                }
+                case "engine_events" -> operation.put("operation", "events").put("after", eventCursor(arguments.get("after")));
                 case "engine_command" -> {
                     if (!arguments.path("name").isTextual() || !arguments.path("arguments").isObject()) throw new IllegalArgumentException("name and object arguments are required");
                     operation.put("operation", "command").put("name", arguments.path("name").asText()).set("arguments", arguments.get("arguments"));
@@ -113,6 +115,16 @@ public final class McpServer {
         } catch (Exception failure) {
             return result(id, Map.of("content", List.of(Map.of("type", "text", "text", failure.getMessage() == null ? failure.toString() : failure.getMessage())), "isError", true));
         }
+    }
+
+    private static long eventCursor(JsonNode after) {
+        if (after == null) {
+            return 0;
+        }
+        if (after.canConvertToLong() && after.canConvertToExactIntegral() && after.longValue() >= 0) {
+            return after.longValue();
+        }
+        throw new IllegalArgumentException("after must be a nonnegative integer no larger than " + Long.MAX_VALUE);
     }
 
     private JsonNode request(JsonNode operation) throws Exception {

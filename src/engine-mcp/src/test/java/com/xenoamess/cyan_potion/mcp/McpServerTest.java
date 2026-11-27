@@ -1,6 +1,7 @@
 package com.xenoamess.cyan_potion.mcp;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -29,6 +30,24 @@ class McpServerTest {
         assertTrue(server.process(rpc(4, "tools/call", Map.of("name", "engine_status"))).path("result").path("isError").asBoolean());
         assertNull(server.process("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/cancelled\"}"));
     }
+
+    @Test void rejectsInvalidEventCursorsBeforeConnecting() throws Exception {
+        McpServer server = new McpServer(Path.of("missing-session"));
+        initialize(server);
+        for (Object cursor : List.of(-1, -0.5, 1.5, "1", new BigDecimal("9007199254740993.01"),
+                new BigDecimal("9223372036854775808.0"))) {
+            JsonNode result = readEvents(server, cursor);
+            assertTrue(result.path("isError").asBoolean());
+            assertTrue(result.path("content").get(0).path("text").asText()
+                    .contains("after must be a nonnegative integer"), cursor::toString);
+        }
+    }
+
+    private static JsonNode readEvents(McpServer server, Object cursor) throws Exception {
+        return server.process(rpc(5, "tools/call", Map.of("name", "engine_events", "arguments",
+                Map.of("after", cursor)))).path("result");
+    }
+
     @Test void commandsTravelThroughLoopbackAndOwnerQueue() throws Exception {
         Path directory = Files.createTempDirectory("engine-mcp-test");
         Path session = directory.resolve("session.json");
@@ -48,6 +67,23 @@ class McpServerTest {
             assertFalse(result.path("result").path("isError").asBoolean());
             assertEquals(1, result.path("result").path("structuredContent").path("data").path("value").asInt());
             assertEquals(1, server.process(rpc(3, "tools/call", Map.of("name", "engine_events"))).path("result").path("structuredContent").path("data").size());
+            owner.submit(() -> {
+                var snapshot = AutomationBridge.JSON.createObjectNode().put("value", 3);
+                for (int i = 0; i < 256; i++) {
+                    bridge.record("sample", snapshot, snapshot);
+                }
+                snapshot.put("value", 99);
+            }).get(5, TimeUnit.SECONDS);
+            JsonNode fullHistory = readEvents(server, 0).path("structuredContent").path("data");
+            assertEquals(256, fullHistory.size());
+            assertEquals(2, fullHistory.get(0).path("sequence").asInt());
+            JsonNode lastEvent = readEvents(server, new BigDecimal("256.0")).path("structuredContent").path("data");
+            assertEquals(1, lastEvent.size());
+            assertEquals(257, lastEvent.get(0).path("sequence").asInt());
+            assertEquals(3, lastEvent.get(0).path("result").path("value").asInt());
+            JsonNode exhausted = readEvents(server, Long.MAX_VALUE).path("structuredContent").path("data");
+            assertTrue(exhausted.isArray());
+            assertEquals(0, exhausted.size());
             assertEquals("image", server.process(rpc(4, "tools/call", Map.of("name", "engine_screenshot"))).path("result").path("content").get(0).path("type").asText());
             JsonNode credentials = AutomationBridge.JSON.readTree(session.toFile());
             var response = java.net.http.HttpClient.newHttpClient().send(java.net.http.HttpRequest.newBuilder(java.net.URI.create(credentials.path("url").asText()))

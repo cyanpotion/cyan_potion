@@ -2,6 +2,7 @@ package com.xenoamess.cyan_potion.mcp;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
@@ -13,7 +14,6 @@ import java.nio.file.Path;
 import java.security.SecureRandom;
 import java.time.Instant;
 import java.util.ArrayDeque;
-import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Map;
 import java.util.concurrent.ArrayBlockingQueue;
@@ -135,13 +135,23 @@ public final class AutomationBridge implements AutoCloseable {
                 yield result;
             }
             case "screenshot" -> JSON.valueToTree(Map.of("mimeType", "image/png", "data", Base64.getEncoder().encodeToString(target.screenshot())));
-            case "events" -> JSON.valueToTree(new ArrayList<>(events).stream()
-                    .filter(event -> event.path("sequence").asLong() > request.path("after").asLong(0)).toList());
+            case "events" -> eventsAfter(request.path("after").asLong(0));
             default -> throw new IllegalArgumentException("Unknown automation operation");
         };
     }
 
+    private ArrayNode eventsAfter(long cursor) {
+        ArrayNode history = JSON.createArrayNode();
+        for (ObjectNode event : events) {
+            if (event.path("sequence").asLong() > cursor) {
+                history.add(event);
+            }
+        }
+        return history;
+    }
+
     public void record(String name, JsonNode arguments, JsonNode result) {
+        // History nodes are snapshots and can be serialized after they leave the queue owner.
         ObjectNode event = JSON.createObjectNode().put("sequence", ++sequence).put("time", Instant.now().toString()).put("command", name);
         event.set("arguments", arguments.deepCopy());
         event.set("result", result.deepCopy());
