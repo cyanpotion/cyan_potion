@@ -3,6 +3,7 @@ package com.xenoamess.cyan_potion.mcp;
 import com.fasterxml.jackson.annotation.JsonValue;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.sun.net.httpserver.HttpServer;
 import com.sun.nio.file.ExtendedOpenOption;
 import java.awt.image.BufferedImage;
 import java.io.BufferedReader;
@@ -15,6 +16,7 @@ import java.io.PrintWriter;
 import java.io.StringReader;
 import java.io.StringWriter;
 import java.math.BigDecimal;
+import java.net.InetSocketAddress;
 import java.net.Proxy;
 import java.net.ProxySelector;
 import java.net.SocketAddress;
@@ -454,6 +456,74 @@ class McpServerTest {
     private static JsonNode readEvents(McpServer server, Object cursor) throws Exception {
         return server.process(rpc(5, "tools/call", Map.of("name", "engine_events", "arguments",
                 Map.of("after", cursor)))).path("result");
+    }
+
+    @Test void eventStreamIdentityChangesWithTheBridge(@TempDir Path directory) throws Exception {
+        Path session = directory.resolve("session.json");
+        String metadata = "com.xenoamess.cyan-potion/eventStreamId";
+        var mcp = new McpServer(session);
+        initialize(mcp);
+        var owner = Executors.newSingleThreadScheduledExecutor();
+        try {
+            String firstId;
+            try (var first = new AutomationBridge(targetWithValue(1), session, 0)) {
+                owner.scheduleAtFixedRate(first::drain, 0, 5, TimeUnit.MILLISECONDS);
+                JsonNode before = readEvents(mcp, 0);
+                assertEquals("[]", before.at("/content/0/text").asText());
+                firstId = before.path("_meta").path(metadata).asText();
+                assertFalse(firstId.isBlank(), before::toString);
+                owner.submit(() -> first.record("first", AutomationBridge.JSON.createObjectNode(), null))
+                        .get(5, TimeUnit.SECONDS);
+                JsonNode recorded = readEvents(mcp, 0);
+                assertEquals("first", recorded.at("/structuredContent/data/0/command").asText());
+                assertEquals(firstId, recorded.path("_meta").path(metadata).asText());
+            }
+
+            try (var replacement = new AutomationBridge(targetWithValue(2), session, 0)) {
+                owner.scheduleAtFixedRate(replacement::drain, 0, 5, TimeUnit.MILLISECONDS);
+                owner.submit(() -> replacement.record("replacement", AutomationBridge.JSON.createObjectNode(), null))
+                        .get(5, TimeUnit.SECONDS);
+                JsonNode oldCursor = readEvents(mcp, 1);
+                assertEquals("[]", oldCursor.at("/content/0/text").asText());
+                String replacementId = oldCursor.path("_meta").path(metadata).asText();
+                assertFalse(replacementId.isBlank(), oldCursor::toString);
+                assertNotEquals(firstId, replacementId);
+                JsonNode recovered = readEvents(mcp, 0);
+                assertEquals(replacementId, recovered.path("_meta").path(metadata).asText());
+                assertEquals("replacement", recovered.at("/structuredContent/data/0/command").asText());
+                assertEquals(recovered.at("/structuredContent/data"),
+                        AutomationBridge.JSON.readTree(recovered.at("/content/0/text").asText()));
+            }
+        } finally {
+            owner.shutdownNow();
+        }
+    }
+
+    @Test void eventReadsRemainAvailableWithoutAnIdentityHeader(@TempDir Path directory) throws Exception {
+        HttpServer legacy = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        try {
+            legacy.createContext("/automation", exchange -> {
+                try (exchange) {
+                    exchange.getRequestBody().readAllBytes();
+                    byte[] body = "[]".getBytes(StandardCharsets.UTF_8);
+                    exchange.sendResponseHeaders(200, body.length);
+                    exchange.getResponseBody().write(body);
+                }
+            });
+            legacy.start();
+            Path session = directory.resolve("legacy-session.json");
+            AutomationBridge.JSON.writeValue(session.toFile(), Map.of("url",
+                    "http://127.0.0.1:" + legacy.getAddress().getPort() + "/automation", "token", "test"));
+            var mcp = new McpServer(session);
+            initialize(mcp);
+
+            JsonNode result = readEvents(mcp, 0);
+            assertEquals(AutomationBridge.JSON.createArrayNode(), result.at("/structuredContent/data"));
+            assertEquals("[]", result.at("/content/0/text").asText());
+            assertFalse(result.has("_meta"));
+        } finally {
+            legacy.stop(0);
+        }
     }
 
     @Test void stdioStopsProcessingBufferedCommandsAfterAnOutputFailure(@TempDir Path directory) throws Exception {

@@ -23,6 +23,7 @@ import java.util.Set;
 
 /** MCP stdio transport pinned to the 2025-11-25 handshake protocol. */
 public final class McpServer {
+    private static final String EVENT_STREAM_METADATA = "com.xenoamess.cyan-potion/eventStreamId";
     private static final ObjectReader EVENT_RESPONSES = AutomationBridge.JSON.reader()
             .with(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS);
     private static final List<ToolSpec> TOOL_SPECS = List.of(
@@ -32,7 +33,7 @@ public final class McpServer {
                     Map.of("name", Map.of("type", "string"), "arguments", Map.of("type", "object")),
                     List.of("name", "arguments"), false),
             tool("engine_screenshot", "Capture the current rendered game frame as PNG", Map.of(), List.of(), true),
-            tool("engine_events", "Read recent executed commands after a sequence number",
+            tool("engine_events", "Read recent executed commands after a sequence number within the current event stream",
                     Map.of("after", Map.of("type", "integer", "minimum", 0, "maximum", Long.MAX_VALUE)),
                     List.of(), true));
     private static final List<Map<String, Object>> TOOL_DEFINITIONS =
@@ -160,13 +161,27 @@ public final class McpServer {
                 }
                 default -> throw new IllegalArgumentException("Unknown tool");
             }
-            JsonNode response = request(operation);
-            if ("engine_screenshot".equals(tool)) return result(id, Map.of("content", List.of(Map.of("type", "image", "mimeType", "image/png", "data", response.path("data").asText()))));
+            boolean events = "engine_events".equals(tool);
+            HttpResponse<byte[]> response = request(operation);
+            JsonNode body = events
+                    ? EVENT_RESPONSES.readTree(response.body())
+                    : AutomationBridge.JSON.readTree(response.body());
+            if (response.statusCode() != 200) {
+                throw new IllegalStateException(body.path("error").asText("Engine request failed"));
+            }
+            if ("engine_screenshot".equals(tool)) {
+                var image = Map.of("type", "image", "mimeType", "image/png", "data", body.path("data").asText());
+                return result(id, Map.of("content", List.of(image)));
+            }
             ObjectNode toolResult = AutomationBridge.JSON.createObjectNode();
             toolResult.putArray("content").addObject().put("type", "text")
-                    .put("text", AutomationBridge.JSON.writeValueAsString(response));
-            toolResult.putObject("structuredContent").set("data", response);
+                    .put("text", AutomationBridge.JSON.writeValueAsString(body));
+            toolResult.putObject("structuredContent").set("data", body);
             toolResult.put("isError", false);
+            if (events) {
+                response.headers().firstValue(AutomationBridge.EVENT_STREAM_HEADER)
+                        .ifPresent(streamId -> toolResult.withObject("/_meta").put(EVENT_STREAM_METADATA, streamId));
+            }
             return result(id, toolResult);
         } catch (Exception failure) {
             if (failure instanceof InterruptedException) {
@@ -176,16 +191,15 @@ public final class McpServer {
         }
     }
 
-    private JsonNode request(JsonNode operation) throws Exception {
+    private HttpResponse<byte[]> request(JsonNode operation) throws Exception {
         JsonNode session = AutomationBridge.JSON.readTree(sessionFile.toFile());
         URI uri = URI.create(session.path("url").asText());
         if (!"http".equals(uri.getScheme()) || !"127.0.0.1".equals(uri.getHost()) || !"/automation".equals(uri.getPath())) throw new IllegalArgumentException("Session endpoint must be the local engine bridge");
         HttpRequest request = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(12)).header("Content-Type", "application/json")
                 .header("Authorization", "Bearer " + session.path("token").asText()).POST(HttpRequest.BodyPublishers.ofString(AutomationBridge.JSON.writeValueAsString(operation))).build();
         String operationName = operation.path("operation").asText();
-        HttpResponse<byte[]> response;
         try {
-            response = client.send(request, HttpResponse.BodyHandlers.ofByteArray());
+            return client.send(request, HttpResponse.BodyHandlers.ofByteArray());
         } catch (IOException failure) {
             if ("command".equals(operationName) && !(failure instanceof ConnectException)
                     && !(failure instanceof HttpConnectTimeoutException)) {
@@ -194,11 +208,6 @@ public final class McpServer {
             }
             throw failure;
         }
-        JsonNode body = "events".equals(operationName)
-                ? EVENT_RESPONSES.readTree(response.body())
-                : AutomationBridge.JSON.readTree(response.body());
-        if (response.statusCode() != 200) throw new IllegalStateException(body.path("error").asText("Engine request failed"));
-        return body;
     }
 
     private static JsonNode result(JsonNode id, Object value) {

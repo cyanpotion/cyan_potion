@@ -18,6 +18,7 @@ import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.Base64;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
@@ -28,6 +29,7 @@ import java.util.concurrent.TimeoutException;
 /** Loopback-only bridge. The host must call drain() on its game/render thread. */
 public final class AutomationBridge implements AutoCloseable {
     public static final ObjectMapper JSON = new ObjectMapper();
+    static final String EVENT_STREAM_HEADER = "Cyan-Potion-Event-Stream";
     static final ObjectReader REQUEST_DOCUMENTS = JSON.reader().with(
             DeserializationFeature.FAIL_ON_TRAILING_TOKENS, DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS);
     private final AutomationTarget target;
@@ -36,6 +38,7 @@ public final class AutomationBridge implements AutoCloseable {
     private final Thread shutdownHook;
     private final ArrayBlockingQueue<Job> jobs = new ArrayBlockingQueue<>(128);
     private final ArrayDeque<ObjectNode> events = new ArrayDeque<>();
+    private final String eventStreamId = UUID.randomUUID().toString();
     private final String token;
     private final SessionDescriptor session;
     private long sequence;
@@ -128,6 +131,9 @@ public final class AutomationBridge implements AutoCloseable {
             } catch (Exception failure) {
                 reply(exchange, 400, Map.of("error", failure.toString()));
                 return;
+            }
+            if ("events".equals(request.path("operation").asText())) {
+                exchange.getResponseHeaders().set(EVENT_STREAM_HEADER, eventStreamId);
             }
             reply(exchange, 200, response);
         } catch (com.fasterxml.jackson.core.JsonProcessingException invalid) {

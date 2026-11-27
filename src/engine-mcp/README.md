@@ -18,6 +18,8 @@
 
 状态和命令结果的 JSON 树在游戏线程生成快照，HTTP 工作者据此编码。命令的直接响应与事件记录使用同一份结果快照。MCP 命令事件保留客户端提交的参数。
 
+`engine_events` 的序号在每个游戏会话内递增。轮询时将游标与工具结果的 `_meta["com.xenoamess.cyan-potion/eventStreamId"]` 一起保存。标记变化后省略 `after` 或传入 `0`，从当前会话重新读取。空数组也会携带当前标记。连接早期版本的游戏桥时，该标记可能缺失。
+
 本地桥只监听 `127.0.0.1`，每次启动生成随机令牌，写入目标游戏的 `target/automation-session.json`。会话文件不应进入 Git。请求须使用该令牌；不接收浏览器 Origin。队列有数量上限。请求超时时取消尚未交给引擎线程的任务。已交接的任务继续执行，重试前可通过 `engine_status` 和 `engine_events` 查询结果。
 
 场景关闭时调用 `AutomationBridge.close()` 停止会话。桥接也会在 JVM 退出时关闭接口。描述符在所在目录原子发布。该目录的 `.cyan-potion-sessions.lock` 在多个桥接进程间协调发布和清理，只删除令牌仍属于本次会话的描述符。
