@@ -8,12 +8,14 @@ game demo for [cyan_potion](https://github.com/cyanpotion/cyan_potion) game engi
 
 ## Build the demos
 
-From the repository root, use the project Maven Wrapper to build the demo module and prepare its runtime classpath.
+From the repository root in PowerShell, use the project Maven Wrapper to build the demo module and prepare its runtime classpath.
 
 ```powershell
-.\mvnw.cmd -B -pl src/demo -am package org.apache.maven.plugins:maven-dependency-plugin:3.8.1:build-classpath '-Dmaven.javadoc.skip=true' '-Dmaven.source.skip=true' '-DincludeScope=runtime' '-Dmdep.outputFile=target/runtime-classpath.txt'
+$wrapper = if ($IsMacOS -or $IsLinux) { './mvnw' } else { '.\mvnw.cmd' }
+& $wrapper -B -pl src/demo -am package org.apache.maven.plugins:maven-dependency-plugin:3.8.1:build-classpath '-Dmaven.javadoc.skip=true' '-Dmaven.source.skip=true' '-DincludeScope=runtime' '-Dmdep.outputFile=target/runtime-classpath.txt'
 . ./scripts/runtime-classpath.ps1
 $demoClasspath = Get-RuntimeClassPath -Module demo -LocalModules @('base', 'coordinate', 'rpg_module', 'engine-mcp')
+$windowJvmOptions = @(Get-RuntimeWindowJvmOptions)
 ```
 
 Run the examples below in the same PowerShell session. They use the Java executable from `JAVA_HOME` when set and fall back to `java` on `PATH`.
@@ -23,7 +25,7 @@ Run the examples below in the same PowerShell session. They use the Java executa
 Start the RPG demo in a native engine window.
 
 ```powershell
-Invoke-RuntimeJava -cp $demoClasspath com.xenoamess.cyan_potion.cyan_potion_demo.ForceEntrance
+./scripts/run-rpg-demo.ps1
 ```
 
 The launcher defaults to `settings/RpgModuleDemoSettings.x8l`. To use another settings file, pass `SettingFilePath=path` as one argument. The chosen file controls Steam initialization and the engine's debug setting. Set `<debug=0>>` to disable debug event logging and LWJGL diagnostics.
@@ -36,7 +38,7 @@ The standalone native demo shows a ball falling through a sensor and resting on 
 swings from a pinned endpoint and collides with a fixed round peg.
 
 ```powershell
-Invoke-RuntimeJava -cp $demoClasspath com.xenoamess.cyan_potion.demo.physics.PhysicsDemo
+Invoke-RuntimeJava @windowJvmOptions -cp $demoClasspath com.xenoamess.cyan_potion.demo.physics.PhysicsDemo
 ```
 
 Space advances one tick, Enter advances 60 ticks and R resets the scene. The simulation clock advances only when
@@ -70,7 +72,7 @@ Both native demos check `SessionFile` before starting the engine. Choose a file 
 Start the example in a native engine window after building the demos.
 
 ```powershell
-Invoke-RuntimeJava -cp $demoClasspath com.xenoamess.cyan_potion.demo.ZAxisExample
+Invoke-RuntimeJava @windowJvmOptions -cp $demoClasspath com.xenoamess.cyan_potion.demo.ZAxisExample
 ```
 
 The four colored panels have Z values of 0, 10, 20, and 1000. Click a panel to see the Z value of the top layer at that point.
