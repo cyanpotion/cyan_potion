@@ -39,6 +39,7 @@ public final class PhysicsWorld2D {
     private final double stepSeconds;
     private final double gravityX;
     private final double gravityY;
+    private final PhysicsSolverSettings solverSettings;
     private final List<Body> bodies = new ArrayList<>();
     private final Map<BodyHandle, Body> bodiesByHandle = new IdentityHashMap<>();
     private final Map<DistanceJointHandle, DistanceJoint> distanceJoints = new LinkedHashMap<>();
@@ -49,6 +50,10 @@ public final class PhysicsWorld2D {
     private long tick;
 
     public PhysicsWorld2D(double stepSeconds, double gravityX, double gravityY) {
+        this(stepSeconds, gravityX, gravityY, PhysicsSolverSettings.DEFAULT);
+    }
+
+    public PhysicsWorld2D(double stepSeconds, double gravityX, double gravityY, PhysicsSolverSettings solverSettings) {
         if (!Double.isFinite(stepSeconds) || stepSeconds <= 0) {
             throw new IllegalArgumentException("Step duration must be finite and positive");
         }
@@ -56,6 +61,7 @@ public final class PhysicsWorld2D {
         this.stepSeconds = stepSeconds;
         this.gravityX = gravityX;
         this.gravityY = gravityY;
+        this.solverSettings = Objects.requireNonNull(solverSettings, "solverSettings");
     }
 
     /** Creates a body and returns a handle valid for this world until the body is removed. */
@@ -180,7 +186,8 @@ public final class PhysicsWorld2D {
             body.stageState(gravityX, gravityY, stepSeconds);
             body.checkStagedState();
         }
-        ContactSolver.Step solver = ContactSolver.solveVelocitiesBeforeMove(bodies, distanceJoints.values(), solverCache);
+        ContactSolver.Step solver = ContactSolver.solveVelocitiesBeforeMove(
+                bodies, distanceJoints.values(), solverCache, solverSettings);
         for (Body body : bodies) {
             body.advancePosition(stepSeconds);
             body.checkStagedState();
