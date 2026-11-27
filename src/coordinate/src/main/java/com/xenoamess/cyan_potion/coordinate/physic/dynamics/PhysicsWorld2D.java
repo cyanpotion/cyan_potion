@@ -193,6 +193,12 @@ public final class PhysicsWorld2D {
      */
     public List<ContactEvent> step() {
         long nextTick = Math.incrementExact(tick);
+        // Static geometry cannot move, and removal already ends the affected contacts.
+        if (nonStaticBodyCount == 0 && !contactsDirty) {
+            solverCache = ContactSolver.Cache.EMPTY;
+            tick = nextTick;
+            return List.of();
+        }
         for (Body body : bodies) {
             body.stageState(gravityX, gravityY, stepSeconds);
         }
@@ -213,9 +219,7 @@ public final class PhysicsWorld2D {
                 body.checkStagedState();
             }
         }
-        // Static geometry cannot move, and removal already ends its affected contacts.
-        List<ContactEvent> events = nonStaticBodyCount > 0 || contactsDirty
-                ? contacts.update(nextTick, bodies) : List.of();
+        List<ContactEvent> events = contacts.update(nextTick, bodies);
         for (Body body : bodies) {
             body.commit();
         }

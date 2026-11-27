@@ -571,6 +571,37 @@ class PhysicsWorld2DTest {
     }
 
     @Test
+    void resumesContactSolvingAndForcesAfterRemovingTheLastMovingBody() {
+        var world = new PhysicsWorld2D(0.125, 0, -8);
+        var floor = world.createBody(new BodyDefinition(BodyType.STATIC, new ColliderShape.Box(4, 0.5),
+                0, -0.5, 0, 0, 0, PhysicsMaterial.DEFAULT, false));
+        var resting = new BodyDefinition(BodyType.DYNAMIC, CIRCLE, 0, 0.5, 0, 0, 1,
+                PhysicsMaterial.DEFAULT, false);
+        var first = world.createBody(resting);
+        assertEquals(List.of(new ContactEvent(1, ContactEvent.Type.BEGIN, floor, first, false)), world.step());
+        assertEquals(0, world.state(first).velocityY());
+        assertEquals(List.of(new ContactEvent(1, ContactEvent.Type.END, floor, first, false)),
+                world.removeBody(first));
+
+        var floorAfterRemoval = world.state(floor);
+        for (int tick = 2; tick <= 9; tick++) {
+            assertTrue(world.step().isEmpty());
+            assertEquals(tick, world.tick());
+            assertEquals(floorAfterRemoval, world.state(floor));
+        }
+
+        var second = world.createBody(resting);
+        assertEquals(List.of(new ContactEvent(10, ContactEvent.Type.BEGIN, floor, second, false)), world.step());
+        assertEquals(0.5, world.state(second).y());
+        assertEquals(0, world.state(second).velocityY());
+
+        world.applyForce(second, 0, 16);
+        assertEquals(List.of(new ContactEvent(11, ContactEvent.Type.END, floor, second, false)), world.step());
+        assertEquals(0.625, world.state(second).y());
+        assertEquals(1, world.state(second).velocityY());
+    }
+
+    @Test
     void aPreviouslyStationaryKinematicBodyStillUpdatesContactsWhenItMoves() {
         PhysicsWorld2D world = new PhysicsWorld2D(1, 0, 0);
         BodyHandle wall = world.createBody(new BodyDefinition(BodyType.STATIC, CIRCLE, 0, 0, 0, 0, 0,
