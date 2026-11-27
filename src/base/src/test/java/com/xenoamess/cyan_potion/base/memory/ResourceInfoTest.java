@@ -10,7 +10,11 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
+import static com.xenoamess.cyan_potion.base.DataCenter.getObjectMapper;
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -30,6 +34,29 @@ class ResourceInfoTest {
         assertSame(descriptor, fromJson);
         assertArrayEquals(new String[]{"original", "second"}, fromFactory.getValues());
         assertArrayEquals(new String[]{"original", "second"}, fromJson.getValues());
+    }
+
+    @Test
+    void nestedResourcesRoundTripFromBinaryAndLegacyCanonicalNames() throws Exception {
+        var resourceClass = ResourceFamily.NestedResource.class;
+        var descriptor = ResourceInfo.of(resourceClass, "test", "nested.asset", "one", "two");
+        String binaryJson = getObjectMapper().writeValueAsString(
+                List.of(resourceClass.getName(), "test", "nested.asset", "one", "two"));
+        String canonicalJson = getObjectMapper().writeValueAsString(
+                List.of(resourceClass.getCanonicalName(), "test", "nested.asset", "one", "two"));
+
+        try (var manager = new ResourceManager(null)) {
+            var resource = manager.fetchResource(resourceClass, binaryJson);
+            assertNotNull(resource);
+            assertSame(descriptor, resource.getResourceInfo());
+
+            assertAll(
+                    () -> assertEquals(binaryJson, descriptor.toString()),
+                    () -> assertSame(descriptor, ResourceInfo.of(canonicalJson)),
+                    () -> assertSame(resource, manager.fetchResource(resourceClass, descriptor.toString())),
+                    () -> assertSame(resource, manager.fetchResource(resourceClass, canonicalJson)),
+                    () -> assertSame(resource, manager.getResource(resourceClass, canonicalJson)));
+        }
     }
 
     @Test
@@ -55,6 +82,18 @@ class ResourceInfoTest {
             }
         } finally {
             executor.shutdownNow();
+        }
+    }
+
+    static final class ResourceFamily {
+        public static final class NestedResource extends NormalResource {
+            public NestedResource(ResourceManager manager, ResourceInfo<NestedResource> descriptor) {
+                super(manager, descriptor);
+            }
+
+            @Override
+            protected void forceClose() {
+            }
         }
     }
 }

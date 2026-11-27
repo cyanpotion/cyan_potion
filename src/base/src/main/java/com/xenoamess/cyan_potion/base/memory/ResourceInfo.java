@@ -39,6 +39,7 @@ import com.fasterxml.jackson.databind.annotation.JsonSerialize;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import lombok.EqualsAndHashCode;
 import lombok.Getter;
+import org.apache.commons.lang3.ClassUtils;
 import org.apache.commons.vfs2.FileObject;
 import org.jetbrains.annotations.NotNull;
 import org.slf4j.Logger;
@@ -61,7 +62,7 @@ class ResourceInfoSerializer extends JsonSerializer<ResourceInfo> {
     public void serialize(ResourceInfo value, JsonGenerator jsonGenerator, SerializerProvider provider)
             throws IOException {
         jsonGenerator.writeStartArray();
-        jsonGenerator.writeString(value.getResourceClass().getCanonicalName());
+        jsonGenerator.writeString(value.getResourceClass().getName());
         jsonGenerator.writeString(value.getType());
         jsonGenerator.writeString(value.getFileString());
         for (String string : value.getValues()) {
@@ -95,10 +96,11 @@ class ResourceInfoDeserializer extends JsonDeserializer<ResourceInfo> {
             return null;
         }
         Class resourceInfoResourceClass = null;
+        String className = arrayNode.get(0).asText();
         try {
-            resourceInfoResourceClass = ResourceInfo.class.getClassLoader().loadClass(arrayNode.get(0).asText());
+            resourceInfoResourceClass = loadResourceClass(className);
         } catch (ClassNotFoundException e) {
-            LOGGER.error("cannot find class {}", arrayNode.get(0).asText(), e);
+            LOGGER.error("cannot find class {}", className, e);
         }
 
         String resourceInfoType = arrayNode.get(1).asText();
@@ -114,6 +116,19 @@ class ResourceInfoDeserializer extends JsonDeserializer<ResourceInfo> {
                 resourceInfoFileString,
                 resourceInfoValues
         );
+    }
+
+    private static Class<?> loadResourceClass(String className) throws ClassNotFoundException {
+        ClassLoader loader = ResourceInfo.class.getClassLoader();
+        try {
+            return loader.loadClass(className);
+        } catch (ClassNotFoundException missing) {
+            Class<?> member = ClassUtils.getClass(loader, className, false);
+            if (member.isMemberClass() && className.equals(member.getCanonicalName())) {
+                return member;
+            }
+            throw missing;
+        }
     }
 }
 
