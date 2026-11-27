@@ -78,7 +78,11 @@ public class SettingFileParsers {
      */
     public static GameSettings parse(X8lTree settingTree) {
         Version version = getVersion(settingTree);
-        return getParser(version).parse(settingTree);
+        AbstractSettingFileParser parser = getParser(version);
+        if (parser == null) {
+            throw new IllegalArgumentException("Unsupported settings format version " + version);
+        }
+        return parser.parse(settingTree);
     }
 
     /**
@@ -88,13 +92,14 @@ public class SettingFileParsers {
      * @return a {@link com.xenoamess.commons.version.Version} object.
      */
     public static Version getVersion(X8lTree settingTree) {
-        return new Version(
-                settingTree
-                        .getRoot()
-                        .getContentNodesFromChildrenThatNameIs("settingFile")
-                        .get(0)
-                        .getAttributes()
-                        .get("settingFormatVersion")
-        );
+        var sections = settingTree.getRoot().getContentNodesFromChildrenThatNameIs("settingFile");
+        if (sections.isEmpty()) {
+            throw new IllegalArgumentException("Missing settingFile section");
+        }
+        String version = sections.get(0).getAttributes().get("settingFormatVersion");
+        if (version == null || version.isBlank()) {
+            throw new IllegalArgumentException("Missing settingFormatVersion in settingFile");
+        }
+        return new Version(version);
     }
 }

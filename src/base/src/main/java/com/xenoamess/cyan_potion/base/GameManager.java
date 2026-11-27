@@ -57,7 +57,6 @@ import lombok.Setter;
 import lombok.ToString;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.tuple.Pair;
-import org.apache.commons.vfs2.FileObject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -456,38 +455,46 @@ public class GameManager implements Closeable {
      * @return a {@link com.xenoamess.x8l.X8lTree} object.
      */
     protected X8lTree loadSettingTree(DataCenter dataCenter) {
-        String settingFilePath = getString(
-                this.getArgsMap(),
-                "SettingFilePath",
-                "settings/DefaultSettings.x8l"
-        );
-
+        String settingFilePath = settingFilePath();
         LOGGER.debug("SettingsFilePath : {}", settingFilePath);
 
-        X8lTree settingsTree = null;
-        FileObject settingFileObject = ResourceManager.resolveFile(settingFilePath);
         try {
-            settingsTree = X8lTree.load(settingFileObject);
+            X8lTree settingsTree = X8lTree.load(ResourceManager.resolveFile(settingFilePath));
             settingsTree.trimForce();
-            ContentNode settingNode =
-                    settingsTree.getRoot().getContentNodesFromChildrenThatNameIs("settingFile").get(0);
-            if (dataCenter.getPatchSettingsTree() != null) {
-                settingNode.append(dataCenter.getPatchSettingsTree().getRoot().getChildren().get(0));
+            X8lTree patch = dataCenter.getPatchSettingsTree();
+            if (patch != null) {
+                var sections = settingsTree.getRoot().getContentNodesFromChildrenThatNameIs("settingFile");
+                if (sections.isEmpty()) {
+                    throw new IllegalArgumentException("Missing settingFile section");
+                }
+                ContentNode settingNode = sections.get(0);
+                for (ContentNode patchSection : patch.getRoot().getContentNodesFromChildren()) {
+                    ContentNode copy = patchSection.copy();
+                    copy.trimForce();
+                    settingNode.append(copy);
+                }
             }
-        } catch (Exception e) {
-            LOGGER.error("X8lTree.loadString(settingFileObject) fails, settingFileObject : {}", settingFileObject, e);
+            return settingsTree;
+        } catch (IOException | RuntimeException failure) {
+            throw new IllegalStateException("Cannot load game settings from " + settingFilePath, failure);
         }
-        return settingsTree;
+    }
+
+    private String settingFilePath() {
+        return getString(getArgsMap(), "SettingFilePath", "settings/DefaultSettings.x8l");
     }
 
     /**
      * <p>initGameSettings.</p>
      */
     protected void initGameSettings() {
-        X8lTree settingsTree = this.loadSettingTree(this.getDataCenter());
-        this.getDataCenter().setGameSettings(
-                SettingFileParsers.parse(settingsTree)
-        );
+        DataCenter dataCenter = getDataCenter();
+        X8lTree settingsTree = loadSettingTree(dataCenter);
+        try {
+            dataCenter.setGameSettings(SettingFileParsers.parse(settingsTree));
+        } catch (RuntimeException failure) {
+            throw new IllegalStateException("Cannot parse game settings from " + settingFilePath(), failure);
+        }
     }
 
     /**
