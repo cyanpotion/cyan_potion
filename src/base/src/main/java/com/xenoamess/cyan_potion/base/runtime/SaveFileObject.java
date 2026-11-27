@@ -48,9 +48,11 @@ import java.nio.channels.FileLock;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.LinkOption;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -125,7 +127,7 @@ public class SaveFileObject {
             try (var monitor = lockSlotInThisProcess();
                  var channel = openSlotLockForReading();
                  var access = channel == null ? null : channel.lock()) {
-                if (channel != null && channel.writable() && Files.notExists(statusPath)) {
+                if (channel != null && channel.writable() && needsStatusInitialization()) {
                     initializeEmptyStatus(System.currentTimeMillis());
                 } else {
                     readStatus();
@@ -182,8 +184,18 @@ public class SaveFileObject {
         return Path.of(location.getURL().toURI());
     }
 
+    private boolean needsStatusInitialization() throws IOException {
+        try {
+            var status = Files.readAttributes(statusPath, BasicFileAttributes.class);
+            return status.isRegularFile() && status.size() == 0
+                    && Files.isRegularFile(statusPath, LinkOption.NOFOLLOW_LINKS);
+        } catch (NoSuchFileException absent) {
+            return true;
+        }
+    }
+
     private void initializeEmptyStatus(long now) throws IOException {
-        requireNoGenerationFiles("Save status is missing");
+        requireNoGenerationFiles("Save status is missing or empty");
         SaveFileObjectStatus status = new SaveFileObjectStatus();
         status.setVersion(gameVersion());
         status.setLastSaveTime(now);

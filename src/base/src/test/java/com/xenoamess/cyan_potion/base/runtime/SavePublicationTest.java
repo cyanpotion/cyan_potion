@@ -755,13 +755,13 @@ class SavePublicationTest {
     }
 
     @Test
-    void missingStatusRetainsNumberedGeneration() throws Exception {
-        assertMissingStatusRetainsGeneration(false);
+    void missingOrEmptyStatusRetainsNumberedGeneration() throws Exception {
+        assertMissingOrEmptyStatusRetainsGeneration(false);
     }
 
     @Test
-    void missingStatusRetainsAlternateGeneration() throws Exception {
-        assertMissingStatusRetainsGeneration(true);
+    void missingOrEmptyStatusRetainsAlternateGeneration() throws Exception {
+        assertMissingOrEmptyStatusRetainsGeneration(true);
     }
 
     @Test
@@ -778,7 +778,28 @@ class SavePublicationTest {
         assertEquals("unfinished write", Files.readString(temporary));
     }
 
-    private void assertMissingStatusRetainsGeneration(boolean alternate) throws Exception {
+    @Test
+    void firstSaveCanRecoverAnEmptySlotWithZeroByteStatus() throws Exception {
+        Path directory = Files.createDirectories(temp.resolve("save-test/0"));
+        Path status = Files.createFile(directory.resolve("status"));
+        GameManager manager = manager();
+        manager.getSaveManager().setCurrentSaveFilePath(temp.toString());
+        RuntimeManager runtime = manager.getRuntimeManager();
+        Payload live = new Payload(8);
+        live.registerTo(runtime);
+
+        assertThrows(IllegalStateException.class, () -> runtime.load(0));
+        assertEquals(0, Files.size(status));
+        assertTrue(Files.notExists(directory.resolve(".save-slot.lock")));
+
+        runtime.save(0);
+        assertEquals(8, readGeneration(directory, 0));
+        live.value = 0;
+        runtime.load(0);
+        assertEquals(8, live.value);
+    }
+
+    private void assertMissingOrEmptyStatusRetainsGeneration(boolean alternate) throws Exception {
         Path directory = temp.resolve("remaining generation");
         SaveFileObject slot = open(directory);
         slot.save(List.of(new Payload(7)));
@@ -797,6 +818,11 @@ class SavePublicationTest {
 
         assertThrows(IllegalStateException.class, () -> open(directory));
         assertTrue(Files.notExists(status));
+        assertEquals(7, readGeneration(generation));
+
+        Files.createFile(status);
+        assertThrows(IllegalStateException.class, () -> open(directory));
+        assertEquals(0, Files.size(status));
         assertEquals(7, readGeneration(generation));
 
         Files.writeString(status, publishedStatus);
