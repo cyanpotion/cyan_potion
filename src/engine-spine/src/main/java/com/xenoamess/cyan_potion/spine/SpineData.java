@@ -114,6 +114,13 @@ final class SpineData {
         if (rootName == null) {
             throw new IllegalArgumentException("Spine export has no root bone in " + file);
         }
+        for (var animation : data.getAnimations()) {
+            float duration = animation.getDuration();
+            if (!Float.isFinite(duration)) {
+                throw new IllegalArgumentException("Spine animation '" + animation.getName()
+                    + "' has a nonfinite duration " + duration + " in " + file);
+            }
+        }
         data.setName(file.nameWithoutExtension());
         return data;
     }

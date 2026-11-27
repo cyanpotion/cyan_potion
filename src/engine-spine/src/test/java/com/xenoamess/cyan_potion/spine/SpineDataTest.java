@@ -155,6 +155,56 @@ class SpineDataTest {
     }
 
     @Test
+    void rejectsJsonAnimationDurationThatOverflowsFloat() throws IOException {
+        Path export = directory.resolve("overflowing-animation.json");
+        writeJsonWithAnimation(export, "1e40");
+
+        assertDurationFailure(export, Float.POSITIVE_INFINITY);
+    }
+
+    @Test
+    void rejectsJsonAnimationDurationThatIsNaN() throws IOException {
+        Path export = directory.resolve("nan-animation.json");
+        writeJsonWithAnimation(export, "NaN");
+
+        assertDurationFailure(export, Float.NaN);
+    }
+
+    @Test
+    void rejectsNonfiniteBinaryAnimationDuration() throws IOException {
+        Path export = directory.resolve("overflowing-animation.skel");
+        try (var output = new DataOutput(Files.newOutputStream(export))) {
+            writeBinarySkeletonHeader(output);
+            output.writeInt(1, true); // Bone count.
+            writeBinaryBone(output, "root", -1, 0);
+            // Empty slots, IK/transform/path/physics constraints, skins and event definitions.
+            for (int section = 0; section < 8; section++) {
+                output.writeInt(0, true);
+            }
+            output.writeInt(1, true); // One animation.
+            output.writeString("slide");
+            output.writeInt(1, true); // One timeline.
+            output.writeInt(0, true); // No slot timelines.
+            output.writeInt(1, true); // One bone with a timeline.
+            output.writeInt(0, true); // Root index.
+            output.writeInt(1, true); // One timeline on the root.
+            output.writeByte(1); // Translate timeline.
+            output.writeInt(2, true); // Two keyframes.
+            output.writeInt(0, true); // No Bezier control points.
+            for (float value : new float[]{0, 5, 0, Float.POSITIVE_INFINITY, 10, 0}) {
+                output.writeFloat(value);
+            }
+            output.writeByte(0); // Linear interpolation between keyframes.
+            // Empty constraint, attachment, draw order and event timelines.
+            for (int section = 0; section < 7; section++) {
+                output.writeInt(0, true);
+            }
+        }
+
+        assertDurationFailure(export, Float.POSITIVE_INFINITY);
+    }
+
+    @Test
     void preservesTheNamesAndScaledBonesForSupportedExports() throws IOException {
         Path json = Files.writeString(directory.resolve("example.JSON"), """
             {
@@ -229,6 +279,18 @@ class SpineDataTest {
             """.formatted(version));
     }
 
+    private static void writeJsonWithAnimation(Path export, String endTime) throws IOException {
+        Files.writeString(export, """
+            {
+              "skeleton": {"spine": "4.2.43"},
+              "bones": [{"name": "root"}],
+              "animations": {"slide": {"bones": {"root": {
+                "translate": [{"x": 5}, {"time": %s, "x": 10}]
+              }}}}
+            }
+            """.formatted(endTime));
+    }
+
     private static void assertSourcePath(RuntimeException failure, Path export) {
         String source = new FileHandle(export.toFile()).path();
         assertTrue(failure.getMessage().contains(source), failure::getMessage);
@@ -250,6 +312,13 @@ class SpineDataTest {
     private static void assertMissingRootFailure(Path export) {
         var failure = assertThrows(IllegalArgumentException.class, () -> read(export));
         assertTrue(failure.getMessage().contains("Spine export has no root bone"), failure::getMessage);
+        assertSourcePath(failure, export);
+    }
+
+    private static void assertDurationFailure(Path export, float duration) {
+        var failure = assertThrows(IllegalArgumentException.class, () -> read(export));
+        assertTrue(failure.getMessage().contains("Spine animation 'slide' has a nonfinite duration " + duration),
+            failure::getMessage);
         assertSourcePath(failure, export);
     }
 
