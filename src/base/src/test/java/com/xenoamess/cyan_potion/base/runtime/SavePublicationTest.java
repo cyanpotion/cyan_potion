@@ -1161,6 +1161,36 @@ class SavePublicationTest {
         assertEquals(8, live.value);
     }
 
+    @Test
+    void malformedStandaloneExportsCannotReplaceAReadableBackup() throws Exception {
+        Path backup = Files.writeString(temp.resolve("runtime-backup.json"), new RawPayload(7).saveToString());
+        List<String> exports = List.of(
+                new RawPayload("null").saveToString(),
+                RuntimeVariableStruct.saveToString(new RawPayload("8 9")),
+                new RawPayload("{\"value\":").saveToString()
+        );
+        for (String document : exports) {
+            if (!document.isEmpty()) {
+                Files.writeString(backup, document);
+            }
+        }
+
+        assertAll(
+                () -> assertEquals(List.of("", "", ""), exports),
+                () -> assertEquals("7", Files.readString(backup)),
+                () -> {
+                    RawPayload restored = RuntimeVariableStruct.loadFromString(Files.readString(backup), RawPayload.class);
+                    assertNotNull(restored);
+                    assertEquals(7, restored.value);
+                }
+        );
+
+        Files.writeString(backup, new RawPayload(8).saveToString());
+        RawPayload live = new RawPayload(0);
+        live.loadFrom(Files.readString(backup));
+        assertEquals(8, live.value);
+    }
+
     private void assertInvalidSerializedRuntimeCannotPublish(String document) throws Exception {
         Path directory = temp.resolve("custom runtime serializer");
         SaveFileObject slot = open(directory);

@@ -24,6 +24,7 @@
 
 package com.xenoamess.cyan_potion.base.runtime;
 
+import com.fasterxml.jackson.core.JsonFactory;
 import com.fasterxml.jackson.core.JsonGenerator;
 import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.core.JsonToken;
@@ -56,7 +57,9 @@ class SaveFileContentSerializer extends JsonSerializer<SaveFileContent> {
         for (RuntimeVariableStruct runtimeVariableStruct : value.getRuntimeVariableStructList()) {
             String className = runtimeVariableStruct.getClass().getName();
             String contents = runtimeWriter.writeValueAsString(runtimeVariableStruct);
-            validateRuntimeDocument(className, contents);
+            var factory = DataCenter.getObjectMapper().getFactory();
+            factory.streamReadConstraints().validateStringLength(contents.length());
+            SaveFileContent.validateRuntimeDocument(factory, className, contents);
             jsonGenerator.writeStartObject();
             jsonGenerator.writeStringField(SaveFileContent.STRING_CLASS_NAME, className);
             jsonGenerator.writeStringField(SaveFileContent.STRING_RUNTIME_VARIABLE_STRUCT, contents);
@@ -64,22 +67,6 @@ class SaveFileContentSerializer extends JsonSerializer<SaveFileContent> {
         }
         jsonGenerator.writeEndArray();
         jsonGenerator.writeEndObject();
-    }
-
-    private static void validateRuntimeDocument(String className, String contents) throws IOException {
-        var factory = DataCenter.getObjectMapper().getFactory();
-        factory.streamReadConstraints().validateStringLength(contents.length());
-        try (JsonParser parser = factory.createParser(contents)) {
-            parser.enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION);
-            JsonToken root = parser.nextToken();
-            if (root == null || root == JsonToken.VALUE_NULL) {
-                throw new IOException("Missing serialized runtime data for " + className);
-            }
-            parser.skipChildren();
-            if (parser.nextToken() != null) {
-                throw new IOException("Multiple root values in serialized runtime data for " + className);
-            }
-        }
     }
 }
 
@@ -144,6 +131,20 @@ class SaveFileContent {
     }
     static ObjectWriter runtimeDocumentWriter() {
         return DataCenter.getObjectMapper().writer().with(JsonGenerator.Feature.STRICT_DUPLICATE_DETECTION);
+    }
+
+    static void validateRuntimeDocument(JsonFactory factory, String className, String contents) throws IOException {
+        try (JsonParser parser = factory.createParser(contents)) {
+            parser.enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION);
+            JsonToken root = parser.nextToken();
+            if (root == null || root == JsonToken.VALUE_NULL) {
+                throw new IOException("Missing serialized runtime data for " + className);
+            }
+            parser.skipChildren();
+            if (parser.nextToken() != null) {
+                throw new IOException("Multiple root values in serialized runtime data for " + className);
+            }
+        }
     }
 
     static RuntimeVariableStruct readRuntimeDocument(String document, Class<? extends RuntimeVariableStruct> type)

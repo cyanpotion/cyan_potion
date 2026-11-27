@@ -34,6 +34,7 @@ import lombok.Data;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.io.IOException;
 import java.io.Serializable;
 
 /**
@@ -147,19 +148,21 @@ public abstract class RuntimeVariableStruct implements Serializable {
      *
      * @param runtimeVariableStruct the struct you wanna save.
      * @param <T>                   class of the RuntimeVariableStruct
-     * @return json string
+     * @return one complete JSON document, or an empty string when the variable cannot be exported
      */
     public static <T extends RuntimeVariableStruct> String saveToString(T runtimeVariableStruct) {
-        String res = "";
         if (runtimeVariableStruct == null) {
-            return res;
+            return "";
         }
         try {
-            res = DataCenter.getObjectMapper().writeValueAsString(runtimeVariableStruct);
-        } catch (JsonProcessingException e) {
+            String contents = SaveFileContent.runtimeDocumentWriter().writeValueAsString(runtimeVariableStruct);
+            SaveFileContent.validateRuntimeDocument(DataCenter.getObjectMapper().getFactory(),
+                    runtimeVariableStruct.getClass().getName(), contents);
+            return contents;
+        } catch (IOException e) {
             LOGGER.error("cannot saveToString : an object of class {}", runtimeVariableStruct.getClass(), e);
+            return "";
         }
-        return res;
     }
 
     /**
