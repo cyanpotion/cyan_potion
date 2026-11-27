@@ -8,6 +8,11 @@ public interface AutomationTarget {
     JsonNode state();
     List<Command> commands();
 
+    /** Checks whether the name occurs in the current command catalog, without validating its arguments. */
+    default boolean supportsCommand(String name) {
+        return commands().stream().anyMatch(command -> command.name().equals(name));
+    }
+
     /** Executes a command and returns its JSON result, or {@code null} for a successful command without data. */
     JsonNode execute(String command, JsonNode arguments);
 

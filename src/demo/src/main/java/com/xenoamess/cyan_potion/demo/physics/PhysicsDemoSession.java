@@ -35,6 +35,7 @@ final class PhysicsDemoSession implements AutomationTarget {
     private static final int MAX_TICKS = 240;
     private static final double STEP_SECONDS = 1.0 / 60;
     private static final double GRAVITY = 600;
+    private static final List<Command> COMMANDS = createCommands();
 
     @FunctionalInterface
     interface Capture {
@@ -104,6 +105,22 @@ final class PhysicsDemoSession implements AutomationTarget {
 
     @Override
     public List<Command> commands() {
+        return COMMANDS.stream()
+                .map(command -> new Command(command.name(), command.description(), command.inputSchema().deepCopy()))
+                .toList();
+    }
+
+    @Override
+    public boolean supportsCommand(String name) {
+        for (Command command : COMMANDS) {
+            if (command.name().equals(name)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static List<Command> createCommands() {
         ObjectNode step = JSON.createObjectNode().put("type", "object").put("additionalProperties", false);
         step.putArray("required").add("ticks");
         step.putObject("properties").putObject("ticks").put("type", "integer").put("minimum", 1)

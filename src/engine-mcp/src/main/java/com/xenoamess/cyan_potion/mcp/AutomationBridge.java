@@ -194,7 +194,7 @@ public final class AutomationBridge implements AutoCloseable {
             case "commands" -> JSON.valueToTree(target.commands());
             case "command" -> {
                 String name = request.path("name").asText();
-                if (target.commands().stream().noneMatch(command -> command.name().equals(name))) {
+                if (!target.supportsCommand(name)) {
                     throw new IllegalArgumentException("Unknown game command: " + name);
                 }
                 JsonNode arguments = request.path("arguments");

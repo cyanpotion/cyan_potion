@@ -206,6 +206,18 @@ class PhysicsDemoSessionTest {
     }
 
     @Test
+    void returnsDetachedCommandSchemas() {
+        var commands = session.commands();
+        ((ObjectNode) commands.get(0).inputSchema()).remove("properties");
+
+        assertEquals("integer", session.commands().get(0).inputSchema()
+                .at("/properties/ticks/type").asText());
+        assertTrue(session.supportsCommand("step"));
+        assertTrue(session.supportsCommand("reset"));
+        assertFalse(session.supportsCommand("missing"));
+    }
+
+    @Test
     void stdioStepAcceptsExactIntegerTicksInDecimalAndExponentForms(@TempDir Path directory) throws Exception {
         var framebuffer = new BufferedImage(2, 1, BufferedImage.TYPE_INT_ARGB);
         framebuffer.setRGB(1, 0, 0xff3366cc);
@@ -226,17 +238,21 @@ class PhysicsDemoSessionTest {
                     {"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"engine_command","arguments":{"name":"step","arguments":{"ticks":241.0}}}}
                     {"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"engine_command","arguments":{"name":"step","arguments":{"ticks":0.0}}}}
                     {"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"engine_command","arguments":{"name":"step","arguments":{"ticks":4.294967297e9}}}}
-                    {"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"engine_status"}}
-                    {"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"engine_events"}}
-                    {"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"engine_screenshot"}}
+                    {"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"engine_command","arguments":{"name":"missing","arguments":{}}}}
+                    {"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"engine_status"}}
+                    {"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"engine_events"}}
+                    {"jsonrpc":"2.0","id":13,"method":"tools/call","params":{"name":"engine_screenshot"}}
+                    {"jsonrpc":"2.0","id":14,"method":"tools/call","params":{"name":"engine_command","arguments":{"name":"reset","arguments":{}}}}
+                    {"jsonrpc":"2.0","id":15,"method":"tools/call","params":{"name":"engine_events"}}
                     """)), new PrintWriter(output));
             List<JsonNode> replies = JSON.readerForListOf(JsonNode.class).readValue(
                     "[" + String.join(",", output.toString().lines().toList()) + "]");
-            assertEquals(12, replies.size());
+            assertEquals(15, replies.size());
 
             JsonNode discovered = mcpData(replies.get(1)).get(0);
             assertEquals("step", discovered.path("name").asText());
             assertEquals("integer", discovered.at("/inputSchema/properties/ticks/type").asText());
+            assertEquals("reset", mcpData(replies.get(1)).at("/1/name").asText());
 
             JsonNode initial = mcpData(replies.get(2));
             JsonNode falling = mcpData(replies.get(3));
@@ -251,24 +267,34 @@ class PhysicsDemoSessionTest {
             assertContact(resting.at("/contacts/0"), 42, "BEGIN", 2, true);
             assertContact(resting.at("/contacts/1"), 53, "END", 2, true);
             assertContact(resting.at("/contacts/2"), 62, "BEGIN", 3, false);
-            for (JsonNode invalid : replies.subList(5, 9)) {
+            for (JsonNode invalid : replies.subList(5, 10)) {
                 assertTrue(invalid.at("/result/isError").asBoolean(), invalid::toString);
             }
-            assertEquals(resting, mcpData(replies.get(9)));
+            assertTrue(replies.get(9).at("/result/content/0/text").asText().contains("Unknown game command: missing"));
+            assertEquals(resting, mcpData(replies.get(10)));
 
-            JsonNode events = mcpData(replies.get(10));
+            JsonNode events = mcpData(replies.get(11));
             assertEquals(2, events.size());
             assertEquals("step", events.at("/0/command").asText());
             assertEquals("step", events.at("/1/command").asText());
             assertEquals(20, events.at("/0/result/tick").asInt(-1));
             assertEquals(120, events.at("/1/result/tick").asInt(-1));
 
-            JsonNode image = replies.get(11).at("/result/content/0");
+            JsonNode image = replies.get(12).at("/result/content/0");
             assertEquals("image/png", image.path("mimeType").asText());
             var screenshot = ImageIO.read(new ByteArrayInputStream(image.path("data").binaryValue()));
             assertEquals(2, screenshot.getWidth());
             assertEquals(1, screenshot.getHeight());
             assertEquals(framebuffer.getRGB(1, 0), screenshot.getRGB(1, 0));
+
+            assertEquals(initial, mcpData(replies.get(13)));
+            JsonNode resetEvents = mcpData(replies.get(14));
+            assertEquals(3, resetEvents.size());
+            assertEquals("reset", resetEvents.at("/2/command").asText());
+            assertEquals(0, resetEvents.at("/2/result/tick").asLong());
+            assertEquals(initial.at("/rope/nodes/8/x").asDouble(),
+                    resetEvents.at("/2/result/rope/nodes/8/x").asDouble());
+            assertTrue(resetEvents.at("/2/result/contacts").isEmpty());
         } finally {
             owner.shutdownNow();
         }
