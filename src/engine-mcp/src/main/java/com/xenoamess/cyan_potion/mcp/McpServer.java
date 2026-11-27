@@ -26,7 +26,7 @@ import java.util.Set;
 /** MCP stdio transport pinned to the 2025-11-25 handshake protocol. */
 public final class McpServer {
     private static final String EVENT_STREAM_METADATA = "com.xenoamess.cyan-potion/eventStreamId";
-    private static final ObjectReader EVENT_RESPONSES = AutomationBridge.JSON.reader()
+    private static final ObjectReader GAME_RESPONSES = AutomationBridge.JSON.reader()
             .with(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS);
     private static final ObjectWriter STDIO_RESPONSES = AutomationBridge.JSON.writer()
             .without(JsonGenerator.Feature.AUTO_CLOSE_TARGET)
@@ -203,12 +203,14 @@ public final class McpServer {
             }
             boolean events = "engine_events".equals(tool);
             HttpResponse<byte[]> response = request(operation);
-            JsonNode body = events
-                    ? EVENT_RESPONSES.readTree(response.body())
-                    : AutomationBridge.JSON.readTree(response.body());
             if (response.statusCode() != 200) {
-                throw new IllegalStateException(body.path("error").asText("Engine request failed"));
+                JsonNode failure = AutomationBridge.JSON.readTree(response.body());
+                throw new IllegalStateException(failure.path("error").asText("Engine request failed"));
             }
+            JsonNode body = switch (tool) {
+                case "engine_status", "engine_command", "engine_events" -> GAME_RESPONSES.readTree(response.body());
+                default -> AutomationBridge.JSON.readTree(response.body());
+            };
             if ("engine_screenshot".equals(tool)) {
                 var image = Map.of("type", "image", "mimeType", "image/png", "data", body.path("data").asText());
                 return result(id, Map.of("content", List.of(image)));

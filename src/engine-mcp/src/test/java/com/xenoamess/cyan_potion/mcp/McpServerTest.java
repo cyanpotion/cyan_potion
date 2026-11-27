@@ -764,9 +764,11 @@ class McpServerTest {
         String statusLabel = "已选中𠮷";
         AutomationTarget target = new AutomationTarget() {
             private int position;
+            private BigDecimal appliedDistance = BigDecimal.ZERO;
 
             @Override public JsonNode state() {
-                return AutomationBridge.JSON.createObjectNode().put("position", position).put("label", statusLabel);
+                return AutomationBridge.JSON.createObjectNode()
+                        .put("position", position).put("distance", appliedDistance).put("label", statusLabel);
             }
 
             @Override public List<Command> commands() {
@@ -780,6 +782,7 @@ class McpServerTest {
                 int applied = Math.min(motion.path("steps").asInt(), 5);
                 motion.put("steps", applied);
                 position += applied;
+                appliedDistance = motion.path("distance").decimalValue();
                 return state();
             }
 
@@ -798,10 +801,14 @@ class McpServerTest {
             JsonNode result = server.process(rpc(2, "tools/call",
                     Map.of("name", "engine_command", "arguments", commandArguments))).path("result");
             assertFalse(result.path("isError").asBoolean(), result::toString);
-            assertEquals(5, result.at("/structuredContent/data/position").asInt());
-            JsonNode status = server.process(rpc(3, "tools/call", Map.of("name", "engine_status")));
-            assertEquals(5, status.at("/result/structuredContent/data/position").asInt());
-            assertEquals(statusLabel, status.at("/result/structuredContent/data/label").asText());
+            JsonNode commandData = result.at("/structuredContent/data");
+            assertEquals(5, commandData.path("position").asInt());
+            assertEquals(distance, commandData.path("distance").decimalValue());
+            assertTrue(result.at("/content/0/text").asText().contains(distance.toPlainString()));
+            JsonNode status = server.process(rpc(3, "tools/call", Map.of("name", "engine_status"))).path("result");
+            assertEquals(commandData, status.at("/structuredContent/data"));
+            assertEquals(statusLabel, status.at("/structuredContent/data/label").asText());
+            assertEquals(result.at("/content/0/text"), status.at("/content/0/text"));
 
             JsonNode history = readEvents(server, 0);
             JsonNode events = history.at("/structuredContent/data");
@@ -811,7 +818,7 @@ class McpServerTest {
             String text = history.at("/content/0/text").asText();
             assertTrue(text.contains(distance.toPlainString()), text);
             assertEquals(AutomationBridge.JSON.writeValueAsString(events), text);
-            assertEquals(result.at("/structuredContent/data"), events.get(0).path("result"));
+            assertEquals(commandData, events.get(0).path("result"));
             ((ObjectNode) events.get(0)).put("sequence", -1);
             assertEquals(1, readEvents(server, 0).at("/structuredContent/data/0/sequence").asInt());
         } finally {
