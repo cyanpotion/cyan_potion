@@ -31,6 +31,7 @@ import com.github.strikerx3.jxinput.XInputDevice;
 import com.github.strikerx3.jxinput.exceptions.XInputNotLoadedException;
 import com.studiohartman.jamepad.ControllerManager;
 import com.xenoamess.cyan_potion.base.GameManager;
+import com.xenoamess.cyan_potion.base.GameWindow;
 import com.xenoamess.cyan_potion.base.SubManager;
 import lombok.EqualsAndHashCode;
 import lombok.Getter;
@@ -113,8 +114,21 @@ public class GamepadInputManager extends SubManager {
      */
     @Override
     public void close() {
-        if (getJamepadControllerManager() != null) {
-            getJamepadControllerManager().quitSDLGamepad();
+        var devices = new ArrayList<>(gamepadDatas);
+        ControllerManager controllerManager = jamepadControllerManager;
+        gamepadDatas.clear();
+        jamepadControllerManager = null;
+        try {
+            if (!devices.isEmpty()) {
+                GameWindow window = getGameManager().getGameWindow();
+                for (AbstractGamepadData device : devices) {
+                    device.disconnect(window);
+                }
+            }
+        } finally {
+            if (controllerManager != null) {
+                controllerManager.quitSDLGamepad();
+            }
         }
     }
 

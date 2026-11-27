@@ -87,13 +87,21 @@ public abstract class AbstractGamepadData {
         }
 
         if (gamepadDeviceLocal == null || !gamepadDeviceLocal.isConnected()) {
-            for (int key = pressedButtons.nextSetBit(0); key >= 0; key = pressedButtons.nextSetBit(key + 1)) {
-                updateButton(gameWindow, key, false);
-            }
-            this.reset();
+            disconnect(gameWindow);
         } else {
             updateGamepadStatus(gameWindow);
         }
+    }
+
+    void disconnect(GameWindow gameWindow) {
+        if (gameWindow == null) {
+            pressedButtons.clear();
+        } else {
+            for (int key = pressedButtons.nextSetBit(0); key >= 0; key = pressedButtons.nextSetBit(key + 1)) {
+                updateButton(gameWindow, key, false);
+            }
+        }
+        reset();
     }
 
     /** Applies the current sample for a button, preserving press, repeat and release order. */

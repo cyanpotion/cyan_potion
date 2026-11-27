@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test;
 import java.util.ArrayList;
 import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -105,8 +106,68 @@ class GamepadButtonOwnershipTest {
         assertFalse(manager.getKeymap().isKeyDownRaw(rawTrigger));
     }
 
+    @Test
+    void closesGamepadsThroughOrderedReleasesAndStopsPollingRetiredDevices() {
+        try (var manager = new TestGameManager()) {
+            var input = manager.getGamepadInputManager();
+            var first = new TestDevice();
+            var second = new TestDevice();
+            var firstData = new TestGamepadData(first);
+            var secondData = new TestGamepadData(second);
+            var rawButton = new Key(Key.TYPE_GAMEPAD, BUTTON);
+            first.buttonPressed = true;
+            second.buttonPressed = true;
+            input.getGamepadDatas().add(firstData);
+            input.getGamepadDatas().add(secondData);
+
+            List<GamepadButtonEvent> events = new ArrayList<>();
+            List<Boolean> down = new ArrayList<>();
+            var listener = new TestComponent(manager.getGameWindow());
+            listener.registerProcessor(GamepadButtonEvent.class, event -> {
+                events.add(event);
+                down.add(manager.getKeymap().isKeyDownRaw(rawButton));
+                return null;
+            });
+            manager.getGameWindowComponentTree().getRoot().newNode(listener);
+
+            input.update();
+            manager.solveEvents();
+            assertTrue(manager.getKeymap().isKeyDownRaw(rawButton));
+
+            input.close();
+            input.close();
+            input.update();
+            manager.solveEvents();
+
+            assertAll(
+                    () -> assertEquals(List.of(GLFW_PRESS, GLFW_PRESS, GLFW_RELEASE, GLFW_RELEASE),
+                            events.stream().map(GamepadButtonEvent::getAction).toList()),
+                    () -> assertEquals(List.of(true, true, true, false), down),
+                    () -> assertSame(first, events.get(2).getGamepadDevice()),
+                    () -> assertSame(second, events.get(3).getGamepadDevice()),
+                    () -> assertFalse(manager.getKeymap().isKeyDownRaw(rawButton)),
+                    () -> assertTrue(input.getGamepadDatas().isEmpty()),
+                    () -> assertEquals(1, first.polls),
+                    () -> assertEquals(1, second.polls),
+                    () -> assertEquals(1, firstData.resets),
+                    () -> assertEquals(1, secondData.resets));
+
+            events.clear();
+            var replacement = new TestDevice();
+            replacement.buttonPressed = true;
+            input.getGamepadDatas().add(new TestGamepadData(replacement));
+            input.update();
+            manager.solveEvents();
+
+            assertEquals(List.of(GLFW_PRESS), events.stream().map(GamepadButtonEvent::getAction).toList());
+            assertSame(replacement, events.get(0).getGamepadDevice());
+            assertTrue(manager.getKeymap().isKeyDownRaw(rawButton));
+        }
+    }
+
     private static final class TestGamepadData extends AbstractGamepadData {
         private final TestDevice device;
+        private int resets;
 
         private TestGamepadData(TestDevice device) {
             super(device);
@@ -121,6 +182,7 @@ class GamepadButtonOwnershipTest {
 
         @Override
         public void reset() {
+            resets++;
         }
     }
 
@@ -128,9 +190,11 @@ class GamepadButtonOwnershipTest {
         private boolean connected = true;
         private boolean buttonPressed;
         private boolean triggerPressed;
+        private int polls;
 
         @Override
         public void update() {
+            polls++;
         }
 
         @Override
