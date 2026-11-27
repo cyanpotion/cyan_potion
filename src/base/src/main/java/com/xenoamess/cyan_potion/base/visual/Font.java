@@ -59,6 +59,7 @@ import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -128,7 +129,7 @@ import static org.lwjgl.stb.STBTruetype.stbtt_PackSetSkipMissingCodepoints;
  * @version 0.162.3
  */
 @EqualsAndHashCode(callSuper = true)
-@ToString(exclude = {"maxCharHeight", "supplementary"})
+@ToString(exclude = {"maxCharHeight", "supplementary", "textMeasurements", "recentMeasurementMisses"})
 public class Font extends NormalResource {
 
     @JsonIgnore
@@ -250,6 +251,10 @@ public class Font extends NormalResource {
     private final List<ByteBuffer> bitmaps = new ArrayList<>(PIC_NUM);
     @EqualsAndHashCode.Exclude
     private final SupplementaryAtlas supplementary = new SupplementaryAtlas();
+    @EqualsAndHashCode.Exclude
+    private final TextMeasurement[] textMeasurements = new TextMeasurement[TEXT_MEASUREMENT_BUCKETS * 2];
+    @EqualsAndHashCode.Exclude
+    private final long[] recentMeasurementMisses = new long[TEXT_MEASUREMENT_BUCKETS];
     private long textureContext;
     private GLCapabilities textureCapabilities;
     private GameWindow textureWindow;
@@ -843,12 +848,50 @@ public class Font extends NormalResource {
     public record TextMetrics(float width, float height) {
     }
 
+    private static final int TEXT_MEASUREMENT_BUCKETS = 64;
+    private static final int MAX_CACHED_TEXT_LENGTH = 256;
+
+    private record TextMeasurement(String text, int spacingBits, TextMetrics metrics) {
+        boolean matches(String label, int spacing) {
+            return spacingBits == spacing && text.equals(label);
+        }
+    }
+
     /** Measures one line without preparing a game window or binding textures. */
     public synchronized TextMetrics measureText(String text, float characterSpace) {
         if (!Float.isFinite(characterSpace)) {
             throw new IllegalArgumentException("Character spacing must be finite");
         }
         requireAtlas();
+        if (text.length() > MAX_CACHED_TEXT_LENGTH) {
+            return measureLine(text, characterSpace);
+        }
+        int spacingBits = Float.floatToIntBits(characterSpace);
+        int hash = 31 * text.hashCode() + spacingBits;
+        int bucket = (hash ^ (hash >>> 16)) & (TEXT_MEASUREMENT_BUCKETS - 1);
+        int first = bucket * 2;
+        TextMeasurement newest = textMeasurements[first];
+        if (newest != null && newest.matches(text, spacingBits)) {
+            return newest.metrics();
+        }
+
+        TextMeasurement other = textMeasurements[first + 1];
+        if (other == null || !other.matches(text, spacingBits)) {
+            TextMetrics measured = measureLine(text, characterSpace);
+            // A one-off label records only its fingerprint and leaves reusable labels in place.
+            long fingerprint = Integer.toUnsignedLong(hash) + 1;
+            if (recentMeasurementMisses[bucket] != fingerprint) {
+                recentMeasurementMisses[bucket] = fingerprint;
+                return measured;
+            }
+            other = new TextMeasurement(text, spacingBits, measured);
+        }
+        textMeasurements[first + 1] = newest;
+        textMeasurements[first] = other;
+        return other.metrics();
+    }
+
+    private TextMetrics measureLine(String text, float characterSpace) {
         float height = 0.0f;
         float right = 0.0f;
         try (MemoryStack stack = MemoryStack.stackPush()) {
@@ -967,6 +1010,8 @@ public class Font extends NormalResource {
             characters.free();
         }
         charDatas.clear();
+        Arrays.fill(textMeasurements, null);
+        Arrays.fill(recentMeasurementMisses, 0);
         maxCharHeight = Float.NaN;
         setMemorySize(0);
     }

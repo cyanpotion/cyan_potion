@@ -15,8 +15,11 @@ import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
@@ -64,6 +67,55 @@ class DrawTextStructTest {
         assertEquals(20 + layout.getHeight() / 2, layout.getCenterPosY(), TOLERANCE);
         assertNull(font.getGameWindow());
         assertTrue(font.getFontTextures().isEmpty());
+    }
+
+    @Test
+    void reusesTextMetricsAndUpdatesResourceUseUntilTheFontCloses() {
+        font.measureText(MIXED_TEXT, 0);
+        Font.TextMetrics first = font.measureText(MIXED_TEXT, 0);
+        assertNotEquals(first, font.measureText(MIXED_TEXT, -3));
+        long frame = manager.getNowFrameIndex();
+        try {
+            manager.setNowFrameIndex(frame + 1);
+            assertSame(first, font.measureText(new String(MIXED_TEXT), 0));
+            assertEquals(frame + 1, font.getLastUsedFrameIndex());
+        } finally {
+            manager.setNowFrameIndex(frame);
+        }
+
+        font.close();
+        Font.TextMetrics reloaded = font.measureText(MIXED_TEXT, 0);
+        assertEquals(first, reloaded);
+        assertNotSame(first, reloaded);
+    }
+
+    @Test
+    void retainsRecentlyUsedLabelsAndDoesNotCacheLongText() {
+        // These labels collide, so they compete for the same two cache slots.
+        String coldText = "AaAa";
+        String hotText = "BBBB";
+        String newText = "AaBB";
+        assertEquals(coldText.hashCode(), hotText.hashCode());
+        assertEquals(hotText.hashCode(), newText.hashCode());
+        font.measureText(coldText, 0);
+        Font.TextMetrics cold = font.measureText(coldText, 0);
+        Font.TextMetrics hot = font.measureText(hotText, 0);
+        assertSame(cold, font.measureText(coldText, 0));
+        assertSame(hot, font.measureText(hotText, 0));
+        font.measureText(newText, 0);
+        assertSame(hot, font.measureText(hotText, 0));
+        assertNotSame(cold, font.measureText(coldText, 0));
+
+        for (int i = 0; i < 300; i++) {
+            font.measureText("changing-label-" + i, 0);
+        }
+        assertSame(hot, font.measureText(hotText, 0));
+
+        String longText = "possible long notice ".repeat(35);
+        Font.TextMetrics measured = font.measureText(longText, 0);
+        Font.TextMetrics measuredAgain = font.measureText(longText, 0);
+        assertEquals(measured, measuredAgain);
+        assertNotSame(measured, measuredAgain);
     }
 
     @Test
