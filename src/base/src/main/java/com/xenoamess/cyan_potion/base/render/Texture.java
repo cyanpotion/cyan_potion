@@ -266,8 +266,8 @@ public class Texture extends NormalResource implements Bindable {
         }
         GLCapabilities capabilities = GL.getCapabilities();
         int previousBinding = glGetInteger(GL_TEXTURE_BINDING_2D);
-        try (PixelUnpackState unpack = PixelUnpackState.capture(capabilities)) {
-            unpack.usePackedPixels(swapBytes);
+        try (PixelUnpackState unpack = PixelUnpackState.capture(capabilities, getWidth(), swapBytes)) {
+            unpack.usePackedPixels();
             glBindTexture(GL_TEXTURE_2D, texture);
             upload.run();
         } finally {
@@ -337,8 +337,8 @@ public class Texture extends NormalResource implements Bindable {
         if (texture == 0) {
             throw new IllegalStateException("Cannot create an OpenGL texture");
         }
-        try (PixelUnpackState unpack = PixelUnpackState.capture(capabilities)) {
-            unpack.usePackedPixels(false);
+        try (PixelUnpackState unpack = PixelUnpackState.capture(capabilities, width, false)) {
+            unpack.usePackedPixels();
             glBindTexture(GL_TEXTURE_2D, texture);
             glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
             glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
@@ -374,37 +374,46 @@ public class Texture extends NormalResource implements Bindable {
     }
 
     private record PixelUnpackState(int buffer, int alignment, int rowLength, int skipRows, int skipPixels,
-                                    int swapBytes)
+                                    int swapBytes, int packedAlignment, int packedSwapBytes)
             implements AutoCloseable {
-        static PixelUnpackState capture(GLCapabilities capabilities) {
+        static PixelUnpackState capture(GLCapabilities capabilities, int width, boolean swapBytes) {
             boolean pixelBufferSupported = capabilities.OpenGL21
                     || (capabilities.OpenGL15 && capabilities.GL_ARB_pixel_buffer_object);
             int buffer = pixelBufferSupported ? glGetInteger(GL_PIXEL_UNPACK_BUFFER_BINDING) : 0;
-            return new PixelUnpackState(buffer, glGetInteger(GL_UNPACK_ALIGNMENT), glGetInteger(GL_UNPACK_ROW_LENGTH),
+            int alignment = glGetInteger(GL_UNPACK_ALIGNMENT);
+            // RGBA bytes and packed ARGB integers both use four bytes per pixel.
+            int packedAlignment = alignment == 8 && (width & 1) != 0 ? 4 : alignment;
+            return new PixelUnpackState(buffer, alignment, glGetInteger(GL_UNPACK_ROW_LENGTH),
                     glGetInteger(GL_UNPACK_SKIP_ROWS), glGetInteger(GL_UNPACK_SKIP_PIXELS),
-                    glGetInteger(GL_UNPACK_SWAP_BYTES));
+                    glGetInteger(GL_UNPACK_SWAP_BYTES), packedAlignment, swapBytes ? 1 : 0);
         }
 
-        void usePackedPixels(boolean swapBytes) {
+        void usePackedPixels() {
             if (buffer != 0) {
                 glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
             }
-            glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-            glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
-            glPixelStorei(GL_UNPACK_SKIP_ROWS, 0);
-            glPixelStorei(GL_UNPACK_SKIP_PIXELS, 0);
-            glPixelStorei(GL_UNPACK_SWAP_BYTES, swapBytes ? 1 : 0);
+            setIfDifferent(GL_UNPACK_ALIGNMENT, alignment, packedAlignment);
+            setIfDifferent(GL_UNPACK_ROW_LENGTH, rowLength, 0);
+            setIfDifferent(GL_UNPACK_SKIP_ROWS, skipRows, 0);
+            setIfDifferent(GL_UNPACK_SKIP_PIXELS, skipPixels, 0);
+            setIfDifferent(GL_UNPACK_SWAP_BYTES, swapBytes, packedSwapBytes);
         }
 
         @Override
         public void close() {
-            glPixelStorei(GL_UNPACK_ALIGNMENT, alignment);
-            glPixelStorei(GL_UNPACK_ROW_LENGTH, rowLength);
-            glPixelStorei(GL_UNPACK_SKIP_ROWS, skipRows);
-            glPixelStorei(GL_UNPACK_SKIP_PIXELS, skipPixels);
-            glPixelStorei(GL_UNPACK_SWAP_BYTES, swapBytes);
+            setIfDifferent(GL_UNPACK_ALIGNMENT, packedAlignment, alignment);
+            setIfDifferent(GL_UNPACK_ROW_LENGTH, 0, rowLength);
+            setIfDifferent(GL_UNPACK_SKIP_ROWS, 0, skipRows);
+            setIfDifferent(GL_UNPACK_SKIP_PIXELS, 0, skipPixels);
+            setIfDifferent(GL_UNPACK_SWAP_BYTES, packedSwapBytes, swapBytes);
             if (buffer != 0) {
                 glBindBuffer(GL_PIXEL_UNPACK_BUFFER, buffer);
+            }
+        }
+
+        private static void setIfDifferent(int parameter, int current, int desired) {
+            if (current != desired) {
+                glPixelStorei(parameter, desired);
             }
         }
     }

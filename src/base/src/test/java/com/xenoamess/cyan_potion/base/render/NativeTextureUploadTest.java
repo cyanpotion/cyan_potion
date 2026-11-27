@@ -133,6 +133,44 @@ class NativeTextureUploadTest {
     }
 
     @Test
+    void uploadsTightlyPackedRowsAtDifferentCallerAlignments() {
+        withContext(() -> {
+            try (Texture texture = texture(); MemoryStack stack = MemoryStack.stackPush()) {
+                for (int alignment : new int[]{1, 2, 4, 8}) {
+                    for (int width : new int[]{3, 4}) {
+                        int pixelCount = width * 2;
+                        // Leave room for one extra pixel if a broken upload skips bytes between rows.
+                        ByteBuffer rgba = stack.calloc((pixelCount + 1) * 4);
+                        for (int i = 0; i < pixelCount; i++) {
+                            rgba.put((byte) (i + 1)).put((byte) 31).put((byte) 63).put((byte) 127);
+                        }
+                        rgba.flip();
+                        glPixelStorei(GL_UNPACK_ALIGNMENT, alignment);
+                        texture.bake(width, 2, rgba);
+                        assertEquals(alignment, glGetInteger(GL_UNPACK_ALIGNMENT));
+                        assertTexturePixels(width, 2, rgba, stack);
+
+                        rgba.put(width * 4, (byte) 74);
+                        texture.updateRgbaPixels(rgba);
+                        assertEquals(alignment, glGetInteger(GL_UNPACK_ALIGNMENT));
+                        assertTexturePixels(width, 2, rgba, stack);
+
+                        IntBuffer argb = stack.callocInt(pixelCount + 1);
+                        for (int i = 0; i < pixelCount; i++) {
+                            argb.put(0xFF503000 | i);
+                            rgba.put(i * 4, (byte) 0x50).put(i * 4 + 1, (byte) 0x30)
+                                    .put(i * 4 + 2, (byte) i).put(i * 4 + 3, (byte) 0xFF);
+                        }
+                        texture.updateArgbPixels(argb.flip());
+                        assertEquals(alignment, glGetInteger(GL_UNPACK_ALIGNMENT));
+                        assertTexturePixels(width, 2, rgba, stack);
+                    }
+                }
+            }
+        });
+    }
+
+    @Test
     void rejectedReplacementKeepsThePublishedTextureAndItsAccounting() {
         withContext(() -> {
             int callerTexture = glGenTextures();
