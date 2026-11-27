@@ -13,12 +13,77 @@ import static org.lwjgl.opengl.GL13.*;
 import static org.lwjgl.opengl.GL15.*;
 import static org.lwjgl.opengl.GL20.GL_CURRENT_PROGRAM;
 import static org.lwjgl.opengl.GL30.*;
+import static org.lwjgl.opengl.GL33.GL_SAMPLER_BINDING;
+import static org.lwjgl.opengl.GL33.glBindSampler;
+import static org.lwjgl.opengl.GL33.glDeleteSamplers;
+import static org.lwjgl.opengl.GL33.glGenSamplers;
+import static org.lwjgl.opengl.GL33.glSamplerParameteri;
 
 @EnabledIfEnvironmentVariable(named = "CYAN_POTION_NATIVE_TESTS", matches = "true")
 class NativeRenderer3DTest {
     @Test
     void rendersTextureAndKeepsMeshBuffersOwnedByTheirRenderer() {
         withContext(NativeRenderer3DTest::verifyRenderer);
+    }
+
+    @Test
+    void samplesTheMaterialTextureAndRestoresTheCallersSamplers() {
+        withContext(() -> {
+            Renderer3DImpl renderer = new Renderer3DImpl();
+            int texture = glGenTextures();
+            int mipmapSampler = glGenSamplers();
+            int otherSampler = glGenSamplers();
+            try (MemoryStack stack = MemoryStack.stackPush()) {
+                glBindTexture(GL_TEXTURE_2D, texture);
+                glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 2, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE,
+                        stack.bytes((byte) 0, (byte) 255, (byte) 0, (byte) 255,
+                                (byte) 0, (byte) 255, (byte) 0, (byte) 255));
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+                glSamplerParameteri(mipmapSampler, GL_TEXTURE_MIN_FILTER, GL_NEAREST_MIPMAP_NEAREST);
+                glBindSampler(1, otherSampler);
+                glActiveTexture(GL_TEXTURE1);
+                glViewport(0, 0, 64, 64);
+
+                Mesh mesh = triangle();
+                Material material = new Material(1, 0, 0);
+                material.setDiffuseTextureId(texture);
+                var transform = new Matrix4f();
+                var pixel = stack.malloc(4);
+                glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+                renderer.begin();
+                renderer.renderMesh(mesh, material, transform);
+                renderer.end();
+                glReadPixels(32, 32, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel);
+                int green = Byte.toUnsignedInt(pixel.get(1));
+                assertTrue(green > 100, "the material's level-zero texture must be visible");
+
+                glBindSampler(0, mipmapSampler);
+                glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+                renderer.begin();
+                renderer.renderMesh(mesh, material, transform);
+                renderer.end();
+                glReadPixels(32, 32, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel);
+
+                int activeTexture = glGetInteger(GL_ACTIVE_TEXTURE);
+                glActiveTexture(GL_TEXTURE1);
+                int restoredOtherSampler = glGetInteger(GL_SAMPLER_BINDING);
+                glActiveTexture(GL_TEXTURE0);
+                int restoredMipmapSampler = glGetInteger(GL_SAMPLER_BINDING);
+                glActiveTexture(activeTexture);
+
+                assertAll(
+                        () -> assertEquals(green, Byte.toUnsignedInt(pixel.get(1)), "green with caller sampler"),
+                        () -> assertEquals(GL_TEXTURE1, activeTexture),
+                        () -> assertEquals(mipmapSampler, restoredMipmapSampler),
+                        () -> assertEquals(otherSampler, restoredOtherSampler),
+                        () -> assertEquals(GL_NO_ERROR, glGetError()));
+            } finally {
+                renderer.dispose();
+                glDeleteSamplers(otherSampler);
+                glDeleteSamplers(mipmapSampler);
+                glDeleteTextures(texture);
+            }
+        });
     }
 
     @Test

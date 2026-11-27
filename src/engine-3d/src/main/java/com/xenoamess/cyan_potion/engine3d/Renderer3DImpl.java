@@ -32,6 +32,7 @@ import org.lwjgl.opengl.GL15;
 import org.lwjgl.opengl.GL20;
 import org.lwjgl.opengl.GL30;
 import org.lwjgl.opengl.GL32;
+import org.lwjgl.opengl.GL33;
 import org.lwjgl.system.MemoryStack;
 
 import java.nio.FloatBuffer;
@@ -184,6 +185,10 @@ public class Renderer3DImpl implements Renderer3D {
         }
         frame = FrameState.capture();
         try (MemoryStack stack = MemoryStack.stackPush()) {
+            if (frame.sampler() != 0) {
+                // Use the material texture's own filtering and wrapping parameters.
+                GL33.glBindSampler(0, 0);
+            }
             enable(GL_DEPTH_TEST, depthTest);
             glDepthFunc(GL_LESS);
             glDepthMask(true);
@@ -416,7 +421,7 @@ public class Renderer3DImpl implements Renderer3D {
         }
     }
 
-    private record FrameState(int program, int vao, int arrayBuffer, int activeTexture, int texture,
+    private record FrameState(int program, int vao, int arrayBuffer, int activeTexture, int texture, int sampler,
                               boolean depthTest, int depthFunction, boolean depthWrite, boolean culling,
                               int cullMode, int frontMode) {
         static FrameState capture() {
@@ -424,6 +429,7 @@ public class Renderer3DImpl implements Renderer3D {
             GL13.glActiveTexture(GL13.GL_TEXTURE0);
             return new FrameState(glGetInteger(GL20.GL_CURRENT_PROGRAM), glGetInteger(GL30.GL_VERTEX_ARRAY_BINDING),
                     glGetInteger(GL15.GL_ARRAY_BUFFER_BINDING), activeTexture, glGetInteger(GL_TEXTURE_BINDING_2D),
+                    glGetInteger(GL33.GL_SAMPLER_BINDING),
                     glIsEnabled(GL_DEPTH_TEST), glGetInteger(GL_DEPTH_FUNC), glGetBoolean(GL_DEPTH_WRITEMASK),
                     glIsEnabled(GL_CULL_FACE), glGetInteger(GL_CULL_FACE_MODE), glGetInteger(GL_FRONT_FACE));
         }
@@ -434,6 +440,9 @@ public class Renderer3DImpl implements Renderer3D {
             GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, arrayBuffer);
             GL13.glActiveTexture(GL13.GL_TEXTURE0);
             glBindTexture(GL_TEXTURE_2D, texture);
+            if (sampler != 0) {
+                GL33.glBindSampler(0, sampler);
+            }
             GL13.glActiveTexture(activeTexture);
             enable(GL_DEPTH_TEST, depthTest);
             glDepthFunc(depthFunction);
