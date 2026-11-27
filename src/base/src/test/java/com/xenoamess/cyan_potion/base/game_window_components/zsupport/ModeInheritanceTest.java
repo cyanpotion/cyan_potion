@@ -24,187 +24,127 @@
 
 package com.xenoamess.cyan_potion.base.game_window_components.zsupport;
 
+import com.xenoamess.cyan_potion.base.GameManager;
+import com.xenoamess.cyan_potion.base.GameWindow;
+import com.xenoamess.cyan_potion.base.game_window_components.GameWindowComponentTree;
+import com.xenoamess.cyan_potion.base.game_window_components.controllable_game_window_components.Button;
+import com.xenoamess.cyan_potion.base.game_window_components.controllable_game_window_components.Panel;
+import com.xenoamess.cyan_potion.base.io.input.mouse.MouseButtonEvent;
 import org.junit.jupiter.api.Test;
 
-import static org.junit.jupiter.api.Assertions.*;
+import java.util.ArrayList;
+import java.util.List;
 
-/**
- * Tests for CoordinateSystemMode inheritance
- */
+import static com.xenoamess.cyan_potion.base.game_window_components.zsupport.CoordinateSystemMode.LEGACY_MODE;
+import static com.xenoamess.cyan_potion.base.game_window_components.zsupport.CoordinateSystemMode.Z_AXIS_MODE;
+import static org.junit.jupiter.api.Assertions.assertAll;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.lwjgl.glfw.GLFW.GLFW_MOUSE_BUTTON_LEFT;
+import static org.lwjgl.glfw.GLFW.GLFW_PRESS;
+import static org.lwjgl.glfw.GLFW.GLFW_RELEASE;
+
 class ModeInheritanceTest {
+    @Test
+    void nestedTreeNodesInheritModeForDrawingAndInput() {
+        assertNestedButtonsFollowAncestorMode(false);
+    }
 
-    /**
-     * Simple mock for component with mode
-     */
-    private static class MockComponent {
-        private CoordinateSystemMode explicitMode = null;
-        private final MockComponent parent;
-        
-        MockComponent(MockComponent parent) {
-            this.parent = parent;
-        }
-        
-        void setCoordinateSystemMode(CoordinateSystemMode mode) {
-            this.explicitMode = mode;
-        }
-        
-        CoordinateSystemMode getCoordinateSystemMode() {
-            return this.explicitMode;
-        }
-        
-        /**
-         * Get effective mode considering inheritance
-         */
-        CoordinateSystemMode getEffectiveCoordinateSystemMode() {
-            if (this.explicitMode != null) {
-                return this.explicitMode;
+    @Test
+    void nestedPanelContentsInheritModeForDrawingAndInput() {
+        assertNestedButtonsFollowAncestorMode(true);
+    }
+
+    private static void assertNestedButtonsFollowAncestorMode(boolean usePanelContents) {
+        try (var manager = new GameManager()) {
+            var window = new GameWindow(manager);
+            var root = new Panel(window);
+            var outer = new Panel(window);
+            var inner = new Panel(window);
+            try (var tree = new GameWindowComponentTree(manager, root)) {
+                manager.getKeymap().put("GLFW_MOUSE_BUTTON_LEFT", "XENOAMESS_MOUSE_BUTTON_LEFT");
+                var calls = new ArrayList<String>();
+                var front = new ButtonProbe(window, "front", 10, calls);
+                var back = new ButtonProbe(window, "back", 0, calls);
+                if (usePanelContents) {
+                    root.addContent(outer);
+                    outer.addContent(inner);
+                    inner.addContent(front);
+                    inner.addContent(back);
+                } else {
+                    var innerNode = tree.getRoot().newNode(outer).newNode(inner);
+                    innerNode.newNode(front);
+                    innerNode.newNode(back);
+                }
+                var legacyOrder = List.of("draw front", "draw back", "input front", "input back");
+                var zOrder = List.of("draw back", "draw front", "input front");
+
+                assertEquals(LEGACY_MODE, inner.getCoordinateSystemMode());
+                assertEquals(LEGACY_MODE, inner.getEffectiveCoordinateSystemMode());
+                assertEquals(legacyOrder, drawAndClick(tree, calls));
+
+                root.setCoordinateSystemMode(Z_AXIS_MODE);
+                assertAll(
+                        () -> assertEquals(Z_AXIS_MODE, inner.getEffectiveCoordinateSystemMode()),
+                        () -> assertEquals(zOrder, drawAndClick(tree, calls)));
+
+                outer.setCoordinateSystemMode(LEGACY_MODE);
+                assertEquals(LEGACY_MODE, inner.getEffectiveCoordinateSystemMode());
+                assertEquals(legacyOrder, drawAndClick(tree, calls));
+
+                outer.setCoordinateSystemMode(null);
+                assertEquals(Z_AXIS_MODE, inner.getEffectiveCoordinateSystemMode());
+                assertEquals(zOrder, drawAndClick(tree, calls));
+
+                root.setCoordinateSystemMode(LEGACY_MODE);
+                assertEquals(LEGACY_MODE, inner.getEffectiveCoordinateSystemMode());
+                assertEquals(legacyOrder, drawAndClick(tree, calls));
             }
-            if (this.parent != null) {
-                return this.parent.getEffectiveCoordinateSystemMode();
-            }
-            // Default to LEGACY_MODE if no parent
-            return CoordinateSystemMode.LEGACY_MODE;
         }
     }
 
-    /**
-     * Test child inherits parent's Z_AXIS_MODE
-     */
     @Test
-    void testChildInheritsParentZAxisMode() {
-        MockComponent parent = new MockComponent(null);
-        parent.setCoordinateSystemMode(CoordinateSystemMode.Z_AXIS_MODE);
-        
-        MockComponent child = new MockComponent(parent);
-        // Child doesn't set explicit mode
-        
-        // Child should inherit parent's mode
-        assertEquals(CoordinateSystemMode.Z_AXIS_MODE, child.getEffectiveCoordinateSystemMode());
+    void unattachedComponentUsesItsOwnModeOrTheLegacyDefault() {
+        try (var manager = new GameManager()) {
+            var component = new Panel(new GameWindow(manager));
+            assertEquals(LEGACY_MODE, component.getCoordinateSystemMode());
+            assertEquals(LEGACY_MODE, component.getEffectiveCoordinateSystemMode());
+            component.setCoordinateSystemMode(Z_AXIS_MODE);
+            assertEquals(Z_AXIS_MODE, component.getCoordinateSystemMode());
+            assertEquals(Z_AXIS_MODE, component.getEffectiveCoordinateSystemMode());
+            component.setCoordinateSystemMode(null);
+            assertEquals(LEGACY_MODE, component.getEffectiveCoordinateSystemMode());
+        }
     }
 
-    /**
-     * Test child inherits parent's LEGACY_MODE
-     */
-    @Test
-    void testChildInheritsParentLegacyMode() {
-        MockComponent parent = new MockComponent(null);
-        parent.setCoordinateSystemMode(CoordinateSystemMode.LEGACY_MODE);
-        
-        MockComponent child = new MockComponent(parent);
-        // Child doesn't set explicit mode
-        
-        // Child should inherit parent's mode
-        assertEquals(CoordinateSystemMode.LEGACY_MODE, child.getEffectiveCoordinateSystemMode());
+    private static List<String> drawAndClick(GameWindowComponentTree tree, List<String> calls) {
+        calls.clear();
+        tree.draw();
+        tree.process(new MouseButtonEvent(0, GLFW_MOUSE_BUTTON_LEFT, GLFW_PRESS, 0, 20, 20));
+        tree.process(new MouseButtonEvent(0, GLFW_MOUSE_BUTTON_LEFT, GLFW_RELEASE, 0, 20, 20));
+        return List.copyOf(calls);
     }
 
-    /**
-     * Test child can override parent's mode
-     */
-    @Test
-    void testChildCanOverrideParentMode() {
-        MockComponent parent = new MockComponent(null);
-        parent.setCoordinateSystemMode(CoordinateSystemMode.Z_AXIS_MODE);
-        
-        MockComponent child = new MockComponent(parent);
-        child.setCoordinateSystemMode(CoordinateSystemMode.LEGACY_MODE);
-        
-        // Child's explicit mode should take precedence
-        assertEquals(CoordinateSystemMode.LEGACY_MODE, child.getEffectiveCoordinateSystemMode());
-    }
+    private static final class ButtonProbe extends Button {
+        private final String name;
+        private final List<String> calls;
 
-    /**
-     * Test multi-level inheritance (grandchild inherits from grandparent)
-     */
-    @Test
-    void testMultiLevelInheritance() {
-        // Grandparent sets Z_AXIS_MODE
-        MockComponent grandparent = new MockComponent(null);
-        grandparent.setCoordinateSystemMode(CoordinateSystemMode.Z_AXIS_MODE);
-        
-        // Parent doesn't set explicit mode
-        MockComponent parent = new MockComponent(grandparent);
-        
-        // Grandchild doesn't set explicit mode
-        MockComponent grandchild = new MockComponent(parent);
-        
-        // Both should inherit Z_AXIS_MODE from grandparent
-        assertEquals(CoordinateSystemMode.Z_AXIS_MODE, parent.getEffectiveCoordinateSystemMode());
-        assertEquals(CoordinateSystemMode.Z_AXIS_MODE, grandchild.getEffectiveCoordinateSystemMode());
-    }
+        private ButtonProbe(GameWindow window, String name, float z, List<String> calls) {
+            super(window);
+            this.name = name;
+            this.calls = calls;
+            setLeftTopPos(10, 10);
+            setSize(60, 60);
+            setZ(z);
+            registerOnMouseButtonLeftDownCallback(event -> {
+                calls.add("input " + name);
+                return null;
+            });
+        }
 
-    /**
-     * Test orphan component (no parent) uses default LEGACY_MODE
-     */
-    @Test
-    void testOrphanComponentUsesDefault() {
-        MockComponent orphan = new MockComponent(null);
-        // No explicit mode set, no parent
-        
-        // Should default to LEGACY_MODE
-        assertEquals(CoordinateSystemMode.LEGACY_MODE, orphan.getEffectiveCoordinateSystemMode());
-    }
-
-    /**
-     * Test that explicit null mode falls back to parent
-     */
-    @Test
-    void testExplicitNullFallsBackToParent() {
-        MockComponent parent = new MockComponent(null);
-        parent.setCoordinateSystemMode(CoordinateSystemMode.Z_AXIS_MODE);
-        
-        MockComponent child = new MockComponent(parent);
-        child.setCoordinateSystemMode(null); // Explicitly set to null
-        
-        // Should fall back to parent's mode
-        assertEquals(CoordinateSystemMode.Z_AXIS_MODE, child.getEffectiveCoordinateSystemMode());
-    }
-
-    /**
-     * Test complex inheritance tree
-     */
-    @Test
-    void testComplexInheritanceTree() {
-        // Root: Z_AXIS_MODE
-        MockComponent root = new MockComponent(null);
-        root.setCoordinateSystemMode(CoordinateSystemMode.Z_AXIS_MODE);
-        
-        // Child1: inherits Z_AXIS_MODE
-        MockComponent child1 = new MockComponent(root);
-        
-        // Child2: explicitly LEGACY_MODE
-        MockComponent child2 = new MockComponent(root);
-        child2.setCoordinateSystemMode(CoordinateSystemMode.LEGACY_MODE);
-        
-        // Grandchild1: inherits from Child1 (Z_AXIS_MODE)
-        MockComponent grandchild1 = new MockComponent(child1);
-        
-        // Grandchild2: inherits from Child2 (LEGACY_MODE)
-        MockComponent grandchild2 = new MockComponent(child2);
-        
-        // Verify all modes
-        assertEquals(CoordinateSystemMode.Z_AXIS_MODE, root.getEffectiveCoordinateSystemMode());
-        assertEquals(CoordinateSystemMode.Z_AXIS_MODE, child1.getEffectiveCoordinateSystemMode());
-        assertEquals(CoordinateSystemMode.LEGACY_MODE, child2.getEffectiveCoordinateSystemMode());
-        assertEquals(CoordinateSystemMode.Z_AXIS_MODE, grandchild1.getEffectiveCoordinateSystemMode());
-        assertEquals(CoordinateSystemMode.LEGACY_MODE, grandchild2.getEffectiveCoordinateSystemMode());
-    }
-
-    /**
-     * Test that mode changes propagate to children
-     */
-    @Test
-    void testModeChangePropagates() {
-        MockComponent parent = new MockComponent(null);
-        parent.setCoordinateSystemMode(CoordinateSystemMode.LEGACY_MODE);
-        
-        MockComponent child = new MockComponent(parent);
-        // Child inherits LEGACY_MODE
-        assertEquals(CoordinateSystemMode.LEGACY_MODE, child.getEffectiveCoordinateSystemMode());
-        
-        // Parent changes to Z_AXIS_MODE
-        parent.setCoordinateSystemMode(CoordinateSystemMode.Z_AXIS_MODE);
-        
-        // Child should now inherit Z_AXIS_MODE
-        assertEquals(CoordinateSystemMode.Z_AXIS_MODE, child.getEffectiveCoordinateSystemMode());
+        @Override
+        public boolean ifVisibleThenDraw() {
+            calls.add("draw " + name);
+            return true;
+        }
     }
 }

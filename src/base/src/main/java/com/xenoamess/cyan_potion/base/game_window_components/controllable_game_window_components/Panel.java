@@ -79,6 +79,11 @@ public class Panel extends AbstractControllableGameWindowComponent {
                         protected void initProcessors() {
                             //do nothing
                         }
+
+                        @Override
+                        protected AbstractGameWindowComponent getCoordinateSystemModeParent() {
+                            return Panel.this;
+                        }
                     });
 
     /**

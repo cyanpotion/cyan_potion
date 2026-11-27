@@ -125,23 +125,9 @@ public abstract class AbstractGameWindowComponent implements Closeable, Abstract
     @Getter
     private float z = 0.0f;
 
-    /**
-     * Coordinate system mode determining how Z coordinate is handled.
-     * <p>
-     * LEGACY_MODE: Ignores Z coordinate, uses tree traversal order (backward compatible)
-     * Z_AXIS_MODE: Uses Z coordinate for rendering and event ordering
-     * </p>
-     * <p>
-     * Defaults to LEGACY_MODE for backward compatibility.
-     * </p>
-     *
-     * @see com.xenoamess.cyan_potion.base.game_window_components.zsupport.CoordinateSystemMode
-     */
     @EqualsAndHashCode.Exclude
     @ToString.Exclude
-    @Getter
-    @Setter
-    private CoordinateSystemMode coordinateSystemMode = CoordinateSystemMode.LEGACY_MODE;
+    private CoordinateSystemMode coordinateSystemMode;
 
     @Getter
     @Setter
@@ -569,22 +555,43 @@ public abstract class AbstractGameWindowComponent implements Closeable, Abstract
     }
 
     /**
-     * Get the effective coordinate system mode for this component.
-     * <p>
-     * If the component has an explicitly set coordinateSystemMode, returns that value.
-     * Otherwise, traverses up the parent chain to find an ancestor with an explicit mode.
-     * If no ancestor has an explicit mode, returns LEGACY_MODE as the default.
-     * </p>
+     * @return the locally configured mode, or {@link CoordinateSystemMode#LEGACY_MODE} by default
+     */
+    public CoordinateSystemMode getCoordinateSystemMode() {
+        var mode = coordinateSystemMode;
+        return mode == null ? CoordinateSystemMode.LEGACY_MODE : mode;
+    }
+
+    /**
+     * Sets the local mode, including an explicit legacy mode for this subtree.
      *
-     * @return the effective coordinate system mode
-     * @see CoordinateSystemMode
+     * @param mode the local mode, or {@code null} to inherit the nearest ancestor's mode
+     */
+    public void setCoordinateSystemMode(@Nullable CoordinateSystemMode mode) {
+        coordinateSystemMode = mode;
+    }
+
+    /**
+     * @return the nearest explicitly configured mode, or {@link CoordinateSystemMode#LEGACY_MODE}
      */
     public CoordinateSystemMode getEffectiveCoordinateSystemMode() {
-        // If explicitly set (not null check - enum is never null, but we check if it was set)
-        // Since we default to LEGACY_MODE, we just return the current value
-        // But if we want to support "inherit from parent" explicitly, we need additional logic
-        // For now, return the directly set mode
-        return this.coordinateSystemMode;
+        for (var component = this; component != null; component = component.getCoordinateSystemModeParent()) {
+            var mode = component.coordinateSystemMode;
+            if (mode != null) {
+                return mode;
+            }
+        }
+        return CoordinateSystemMode.LEGACY_MODE;
+    }
+
+    /**
+     * @return the component from which this component inherits its coordinate system mode
+     */
+    @Nullable
+    protected AbstractGameWindowComponent getCoordinateSystemModeParent() {
+        var node = getGameWindowComponentTreeNode();
+        var parent = node == null ? null : node.getParent();
+        return parent == null ? null : parent.getGameWindowComponent();
     }
 
     /**
