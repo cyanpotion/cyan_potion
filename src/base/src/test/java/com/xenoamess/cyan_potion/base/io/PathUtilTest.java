@@ -82,6 +82,12 @@ public class PathUtilTest {
     }
 
     @Test
+    public void testNormalizeWindowsDriveRoot() {
+        assertEquals("C:/", FilePathUtil.normalize("C:\\"));
+        assertEquals("z:/", FilePathUtil.normalize("z:/"));
+    }
+
+    @Test
     public void testNormalizeWindowsPath() {
         String input = "C:\\Users\\test\\file.txt";
         String result = FilePathUtil.normalize(input);
@@ -116,6 +122,11 @@ public class PathUtilTest {
     public void testIsAbsolutePathWindows() {
         assertTrue(FilePathUtil.isAbsolutePath("C:/Users/file.txt"));
         assertTrue(FilePathUtil.isAbsolutePath("C:\\Users\\file.txt"));
+        assertTrue(FilePathUtil.isAbsolutePath("C:/"));
+        assertTrue(FilePathUtil.isAbsolutePath("z:\\"));
+        assertFalse(FilePathUtil.isAbsolutePath("C:"));
+        assertFalse(FilePathUtil.isAbsolutePath("c:file.txt"));
+        assertFalse(FilePathUtil.isAbsolutePath("\u00e9:/file.txt"));
     }
 
     @Test

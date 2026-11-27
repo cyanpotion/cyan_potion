@@ -56,8 +56,8 @@ public final class FilePathUtil {
         }
         // Replace backslashes with forward slashes for consistency
         String normalized = path.replace('\\', '/');
-        // Remove trailing slash except for root paths
-        if (normalized.length() > 1 && normalized.endsWith("/")) {
+        boolean driveRoot = normalized.length() == 3 && isWindowsDriveAbsolutePath(normalized);
+        if (normalized.length() > 1 && normalized.endsWith("/") && !driveRoot) {
             normalized = normalized.substring(0, normalized.length() - 1);
         }
         return normalized;
@@ -178,14 +178,16 @@ public final class FilePathUtil {
         if (path == null || path.isEmpty()) {
             return false;
         }
-        // Unix absolute path
-        if (path.startsWith("/")) {
-            return true;
+        return path.startsWith("/") || isWindowsDriveAbsolutePath(path);
+    }
+
+    private static boolean isWindowsDriveAbsolutePath(String path) {
+        if (path.length() < 3 || path.charAt(1) != ':') {
+            return false;
         }
-        // Windows absolute path (e.g., C:/path or C:\path)
-        if (path.length() >= 2 && Character.isLetter(path.charAt(0)) && path.charAt(1) == ':') {
-            return true;
-        }
-        return false;
+        char drive = path.charAt(0);
+        char separator = path.charAt(2);
+        return ((drive >= 'A' && drive <= 'Z') || (drive >= 'a' && drive <= 'z'))
+                && (separator == '/' || separator == '\\');
     }
 }
