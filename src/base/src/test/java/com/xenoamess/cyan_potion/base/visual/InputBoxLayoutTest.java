@@ -22,10 +22,12 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_BACKSPACE;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_DOWN;
+import static org.lwjgl.glfw.GLFW.GLFW_KEY_ENTER;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_HOME;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT_SHIFT;
+import static org.lwjgl.glfw.GLFW.GLFW_KEY_RIGHT;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_TAB;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_UP;
 import static org.lwjgl.glfw.GLFW.GLFW_MOD_SHIFT;
@@ -289,6 +291,33 @@ class InputBoxLayoutTest {
         input.drawTextGivenHeightLeftTopAndGetIndex(Float.NaN, Float.NaN, false, caret);
         assertTrue(caret.x > 10);
         assertTrue(font.isInMemory());
+    }
+
+    @Test
+    void queryingALaterLineStartOnlyLoadsTheFontAfterMovingPastAGlyph() {
+        input.setInFocusNow(true);
+        input.process(new TextEvent(0, "A\uD842\uDFB7\nB"));
+        navigate(GLFW_KEY_ENTER);
+        assertEquals(6, input.getNowInsertPos());
+        Vector2f caret = new Vector2f();
+        input.drawTextGivenHeightLeftTopAndGetIndex(Float.NaN, Float.NaN, false, caret);
+        assertEquals(new Vector2f(10, 70), caret);
+        assertFalse(font.isInMemory());
+
+        input.process(new TextEvent(0, "C"));
+        navigate(GLFW_KEY_HOME);
+        assertEquals(6, input.getNowInsertPos());
+        input.drawTextGivenHeightLeftTopAndGetIndex(Float.NaN, Float.NaN, false, caret);
+        assertEquals(new Vector2f(10, 70), caret);
+        assertFalse(font.isInMemory());
+
+        navigate(GLFW_KEY_RIGHT);
+        assertEquals(7, input.getNowInsertPos());
+        input.drawTextGivenHeightLeftTopAndGetIndex(Float.NaN, Float.NaN, false, caret);
+        assertTrue(caret.x > 10);
+        assertEquals(70, caret.y);
+        assertTrue(font.isInMemory());
+        assertEquals(1, font.measuredGlyphs);
     }
 
     @Test

@@ -660,6 +660,14 @@ public class InputBox extends AbstractControllableGameWindowComponent {
             }
             return 0;
         }
+        if (!ifDraw && hitLine < 0 && insertPos != null && cursor > 0 && text.charAt(cursor - 1) == '\n') {
+            int line = 0;
+            for (int newline = cursor - 1; newline >= 0; newline = text.lastIndexOf('\n', newline - 1)) {
+                line++;
+            }
+            insertPos.set(left, top + line * rowHeight + rowHeight / 2);
+            return 0;
+        }
         float scale = font.getScale(rowHeight);
         int selectionStart = ifDraw && hasSelection() ? Math.min(getNowSelectStartPos(), getNowSelectEndPos()) : -1;
         int selectionEnd = selectionStart < 0 ? -1 : Math.max(getNowSelectStartPos(), getNowSelectEndPos());
