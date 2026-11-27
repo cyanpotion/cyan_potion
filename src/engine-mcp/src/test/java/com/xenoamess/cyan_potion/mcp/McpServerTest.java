@@ -103,6 +103,24 @@ class McpServerTest {
         assertEquals(5, server.process(rpc(7, "tools/list", Map.of())).at("/result/tools").size());
     }
 
+    @Test void invalidInitializedNotificationParametersDoNotMakeToolsAvailable() throws Exception {
+        var server = new McpServer(Path.of("missing-session"));
+        JsonNode handshake = server.process(rpc(1, "initialize", Map.of("protocolVersion", "2025-11-25")));
+        assertEquals("2025-11-25", handshake.at("/result/protocolVersion").asText());
+        String notification = """
+                {"jsonrpc":"2.0","method":"notifications/initialized","params":%s}
+                """;
+        int id = 2;
+        for (String invalidParameters : List.of("[]", "null", "17", "false", "\"invalid\"")) {
+            assertNull(server.process(notification.formatted(invalidParameters)));
+            JsonNode discovery = server.process(rpc(id++, "tools/list", Map.of()));
+            assertEquals(-32002, discovery.at("/error/code").asInt(), discovery::toString);
+        }
+
+        assertNull(server.process(notification.formatted("{\"_meta\":{}}")));
+        assertEquals(5, server.process(rpc(id, "tools/list", Map.of())).at("/result/tools").size());
+    }
+
     @Test void stdioRequiresOneCompleteMessagePerLine() throws Exception {
         var server = new McpServer(Path.of("missing-session"));
         String initialize = rpc(1, "initialize", Map.of("protocolVersion", "2025-11-25"));

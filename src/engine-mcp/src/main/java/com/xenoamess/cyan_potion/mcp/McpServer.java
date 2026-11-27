@@ -74,7 +74,11 @@ public final class McpServer {
         }
         String method = request.path("method").asText();
         if (!request.has("id")) {
-            if ("notifications/initialized".equals(method) && initialized) ready = true;
+            JsonNode parameters = request.path("params");
+            if ("notifications/initialized".equals(method) && initialized
+                    && (parameters.isMissingNode() || parameters.isObject())) {
+                ready = true;
+            }
             return null;
         }
         JsonNode id = request.get("id");
