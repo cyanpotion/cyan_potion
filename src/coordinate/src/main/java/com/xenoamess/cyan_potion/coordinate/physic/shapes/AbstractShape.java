@@ -98,7 +98,7 @@ public abstract class AbstractShape implements AbstractMutableArea {
 
     @EqualsAndHashCode.Exclude
     @ToString.Exclude
-    private AbstractEntityScene registeredScene;
+    private volatile AbstractEntityScene registeredScene;
 
     @EqualsAndHashCode.Exclude
     @ToString.Exclude
@@ -377,6 +377,12 @@ public abstract class AbstractShape implements AbstractMutableArea {
             registeredScene = scene;
             return collisions.isEmpty();
         }
+    }
+
+    /** Returns whether the shape belongs to a scene index. */
+    @JsonIgnore
+    public boolean isRegistered() {
+        return registeredScene != null;
     }
 
     /** Removes this shape and its collision links from the scene index. */

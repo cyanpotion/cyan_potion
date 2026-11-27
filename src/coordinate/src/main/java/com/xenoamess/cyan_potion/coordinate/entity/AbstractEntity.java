@@ -76,7 +76,6 @@ public abstract class AbstractEntity implements AbstractMutableArea {
     private float height;
 
     @Getter
-    @Setter
     private AbstractShape shape;
 
     @Getter
@@ -110,13 +109,45 @@ public abstract class AbstractEntity implements AbstractMutableArea {
         this.setCenterPos(centerPosX, centerPosY);
         this.layer = layer;
         this.setShape(shape);
-        if (this.getShape() != null) {
-            this.getShape().setEntity(this);
-        }
         this.setPicture(new Picture(bindable));
         this.getPicture().cover(this);
     }
 
+    /**
+     * Installs the shape and replaces any active scene registration.
+     *
+     * @param shape replacement shape, or null to remove the current shape
+     * @throws IllegalArgumentException if another entity owns the replacement or its registration fails validation
+     */
+    public void setShape(AbstractShape shape) {
+        synchronized (scene != null ? scene : this) {
+            AbstractShape previous = this.shape;
+            if (previous == shape) {
+                return;
+            }
+
+            if (shape != null) {
+                AbstractEntity owner = shape.getEntity();
+                if (owner != this && (shape.isRegistered() || (owner != null && owner.getShape() == shape))) {
+                    throw new IllegalArgumentException("Collision shape already belongs to another entity");
+                }
+                shape.setEntity(this);
+                if (previous != null && previous.isRegistered()) {
+                    try {
+                        shape.register();
+                    } catch (RuntimeException | Error failure) {
+                        shape.setEntity(owner);
+                        throw failure;
+                    }
+                }
+            }
+            if (previous != null) {
+                previous.unregister();
+                previous.setEntity(null);
+            }
+            this.shape = shape;
+        }
+    }
 
     /**
      * <p>Getter for the field <code>picture</code>.</p>
