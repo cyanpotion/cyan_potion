@@ -117,7 +117,7 @@ public class TextureUtils {
         IllegalArgumentExceptionUtilsx.isAnyNullInParamsThenThrowIllegalArgumentException(bufferedImage);
         final int entireWidth = bufferedImage.getWidth();
         final int entireHeight = bufferedImage.getHeight();
-        boolean singleCharacter = isSingleCharacterSheet(characterFile.getName().getBaseName());
+        boolean singleCharacter = isSingleCharacterSheet(characterFile);
         final int singleWidth = entireWidth / (singleCharacter ? 3 : 12);
         final int singleHeight = entireHeight / (singleCharacter ? 4 : 8);
         int characterCount = singleCharacter ? 1 : WALKING_ATLAS_CHARACTER_COUNT;
@@ -173,7 +173,11 @@ public class TextureUtils {
         }
     }
 
-    private static boolean isSingleCharacterSheet(String fileName) {
+    private static boolean isSingleCharacterSheet(FileObject characterFile) {
+        if (characterFile == null) {
+            return false;
+        }
+        String fileName = characterFile.getName().getBaseName();
         int marker = 0;
         while (marker < fileName.length() && fileName.charAt(marker) == '!') {
             marker++;
@@ -447,16 +451,18 @@ public class TextureUtils {
 
 
     /**
-     * <p>getWalkingTextures.</p>
+     * Enumerates the character groups provided by the atlas filename layout.
      *
-     * @param resourceManager         a {@link com.xenoamess.cyan_potion.base.memory.ResourceManager} object.
-     * @param walkingTexturesFilepath walkingTexturesFilepath
-     * @return return
+     * @param resourceManager         the registry for the texture descriptors
+     * @param walkingTexturesFilepath the atlas path or VFS URI
+     * @return one group for a single-character atlas, or eight groups for a regular atlas
      */
     public static List<List<Texture>> getWalkingTextures(ResourceManager resourceManager,
                                                          String walkingTexturesFilepath) {
-        List<List<Texture>> characters = new ArrayList<>(WALKING_ATLAS_CHARACTER_COUNT);
-        for (int character = 0; character < WALKING_ATLAS_CHARACTER_COUNT; character++) {
+        FileObject characterFile = ResourceManager.resolveFile(walkingTexturesFilepath);
+        int groupCount = isSingleCharacterSheet(characterFile) ? 1 : WALKING_ATLAS_CHARACTER_COUNT;
+        List<List<Texture>> characters = new ArrayList<>(groupCount);
+        for (int character = 0; character < groupCount; character++) {
             characters.add(getWalkingCharacterTextures(resourceManager, walkingTexturesFilepath, character));
         }
         return characters;

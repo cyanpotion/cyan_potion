@@ -75,6 +75,42 @@ class RpgAtlasLayoutTest {
                 () -> assertWalkingAtlas(directory.resolve("regular$actor.png"), false));
     }
 
+    @Test
+    void enumeratesOnlyTheCharactersInTheWalkingAtlas(@TempDir Path directory) throws IOException {
+        Path resources = Files.isDirectory(Path.of("resources")) ? Path.of("resources") : Path.of("../../resources");
+        Path stock = resources.resolve("www/img/characters/r2c_male_test.png");
+        BufferedImage image = ImageIO.read(stock.toFile());
+        BufferedImage singleCharacter = image.getSubimage(0, 0, image.getWidth() / 4, image.getHeight() / 2);
+        Path actor = directory.resolve("$actor.png");
+        Path object = directory.resolve("!$object.png");
+        Path regular = Files.copy(stock, directory.resolve("regular$actor.png"));
+        assertTrue(ImageIO.write(singleCharacter, "png", actor.toFile()));
+        assertTrue(ImageIO.write(singleCharacter, "png", object.toFile()));
+
+        assertWalkingGroups(actor.toUri().toString(), 1);
+        assertWalkingGroups(object.toUri().toString().replace("!", "%21").replace("$", "%24"), 1);
+        assertWalkingGroups(regular.toUri().toString(), 8);
+        assertWalkingGroups(directory.resolve("$deferred.png").toUri().toString(), 1);
+    }
+
+    private static void assertWalkingGroups(String atlasPath, int groupCount) {
+        try (var manager = new GameManager()) {
+            ResourceManager resources = manager.getResourceManager();
+            var groups = TextureUtils.getWalkingTextures(resources, atlasPath);
+            assertEquals(groupCount, groups.size(), atlasPath);
+            assertEquals(groupCount * 12, resources.getDefaultResourcesURIMap().get(Texture.class).size());
+            for (int group = 0; group < groupCount; group++) {
+                var frames = groups.get(group);
+                assertEquals(12, frames.size());
+                for (int frame = 0; frame < frames.size(); frame++) {
+                    var values = frames.get(frame).getResourceInfo().getValues();
+                    assertEquals(Integer.toString(group), values[0]);
+                    assertEquals(Integer.toString(frame), values[1]);
+                }
+            }
+        }
+    }
+
     private static void assertWalkingAtlas(Path atlas, boolean singleCharacter) throws IOException {
         int frameSize = 8;
         int characterCount = singleCharacter ? 1 : 8;
