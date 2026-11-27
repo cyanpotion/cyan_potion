@@ -63,7 +63,11 @@ import java.util.Set;
 public class GameWindowComponentTree extends SubManager {
 
     @Getter
-    private GameWindowComponentTreeNode root;
+    private volatile GameWindowComponentTreeNode root;
+
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    private boolean closeStarted;
 
     private final Set<GameWindowComponentTreeNode> leafNodes = Collections.newSetFromMap(new IdentityHashMap<>());
 
@@ -77,10 +81,13 @@ public class GameWindowComponentTree extends SubManager {
     }
 
     /**
-     * {@inheritDoc}
+     * Creates a default root if the tree does not already have one and has not been closed.
      */
     @Override
-    public void init() {
+    public synchronized void init() {
+        if (root != null || closeStarted) {
+            return;
+        }
         GameWindow gameWindow = this.getGameManager().getGameWindow();
         AbstractGameWindowComponent baseComponent =
                 new AbstractGameWindowComponent(gameWindow) {
@@ -221,9 +228,17 @@ public class GameWindowComponentTree extends SubManager {
      */
     @Override
     public void close() {
+        GameWindowComponentTreeNode closingRoot;
+        synchronized (this) {
+            if (closeStarted) {
+                return;
+            }
+            closeStarted = true;
+            closingRoot = root;
+        }
         try {
-            if (getRoot() != null) {
-                getRoot().close();
+            if (closingRoot != null) {
+                closingRoot.close();
             }
         } finally {
             leafNodesClear();
