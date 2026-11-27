@@ -392,13 +392,16 @@ public abstract class AbstractShape implements AbstractMutableArea {
         return registeredScene != null;
     }
 
-    /** Removes this shape and its collision links from the scene index. */
+    /** Removes this shape and its collision links from the scene it was registered in at entry. */
     public void unregister() {
         AbstractEntityScene scene = registeredScene;
         if (scene == null) {
             return;
         }
         synchronized (scene) {
+            if (registeredScene != scene) {
+                return;
+            }
             updateRegistration(scene, Set.of(), Set.of());
             registeredScene = null;
         }

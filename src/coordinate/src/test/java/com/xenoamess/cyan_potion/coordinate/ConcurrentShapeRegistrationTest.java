@@ -22,11 +22,7 @@ class ConcurrentShapeRegistrationTest {
     @Test
     void waitingRegistrationReadsCellsAfterAnotherThreadMovesTheShape() throws Exception {
         try (var manager = new GameManager()) {
-            var scene = new AbstractEntityScene(new GameWindow(manager)) {
-                @Override
-                protected void initProcessors() {
-                }
-            };
+            var scene = scene(manager);
             var mover = rectangle(scene, 64);
             var obstacle = rectangle(scene, 320);
             var originalCells = mover.getBoxes();
@@ -55,6 +51,54 @@ class ConcurrentShapeRegistrationTest {
         }
     }
 
+    @Test
+    void waitingSourceUnregistrationLeavesTheDestinationRegistrationIntact() throws Exception {
+        try (var manager = new GameManager()) {
+            var source = scene(manager);
+            var destination = scene(manager);
+            var mover = rectangle(source, 64);
+            var originalOwner = mover.getEntity();
+            var destinationOwner = new StaticEntity(destination, 64, 64, 24, 24, 0, null, null);
+            var obstacle = rectangle(destination, 64);
+            var removal = new FutureTask<Void>(mover::unregister, null);
+            var worker = new Thread(removal, "shape-unregistration-test");
+            worker.setDaemon(true);
+
+            synchronized (source) {
+                worker.start();
+                awaitSceneMonitor(worker, source);
+                originalOwner.setShape(null);
+                destinationOwner.setShape(mover);
+                destinationOwner.registerShape();
+                assertTrue(source.getBoxToShapeMap().isEmpty());
+                assertTrue(mover.isRegistered());
+                assertEquals(Set.of(obstacle), destination.getShapeCollisionSet().get(mover));
+                assertEquals(Set.of(mover), destination.getShapeCollisionSet().get(obstacle));
+            }
+
+            removal.get(5, TimeUnit.SECONDS);
+            boolean destinationRegistered = mover.isRegistered();
+            mover.unregister();
+
+            assertAll(
+                    () -> assertTrue(destinationRegistered),
+                    () -> assertEquals(obstacle.getBoxes(), destination.getBoxToShapeMap().keySet()),
+                    () -> assertTrue(destination.getBoxToShapeMap().values().stream()
+                            .allMatch(shapes -> shapes.size() == 1 && shapes.contains(obstacle))),
+                    () -> assertTrue(destination.getShapeCollisionSet().isEmpty()),
+                    () -> assertTrue(source.getShapeCollisionSet().isEmpty())
+            );
+        }
+    }
+
+    private static AbstractEntityScene scene(GameManager manager) {
+        return new AbstractEntityScene(new GameWindow(manager)) {
+            @Override
+            protected void initProcessors() {
+            }
+        };
+    }
+
     private static HorizontalRectangle rectangle(AbstractEntityScene scene, float x) {
         var shape = new HorizontalRectangle(null, new Vector3f(x, 64, 0), new Vector3f(24, 24, 0));
         new StaticEntity(scene, x, 64, 24, 24, 0, null, shape).registerShape();
@@ -73,6 +117,6 @@ class ConcurrentShapeRegistrationTest {
             }
             Thread.sleep(1);
         }
-        fail("Registration did not wait for the scene monitor");
+        fail("Shape operation did not wait for the scene monitor");
     }
 }
