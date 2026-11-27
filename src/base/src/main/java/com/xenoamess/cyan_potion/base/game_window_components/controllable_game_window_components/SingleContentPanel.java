@@ -79,6 +79,9 @@ public class SingleContentPanel extends Panel {
     public boolean addContent(AbstractGameWindowComponent gameWindowComponent) {
         var contents = getContents();
         synchronized (contents) {
+            if (!canAddContent(gameWindowComponent)) {
+                return false;
+            }
             clearContents();
             return contents.isEmpty() && super.addContent(gameWindowComponent);
         }

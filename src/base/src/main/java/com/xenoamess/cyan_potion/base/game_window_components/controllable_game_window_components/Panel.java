@@ -46,6 +46,7 @@ import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.Vector;
 
@@ -66,6 +67,10 @@ public class Panel extends AbstractControllableGameWindowComponent {
     @EqualsAndHashCode.Exclude
     @ToString.Exclude
     private boolean closeStarted;
+
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    private boolean addedContentBeforeRoot;
 
     @Getter
     private final Picture backgroundPicture = new Picture();
@@ -143,24 +148,52 @@ public class Panel extends AbstractControllableGameWindowComponent {
     }
 
     /**
-     * return this.contents.add(gameWindowComponent);
+     * Adds an unattached component to this panel.
      *
-     * @param gameWindowComponent gameWindowComponent
-     * @return this.contents.add(gameWindowComponent)
-     * @see #contents
-     * @see List#add(Object)
+     * @param gameWindowComponent the component to add
+     * @return whether the component was accepted
      */
     public boolean addContent(AbstractGameWindowComponent gameWindowComponent) {
-        synchronized (this.contents) {
-            if (closeStarted) {
-                throw new IllegalStateException("Cannot add content to a closing or closed panel");
+        synchronized (contents) {
+            if (!canAddContent(gameWindowComponent)) {
+                return false;
             }
-            boolean result = this.contents.add(gameWindowComponent);
-            if (getSubGameWindowComponentTree().getRoot() != null) {
-                gameWindowComponent.addToGameWindowComponentTree(getSubGameWindowComponentTree().getRoot());
+            var subtree = getSubGameWindowComponentTree();
+            var root = subtree.getRoot();
+            if (root == null) {
+                addedContentBeforeRoot = true;
+                return contents.add(gameWindowComponent);
             }
-            return result;
+            boolean attached;
+            try {
+                gameWindowComponent.addToGameWindowComponentTree(root);
+            } finally {
+                var node = gameWindowComponent.getGameWindowComponentTreeNode();
+                attached = node != null && node.getGameWindowComponentTree() == subtree && node.isAlive();
+                if (attached) {
+                    contents.add(gameWindowComponent);
+                }
+            }
+            return attached;
         }
+    }
+
+    final boolean canAddContent(AbstractGameWindowComponent gameWindowComponent) {
+        if (closeStarted) {
+            throw new IllegalStateException("Cannot add content to a closing or closed panel");
+        }
+        Objects.requireNonNull(gameWindowComponent, "gameWindowComponent");
+        if (gameWindowComponent == this || gameWindowComponent.getGameWindowComponentTreeNode() != null) {
+            return false;
+        }
+        if (addedContentBeforeRoot) {
+            for (var member : contents) {
+                if (member == gameWindowComponent) {
+                    return false;
+                }
+            }
+        }
+        return true;
     }
 
     /**
