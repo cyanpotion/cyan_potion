@@ -11,6 +11,7 @@ import java.nio.file.Path;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -54,12 +55,47 @@ class RuntimeVariableStructTest {
         assertEquals(8, RuntimeVariableStruct.loadFromString(document, RuntimeData.class).value);
     }
 
+    @Test
+    void restoresUtf8FileWithALeadingByteOrderMark(@TempDir Path directory) throws IOException {
+        RuntimeData saved = new RuntimeData();
+        saved.value = 8;
+        saved.label = "winter\uFEFFtown";
+        Path file = Files.writeString(directory.resolve("runtime.json"), "\uFEFF" + saved.saveToString());
+        String document = Files.readString(file);
+        String trailing = document + " {}";
+        RuntimeData current = new RuntimeData();
+
+        assertAll(
+                () -> {
+                    current.loadFrom(document);
+                    assertEquals(8, current.value);
+                    assertEquals(saved.label, current.label);
+                },
+                () -> {
+                    RuntimeData imported = RuntimeVariableStruct.loadFromString(document, RuntimeData.class);
+                    assertNotNull(imported);
+                    assertEquals(8, imported.value);
+                    assertEquals(saved.label, imported.label);
+                },
+                () -> assertThrows(IllegalArgumentException.class, () -> current.loadFrom(trailing)),
+                () -> assertNull(RuntimeVariableStruct.loadFromString(trailing, RuntimeData.class))
+        );
+    }
+
     public static final class RuntimeData extends RuntimeVariableStruct {
         public int value;
+        public String label;
 
         @Override
         public void loadFrom(Object object) {
-            value = object == null ? 0 : ((RuntimeData) object).value;
+            if (object == null) {
+                value = 0;
+                label = null;
+            } else {
+                RuntimeData runtime = (RuntimeData) object;
+                value = runtime.value;
+                label = runtime.label;
+            }
         }
     }
 }

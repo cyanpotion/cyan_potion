@@ -126,11 +126,14 @@ public abstract class RuntimeVariableStruct implements Serializable {
         }
     }
 
-    private static <T extends RuntimeVariableStruct> T readRuntimeDocument(String string, Class<T> classObject)
+    private static <T extends RuntimeVariableStruct> T readRuntimeDocument(String document, Class<T> classObject)
             throws JsonProcessingException {
+        if (document != null && document.startsWith("\uFEFF")) {
+            document = document.substring(1);
+        }
         return DataCenter.getObjectMapper().readerFor(classObject)
                 .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
-                .readValue(string);
+                .readValue(document);
     }
 
     /**
