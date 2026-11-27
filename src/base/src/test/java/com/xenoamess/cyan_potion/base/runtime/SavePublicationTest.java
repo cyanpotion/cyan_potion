@@ -1198,6 +1198,50 @@ class SavePublicationTest {
     }
 
     @Test
+    void failedSerializationKeepsTheSelectedSlotForTheNextSave() throws Exception {
+        GameManager manager = manager();
+        SaveManager saves = manager.getSaveManager();
+        saves.setCurrentSaveFilePath(temp + "/");
+        saves.init();
+        SaveFileObject original = saves.getCurrentSaveFileObject();
+        RuntimeManager runtime = manager.getRuntimeManager();
+        SelectingWritePayload live = new SelectingWritePayload();
+        live.value = 1;
+        live.saves = saves;
+        live.registerTo(runtime);
+        runtime.save();
+        SaveFileObject other = saves.getSaveFileObject(2);
+        other.save(List.of(new Payload(42)));
+        Path originalDirectory = temp.resolve("save-test/0");
+        Path statusPath = originalDirectory.resolve("status");
+        Path otherStatusPath = temp.resolve("save-test/2/status");
+        String status = Files.readString(statusPath);
+        String otherStatus = Files.readString(otherStatusPath);
+
+        live.rejectSave = true;
+        var failure = assertThrows(IllegalStateException.class, runtime::save);
+        assertTrue(failure.getCause().getMessage().contains("The serializer rejects this save"));
+        assertEquals(status, Files.readString(statusPath));
+        assertEquals(otherStatus, Files.readString(otherStatusPath));
+        try (var entries = Files.list(originalDirectory)) {
+            assertTrue(entries.noneMatch(file -> file.getFileName().toString().endsWith(".tmp")));
+        }
+        boolean retainedSelection = original == saves.getCurrentSaveFileObject();
+
+        live.rejectSave = false;
+        live.value = 8;
+        runtime.save();
+
+        assertAll(
+                () -> assertTrue(retainedSelection),
+                () -> assertNotNull(live.selectionRejected),
+                () -> assertEquals(8, loadValue(original)),
+                () -> assertEquals(42, loadValue(other))
+        );
+        assertEquals(42, loadValue(saves.pickCurrentSaveFileObject(2)));
+    }
+
+    @Test
     void nestedSaveKeepsAnOuterSaveProtectedFromLoadingOtherRuntimeValues() {
         GameManager manager = manager();
         SaveManager saves = manager.getSaveManager();
@@ -1876,6 +1920,25 @@ class SavePublicationTest {
                 }
             }
             return 0;
+        }
+    }
+
+    public static final class SelectingWritePayload extends Payload {
+        private SaveManager saves;
+        private boolean rejectSave;
+        private IllegalStateException selectionRejected;
+
+        @JsonProperty(access = JsonProperty.Access.READ_ONLY)
+        public int getWriteCallback() {
+            if (rejectSave) {
+                try {
+                    saves.pickCurrentSaveFileObject(2);
+                } catch (IllegalStateException failure) {
+                    selectionRejected = failure;
+                }
+                throw new IllegalArgumentException("The serializer rejects this save");
+            }
+            return value;
         }
     }
 

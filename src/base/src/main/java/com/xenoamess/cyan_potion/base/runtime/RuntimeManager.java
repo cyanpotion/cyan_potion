@@ -240,8 +240,9 @@ public class RuntimeManager extends SubManager {
     }
 
     void requireCanSelectSaveSlot() {
-        if (Thread.holdsLock(this) && restoringRuntimeVariables) {
-            throw new IllegalStateException("Cannot select a save slot while restoring runtime variables");
+        if (Thread.holdsLock(this) && (restoringRuntimeVariables || savingRuntimeVariables)) {
+            String operation = restoringRuntimeVariables ? "restoring" : "saving";
+            throw new IllegalStateException("Cannot select a save slot while " + operation + " runtime variables");
         }
     }
 

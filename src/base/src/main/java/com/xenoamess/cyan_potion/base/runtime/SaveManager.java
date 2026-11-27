@@ -177,7 +177,7 @@ public class SaveManager extends SubManager {
      *
      * @param index save file object index
      * @return a {@link com.xenoamess.cyan_potion.base.runtime.SaveFileObject} object.
-     * @throws IllegalStateException if called from a restore callback in this game manager
+     * @throws IllegalStateException if called from a save or restore callback in this game manager
      */
     public SaveFileObject pickCurrentSaveFileObject(int index) {
         getGameManager().getRuntimeManager().requireCanSelectSaveSlot();
