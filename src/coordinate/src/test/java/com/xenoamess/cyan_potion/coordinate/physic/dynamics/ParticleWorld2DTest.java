@@ -206,6 +206,81 @@ class ParticleWorld2DTest {
     }
 
     @Test
+    void clipsWideInwardContactSpeedAndPreservesWideOutwardMotion() {
+        double speed = 0x1.8p1023;
+        var obstacle = new Obstacle(1, new ColliderShape.Circle(4.5), 0, 0);
+        for (var mode : ParticleWorld2D.CollisionDetection.values()) {
+            var world = new ParticleWorld2D(0x1p-1023, 0, 0, mode);
+            world.setObstacles(List.of(obstacle));
+            var inward = particle(world, 4.5, 5.5, -speed, -speed, 1, 0.5);
+            var outward = particle(world, 1.5, 2.5, speed, speed, 1, 0.5);
+
+            world.step();
+
+            var clipped = world.state(inward);
+            assertEquals(3, clipped.x());
+            assertEquals(4, clipped.y());
+            // The contact normal is (3/5, 4/5), so the inward speed is -1.4 * speed.
+            double tolerance = 4 * Math.ulp(speed);
+            assertEquals(-0.16 * speed, clipped.velocityX(), tolerance);
+            assertEquals(0.12 * speed, clipped.velocityY(), tolerance);
+            assertEquals(new ParticleState(outward, 3, 4, speed, speed, 1, 0.5), world.state(outward));
+            assertEquals(1, world.tick());
+        }
+    }
+
+    @Test
+    void stopsPurelyRadialMotionWithAWideContactSpeed() {
+        double max = Double.MAX_VALUE;
+        var world = new ParticleWorld2D(1, 0, 0);
+        world.setObstacles(List.of(new Obstacle(1, new ColliderShape.Circle(2), 1, 1)));
+        var moving = particle(world, -max, -max, max, max, 1, 0.125);
+
+        world.step();
+
+        var contact = world.state(moving);
+        assertEquals(contact.x(), contact.y());
+        assertEquals(2.125, Math.hypot(1 - contact.x(), 1 - contact.y()), EPSILON);
+        assertEquals(0, Math.abs(contact.velocityX()));
+        assertEquals(0, Math.abs(contact.velocityY()));
+
+        world.step();
+
+        var resting = world.state(moving);
+        assertEquals(contact.x(), resting.x());
+        assertEquals(contact.y(), resting.y());
+        assertEquals(0, Math.abs(resting.velocityX()));
+        assertEquals(0, Math.abs(resting.velocityY()));
+    }
+
+    @Test
+    void keepsQueuedForcesWhenTheProjectedContactVelocityExceedsTheFiniteRange() {
+        double step = 0x1p-1023;
+        double speed = 0x1.ep1023;
+        var obstacle = new Obstacle(1, new ColliderShape.Circle(4.5), 0, 0);
+        for (var mode : ParticleWorld2D.CollisionDetection.values()) {
+            var world = new ParticleWorld2D(step, 0, 0, mode);
+            world.setObstacles(List.of(obstacle));
+            var witness = particle(world, 12, 0, 0, 0, 1, 0.5);
+            var moving = particle(world, 5.875, 1.125, -speed, speed, 1, 0.5);
+            var previous = world.particles();
+            world.applyForce(witness, 0, 0x1p1023);
+
+            // The contact normal is (4/5, 3/5), so the projected Y component is 1.12 * speed.
+            var failure = assertThrows(ArithmeticException.class, world::step);
+            assertEquals("Particle contact velocity exceeds the finite range", failure.getMessage());
+            assertEquals(previous, world.particles());
+            assertEquals(0, world.tick());
+
+            world.setObstacles(List.of());
+            world.step();
+            assertEquals(new ParticleState(witness, 12, step, 0, 1, 1, 0.5), world.state(witness));
+            assertEquals(new ParticleState(moving, 4, 3, -speed, speed, 1, 0.5), world.state(moving));
+            assertEquals(1, world.tick());
+        }
+    }
+
+    @Test
     void sweepsHighSpeedParticlesAgainstThinWallsAndPreservesTangentialVelocity() {
         Obstacle wall = new Obstacle(1, new ColliderShape.Box(0.05, 10), 0, 0);
         ParticleWorld2D discrete = new ParticleWorld2D(1.0 / 6, 0, 0);

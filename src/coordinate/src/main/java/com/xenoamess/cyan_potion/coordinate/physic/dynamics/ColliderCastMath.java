@@ -719,7 +719,7 @@ final class ColliderCastMath {
                 && Math.abs(a - b) <= 4 * Math.max(Math.ulp(a), Math.ulp(b));
     }
 
-    private static double differenceOfProducts(double a, double b, double c, double d) {
+    static double differenceOfProducts(double a, double b, double c, double d) {
         double product = c * d;
         return Math.fma(a, b, -product) + Math.fma(-c, d, product);
     }

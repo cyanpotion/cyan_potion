@@ -452,14 +452,19 @@ public final class ParticleWorld2D {
 
     private static boolean clipObstacleVelocity(Particle particle, double normalX, double normalY) {
         double speed = Math.fma(particle.nextVelocityX, normalX, particle.nextVelocityY * normalY);
-        if (!Double.isFinite(speed)) {
-            throw new ArithmeticException("Particle contact speed exceeds the finite range");
-        }
         if (speed >= 0) {
             return false;
         }
-        particle.nextVelocityX = Math.fma(-speed, normalX, particle.nextVelocityX);
-        particle.nextVelocityY = Math.fma(-speed, normalY, particle.nextVelocityY);
+        if (Double.isFinite(speed)) {
+            particle.nextVelocityX = Math.fma(-speed, normalX, particle.nextVelocityX);
+            particle.nextVelocityY = Math.fma(-speed, normalY, particle.nextVelocityY);
+        } else {
+            // Project along the tangent to avoid subtracting two huge normal components.
+            double tangentSpeed = ColliderCastMath.differenceOfProducts(
+                    particle.nextVelocityY * 0.5, normalX, particle.nextVelocityX * 0.5, normalY);
+            particle.nextVelocityX = -2 * (tangentSpeed * normalY);
+            particle.nextVelocityY = 2 * (tangentSpeed * normalX);
+        }
         checkFinite(particle.nextVelocityX, particle.nextVelocityY, "Particle contact velocity");
         return true;
     }
