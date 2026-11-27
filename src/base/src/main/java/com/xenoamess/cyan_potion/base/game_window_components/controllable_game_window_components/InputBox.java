@@ -593,9 +593,14 @@ public class InputBox extends AbstractControllableGameWindowComponent {
     private boolean replaceRange(int start, int end, String replacement) {
         String text = getContentString();
         boolean emptyReplacement = replacement.isEmpty();
-        String edited = emptyReplacement && end == text.length()
-                ? text.substring(0, start)
-                : text.substring(0, start) + replacement + text.substring(end);
+        String edited;
+        if (emptyReplacement && end == text.length()) {
+            edited = text.substring(0, start);
+        } else if (emptyReplacement && start == 0) {
+            edited = text.substring(end);
+        } else {
+            edited = text.substring(0, start) + replacement + text.substring(end);
+        }
         int requiredStart = emptyReplacement ? -1 : start;
         return setContentString(edited, start + replacement.length(), requiredStart, replacement);
     }

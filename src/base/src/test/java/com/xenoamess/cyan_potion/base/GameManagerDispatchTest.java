@@ -986,6 +986,20 @@ class GameManagerDispatchTest {
         dispatchKey(manager, GLFW_KEY_BACKSPACE, GLFW_PRESS, 0);
         assertEquals("A", input.getContentString());
         assertInputSelection(input, -1, -1, 1);
+
+        String suffix = "B\uD842\uDFB7";
+        input.setContentString("\uD83D\uDE80" + suffix);
+        input.setNowInsertPos(0);
+        dispatchKey(manager, GLFW_KEY_DELETE, GLFW_PRESS, 0);
+        assertEquals(suffix, input.getContentString());
+        assertInputSelection(input, -1, -1, 0);
+
+        input.setContentString("A\uD83D\uDE80" + suffix);
+        input.setNowSelectStartPos(3);
+        input.setNowSelectEndPos(0);
+        dispatchKey(manager, GLFW_KEY_DELETE, GLFW_PRESS, 0);
+        assertEquals(suffix, input.getContentString());
+        assertInputSelection(input, -1, -1, 0);
     }
 
     @Test
