@@ -21,9 +21,11 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class WorldViewportInitializationTest {
@@ -40,33 +42,112 @@ class WorldViewportInitializationTest {
         checkFirstDraw("1.5", 1.5f);
     }
 
+    @Test
+    void rejectsInvalidRuntimeScalesAndKeepsTheViewportUsable() throws IOException {
+        writeMap();
+        try (GameManager manager = new GameManager()) {
+            configureSettings(manager, null);
+            RecordingWindow window = createWindow(manager);
+            World world = new World(window);
+            world.correctCamera();
+            float cameraX = world.getCamera().getPosX();
+            float cameraY = world.getCamera().getPosY();
+            int columns = world.getViewX();
+            int rows = world.getViewY();
+
+            for (float invalidScale : new float[]{Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY, 0, -1}) {
+                assertAll("Scale " + invalidScale,
+                        () -> assertThrows(IllegalArgumentException.class, () -> world.changeScale(invalidScale)),
+                        () -> assertEquals(columns, world.getViewX()),
+                        () -> assertEquals(rows, world.getViewY()),
+                        () -> {
+                            world.correctCamera();
+                            assertEquals(cameraX, world.getCamera().getPosX());
+                            assertEquals(cameraY, world.getCamera().getPosY());
+                        },
+                        () -> assertMapDraws(world, window, DataCenter.SCALE));
+            }
+
+            world.changeScale(1.5f);
+            assertEquals(11, world.getViewX());
+            assertEquals(9, world.getViewY());
+            assertMapDraws(world, window, 1.5f);
+        }
+    }
+
+    @Test
+    void rejectsNonFiniteConfiguredScaleBeforeRegisteringTheRuntime() throws IOException {
+        checkStartupCanRetry("NaN");
+    }
+
+    @Test
+    void rejectsMalformedConfiguredScaleBeforeRegisteringTheRuntime() throws IOException {
+        checkStartupCanRetry("invalid");
+    }
+
+    private void checkStartupCanRetry(String configuredScale) throws IOException {
+        writeMap();
+        try (GameManager manager = new GameManager()) {
+            GameSettings settings = configureSettings(manager, configuredScale);
+            manager.getSaveManager().setCurrentSaveFilePath(root.resolve("saves").toString() + "/");
+            manager.getSaveManager().init();
+            RecordingWindow window = createWindow(manager);
+
+            assertThrows(IllegalArgumentException.class, () -> new World(window));
+            manager.getRuntimeManager().save();
+            assertTrue(manager.getSaveManager().getCurrentSaveFileObject().load().isEmpty());
+
+            settings.getViews().put(World.STRING_SCALE, "1.5");
+            assertMapDraws(new World(window), window, 1.5f);
+            manager.getRuntimeManager().save();
+            assertEquals(1, manager.getSaveManager().getCurrentSaveFileObject().load().size());
+        }
+    }
+
+    private GameSettings configureSettings(GameManager manager, String scaleSetting) {
+        GameSettings settings = new GameSettings(null);
+        settings.setDefaultResourcesFolderPath(root.toUri().toString());
+        settings.setGameName("rpg-viewport-check");
+        settings.setGameVersion("test");
+        if (scaleSetting != null) {
+            settings.getViews().put(World.STRING_SCALE, scaleSetting);
+        }
+        manager.getDataCenter().setGameSettings(settings);
+        return settings;
+    }
+
+    private static RecordingWindow createWindow(GameManager manager) {
+        RecordingWindow window = new RecordingWindow(manager);
+        window.setLogicWindowSize(320, 240);
+        return window;
+    }
+
     private void checkFirstDraw(String scaleSetting, float expectedScale) throws IOException {
         writeMap();
         try (GameManager manager = new GameManager()) {
-            GameSettings settings = new GameSettings(null);
-            settings.setDefaultResourcesFolderPath(root.toUri().toString());
-            if (scaleSetting != null) {
-                settings.getViews().put(World.STRING_SCALE, scaleSetting);
-            }
-            manager.getDataCenter().setGameSettings(settings);
-            RecordingWindow window = new RecordingWindow(manager);
-            window.setLogicWindowSize(320, 240);
-            World world = new World(window);
-            // Keep the headless fixture focused on map drawing, without uploading the player atlas.
-            world.getPlayer().setPicture(new Picture());
-            Texture tile = assertInstanceOf(Texture.class, world.getTile(0, 0).getBindables().get(0));
-
-            world.draw();
-
-            assertEquals(15, window.draws.size());
-            float tileSize = 32 * expectedScale;
-            for (TileDraw draw : window.draws) {
-                assertSame(tile, draw.texture());
-                assertEquals(tileSize, draw.width());
-                assertEquals(tileSize, draw.height());
-            }
-            assertEquals(expectedScale, world.getScaleMatrix4f().m00());
+            configureSettings(manager, scaleSetting);
+            RecordingWindow window = createWindow(manager);
+            assertMapDraws(new World(window), window, expectedScale);
         }
+    }
+
+    private static void assertMapDraws(World world, RecordingWindow window, float expectedScale) {
+        // Keep the headless fixture focused on map drawing, without uploading the player atlas.
+        world.getPlayer().setPicture(new Picture());
+        Texture tile = assertInstanceOf(Texture.class, world.getTile(0, 0).getBindables().get(0));
+        window.draws.clear();
+
+        world.draw();
+
+        assertEquals(15, window.draws.size());
+        float tileSize = 32 * expectedScale;
+        for (TileDraw draw : window.draws) {
+            assertSame(tile, draw.texture());
+            assertEquals(tileSize, draw.width());
+            assertEquals(tileSize, draw.height());
+        }
+        assertEquals(expectedScale, world.getScale());
+        assertEquals(expectedScale, world.getScaleMatrix4f().m00());
     }
 
     private void writeMap() throws IOException {

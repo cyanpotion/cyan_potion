@@ -128,8 +128,12 @@ public class World extends AbstractEntityScene {
      * <p>changeScale.</p>
      *
      * @param newScale a float.
+     * @throws IllegalArgumentException if the scale is not finite and positive
      */
     public void changeScale(float newScale) {
+        if (!Float.isFinite(newScale) || newScale <= 0) {
+            throw new IllegalArgumentException("RPG viewport scale must be finite and positive, got " + newScale);
+        }
         this.setScale(newScale);
         recalculateScaleMatrix4f();
         this.calculateView(this.getGameWindow());
@@ -190,10 +194,9 @@ public class World extends AbstractEntityScene {
         if (startMapId < 0 || startMapId >= maps.size() || maps.get(startMapId) == null) {
             throw new IllegalStateException("RPG system " + systemPath + " references missing startMapId " + startMapId);
         }
-        getRpgModuleDataCenter().setGameRuntime(new GameRuntime(dataCenter));
-
         String configuredScale = dataCenter.getGameSettings().getViews().get(STRING_SCALE);
         this.changeScale(configuredScale == null ? DataCenter.SCALE : Float.parseFloat(configuredScale));
+        getRpgModuleDataCenter().setGameRuntime(new GameRuntime(dataCenter));
 
         LOGGER.debug("GameManager: {}", this.getGameWindow().getGameManager());
         LOGGER.debug("GameSystemJson: {}", this.getRpgModuleDataCenter().getGameSystemJson());
