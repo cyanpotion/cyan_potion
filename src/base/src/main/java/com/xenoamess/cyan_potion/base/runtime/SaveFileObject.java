@@ -405,6 +405,9 @@ public class SaveFileObject {
                     || (status.getAlternateGenerationMask() & ~VALID_ALTERNATE_GENERATION_MASK) != 0) {
                 throw new IOException("Invalid rotating save index");
             }
+            if (status.getNowIndex() == -1 && status.getAlternateGenerationMask() != 0) {
+                throw new IOException("An empty save status cannot select alternate generations");
+            }
             return status;
         }
     }

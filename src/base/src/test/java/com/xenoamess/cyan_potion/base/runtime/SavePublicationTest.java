@@ -387,6 +387,44 @@ class SavePublicationTest {
     }
 
     @Test
+    void emptyIndexWithAlternateMaskPreservesThePublishedGeneration() throws Exception {
+        Path directory = temp.resolve("empty index with a published alternate");
+        SaveFileObject slot = open(directory);
+        int latest = 7 + SaveFileObject.SAVE_FILE_OBJECT_NUM;
+        for (int value = 7; value <= latest; value++) {
+            slot.save(List.of(new Payload(value)));
+        }
+        assertEquals(latest, loadValue(slot));
+        Path status = directory.resolve("status");
+        Path alternate = directory.resolve("0.alternate");
+        String originalStatus = Files.readString(status);
+        String originalGeneration = Files.readString(alternate);
+        var mapper = DataCenter.getObjectMapper();
+        var invalid = (ObjectNode) mapper.readTree(originalStatus);
+        assertEquals(1, invalid.path("alternateGenerationMask").intValue());
+        invalid.put("nowIndex", -1);
+        String invalidStatus = mapper.writeValueAsString(invalid);
+        Files.writeString(status, invalidStatus);
+
+        assertAll(
+                () -> assertThrows(IllegalStateException.class, slot::exist),
+                () -> assertThrows(IllegalStateException.class, slot::load),
+                () -> assertThrows(IllegalStateException.class, () -> open(directory)),
+                () -> assertThrows(IllegalStateException.class, () -> slot.save(List.of(new Payload(latest + 1)))),
+                () -> assertEquals(invalidStatus, Files.readString(status)),
+                () -> assertEquals(originalGeneration, Files.readString(alternate)),
+                () -> assertTrue(Files.notExists(directory.resolve("0")))
+        );
+
+        Files.writeString(status, originalStatus);
+        SaveFileObject reopened = open(directory);
+        assertEquals(latest, loadValue(reopened));
+        reopened.save(List.of(new Payload(latest + 1)));
+        assertEquals(1, reopened.getNowIndex());
+        assertEquals(latest + 1, loadValue(reopened));
+    }
+
+    @Test
     void missingNumberedGenerationIsUnavailableAndCanBeRestored() throws Exception {
         GameManager manager = manager();
         SaveManager saves = manager.getSaveManager();
