@@ -143,15 +143,18 @@ public class TextBox extends AbstractControllableGameWindowComponent {
 
                 if (!Character.isWhitespace(codePoint)) {
                     float previousPenX = penX.get(0);
-                    font.writeGlyphQuad(codePoint, penX, penY, quad);
-                    float runRight = quad.x1();
+                    float runRight = Float.NaN;
+                    if (hasTextOnLine) {
+                        font.writeGlyphQuad(codePoint, penX, penY, quad);
+                        runRight = quad.x1();
+                    }
                     if (isWordWrap()) {
                         while (runEnd < text.length()) {
                             int next = text.codePointAt(runEnd);
                             if (Character.isWhitespace(next)) {
                                 break;
                             }
-                            if (next >= ' ') {
+                            if (hasTextOnLine && next >= ' ') {
                                 font.writeGlyphQuad(next, penX, penY, quad);
                                 runRight = Math.max(runRight, quad.x1());
                             }
@@ -161,7 +164,7 @@ public class TextBox extends AbstractControllableGameWindowComponent {
                     if (hasTextOnLine && runRight * scale > width) {
                         lineTop += lineHeight;
                         penX.put(0, 0);
-                    } else {
+                    } else if (hasTextOnLine) {
                         penX.put(0, previousPenX);
                     }
                     hasTextOnLine = true;

@@ -2,17 +2,19 @@ package com.xenoamess.cyan_potion.base.game_window_components.controllable_game_
 
 import com.xenoamess.cyan_potion.base.GameManager;
 import com.xenoamess.cyan_potion.base.GameWindow;
+import com.xenoamess.cyan_potion.base.memory.ResourceInfo;
 import com.xenoamess.cyan_potion.base.visual.Font;
 import com.xenoamess.multi_language.MultiLanguageStructure;
 import org.junit.jupiter.api.Test;
+import org.lwjgl.stb.STBTTAlignedQuad;
 
+import java.nio.FloatBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class TextBoxLayoutTest {
@@ -90,6 +92,34 @@ class TextBoxLayoutTest {
         }
     }
 
+    @Test
+    void computesTheFirstWordOnEachLineOnlyOnce() {
+        TextBox box = narrowTextBox();
+        box.setWordWrap(true);
+        try (CountingFont font = fixtureFont(box)) {
+            List<Glyph> glyphs = layout(box, font, "  A\uD842\uDFB7\nBC");
+
+            assertEquals(6, glyphs.size());
+            assertEquals(List.of(36f, 56f), glyphs.stream().map(Glyph::baseline).distinct().toList());
+            assertTrue(glyphs.get(2).left() > 10);
+            assertTrue(glyphs.get(3).page() >= Font.PIC_NUM);
+            assertEquals(6, font.glyphCalls);
+        }
+    }
+
+    @Test
+    void computesSingleCodePointsOnExplicitLinesOnlyOnce() {
+        TextBox box = narrowTextBox();
+        box.setWordWrap(false);
+        try (CountingFont font = fixtureFont(box)) {
+            List<Glyph> glyphs = layout(box, font, "A\n\uD842\uDFB7\nZ");
+
+            assertEquals(List.of(36f, 56f, 76f), glyphs.stream().map(Glyph::baseline).toList());
+            assertTrue(glyphs.get(1).page() >= Font.PIC_NUM);
+            assertEquals(3, font.glyphCalls);
+        }
+    }
+
     private static TextBox narrowTextBox() {
         GameManager manager = new GameManager();
         MultiLanguageStructure texts = new MultiLanguageStructure();
@@ -106,17 +136,14 @@ class TextBoxLayoutTest {
         return box;
     }
 
-    private static Font fixtureFont(TextBox box) {
+    private static CountingFont fixtureFont(TextBox box) {
         Path assets = Path.of("resources");
         if (!Files.isDirectory(assets)) {
             assets = Path.of("../../resources").normalize();
         }
         Path asset = assets.resolve("www/fonts/SourceHanSans-Normal.ttc");
         assertTrue(Files.isRegularFile(asset), asset.toString());
-        Font font = box.getGameWindow().getGameManager().getResourceManager()
-                .fetchResource(Font.class, Font.STRING_TTF_FILE, asset.toUri().toString());
-        assertNotNull(font);
-        return font;
+        return new CountingFont(box.getGameWindow().getGameManager(), asset);
     }
 
     private static List<Glyph> layout(TextBox box, Font font, String text) {
@@ -128,4 +155,23 @@ class TextBoxLayoutTest {
     }
 
     private record Glyph(int page, float left, float right, float baseline) { }
+
+    private static final class CountingFont extends Font {
+        private int glyphCalls;
+
+        private CountingFont(GameManager manager, Path asset) {
+            super(manager.getResourceManager(), ResourceInfo.of(Font.class, STRING_TTF_FILE, asset.toUri().toString()));
+        }
+
+        @Override
+        protected boolean forceLoad() {
+            return getResourceManager().getResourceLoader(Font.class, STRING_TTF_FILE).test(this);
+        }
+
+        @Override
+        public synchronized int writeGlyphQuad(int codePoint, FloatBuffer penX, FloatBuffer penY, STBTTAlignedQuad quad) {
+            glyphCalls++;
+            return super.writeGlyphQuad(codePoint, penX, penY, quad);
+        }
+    }
 }
