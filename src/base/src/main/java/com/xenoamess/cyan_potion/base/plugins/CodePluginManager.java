@@ -33,6 +33,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
@@ -65,43 +66,45 @@ public class CodePluginManager {
 
 
     /**
-     * <p>getCodePluginFunctionFromString.</p>
+     * Resolves a reference of the form {@code SimpleFunctionObject:<class>:<field>}.
+     * The field must be a non-null static {@code Function<GameManager, Void>} declared by the named class.
      *
-     * @param codePluginString codePluginString
-     * @return return
+     * @param codePluginString the configured function reference
+     * @return the function stored in the field
+     * @throws URITypeNotDefinedException if the reference is malformed or its function cannot be resolved
      */
     @SuppressWarnings("unchecked")
     public Function<GameManager, Void> getCodePluginFunctionFromString(String codePluginString) {
-        Function<GameManager, Void> res = null;
-        String[] codePluginStrings = codePluginString.split(":");
-
-        //noinspection SwitchStatementWithTooFewBranches
-        switch (codePluginStrings[0]) {
-            case "SimpleFunctionObject":
-                try {
-                    Field field = Class.forName(codePluginStrings[1]).getDeclaredField(codePluginStrings[2]);
-                    field.setAccessible(true);
-                    if (field.getType().equals(Function.class)) {
-                        res = (Function<GameManager, Void>) field.get(null);
-                    }
-                } catch (ClassNotFoundException | NoSuchFieldException | IllegalAccessException e) {
-                    LOGGER.error("getCodePluginFunctionFromString(String codePluginString) fails:{}",
-                            codePluginString, e);
-                }
-                break;
-            default:
+        String[] parts = codePluginString == null ? null : codePluginString.split(":", -1);
+        if (parts == null || parts.length != 3 || !"SimpleFunctionObject".equals(parts[0])
+                || parts[1].isBlank() || parts[2].isBlank()) {
+            throw new URITypeNotDefinedException("Expected SimpleFunctionObject:<class>:<field>, got "
+                    + codePluginString);
         }
-        if (res == null) {
+
+        try {
+            Field field = Class.forName(parts[1]).getDeclaredField(parts[2]);
+            if (field.getType() != Function.class || !Modifier.isStatic(field.getModifiers())) {
+                throw new URITypeNotDefinedException("Expected a static Function field in " + codePluginString);
+            }
+            field.setAccessible(true);
+            var function = (Function<GameManager, Void>) field.get(null);
+            if (function == null) {
+                throw new URITypeNotDefinedException("The code plugin function is null in " + codePluginString);
+            }
+            return function;
+        } catch (ClassNotFoundException | NoSuchFieldException | IllegalAccessException e) {
+            LOGGER.error("Cannot resolve code plugin {}", codePluginString, e);
             throw new URITypeNotDefinedException(codePluginString);
         }
-        return res;
     }
 
     /**
-     * <p>putCodePlugin.</p>
+     * Resolves the configured function and registers it for the selected position.
      *
-     * @param codePluginPosition codePluginPosition
-     * @param codePluginString   a {@link java.lang.String} object.
+     * @param codePluginPosition the callback position
+     * @param codePluginString   the reference accepted by {@link #getCodePluginFunctionFromString(String)}
+     * @throws URITypeNotDefinedException if the reference is malformed or its function cannot be resolved
      */
     public void putCodePlugin(CodePluginPosition codePluginPosition, String codePluginString) {
         putCodePlugin(codePluginPosition, getCodePluginFunctionFromString(codePluginString));
