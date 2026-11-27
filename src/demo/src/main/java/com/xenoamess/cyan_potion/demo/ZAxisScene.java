@@ -66,6 +66,7 @@ public final class ZAxisScene extends AbstractGameWindowComponent implements Aut
     private final DemoCaption selectionCaption = new DemoCaption(20, 552, 20, CAPTION_COLOR,
             NO_SELECTION);
     private Integer lastClickedZ;
+    private boolean dispatchingMcpClick;
 
     public ZAxisScene(GameWindow window) throws IOException {
         super(window);
@@ -120,9 +121,22 @@ public final class ZAxisScene extends AbstractGameWindowComponent implements Aut
             if (lastClickedZ == null || lastClickedZ != z) {
                 setClickedLayer(z);
             }
+            if (!dispatchingMcpClick) {
+                recordPhysicalClick(event);
+            }
             return null;
         });
         layer.addToGameWindowComponentTree(getGameWindowComponentTreeNode());
+    }
+
+    private void recordPhysicalClick(MouseButtonEvent event) {
+        // Rounding down preserves the hit for these integer-aligned panels.
+        int x = (int) Math.floor(event.getMousePosX());
+        int y = (int) Math.floor(event.getMousePosY());
+        GameWindow window = getGameWindow();
+        if (x >= 0 && x < window.getLogicWindowWidth() && y >= 0 && y < window.getLogicWindowHeight()) {
+            bridge.record(CLICK, JSON.createObjectNode().put("x", x).put("y", y), state());
+        }
     }
 
     private void setClickedLayer(Integer z) {
@@ -186,6 +200,8 @@ public final class ZAxisScene extends AbstractGameWindowComponent implements Aut
         int x = coordinate(arguments.path("x"), window.getLogicWindowWidth());
         int y = coordinate(arguments.path("y"), window.getLogicWindowHeight());
         Integer previousZ = lastClickedZ;
+        // AutomationBridge publishes the MCP command once it succeeds.
+        dispatchingMcpClick = true;
         try {
             dispatchClick(window, x, y);
         } catch (RuntimeException | Error failure) {
@@ -193,6 +209,8 @@ public final class ZAxisScene extends AbstractGameWindowComponent implements Aut
                 setClickedLayer(previousZ);
             }
             throw failure;
+        } finally {
+            dispatchingMcpClick = false;
         }
         return state();
     }
