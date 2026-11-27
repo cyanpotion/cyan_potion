@@ -89,6 +89,49 @@ class NativeRenderer3DTest {
     }
 
     @Test
+    void drawsOpaqueMaterialIndependentlyOfCallerBlending() {
+        withContext(() -> {
+            Renderer3DImpl renderer = new Renderer3DImpl();
+            renderer.setDepthTest(false);
+            try (MemoryStack stack = MemoryStack.stackPush()) {
+                glViewport(0, 0, 64, 64);
+                glDrawBuffer(GL_BACK);
+                glDisable(GL_DITHER);
+                glClearColor(0.25f, 0, 0, 1);
+                glClear(GL_COLOR_BUFFER_BIT);
+                glBlendFunc(GL_ONE, GL_ONE);
+                glBlendEquation(GL_FUNC_ADD);
+                glEnablei(GL_BLEND, 0);
+                glEnablei(GL_BLEND, 1);
+                glDisablei(GL_BLEND, 2);
+
+                renderer.begin();
+                boolean mainBlendsDuringFrame = glIsEnabledi(GL_BLEND, 0);
+                boolean otherBlendsDuringFrame = glIsEnabledi(GL_BLEND, 1);
+                renderer.renderMesh(triangle(), new Material(0, 1, 0), new Matrix4f());
+                renderer.end();
+
+                var pixel = stack.malloc(4);
+                glReadPixels(32, 32, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel);
+                assertAll(
+                        () -> assertEquals(0, Byte.toUnsignedInt(pixel.get(0)), "background red in opaque material"),
+                        () -> assertEquals(173, Byte.toUnsignedInt(pixel.get(1)), 1.0, "visible green material"),
+                        () -> assertFalse(mainBlendsDuringFrame),
+                        () -> assertTrue(otherBlendsDuringFrame),
+                        () -> assertTrue(glIsEnabledi(GL_BLEND, 0)),
+                        () -> assertTrue(glIsEnabledi(GL_BLEND, 1)),
+                        () -> assertFalse(glIsEnabledi(GL_BLEND, 2)),
+                        () -> assertEquals(GL_ONE, glGetInteger(GL_BLEND_SRC_RGB)),
+                        () -> assertEquals(GL_ONE, glGetInteger(GL_BLEND_DST_RGB)),
+                        () -> assertEquals(GL_FUNC_ADD, glGetInteger(GL_BLEND_EQUATION_RGB)),
+                        () -> assertEquals(GL_NO_ERROR, glGetError()));
+            } finally {
+                renderer.dispose();
+            }
+        });
+    }
+
+    @Test
     void lightsNonUniformAndProjectiveTransformsWithTheFullNormalMatrix() {
         withContext(() -> {
             Renderer3DImpl renderer = new Renderer3DImpl();

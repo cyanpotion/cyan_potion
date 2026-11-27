@@ -45,6 +45,7 @@ import static org.lwjgl.opengl.GL11.*;
 
 /**
  * Implementation of the Renderer3D interface using OpenGL.
+ * The default shader draws opaque fragments to draw buffer zero.
  *
  * @author XenoAmess
  * @version 0.167.4
@@ -119,7 +120,7 @@ public class Renderer3DImpl implements Renderer3D {
             "uniform sampler2D diffuseTexture;\n" +
             "uniform bool hasTexture;\n" +
             "\n" +
-            "out vec4 FragColor;\n" +
+            "layout(location = 0) out vec4 FragColor;\n" +
             "\n" +
             "void main() {\n" +
             "    vec3 norm = normalize(Normal);\n" +
@@ -189,6 +190,7 @@ public class Renderer3DImpl implements Renderer3D {
                 // Use the material texture's own filtering and wrapping parameters.
                 GL33.glBindSampler(0, 0);
             }
+            GL30.glDisablei(GL_BLEND, 0);
             enable(GL_DEPTH_TEST, depthTest);
             glDepthFunc(GL_LESS);
             glDepthMask(true);
@@ -423,7 +425,7 @@ public class Renderer3DImpl implements Renderer3D {
 
     private record FrameState(int program, int vao, int arrayBuffer, int activeTexture, int texture, int sampler,
                               boolean depthTest, int depthFunction, boolean depthWrite, boolean culling,
-                              int cullMode, int frontMode) {
+                              int cullMode, int frontMode, boolean blending) {
         static FrameState capture() {
             int activeTexture = glGetInteger(GL13.GL_ACTIVE_TEXTURE);
             GL13.glActiveTexture(GL13.GL_TEXTURE0);
@@ -431,7 +433,8 @@ public class Renderer3DImpl implements Renderer3D {
                     glGetInteger(GL15.GL_ARRAY_BUFFER_BINDING), activeTexture, glGetInteger(GL_TEXTURE_BINDING_2D),
                     glGetInteger(GL33.GL_SAMPLER_BINDING),
                     glIsEnabled(GL_DEPTH_TEST), glGetInteger(GL_DEPTH_FUNC), glGetBoolean(GL_DEPTH_WRITEMASK),
-                    glIsEnabled(GL_CULL_FACE), glGetInteger(GL_CULL_FACE_MODE), glGetInteger(GL_FRONT_FACE));
+                    glIsEnabled(GL_CULL_FACE), glGetInteger(GL_CULL_FACE_MODE), glGetInteger(GL_FRONT_FACE),
+                    GL30.glIsEnabledi(GL_BLEND, 0));
         }
 
         void restore() {
@@ -450,6 +453,11 @@ public class Renderer3DImpl implements Renderer3D {
             enable(GL_CULL_FACE, culling);
             glCullFace(cullMode);
             glFrontFace(frontMode);
+            if (blending) {
+                GL30.glEnablei(GL_BLEND, 0);
+            } else {
+                GL30.glDisablei(GL_BLEND, 0);
+            }
         }
     }
 }
