@@ -323,9 +323,13 @@ class NativeFontRenderingTest {
                 input.setCursorShineTime(0);
 
                 int glyphPage;
+                int secondPage;
                 try (MemoryStack stack = MemoryStack.stackPush()) {
-                    glyphPage = font.writeGlyphQuad(0x20BB7, stack.floats(0), stack.floats(0),
-                            STBTTAlignedQuad.malloc(stack));
+                    var penX = stack.floats(0);
+                    var penY = stack.floats(0);
+                    var quad = STBTTAlignedQuad.malloc(stack);
+                    glyphPage = font.writeGlyphQuad(0x20BB7, penX, penY, quad);
+                    secondPage = font.writeGlyphQuad(0x1F100, penX.put(0, 0), penY.put(0, 0), quad);
                 }
                 assertTrue(font.getFontTextures().isEmpty());
 
@@ -334,8 +338,17 @@ class NativeFontRenderingTest {
                 assertTrue(Arrays.stream(glyphOnly).anyMatch(rgb -> (rgb & 0xFFFFFF) != 0));
                 int texture = font.atlasTexture(glyphPage);
                 assertTrue(glIsTexture(texture));
+
+                int[] secondGlyph = drawInput(window, input, "\uD83C\uDD00");
+                assertTrue(Arrays.stream(secondGlyph).anyMatch(rgb -> (rgb & 0xFFFFFF) != 0));
+                assertFalse(Arrays.equals(glyphOnly, secondGlyph));
+                int secondTexture = font.atlasTexture(secondPage);
+                assertTrue(glIsTexture(secondTexture));
+                assertNotEquals(texture, secondTexture);
                 assertArrayEquals(glyphPixels, drawInput(window, input, "A\uD842\uDFB7Z"));
+                assertArrayEquals(secondGlyph, drawInput(window, input, "\uD83C\uDD00"));
                 assertEquals(texture, font.atlasTexture(glyphPage));
+                assertEquals(secondTexture, font.atlasTexture(secondPage));
 
                 int[] replacementPixels = drawInput(window, input, "A\uFFFDZ");
                 assertArrayEquals(replacementPixels, drawInput(window, input, "A\uD83D\uDE80Z"));
@@ -343,6 +356,7 @@ class NativeFontRenderingTest {
 
                 font.close();
                 assertFalse(glIsTexture(texture));
+                assertFalse(glIsTexture(secondTexture));
                 assertEquals(GL_NO_ERROR, glGetError());
             }
         } finally {

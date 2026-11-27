@@ -296,13 +296,33 @@ class DrawTextStructTest {
         assertTrue(packedMemory > sourceMemory);
         assertEquals(page, glyphPage(0x20BB7));
         assertEquals(packedMemory, font.getMemorySize());
-        assertEquals(packedMemory, manager.getResourceManager().getTotalMemorySize());
+        int secondPage = glyphPage(0x2000B);
+        assertTrue(secondPage >= Font.PIC_NUM);
+        assertNotEquals(page, secondPage);
+        assertTrue(font.getMemorySize() > packedMemory);
+        int otherPlanePage = glyphPage(0x1F100);
+        assertTrue(otherPlanePage >= Font.PIC_NUM);
+        assertNotEquals(page, otherPlanePage);
+        assertNotEquals(secondPage, otherPlanePage);
+        long multiPageMemory = font.getMemorySize();
+        assertEquals(page, glyphPage(0x20BB7));
+        assertEquals(secondPage, glyphPage(0x2000B));
+        assertEquals(otherPlanePage, glyphPage(0x1F100));
+        assertEquals(replacementPage, glyphPage(0x20000)); // Missing in the same page as U+2000B.
+        assertEquals(replacementPage, glyphPage(Character.MAX_CODE_POINT));
+        assertEquals(multiPageMemory, font.getMemorySize());
+        assertEquals(multiPageMemory, manager.getResourceManager().getTotalMemorySize());
         assertTrue(font.getFontTextures().isEmpty());
 
-        Font.TextMetrics beforeClose = font.measureText("\uD842\uDFB7", 0);
+        String textAcrossPages = "\uD842\uDFB7\uD840\uDC0B\uD83C\uDD00";
+        Font.TextMetrics beforeClose = font.measureText(textAcrossPages, 0);
         font.close();
         assertEquals(0, manager.getResourceManager().getTotalMemorySize());
-        assertEquals(beforeClose, font.measureText("\uD842\uDFB7", 0));
+        assertEquals(beforeClose, font.measureText(textAcrossPages, 0));
+        assertEquals(page, glyphPage(0x20BB7));
+        assertEquals(secondPage, glyphPage(0x2000B));
+        assertEquals(otherPlanePage, glyphPage(0x1F100));
+        assertEquals(multiPageMemory, font.getMemorySize());
         assertEquals(replacementPage, glyphPage(0x1F6B7));
         assertTrue(font.getFontTextures().isEmpty());
     }

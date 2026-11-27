@@ -63,9 +63,7 @@ import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -279,6 +277,7 @@ public class Font extends NormalResource {
     private static final int FONT_READ_BLOCK_SIZE = 8192;
     private static final int MAX_INITIAL_FONT_BUFFER_SIZE = 32 * 1024 * 1024;
     private static final int SUPPLEMENTARY_PAGE_GLYPHS = 128;
+    private static final int SUPPLEMENTARY_PAGES_PER_PLANE = (Character.MAX_VALUE + 1) / SUPPLEMENTARY_PAGE_GLYPHS;
     private static final int SUPPLEMENTARY_PAGE_SIZE = 512;
     private static final long SUPPLEMENTARY_RETRY_DELAY_NANOS = TimeUnit.SECONDS.toNanos(1);
 
@@ -299,7 +298,9 @@ public class Font extends NormalResource {
     }
 
     private final class SupplementaryAtlas {
-        private final Map<Integer, SupplementaryPage> pages = new HashMap<>();
+        // Plane zero is stored in the BMP atlas. Allocate each remaining plane's page table on demand.
+        private final SupplementaryPage[][] planes =
+                new SupplementaryPage[(Character.MAX_CODE_POINT >>> Character.SIZE) + 1][];
         private final int[] missingCodePoints = new int[256];
         private FileObject source;
         private long sourceChecksum;
@@ -364,7 +365,10 @@ public class Font extends NormalResource {
         }
 
         SupplementaryPage lookup(int pageNumber, int codePoint) {
-            SupplementaryPage page = pages.get(pageNumber);
+            int planeNumber = pageNumber / SUPPLEMENTARY_PAGES_PER_PLANE;
+            int pageInPlane = pageNumber % SUPPLEMENTARY_PAGES_PER_PLANE;
+            SupplementaryPage[] plane = planes[planeNumber];
+            SupplementaryPage page = plane == null ? null : plane[pageInPlane];
             if (page == null) {
                 int missSlot = codePoint & (missingCodePoints.length - 1);
                 if (missingCodePoints[missSlot] == codePoint || !loadFace()) {
@@ -376,7 +380,11 @@ public class Font extends NormalResource {
                 }
                 AtlasPage packed = packPage(data, pageNumber, SUPPLEMENTARY_PAGE_GLYPHS, SUPPLEMENTARY_PAGE_SIZE, true);
                 page = new SupplementaryPage(packed);
-                pages.put(pageNumber, page);
+                if (plane == null) {
+                    plane = new SupplementaryPage[SUPPLEMENTARY_PAGES_PER_PLANE];
+                    planes[planeNumber] = plane;
+                }
+                plane[pageInPlane] = page;
                 account((long) SUPPLEMENTARY_PAGE_SIZE * SUPPLEMENTARY_PAGE_SIZE
                         + SUPPLEMENTARY_PAGE_GLYPHS * STBTTPackedchar.SIZEOF);
             }
@@ -385,7 +393,8 @@ public class Font extends NormalResource {
         }
 
         int texture(int pageNumber) {
-            SupplementaryPage page = pages.get(pageNumber);
+            SupplementaryPage[] plane = planes[pageNumber / SUPPLEMENTARY_PAGES_PER_PLANE];
+            SupplementaryPage page = plane[pageNumber % SUPPLEMENTARY_PAGES_PER_PLANE];
             if (page.texture == 0) {
                 requireTextureContext(glfwGetCurrentContext(), GL.getCapabilities());
                 page.texture = uploadTextures(List.of(page.bitmap), SUPPLEMENTARY_PAGE_SIZE,
@@ -396,14 +405,22 @@ public class Font extends NormalResource {
         }
 
         void close(boolean deleteTextures) {
-            for (SupplementaryPage page : pages.values()) {
-                if (deleteTextures && page.texture != 0) {
-                    glDeleteTextures(page.texture);
+            for (SupplementaryPage[] plane : planes) {
+                if (plane == null) {
+                    continue;
                 }
-                page.releaseBitmap();
-                page.characters.free();
+                for (SupplementaryPage page : plane) {
+                    if (page == null) {
+                        continue;
+                    }
+                    if (deleteTextures && page.texture != 0) {
+                        glDeleteTextures(page.texture);
+                    }
+                    page.releaseBitmap();
+                    page.characters.free();
+                }
             }
-            pages.clear();
+            Arrays.fill(planes, null);
             Arrays.fill(missingCodePoints, 0);
             if (face != null) {
                 face.free();
