@@ -166,7 +166,7 @@ public class Panel extends AbstractControllableGameWindowComponent {
     }
 
     /**
-     * return this.contents.remove(gameWindowComponent);
+     * Removes and closes the matching registered component.
      *
      * @param gameWindowComponent a
      *
@@ -177,15 +177,18 @@ public class Panel extends AbstractControllableGameWindowComponent {
      *
      *                      {@link com.xenoamess.cyan_potion.base.game_window_components.AbstractGameWindowComponent}
      *                           object.
-     * @return this.contents.remove(gameWindowComponent);
+     * @return whether a matching component was removed;
      * @see #contents
      * @see List#remove(Object)
      */
     public boolean removeContent(AbstractGameWindowComponent gameWindowComponent) {
         synchronized (this.contents) {
-            boolean result = this.contents.remove(gameWindowComponent);
-            gameWindowComponent.close();
-            return result;
+            int index = this.contents.indexOf(gameWindowComponent);
+            if (index < 0) {
+                return false;
+            }
+            this.contents.remove(index).close();
+            return true;
         }
     }
 

@@ -9,6 +9,8 @@ import com.xenoamess.cyan_potion.base.game_window_components.AbstractGameWindowC
 import com.xenoamess.cyan_potion.base.game_window_components.controllable_game_window_components.InputBox;
 import com.xenoamess.cyan_potion.base.game_window_components.controllable_game_window_components.MainThreadEventProcessor;
 import com.xenoamess.cyan_potion.base.game_window_components.controllable_game_window_components.Panel;
+import com.xenoamess.cyan_potion.base.game_window_components.controllable_game_window_components.RadioButton;
+import com.xenoamess.cyan_potion.base.game_window_components.controllable_game_window_components.RadioButtonsPanel;
 import com.xenoamess.cyan_potion.base.game_window_components.zsupport.CoordinateSystemMode;
 import com.xenoamess.cyan_potion.base.io.DropFilesEvent;
 import com.xenoamess.cyan_potion.base.io.input.key.Key;
@@ -217,6 +219,61 @@ class GameManagerDispatchTest {
         manager.solveEvents();
 
         assertEquals(List.of("child consumed", "child passed", "panel", "behind"), calls);
+    }
+
+    @Test
+    void removingFromAnotherPanelLeavesTheButtonAttachedAndReceivingInput() {
+        try (var manager = new TestGameManager()) {
+            var owner = new RadioButtonsPanel(manager.getGameWindow());
+            var other = new RadioButtonsPanel(manager.getGameWindow());
+            var button = new TrackedRadioButton(owner);
+            List<Integer> actions = new ArrayList<>();
+            button.registerProcessor(KeyboardEvent.class, event -> {
+                actions.add(event.getAction());
+                return null;
+            });
+            owner.addContent(button);
+            manager.getGameWindowComponentTree().getRoot().newNode(owner);
+            manager.poll = () -> manager.getCallbackManager().getKeyCallback()
+                    .invoke(0, GLFW_KEY_A, 0, GLFW_PRESS, 0);
+            manager.solveEvents();
+
+            assertFalse(other.removeContent(button));
+            assertFalse(other.removeRadioButton(button));
+            manager.poll = () -> manager.getCallbackManager().getKeyCallback()
+                    .invoke(0, GLFW_KEY_A, 0, GLFW_RELEASE, 0);
+            manager.solveEvents();
+
+            assertAll(
+                    () -> assertEquals(List.of(GLFW_PRESS, GLFW_RELEASE), actions),
+                    () -> assertTrue(button.isAlive()),
+                    () -> assertTrue(button.getGameWindowComponentTreeNode().isAlive()),
+                    () -> assertSame(button, owner.getRadioButtons().get(0)),
+                    () -> assertEquals(0, button.closes));
+        }
+    }
+
+    @Test
+    void removingAnEqualRadioButtonClosesOnlyTheRegisteredMember() {
+        try (var manager = new TestGameManager()) {
+            var panel = new RadioButtonsPanel(manager.getGameWindow());
+            var member = new TrackedRadioButton(panel);
+            var equal = new TrackedRadioButton(panel);
+            panel.addContent(member);
+            manager.getGameWindowComponentTree().getRoot().newNode(panel);
+            assertTrue(member.select());
+            assertEquals(member, equal);
+
+            assertTrue(panel.removeRadioButton(equal));
+
+            assertAll(
+                    () -> assertTrue(panel.getRadioButtons().isEmpty()),
+                    () -> assertTrue(panel.getSelectedRadioButtons().isEmpty()),
+                    () -> assertFalse(member.isAlive()),
+                    () -> assertEquals(1, member.closes),
+                    () -> assertTrue(equal.isAlive()),
+                    () -> assertEquals(0, equal.closes));
+        }
     }
 
     @Test
@@ -1113,6 +1170,30 @@ class GameManagerDispatchTest {
         @Override
         public Set<Event> apply(GameManager manager) {
             return handler.apply(manager);
+        }
+    }
+
+    private static final class TrackedRadioButton extends RadioButton {
+        private int closes;
+
+        private TrackedRadioButton(RadioButtonsPanel panel) {
+            super(panel.getGameWindow(), panel.getRadioButtonGroup(), null, null, null);
+        }
+
+        @Override
+        public void close() {
+            closes++;
+            super.close();
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            return other instanceof TrackedRadioButton button && getRadioButtonGroup() == button.getRadioButtonGroup();
+        }
+
+        @Override
+        public int hashCode() {
+            return System.identityHashCode(getRadioButtonGroup());
         }
     }
 

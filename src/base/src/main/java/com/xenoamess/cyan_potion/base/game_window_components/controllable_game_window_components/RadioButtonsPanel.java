@@ -191,9 +191,7 @@ public class RadioButtonsPanel extends Panel {
      */
     @SuppressWarnings("UnusedReturnValue")
     public boolean removeRadioButton(RadioButton radioButton) {
-        boolean result = this.removeContent(radioButton);
-        radioButton.close();
-        return result;
+        return this.removeContent(radioButton);
     }
 
     /**
