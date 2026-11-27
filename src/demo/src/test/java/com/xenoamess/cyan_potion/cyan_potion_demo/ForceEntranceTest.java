@@ -1,7 +1,9 @@
 package com.xenoamess.cyan_potion.cyan_potion_demo;
 
+import com.xenoamess.cyan_potion.base.GameManager;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.lwjgl.system.Configuration;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -9,12 +11,19 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ForceEntranceTest {
+    private static final Function<GameManager, Void> REPORT_DEBUG_AND_STOP = manager -> {
+        throw new IllegalStateException("RPG demo debug settings game="
+                + manager.getDataCenter().getGameSettings().isDebug()
+                + " lwjgl=" + Configuration.DEBUG.get(false));
+    };
+
     @TempDir
     Path gameDirectory;
 
@@ -36,6 +45,54 @@ class ForceEntranceTest {
         assertOtherFormatsPreserved(settings);
     }
 
+    @Test
+    void usesEnabledDebugFromTheDefaultSettingsFile() throws Exception {
+        Path settings = Files.createDirectory(gameDirectory.resolve("settings"));
+        writeDebugSettings(settings.resolve("RpgModuleDemoSettings.x8l"), "<debug=1>>");
+
+        assertDebugEnabled(true);
+    }
+
+    @Test
+    void usesDisabledDebugFromAnExplicitSettingsFile() throws Exception {
+        Path settings = gameDirectory.resolve("local debug settings.x8l");
+        writeDebugSettings(settings, "<debug=0>>");
+
+        assertDebugEnabled(false, "SettingFilePath=" + settings.toUri());
+    }
+
+    @Test
+    void keepsDebugDisabledWhenAnExplicitSettingsFileOmitsIt() throws Exception {
+        Path settings = gameDirectory.resolve("local debug settings.x8l");
+        writeDebugSettings(settings, "");
+
+        assertDebugEnabled(false, "SettingFilePath=" + settings.toUri());
+    }
+
+    private void writeDebugSettings(Path settings, String debugSection) throws IOException {
+        Files.writeString(gameDirectory.resolve("debug-test-text.x8l"), """
+                <merge version=1.1>
+                    <0><english>DemoEntryTest>>
+                >
+                """);
+        Files.writeString(settings, """
+                <settingFile settingFormatVersion=0.3.0>
+                    <commonSettings gameName=DemoEntryTest runWithSteam=0 language=english
+                        textFilePath=debug-test-text.x8l>>
+                    <specialSettings noConsoleThread=1>>
+                    <codePlugins [>
+                        <rightBeforeResourceManagerCreate>SimpleFunctionObject:%s:REPORT_DEBUG_AND_STOP>
+                    >
+                    %s
+                >
+                """.formatted(ForceEntranceTest.class.getName(), debugSection));
+    }
+
+    private void assertDebugEnabled(boolean expected, String... arguments) throws Exception {
+        String output = launchAndReadOutput(arguments);
+        assertTrue(output.contains("RPG demo debug settings game=" + expected + " lwjgl=" + expected), () -> output);
+    }
+
     private Path defaultSettings() throws IOException {
         Path settings = Files.createDirectory(gameDirectory.resolve("settings"));
         writeSettings(settings.resolve("RpgModuleDemoSettings.x8l"), "default-test-text.x8l");
@@ -53,6 +110,12 @@ class ForceEntranceTest {
     }
 
     private void assertReadsTextPath(String textPath, String... arguments) throws Exception {
+        String output = launchAndReadOutput(arguments);
+        assertTrue(output.contains("Cannot load game text from " + textPath),
+                () -> "Expected startup to request " + textPath);
+    }
+
+    private String launchAndReadOutput(String... arguments) throws Exception {
         Path log = gameDirectory.resolve("launch.log");
         Path java = Path.of(System.getProperty("java.home"), "bin", "java");
         String classpath = System.getProperty("surefire.test.class.path", System.getProperty("java.class.path"));
@@ -67,11 +130,9 @@ class ForceEntranceTest {
                 .redirectOutput(log.toFile())
                 .start();
         try {
-            assertTrue(process.waitFor(20, TimeUnit.SECONDS), "Launch did not stop at the missing text fixture");
-            assertNotEquals(0, process.exitValue(), "The missing text fixture should stop startup");
-            String output = Files.readString(log);
-            assertTrue(output.contains("Cannot load game text from " + textPath),
-                    () -> "Expected startup to request " + textPath);
+            assertTrue(process.waitFor(20, TimeUnit.SECONDS), "Launch did not stop at the test checkpoint");
+            assertNotEquals(0, process.exitValue(), "The test checkpoint should stop startup");
+            return Files.readString(log);
         } finally {
             if (process.isAlive()) {
                 process.destroyForcibly();

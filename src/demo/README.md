@@ -24,7 +24,7 @@ Start the RPG demo in a native engine window.
 java -cp $demoClasspath com.xenoamess.cyan_potion.cyan_potion_demo.ForceEntrance
 ```
 
-The launcher defaults to `settings/RpgModuleDemoSettings.x8l`. To use another settings file, pass `SettingFilePath=path` as one argument. The chosen settings file controls Steam initialization.
+The launcher defaults to `settings/RpgModuleDemoSettings.x8l`. To use another settings file, pass `SettingFilePath=path` as one argument. The chosen file controls Steam initialization and the engine's debug setting. Set `<debug=0>>` to disable debug event logging and LWJGL diagnostics.
 
 ## Physics demo
 

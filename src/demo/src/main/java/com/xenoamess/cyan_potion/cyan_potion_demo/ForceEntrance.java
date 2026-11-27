@@ -51,10 +51,7 @@ public class ForceEntrance {
         Map<String, String> argsMap = GameManager.generateArgsMap(args);
         argsMap.putIfAbsent("SettingFilePath", SETTINGS_BASE + ".x8l");
         System.out.println(argsMap);
-        GameManager gameManager = new GameManager(argsMap);
-        gameManager.getDataCenter().setPatchSettingsTree(
-                X8lTree.load("<debug>>"));
-        gameManager.startup();
+        new GameManager(argsMap).startup();
     }
 
     /**
