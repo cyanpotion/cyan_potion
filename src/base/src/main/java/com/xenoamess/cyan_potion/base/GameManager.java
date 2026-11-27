@@ -597,6 +597,12 @@ public class GameManager implements Closeable {
             deferredEventProcessors.clear();
         }
         closeStep("worker executor", () -> getScheduledExecutorService().shutdown());
+        closeStep("graphics context", () -> {
+            GameWindow window = getGameWindow();
+            if (window != null) {
+                window.activateGraphicsContextForCleanup();
+            }
+        });
         closeStep("component tree", () -> getGameWindowComponentTree().close());
         closeStep("callbacks", () -> getCallbackManager().close());
         closeStep("console", () -> {

@@ -364,7 +364,7 @@ public class GameWindow extends SubManager implements AbstractMutableArea {
 
     private void closeWindow(long windowHandle) {
         try {
-            closeGraphics(windowHandle);
+            closeGraphics();
         } finally {
             try {
                 getGameManager().getCallbackManager().freeWrapperCallbacks(this);
@@ -383,21 +383,28 @@ public class GameWindow extends SubManager implements AbstractMutableArea {
         }
     }
 
-    private void closeGraphics(long windowHandle) {
-        GLCapabilities capabilities = windowCapabilities;
-        if (capabilities == null) {
+    void activateGraphicsContextForCleanup() {
+        if (windowCapabilities == null) {
+            return;
+        }
+        long windowHandle = getWindow();
+        long current = glfwGetCurrentContext();
+        if (current != windowHandle) {
+            rememberContext(current);
+            glfwMakeContextCurrent(windowHandle);
+            if (glfwGetCurrentContext() != windowHandle) {
+                throw glfwFailure("Cannot make the game's OpenGL context current for cleanup");
+            }
+        }
+        GL.setCapabilities(windowCapabilities);
+    }
+
+    private void closeGraphics() {
+        if (windowCapabilities == null) {
             return;
         }
         try {
-            long current = glfwGetCurrentContext();
-            if (current != windowHandle) {
-                rememberContext(current);
-                glfwMakeContextCurrent(windowHandle);
-                if (glfwGetCurrentContext() != windowHandle) {
-                    throw glfwFailure("Cannot make the game's OpenGL context current for cleanup");
-                }
-            }
-            GL.setCapabilities(capabilities);
+            activateGraphicsContextForCleanup();
             try {
                 Shader shader = getShader();
                 setShader(null);

@@ -1,6 +1,7 @@
 package com.xenoamess.cyan_potion.base;
 
 import com.xenoamess.cyan_potion.base.exceptions.FailToCreateGLFWWindowException;
+import com.xenoamess.cyan_potion.base.game_window_components.AbstractGameWindowComponent;
 import com.xenoamess.cyan_potion.base.render.Bindable;
 import com.xenoamess.cyan_potion.base.render.Model;
 import com.xenoamess.cyan_potion.base.render.Texture;
@@ -22,6 +23,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static com.xenoamess.multi_language.MultiLanguageStructure.ENGLISH;
@@ -68,7 +70,10 @@ import static org.lwjgl.opengl.GL11.glGenTextures;
 import static org.lwjgl.opengl.GL11.glGetError;
 import static org.lwjgl.opengl.GL11.glGetInteger;
 import static org.lwjgl.opengl.GL11.glGetIntegerv;
+import static org.lwjgl.opengl.GL11.glGetTexImage;
+import static org.lwjgl.opengl.GL11.glIsTexture;
 import static org.lwjgl.opengl.GL11.glReadPixels;
+import static org.lwjgl.opengl.GL11.glTexImage2D;
 
 @EnabledIfEnvironmentVariable(named = "CYAN_POTION_NATIVE_TESTS", matches = "true")
 class GameWindowLifecycleTest {
@@ -386,6 +391,72 @@ class GameWindowLifecycleTest {
         } finally {
             glfwMakeContextCurrent(0L);
             GL.setCapabilities(null);
+            glfwTerminate();
+        }
+    }
+
+    @Test
+    void closingTheManagerUsesItsWindowToReleaseTextures() {
+        assertTrue(glfwInit());
+        long foreign = 0;
+        try (GameWindow window = createWindow(); MemoryStack stack = MemoryStack.stackPush()) {
+            GameManager manager = window.getGameManager();
+            var components = manager.getGameWindowComponentTree();
+            components.init();
+            var cleanupContext = new AtomicLong();
+            new AbstractGameWindowComponent(window) {
+                @Override
+                protected void initProcessors() {
+                }
+
+                @Override
+                public void close() {
+                    cleanupContext.set(glfwGetCurrentContext());
+                    super.close();
+                }
+            }.addToGameWindowComponentTree(components.getRoot());
+            window.init();
+            long owner = window.getWindow();
+            Texture texture = manager.getResourceManager().fetchResource(Texture.class,
+                    Texture.STRING_PURE_COLOR, "manager-close-context", "1,0,0,1");
+            texture.bake(1, 1, stack.bytes((byte) 255, (byte) 0, (byte) 0, (byte) 255));
+            int ownerTexture = texture.getGlTexture2DInt();
+
+            glfwDefaultWindowHints();
+            glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
+            foreign = glfwCreateWindow(32, 32, "Remaining texture context", 0, 0);
+            assertNotEquals(0, foreign);
+            long remainingWindow = foreign;
+            glfwMakeContextCurrent(remainingWindow);
+            var foreignCapabilities = GL.createCapabilities();
+            int foreignTexture = glGenTextures();
+            glBindTexture(GL_TEXTURE_2D, foreignTexture);
+            var green = stack.bytes((byte) 0, (byte) 255, (byte) 0, (byte) 255);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, green);
+
+            manager.close();
+
+            assertEquals(remainingWindow, glfwGetCurrentContext());
+            assertSame(foreignCapabilities, GL.getCapabilities());
+            assertAll("texture names " + ownerTexture + " and " + foreignTexture,
+                    () -> assertEquals(owner, cleanupContext.get(), "component cleanup context"),
+                    () -> assertEquals(0, window.getWindow()),
+                    () -> assertEquals(-1, texture.getGlTexture2DInt()),
+                    () -> assertEquals(0, manager.getResourceManager().getTotalMemorySize()),
+                    () -> {
+                        assertTrue(glIsTexture(foreignTexture), "foreign texture still exists after manager close");
+                        assertEquals(foreignTexture, glGetInteger(GL_TEXTURE_BINDING_2D));
+                        var actual = stack.malloc(4);
+                        glGetTexImage(GL_TEXTURE_2D, 0, GL_RGBA, GL_UNSIGNED_BYTE, actual);
+                        assertEquals(green, actual);
+                        assertEquals(GL_NO_ERROR, glGetError());
+                    });
+        } finally {
+            glfwMakeContextCurrent(0);
+            GL.setCapabilities(null);
+            if (foreign != 0) {
+                glfwDestroyWindow(foreign);
+            }
             glfwTerminate();
         }
     }

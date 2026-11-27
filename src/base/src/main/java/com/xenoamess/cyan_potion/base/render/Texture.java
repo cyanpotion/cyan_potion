@@ -64,6 +64,7 @@ import java.nio.IntBuffer;
 import java.util.Objects;
 import java.util.function.Function;
 
+import static org.lwjgl.glfw.GLFW.glfwGetCurrentContext;
 import static org.lwjgl.opengl.GL11.GL_NEAREST;
 import static org.lwjgl.opengl.GL11.GL_RGBA;
 import static org.lwjgl.opengl.GL11.GL_TEXTURE_2D;
@@ -118,8 +119,12 @@ public class Texture extends NormalResource implements Bindable {
     public static final int MAX_SAMPLER = 31;
 
     @Getter
-    @Setter
     private int glTexture2DInt = -1;
+
+    @JsonIgnore
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    private TextureContext textureContext;
 
     /**
      * the width of the raw texture pic.
@@ -193,15 +198,28 @@ public class Texture extends NormalResource implements Bindable {
         super(resourceManager, resourceInfo);
     }
 
+    /**
+     * Sets an external texture name. When the name changes, the caller is responsible for its context.
+     *
+     * @param glTexture2DInt the external texture name, or -1 to clear it
+     */
+    public synchronized void setGlTexture2DInt(int glTexture2DInt) {
+        if (this.glTexture2DInt != glTexture2DInt) {
+            textureContext = null;
+        }
+        this.glTexture2DInt = glTexture2DInt;
+    }
 
     /**
      * {@inheritDoc}
+     * @throws IllegalStateException if the owning OpenGL context is not current for a valid sampler
      */
     @Override
-    public void bind(int sampler) {
+    public synchronized void bind(int sampler) {
         boolean validSampler = sampler >= MIN_SAMPLER && sampler <= MAX_SAMPLER;
+        TextureContext previousContext = textureContext;
         if (validSampler) {
-            GL.getCapabilities();
+            requireTextureContext();
         }
         super.bind(sampler);
         if ((this.getGlTexture2DInt() == -1) == (this.isInMemory())) {
@@ -211,6 +229,9 @@ public class Texture extends NormalResource implements Bindable {
             throw new TextureStateDisorderException(this);
         }
         if (validSampler) {
+            if (previousContext != textureContext) {
+                requireTextureContext();
+            }
             glActiveTexture(GL13.GL_TEXTURE0 + sampler);
             glBindTexture(GL_TEXTURE_2D, this.getGlTexture2DInt());
         }
@@ -224,6 +245,7 @@ public class Texture extends NormalResource implements Bindable {
      * @param byteBuffer direct buffer containing tightly packed RGBA pixels starting at its current position,
      *                   or null to allocate texture storage
      * @throws IllegalArgumentException if dimensions are invalid or the buffer is on the heap or has too few bytes
+     * @throws IllegalStateException if the existing texture belongs to a different OpenGL context
      */
     @MainThreadOnly
     public synchronized void bake(int width, int height, ByteBuffer byteBuffer) {
@@ -235,7 +257,7 @@ public class Texture extends NormalResource implements Bindable {
      *
      * @param pixels direct buffer containing tightly packed RGBA bytes
      * @throws IllegalArgumentException if the buffer is on the heap or has too few remaining bytes
-     * @throws IllegalStateException if the texture has no allocated storage or the thread has no OpenGL capabilities
+     * @throws IllegalStateException if the texture has no storage or its OpenGL context is not current
      */
     @MainThreadOnly
     public synchronized void updateRgbaPixels(ByteBuffer pixels) {
@@ -249,7 +271,7 @@ public class Texture extends NormalResource implements Bindable {
      *
      * @param pixels direct buffer containing packed ARGB integers in the buffer's byte order
      * @throws IllegalArgumentException if the buffer is on the heap or has too few remaining integers
-     * @throws IllegalStateException if the texture has no allocated storage or the thread has no OpenGL capabilities
+     * @throws IllegalStateException if the texture has no storage or its OpenGL context is not current
      */
     @MainThreadOnly
     public synchronized void updateArgbPixels(IntBuffer pixels) {
@@ -264,7 +286,7 @@ public class Texture extends NormalResource implements Bindable {
         if (texture == -1 || !isInMemory()) {
             throw new IllegalStateException("Texture storage must be allocated before updating pixels");
         }
-        GLCapabilities capabilities = GL.getCapabilities();
+        GLCapabilities capabilities = requireTextureContext();
         int previousBinding = glGetInteger(GL_TEXTURE_BINDING_2D);
         try (PixelUnpackState unpack = PixelUnpackState.capture(capabilities, getWidth(), swapBytes)) {
             unpack.usePackedPixels();
@@ -332,6 +354,8 @@ public class Texture extends NormalResource implements Bindable {
         }
 
         GLCapabilities capabilities = GL.getCapabilities();
+        long context = glfwGetCurrentContext();
+        requireTextureContext(context, capabilities);
         int previousBinding = glGetInteger(GL_TEXTURE_BINDING_2D);
         int texture = glGenTextures();
         if (texture == 0) {
@@ -355,6 +379,7 @@ public class Texture extends NormalResource implements Bindable {
         }
         int previous = getGlTexture2DInt();
         setGlTexture2DInt(texture);
+        textureContext = new TextureContext(context, context == 0L ? capabilities : null);
         setWidth(width);
         setHeight(height);
         if (previous != -1) {
@@ -362,6 +387,24 @@ public class Texture extends NormalResource implements Bindable {
         }
         setMemorySize(1L * width * height * 4);
         getResourceManager().load(this);
+    }
+
+    private GLCapabilities requireTextureContext() {
+        GLCapabilities capabilities = GL.getCapabilities();
+        if (textureContext != null) {
+            requireTextureContext(glfwGetCurrentContext(), capabilities);
+        }
+        return capabilities;
+    }
+
+    private void requireTextureContext(long context, GLCapabilities capabilities) {
+        if (textureContext != null && (textureContext.glfwContext() != context
+                || (context == 0L && textureContext.capabilities() != capabilities))) {
+            throw new IllegalStateException("The texture's owning OpenGL context must be current");
+        }
+    }
+
+    private record TextureContext(long glfwContext, GLCapabilities capabilities) {
     }
 
     private static void validateDirectPixels(Buffer pixels, int width, int height, int elementsPerPixel) {
@@ -578,11 +621,12 @@ public class Texture extends NormalResource implements Bindable {
 
     /**
      * {@inheritDoc}
+     * @throws IllegalStateException if the owning OpenGL context is not current
      */
     @Override
-    public void forceClose() {
+    public synchronized void forceClose() {
         if (this.getGlTexture2DInt() != -1) {
-            GL.getCapabilities();
+            requireTextureContext();
             glDeleteTextures(this.getGlTexture2DInt());
             this.setGlTexture2DInt(-1);
         }

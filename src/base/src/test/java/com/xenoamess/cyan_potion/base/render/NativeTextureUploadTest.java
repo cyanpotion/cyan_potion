@@ -171,6 +171,56 @@ class NativeTextureUploadTest {
     }
 
     @Test
+    void rejectsForeignContextTextureOperationsBeforeTouchingEitherTexture() {
+        withContext(() -> {
+            long owner = glfwGetCurrentContext();
+            var ownerCapabilities = GL.getCapabilities();
+            try (Texture texture = texture(); MemoryStack stack = MemoryStack.stackPush()) {
+                ByteBuffer red = stack.bytes((byte) 255, (byte) 0, (byte) 0, (byte) 255);
+                ByteBuffer green = stack.bytes((byte) 0, (byte) 255, (byte) 0, (byte) 255);
+                texture.bake(1, 1, red);
+                int handle = texture.getGlTexture2DInt();
+
+                long foreign = glfwCreateWindow(32, 32, "Unshared texture context", 0, 0);
+                assertNotEquals(0, foreign);
+                try {
+                    glfwMakeContextCurrent(foreign);
+                    GL.createCapabilities();
+                    try (Texture other = texture()) {
+                        other.bake(1, 1, green);
+                        int otherHandle = other.getGlTexture2DInt();
+                        assertAll("texture names " + handle + " and " + otherHandle,
+                                () -> assertThrows(IllegalStateException.class, texture::bind),
+                                () -> assertThrows(IllegalStateException.class, () -> texture.updateRgbaPixels(red)),
+                                () -> {
+                                    ByteBuffer actual = stack.malloc(4);
+                                    glGetTexImage(GL_TEXTURE_2D, 0, GL_RGBA, GL_UNSIGNED_BYTE, actual);
+                                    assertEquals(0, Byte.toUnsignedInt(actual.get(0)), "foreign red channel");
+                                    assertEquals(green, actual);
+                                },
+                                () -> assertThrows(IllegalStateException.class, () -> texture.bake(1, 1, red)),
+                                () -> assertThrows(IllegalStateException.class, texture::close),
+                                () -> assertTrue(glIsTexture(otherHandle)),
+                                () -> assertEquals(handle, texture.getGlTexture2DInt()),
+                                () -> assertEquals(4, texture.getResourceManager().getTotalMemorySize()));
+                    }
+                } finally {
+                    glfwMakeContextCurrent(owner);
+                    GL.setCapabilities(ownerCapabilities);
+                    glfwDestroyWindow(foreign);
+                }
+
+                GL.createCapabilities();
+                texture.bind();
+                assertTexturePixels(1, 1, red, stack);
+                texture.updateArgbPixels(stack.ints(0xFF00FF00));
+                assertTexturePixels(1, 1, green, stack);
+                assertTrue(glIsTexture(handle));
+            }
+        });
+    }
+
+    @Test
     void rejectedReplacementKeepsThePublishedTextureAndItsAccounting() {
         withContext(() -> {
             int callerTexture = glGenTextures();
