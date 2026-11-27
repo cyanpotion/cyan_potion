@@ -795,8 +795,8 @@ public class InputBox extends AbstractControllableGameWindowComponent {
         Set<Character> disallowed = getDisallowCharSet();
         boolean filterAllowed = isUseAllowCharSet() && !allowed.isEmpty();
         boolean filterDisallowed = isUseDisallowCharSet() && !disallowed.isEmpty();
+        StringBuilder filtered = null;
         if (filterAllowed || filterDisallowed) {
-            StringBuilder filtered = new StringBuilder(end);
             int filteredCaret = caret;
             int filteredStart = requiredStart;
             for (int i = 0; i < end;) {
@@ -809,24 +809,25 @@ public class InputBox extends AbstractControllableGameWindowComponent {
                         break;
                     }
                 }
-                if (keep) {
-                    filtered.append(text, i, next);
-                } else {
+                if (!keep) {
+                    if (filtered == null) {
+                        filtered = new StringBuilder(end).append(text, 0, i);
+                    }
                     if (i < caret) {
                         filteredCaret -= Math.min(caret, next) - i;
                     }
                     if (i < requiredStart) {
                         filteredStart -= Math.min(requiredStart, next) - i;
                     }
+                } else if (filtered != null) {
+                    filtered.append(text, i, next);
                 }
                 i = next;
             }
-            text = filtered.toString();
             caret = filteredCaret;
             requiredStart = filteredStart;
-        } else {
-            text = text.substring(0, end);
         }
+        text = filtered == null ? text.substring(0, end) : filtered.toString();
 
         if (requiredStart >= 0 && caret <= requiredStart) {
             return false;
