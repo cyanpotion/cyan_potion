@@ -89,6 +89,40 @@ class NativeRenderer3DTest {
     }
 
     @Test
+    void lightsNonUniformAndProjectiveTransformsWithTheFullNormalMatrix() {
+        withContext(() -> {
+            Renderer3DImpl renderer = new Renderer3DImpl();
+            renderer.setDepthTest(false);
+            try (MemoryStack stack = MemoryStack.stackPush()) {
+                glViewport(0, 0, 64, 64);
+                glClearColor(0, 0, 0, 1);
+                Mesh base = triangle();
+                Mesh mesh = new Mesh(base.getPositions(), new float[]{0, 1, 1, 0, 1, 1, 0, 1, 1},
+                        base.getTexCoords(), base.getIndices());
+                Material material = new Material(0, 1, 0);
+                var affine = new Matrix4f().translation(0.1f, -0.05f, 0.2f).scale(0.6f, 0.7f, 0.3f);
+                var projective = new Matrix4f(affine).m23(0.8f);
+                var pixel = stack.malloc(4);
+
+                renderer.begin();
+                glClear(GL_COLOR_BUFFER_BIT);
+                renderer.renderMesh(mesh, material, affine);
+                glReadPixels(32, 32, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel);
+                assertEquals(219, Byte.toUnsignedInt(pixel.get(1)), 1.0, "non-uniform scale");
+
+                glClear(GL_COLOR_BUFFER_BIT);
+                renderer.renderMesh(mesh, material, projective);
+                glReadPixels(32, 32, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel);
+                assertEquals(200, Byte.toUnsignedInt(pixel.get(1)), 1.0, "projective transform");
+                renderer.end();
+                assertEquals(GL_NO_ERROR, glGetError());
+            } finally {
+                renderer.dispose();
+            }
+        });
+    }
+
+    @Test
     void writesDepthForOcclusionAndRestoresTheCallersMask() {
         withContext(() -> {
             Renderer3DImpl renderer = new Renderer3DImpl();
