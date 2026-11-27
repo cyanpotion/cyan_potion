@@ -426,7 +426,10 @@ class McpServerTest {
             assertEquals(distance, events.get(0).at("/arguments/motion/distance").decimalValue());
             String text = history.at("/content/0/text").asText();
             assertTrue(text.contains(distance.toPlainString()), text);
+            assertEquals(AutomationBridge.JSON.writeValueAsString(events), text);
             assertEquals(result.at("/structuredContent/data"), events.get(0).path("result"));
+            ((ObjectNode) events.get(0)).put("sequence", -1);
+            assertEquals(1, readEvents(server, 0).at("/structuredContent/data/0/sequence").asInt());
         } finally {
             owner.shutdownNow();
         }

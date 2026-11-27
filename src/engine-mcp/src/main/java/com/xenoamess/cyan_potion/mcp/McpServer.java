@@ -152,8 +152,12 @@ public final class McpServer {
             }
             JsonNode response = request(operation);
             if ("engine_screenshot".equals(tool)) return result(id, Map.of("content", List.of(Map.of("type", "image", "mimeType", "image/png", "data", response.path("data").asText()))));
-            return result(id, Map.of("content", List.of(Map.of("type", "text", "text", AutomationBridge.JSON.writeValueAsString(response))),
-                    "structuredContent", Map.of("data", response), "isError", false));
+            ObjectNode toolResult = AutomationBridge.JSON.createObjectNode();
+            toolResult.putArray("content").addObject().put("type", "text")
+                    .put("text", AutomationBridge.JSON.writeValueAsString(response));
+            toolResult.putObject("structuredContent").set("data", response);
+            toolResult.put("isError", false);
+            return result(id, toolResult);
         } catch (Exception failure) {
             if (failure instanceof InterruptedException) {
                 Thread.currentThread().interrupt();
@@ -177,8 +181,15 @@ public final class McpServer {
     }
 
     private static JsonNode result(JsonNode id, Object value) {
+        JsonNode tree = AutomationBridge.JSON.valueToTree(value);
+        return result(id, tree);
+    }
+
+    private static JsonNode result(JsonNode id, JsonNode value) {
         ObjectNode response = AutomationBridge.JSON.createObjectNode().put("jsonrpc", "2.0");
-        response.set("id", id); response.set("result", AutomationBridge.JSON.valueToTree(value)); return response;
+        response.set("id", id);
+        response.set("result", value);
+        return response;
     }
     private static JsonNode error(JsonNode id, int code, String message) {
         ObjectNode response = AutomationBridge.JSON.createObjectNode().put("jsonrpc", "2.0");
