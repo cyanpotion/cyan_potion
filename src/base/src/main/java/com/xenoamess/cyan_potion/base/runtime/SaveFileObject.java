@@ -52,9 +52,9 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * SaveFileObject
@@ -86,12 +86,8 @@ public class SaveFileObject {
     private static final String SLOT_LOCK_FILE_NAME = ".save-slot.lock";
     private static final int VALID_ALTERNATE_GENERATION_MASK = (1 << SAVE_FILE_OBJECT_NUM) - 1;
 
-    // The monitors avoid overlapping file locks inside this JVM without retaining slot paths.
-    private static final Object[] SLOT_LOCKS = new Object[64];
-
-    static {
-        Arrays.setAll(SLOT_LOCKS, ignored -> new Object());
-    }
+    // Keep a monitor only while an operation owns it or is waiting for it.
+    private static final List<SlotMonitor> ACTIVE_SLOT_MONITORS = new ArrayList<>();
 
     @Getter(AccessLevel.PROTECTED)
     @ToString.Exclude
@@ -126,14 +122,13 @@ public class SaveFileObject {
                 }
                 return;
             }
-            synchronized (slotLock()) {
-                try (var channel = openSlotLockForReading();
-                     var access = channel == null ? null : channel.lock()) {
-                    if (channel != null && channel.writable() && Files.notExists(statusPath)) {
-                        initializeEmptyStatus(System.currentTimeMillis());
-                    } else {
-                        readStatus();
-                    }
+            try (var monitor = lockSlotInThisProcess();
+                 var channel = openSlotLockForReading();
+                 var access = channel == null ? null : channel.lock()) {
+                if (channel != null && channel.writable() && Files.notExists(statusPath)) {
+                    initializeEmptyStatus(System.currentTimeMillis());
+                } else {
+                    readStatus();
                 }
             }
         } catch (IOException | URISyntaxException failure) {
@@ -247,7 +242,7 @@ public class SaveFileObject {
     }
 
     private PublishedGeneration openPublishedGeneration() throws IOException {
-        synchronized (slotLock()) {
+        try (var monitor = lockSlotInThisProcess()) {
             InputStream input = null;
             try (var channel = openSlotLockForReading();
                  var access = channel == null ? null : channel.lock()) {
@@ -275,15 +270,15 @@ public class SaveFileObject {
     }
 
     private void recordLastLoadTime() {
-        synchronized (slotLock()) {
-            try (var channel = openSlotLockChannel(); var access = channel.lock()) {
-                // A newer generation may have been published while this one was being decoded.
-                SaveFileObjectStatus current = readStatus();
-                current.setLastLoadTime(System.currentTimeMillis());
-                writeJson(statusPath, current);
-            } catch (IOException failure) {
-                LOGGER.warn("Cannot record the last load time for {}", statusPath, failure);
-            }
+        try (var monitor = lockSlotInThisProcess();
+             var channel = openSlotLockChannel();
+             var access = channel.lock()) {
+            // A newer generation may have been published while this one was being decoded.
+            SaveFileObjectStatus current = readStatus();
+            current.setLastLoadTime(System.currentTimeMillis());
+            writeJson(statusPath, current);
+        } catch (IOException failure) {
+            LOGGER.warn("Cannot record the last load time for {}", statusPath, failure);
         }
     }
 
@@ -308,10 +303,10 @@ public class SaveFileObject {
                 saveFileContent.setSaveTime(System.currentTimeMillis());
                 DataCenter.getObjectMapper().writeValue(staged.toFile(), saveFileContent);
                 String version = gameVersion();
-                synchronized (slotLock()) {
-                    try (var channel = openSlotLockChannel(); var access = channel.lock()) {
-                        publish(staged, version);
-                    }
+                try (var monitor = lockSlotInThisProcess();
+                     var channel = openSlotLockChannel();
+                     var access = channel.lock()) {
+                    publish(staged, version);
                 }
             } finally {
                 discard(staged);
@@ -371,8 +366,59 @@ public class SaveFileObject {
         }
     }
 
-    private Object slotLock() {
-        return SLOT_LOCKS[Math.floorMod(directory.hashCode(), SLOT_LOCKS.length)];
+    private SlotMonitor lockSlotInThisProcess() {
+        SlotMonitor monitor = null;
+        synchronized (ACTIVE_SLOT_MONITORS) {
+            for (SlotMonitor active : ACTIVE_SLOT_MONITORS) {
+                if (active.matches(directory)) {
+                    monitor = active;
+                    break;
+                }
+            }
+            if (monitor == null) {
+                monitor = new SlotMonitor(directory);
+                ACTIVE_SLOT_MONITORS.add(monitor);
+            }
+            monitor.users++;
+        }
+        monitor.lock.lock();
+        return monitor;
+    }
+
+    private static final class SlotMonitor implements AutoCloseable {
+        private final Path directory;
+        private final ReentrantLock lock = new ReentrantLock();
+        private int users;
+
+        private SlotMonitor(Path directory) {
+            this.directory = directory;
+        }
+
+        private boolean matches(Path other) {
+            if (directory.equals(other)) {
+                return true;
+            }
+            try {
+                return Files.isSameFile(directory.resolve(SLOT_LOCK_FILE_NAME), other.resolve(SLOT_LOCK_FILE_NAME));
+            } catch (IOException unresolvedLock) {
+                // A slot being initialized can still lack a lock file.
+                try {
+                    return Files.isSameFile(directory, other);
+                } catch (IOException unresolvedDirectory) {
+                    return false;
+                }
+            }
+        }
+
+        @Override
+        public void close() {
+            lock.unlock();
+            synchronized (ACTIVE_SLOT_MONITORS) {
+                if (--users == 0) {
+                    ACTIVE_SLOT_MONITORS.remove(this);
+                }
+            }
+        }
     }
 
     private FileChannel openSlotLockChannel() throws IOException {
@@ -443,12 +489,10 @@ public class SaveFileObject {
      * @return a detached snapshot of the published status
      */
     protected SaveFileObjectStatus getSaveFileObjectStatus() {
-        synchronized (slotLock()) {
-            try {
-                return readStatus();
-            } catch (IOException failure) {
-                throw new IllegalStateException("Cannot read save status " + statusPath, failure);
-            }
+        try (var monitor = lockSlotInThisProcess()) {
+            return readStatus();
+        } catch (IOException failure) {
+            throw new IllegalStateException("Cannot read save status " + statusPath, failure);
         }
     }
 
@@ -465,14 +509,13 @@ public class SaveFileObject {
      * @return whether the published file is available
      */
     public boolean exist() {
-        synchronized (slotLock()) {
-            try (var channel = openSlotLockForReading();
-                 var access = channel == null ? null : channel.lock()) {
-                Path contentPath = currentGenerationPath(readStatus());
-                return contentPath != null && Files.isRegularFile(contentPath) && Files.isReadable(contentPath);
-            } catch (IOException failure) {
-                throw new IllegalStateException("Cannot check save slot " + path, failure);
-            }
+        try (var monitor = lockSlotInThisProcess();
+             var channel = openSlotLockForReading();
+             var access = channel == null ? null : channel.lock()) {
+            Path contentPath = currentGenerationPath(readStatus());
+            return contentPath != null && Files.isRegularFile(contentPath) && Files.isReadable(contentPath);
+        } catch (IOException failure) {
+            throw new IllegalStateException("Cannot check save slot " + path, failure);
         }
     }
 

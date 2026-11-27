@@ -29,6 +29,8 @@ import org.lwjgl.system.Platform;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
+import java.net.URISyntaxException;
 import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -46,6 +48,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -380,28 +383,10 @@ class SavePublicationTest {
         Path coordination = Files.createDirectory(temp.resolve("lock holder")).toRealPath();
         Path ready = coordination.resolve("ready");
         Path release = coordination.resolve("release");
-        Path java = Path.of(System.getProperty("java.home"), "bin", "java");
-        Path testClasses = Path.of(SavePublicationTest.class.getProtectionDomain().getCodeSource().getLocation().toURI());
-        ProcessBuilder builder = new ProcessBuilder(java.toString(), "-Djava.io.tmpdir=" + coordination,
-                "-cp", testClasses.toString(), SlotLockHolderProcess.class.getName(), lock.toString(), coordination.toString())
-                .directory(coordination.toFile()).redirectErrorStream(true);
-        for (String variable : List.of("TEMP", "TMP", "TMPDIR")) {
-            builder.environment().put(variable, coordination.toString());
-        }
-
         var worker = Executors.newSingleThreadExecutor();
-        Process holder = builder.start();
+        Process holder = startLockHolder(lock, coordination);
         try (var output = holder.getInputStream()) {
-            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
-            while (Files.notExists(ready) && holder.isAlive() && System.nanoTime() < deadline) {
-                Thread.sleep(10);
-            }
-            if (!Files.isRegularFile(ready)) {
-                stopWriter(holder);
-                String diagnostics = holder.isAlive() ? "" :
-                        new String(output.readNBytes(WRITER_DIAGNOSTIC_BYTES), StandardCharsets.UTF_8);
-                throw new AssertionError("Holder did not lock the slot. " + diagnostics);
-            }
+            awaitLockHolder(ready, holder, output);
             setLockReadOnly(lock, true);
             assumeFalse(Files.isWritable(lock), "The file system must enforce read-only lock permissions");
 
@@ -429,6 +414,102 @@ class SavePublicationTest {
                     setLockReadOnly(lock, false);
                 }
             }
+        }
+    }
+
+    @Test
+    void concurrentWritesWithHardLinkedSlotLocksWaitForTheExternalHolder() throws Exception {
+        Path firstDirectory = temp.resolve("slot 0");
+        Path secondDirectory = temp.resolve("slot 1");
+        SaveFileObject first = open(firstDirectory);
+        SaveFileObject second = open(secondDirectory);
+        SaveFileObject independent = open(temp.resolve("slot 2"));
+        first.save(List.of(new Payload(1)));
+        second.save(List.of(new Payload(2)));
+        Path lock = firstDirectory.resolve(".save-slot.lock");
+        Path alias = secondDirectory.resolve(".save-slot.lock");
+        Files.delete(alias);
+        Files.createLink(alias, lock);
+        assertTrue(Files.isSameFile(lock, alias));
+
+        Path coordination = Files.createDirectory(temp.resolve("aliased lock holder")).toRealPath();
+        Path release = coordination.resolve("release");
+        Process holder = startLockHolder(lock, coordination);
+        var workers = Executors.newFixedThreadPool(3);
+        try (var output = holder.getInputStream()) {
+            awaitLockHolder(coordination.resolve("ready"), holder, output);
+            var firstThread = new AtomicReference<Thread>();
+            var firstWrite = workers.submit(() -> {
+                firstThread.set(Thread.currentThread());
+                first.save(List.of(new Payload(7)));
+            });
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            while (!waitingForFileLock(firstThread.get()) && System.nanoTime() < deadline) {
+                Thread.sleep(10);
+            }
+            assertTrue(waitingForFileLock(firstThread.get()), "First writer did not reach the held file lock");
+
+            var secondWrite = workers.submit(() -> second.save(List.of(new Payload(8))));
+            assertThrows(TimeoutException.class, () -> secondWrite.get(1, TimeUnit.SECONDS));
+            workers.submit(() -> independent.save(List.of(new Payload(9)))).get(5, TimeUnit.SECONDS);
+            Files.createFile(release);
+            firstWrite.get(10, TimeUnit.SECONDS);
+            secondWrite.get(10, TimeUnit.SECONDS);
+            assertTrue(holder.waitFor(10, TimeUnit.SECONDS), "Holder did not release the slot");
+            assertEquals(0, holder.exitValue(), new String(output.readNBytes(WRITER_DIAGNOSTIC_BYTES), StandardCharsets.UTF_8));
+        } finally {
+            try {
+                Files.writeString(release, "");
+                holder.waitFor(5, TimeUnit.SECONDS);
+            } finally {
+                try {
+                    stopWriter(holder);
+                } finally {
+                    workers.shutdownNow();
+                    assertTrue(workers.awaitTermination(5, TimeUnit.SECONDS));
+                }
+            }
+        }
+
+        assertEquals(7, readGeneration(firstDirectory, 1));
+        assertEquals(8, readGeneration(secondDirectory, 1));
+        assertEquals(9, loadValue(independent));
+    }
+
+    private static boolean waitingForFileLock(Thread writer) {
+        if (writer != null) {
+            for (StackTraceElement frame : writer.getStackTrace()) {
+                if (frame.getClassName().equals(FileChannel.class.getName()) && frame.getMethodName().equals("lock")) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static Process startLockHolder(Path lock, Path coordination) throws IOException, URISyntaxException {
+        Path java = Path.of(System.getProperty("java.home"), "bin", "java");
+        Path testClasses = Path.of(SavePublicationTest.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+        ProcessBuilder builder = new ProcessBuilder(java.toString(), "-Djava.io.tmpdir=" + coordination,
+                "-cp", testClasses.toString(), SlotLockHolderProcess.class.getName(), lock.toString(), coordination.toString())
+                .directory(coordination.toFile()).redirectErrorStream(true);
+        for (String variable : List.of("TEMP", "TMP", "TMPDIR")) {
+            builder.environment().put(variable, coordination.toString());
+        }
+        return builder.start();
+    }
+
+    private static void awaitLockHolder(Path ready, Process holder, InputStream output)
+            throws IOException, InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (Files.notExists(ready) && holder.isAlive() && System.nanoTime() < deadline) {
+            Thread.sleep(10);
+        }
+        if (!Files.isRegularFile(ready)) {
+            stopWriter(holder);
+            String diagnostics = holder.isAlive() ? "" :
+                    new String(output.readNBytes(WRITER_DIAGNOSTIC_BYTES), StandardCharsets.UTF_8);
+            throw new AssertionError("Holder did not lock the slot. " + diagnostics);
         }
     }
 
