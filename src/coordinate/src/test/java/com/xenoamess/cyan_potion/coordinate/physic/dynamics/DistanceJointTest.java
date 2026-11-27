@@ -275,6 +275,33 @@ class DistanceJointTest {
         assertEquals(1, world.state(mover).velocityY(), EPSILON);
     }
 
+    @Test
+    void failedAfterMoveJointUpdatePreservesCommittedStatesAndForces() {
+        var world = new PhysicsWorld2D(1, 0, 0);
+        var shape = new ColliderShape.Circle(0.125);
+        var localAnchor = anchor(world, 8, 8);
+        var local = body(world, BodyType.DYNAMIC, shape, 8, 9, 0, 1, true);
+        world.createDistanceJoint(localAnchor, local, 1);
+        var farAnchor = anchor(world, -0x1p1023, 0);
+        var remote = body(world, BodyType.DYNAMIC, shape, 0, 0, 0, 1, true);
+        var distant = world.createDistanceJoint(farAnchor, remote, 0x1p1023);
+        world.applyForce(local, 0, 0.125);
+        world.step();
+        var before = world.bodies();
+
+        world.applyForce(remote, 0, Double.MAX_VALUE);
+        var failure = assertThrows(ArithmeticException.class, world::step);
+
+        assertEquals("Distance exceeds the supported range for joint " + distant.id(), failure.getMessage());
+        assertEquals(1, world.tick());
+        assertEquals(before, world.bodies());
+
+        world.applyForce(remote, 0, -Double.MAX_VALUE);
+        assertTrue(world.step().isEmpty());
+        assertEquals(2, world.tick());
+        assertEquals(before, world.bodies());
+    }
+
     private static List<BodyHandle> chain(PhysicsWorld2D world, boolean reverseJointOrder) {
         ColliderShape shape = new ColliderShape.Circle(0.125);
         List<BodyHandle> result = new ArrayList<>();

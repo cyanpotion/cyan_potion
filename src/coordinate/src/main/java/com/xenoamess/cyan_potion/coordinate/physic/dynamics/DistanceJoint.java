@@ -71,9 +71,9 @@ final class DistanceJoint {
     }
 
     private record Direction(double x, double y, double distance) {
-        private double project(Impulse impulse) {
-            double dot = x * impulse.normalX + y * impulse.normalY;
-            return dot >= SAME_DIRECTION_DOT ? Math.min(1, dot) * impulse.relativeChange : 0;
+        private double project(double normalX, double normalY, double relativeChange) {
+            double dot = x * normalX + y * normalY;
+            return dot >= SAME_DIRECTION_DOT ? Math.min(1, dot) * relativeChange : 0;
         }
     }
 
@@ -81,7 +81,7 @@ final class DistanceJoint {
     }
 
     final class VelocityRow {
-        private final Direction axis;
+        private Direction axis;
         private double relativeChange;
 
         private VelocityRow(Impulse previous) {
@@ -90,7 +90,7 @@ final class DistanceJoint {
                 axis = direction(sign, 0);
             } else {
                 axis = direction(previous.normalX, previous.normalY);
-                relativeChange = axis.project(previous);
+                relativeChange = axis.project(previous.normalX, previous.normalY, previous.relativeChange);
             }
         }
 
@@ -102,9 +102,11 @@ final class DistanceJoint {
             applyVelocity(relativeChange);
         }
 
-        VelocityRow afterMove() {
-            // The earlier row has already applied its accumulated velocity changes.
-            return prepareVelocity(impulse());
+        void updateAfterMove() {
+            // The pre-move velocity change is already applied. Carry its projection to the new axis.
+            Direction current = direction(axis.x, axis.y);
+            relativeChange = current.project(axis.x, axis.y, relativeChange);
+            axis = current;
         }
 
         void solveVelocity() {
@@ -176,11 +178,7 @@ final class DistanceJoint {
             Direction current = direction(axis.x, axis.y);
             a.nextHasWarmStart = true;
             b.nextHasWarmStart = true;
-            return new Impulse(current.x, current.y, current.project(impulse()));
-        }
-
-        private Impulse impulse() {
-            return new Impulse(axis.x, axis.y, relativeChange);
+            return new Impulse(current.x, current.y, current.project(axis.x, axis.y, relativeChange));
         }
     }
 }

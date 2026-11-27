@@ -199,19 +199,21 @@ final class ContactSolver {
 
     static final class Step {
         private final Map<BodyPair, VelocityConstraint> beforeMove;
-        private final List<VelocityRow> jointsBeforeMove;
+        private final List<VelocityRow> joints;
         private final PhysicsSolverSettings settings;
 
-        private Step(Map<BodyPair, VelocityConstraint> beforeMove, List<VelocityRow> jointsBeforeMove,
+        private Step(Map<BodyPair, VelocityConstraint> beforeMove, List<VelocityRow> joints,
                      PhysicsSolverSettings settings) {
             this.beforeMove = beforeMove;
-            this.jointsBeforeMove = jointsBeforeMove;
+            this.joints = joints;
             this.settings = settings;
         }
 
         Cache solveAfterMove(List<Body> bodies) {
             Map<BodyPair, VelocityConstraint> afterMove = collect(bodies, beforeMove, settings.restitutionSpeedThreshold());
-            List<VelocityRow> joints = jointsBeforeMove.stream().map(VelocityRow::afterMove).toList();
+            for (VelocityRow joint : joints) {
+                joint.updateAfterMove();
+            }
             solveVelocities(afterMove.values(), joints, settings.velocityIterations());
             correctPositions(bodies, joints, settings);
             Map<BodyPair, CachedImpulse> impulses = new LinkedHashMap<>();
