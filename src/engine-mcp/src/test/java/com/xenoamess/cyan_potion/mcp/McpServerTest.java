@@ -9,6 +9,8 @@ import java.io.BufferedReader;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.OutputStream;
+import java.io.PrintStream;
 import java.io.PrintWriter;
 import java.io.StringReader;
 import java.io.StringWriter;
@@ -18,6 +20,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.channels.FileChannel;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
@@ -249,6 +252,59 @@ class McpServerTest {
     private static JsonNode readEvents(McpServer server, Object cursor) throws Exception {
         return server.process(rpc(5, "tools/call", Map.of("name", "engine_events", "arguments",
                 Map.of("after", cursor)))).path("result");
+    }
+
+    @Test void stdioStopsProcessingBufferedCommandsAfterAnOutputFailure(@TempDir Path directory) throws Exception {
+        Path session = directory.resolve("session.json");
+        AutomationTarget target = new AutomationTarget() {
+            private int value;
+
+            @Override public JsonNode state() {
+                return AutomationBridge.JSON.createObjectNode().put("value", value);
+            }
+
+            @Override public List<Command> commands() {
+                var schema = AutomationBridge.JSON.createObjectNode().put("type", "object");
+                return List.of(new Command("increment", "Increment counter", schema));
+            }
+
+            @Override public JsonNode execute(String name, JsonNode arguments) {
+                value++;
+                return state();
+            }
+
+            @Override public byte[] screenshot() {
+                return new byte[0];
+            }
+        };
+        var owner = Executors.newSingleThreadScheduledExecutor();
+        try (AutomationBridge bridge = new AutomationBridge(target, session, 0)) {
+            owner.scheduleAtFixedRate(bridge::drain, 0, 5, TimeUnit.MILLISECONDS);
+            var disconnected = new McpServer(session);
+            initialize(disconnected);
+            String status = rpc(2, "tools/call", Map.of("name", "engine_status"));
+            String command = rpc(3, "tools/call", Map.of("name", "engine_command", "arguments",
+                    Map.of("name", "increment", "arguments", Map.of())));
+            var brokenPipe = new OutputStream() {
+                @Override public void write(int value) throws IOException {
+                    throw new IOException("stdio output disconnected");
+                }
+            };
+            try (var stream = new PrintStream(brokenPipe, true, StandardCharsets.UTF_8);
+                 var output = new PrintWriter(stream, true, StandardCharsets.UTF_8)) {
+                disconnected.run(new BufferedReader(new StringReader(status + "\n" + command)), output);
+                assertTrue(output.checkError());
+            }
+
+            var inspector = new McpServer(session);
+            initialize(inspector);
+            assertEquals(0, inspector.process(status).at("/result/structuredContent/data/value").asInt(-1));
+            JsonNode history = readEvents(inspector, 0).at("/structuredContent/data");
+            assertTrue(history.isArray());
+            assertTrue(history.isEmpty());
+        } finally {
+            owner.shutdownNow();
+        }
     }
 
     @Test void commandHistoryCapturesParametersBeforeTheGameNormalizesThem(@TempDir Path directory) throws Exception {

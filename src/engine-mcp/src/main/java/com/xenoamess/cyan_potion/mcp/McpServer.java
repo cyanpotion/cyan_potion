@@ -55,7 +55,12 @@ public final class McpServer {
         while ((line = input.readLine()) != null) {
             if (line.isBlank()) continue;
             JsonNode response = process(line);
-            if (response != null) { output.println(AutomationBridge.JSON.writeValueAsString(response)); output.flush(); }
+            if (response != null) {
+                output.println(AutomationBridge.JSON.writeValueAsString(response));
+                if (output.checkError()) {
+                    return;
+                }
+            }
         }
     }
 
