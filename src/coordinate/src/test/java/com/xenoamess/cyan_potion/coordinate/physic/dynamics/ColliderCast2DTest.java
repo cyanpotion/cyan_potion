@@ -101,6 +101,52 @@ class ColliderCast2DTest {
     }
 
     @Test
+    void axialCircleCastRejectsRoundedEndAgainstStationaryTarget() {
+        ColliderShape.Circle moving = new ColliderShape.Circle(0.625);
+        ColliderShape.Circle target = new ColliderShape.Circle(0.5);
+        double travel = Math.nextDown(1e16);
+
+        assertFalse(ColliderCast2D.cast(moving, -1e16, 0, travel, 0,
+                target, 0, 0, 0, 0).isPresent());
+    }
+
+    @Test
+    void axialCircleCastChecksTheRelativeEndpointOfBothMovingBodies() {
+        ColliderShape.Circle moving = new ColliderShape.Circle(0.625);
+        ColliderShape.Circle target = new ColliderShape.Circle(0.5);
+        double halfTravel = Math.nextDown(1e16) * 0.5;
+        assertFalse(ColliderCast2D.cast(moving, 0, 1e16, 0, -halfTravel,
+                target, 0, 0, 0, halfTravel).isPresent());
+
+        var exact = ColliderCast2D.cast(CIRCLE, 0, 1e16, 0, -halfTravel,
+                CIRCLE, 0, 0, 0, halfTravel).orElseThrow();
+        assertHit(exact, 1, 0, 1, false);
+    }
+
+    @Test
+    void axialCircleCastChecksTransverseOffsetAtEndpoint() {
+        ColliderShape.Circle moving = new ColliderShape.Circle(2);
+        ColliderShape.Circle target = new ColliderShape.Circle(3);
+        double travel = Math.nextDown(Math.nextDown(1e16));
+        assertFalse(ColliderCast2D.cast(moving, -1e16, Math.nextUp(3.0), travel, 0,
+                target, 0, 0, 0, 0).isPresent());
+
+        var exact = ColliderCast2D.cast(moving, -1e16, 3, travel, 0,
+                target, 0, 0, 0, 0).orElseThrow();
+        assertHit(exact, 1, -0.8, 0.6, false);
+    }
+
+    @Test
+    void axialCircleCastKeepsSubnormalEndpointTouch() {
+        double radius = Double.MIN_VALUE;
+        ColliderShape.Circle circle = new ColliderShape.Circle(radius);
+
+        var exact = ColliderCast2D.cast(circle, -3 * radius, 0, radius, 0,
+                circle, 0, 0, 0, 0).orElseThrow();
+        assertHit(exact, 1, -1, 0, false);
+    }
+
+    @Test
     void touchingCircleOnlyHitsWhenEnteringAndCanHitAtEitherEndpoint() {
         var start = ColliderCast2D.cast(CIRCLE, -2, 0, 1, 0, CIRCLE, 0, 0, 0, 0).orElseThrow();
         var end = ColliderCast2D.cast(CIRCLE, -3, 0, 1, 0, CIRCLE, 0, 0, 0, 0).orElseThrow();

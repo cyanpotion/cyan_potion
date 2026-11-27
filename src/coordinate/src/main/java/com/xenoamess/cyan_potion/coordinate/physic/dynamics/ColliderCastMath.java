@@ -113,12 +113,7 @@ final class ColliderCastMath {
 
         double distance = Math.max(0, Math.fma(-r * cosine, speed, projection));
         double fraction = Math.scalb(distance / speedSquared, positionExponent - motionExponent);
-        if (Math.abs(fraction - 1) <= 4 * Math.ulp(1.0)) {
-            if (!circleEntersByEndpoint(px, py, dx, dy, radius)) {
-                return null;
-            }
-            fraction = Math.min(1, fraction);
-        }
+        fraction = verifyCircleEndpoint(fraction, px, py, dx, dy, radius);
         if (!withinStep(fraction)) {
             return null;
         }
@@ -144,6 +139,15 @@ final class ColliderCastMath {
         return new Chord(sine, cosine);
     }
 
+    private static double verifyCircleEndpoint(double fraction, double px, double py,
+                                               double dx, double dy, double radius) {
+        if (Math.abs(fraction - 1) <= 4 * Math.ulp(1.0)) {
+            // A rounded entry time can lie just inside or outside the step.
+            return circleEntersByEndpoint(px, py, dx, dy, radius) ? Math.min(1, fraction) : Double.NaN;
+        }
+        return fraction;
+    }
+
     private static boolean circleEntersByEndpoint(double px, double py, double dx, double dy, double radius) {
         BigDecimal x = new BigDecimal(dx);
         BigDecimal y = new BigDecimal(dy);
@@ -167,6 +171,7 @@ final class ColliderCastMath {
         double cosine = chordCosine(sine);
         double direction = movement > 0 ? -1 : 1;
         double fraction = fractionTo(direction * radius * cosine, along, movement);
+        fraction = verifyCircleEndpoint(fraction, along, across, movement, 0, radius);
         if (!withinStep(fraction)) {
             return null;
         }
