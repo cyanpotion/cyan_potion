@@ -52,6 +52,7 @@ import java.util.concurrent.ConcurrentHashMap;
 @EqualsAndHashCode(callSuper = true)
 @ToString
 public class WalkingAnimation4Dirs extends Animation {
+    private static final int DEFAULT_FACING = 180;
 
     @Getter
     private final ResourceInfo<WalkingAnimation4DirsResource> resourceInfo;
@@ -97,10 +98,13 @@ public class WalkingAnimation4Dirs extends Animation {
      * @param faceDir a int.
      */
     public void setFaceDir(int faceDir) {
-        boolean cardinal = faceDir >= 0 && faceDir < 360 && faceDir % 90 == 0;
-        if (cardinal || getFaceDirFrameMap().containsKey(faceDir)) {
+        if (isCardinal(faceDir) || getFaceDirFrameMap().containsKey(faceDir)) {
             this.setDrawFaceDir(faceDir);
         }
+    }
+
+    private static boolean isCardinal(int faceDir) {
+        return faceDir >= 0 && faceDir < 360 && faceDir % 90 == 0;
     }
 
     /**
@@ -109,8 +113,8 @@ public class WalkingAnimation4Dirs extends Animation {
      * @param gameManager the manager that supplies the update duration
      */
     public void update(GameManager gameManager) {
+        setFaceDir(getUnit().getFaceDir());
         if (getUnit().isMoving()) {
-            setFaceDir(getUnit().getFaceDir());
             advancePlayback(gameManager);
         } else {
             setTexturePointer(1);
@@ -129,6 +133,8 @@ public class WalkingAnimation4Dirs extends Animation {
                                  ResourceManager resourceManager) {
         super(fps);
         this.setUnit(unit);
+        int initialFacing = unit == null ? DEFAULT_FACING : unit.getFaceDir();
+        this.drawFaceDir = isCardinal(initialFacing) ? initialFacing : DEFAULT_FACING;
         this.resourceInfo = resourceInfo;
         this.resourceManager = resourceManager;
 
