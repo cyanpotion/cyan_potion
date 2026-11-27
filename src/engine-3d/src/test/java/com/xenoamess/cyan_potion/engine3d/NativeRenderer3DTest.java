@@ -81,6 +81,67 @@ class NativeRenderer3DTest {
         withContext(NativeRenderer3DTest::verifyUploadRecovery);
     }
 
+    @Test
+    void rejectsFailedBufferStorageBeforePublishingTheMesh() {
+        withContext(NativeRenderer3DTest::verifyBufferStorage);
+    }
+
+    private static void verifyBufferStorage() {
+        Renderer3DImpl renderer = new Renderer3DImpl();
+        try {
+            Mesh source = triangle();
+            int[] staged = new int[2];
+            var mesh = new Mesh(source.getPositions(), source.getNormals(), source.getTexCoords(),
+                    source.getIndices()) {
+                private boolean rejectUpload = true;
+
+                @Override
+                public int[] getIndices() {
+                    if (rejectUpload) {
+                        staged[0] = glGetInteger(GL_VERTEX_ARRAY_BINDING);
+                        staged[1] = glGetInteger(GL_ELEMENT_ARRAY_BUFFER_BINDING);
+                        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+                    }
+                    return super.getIndices();
+                }
+
+                @Override
+                public int getIndexCount() {
+                    // Keep the reproducer from reading indices when an older renderer still draws.
+                    return rejectUpload ? 0 : super.getIndexCount();
+                }
+
+                void allowUpload() {
+                    rejectUpload = false;
+                }
+            };
+            Material material = new Material(1, 0, 0);
+            Matrix4f transform = new Matrix4f();
+            renderer.begin();
+
+            assertThrows(IllegalStateException.class, () -> renderer.renderMesh(mesh, material, transform));
+            assertEquals(GL_INVALID_OPERATION, glGetError());
+            assertNotEquals(0, staged[0]);
+            assertNotEquals(0, staged[1]);
+            assertFalse(glIsVertexArray(staged[0]));
+            assertFalse(glIsBuffer(staged[1]));
+            assertFalse(mesh.isUploaded());
+
+            mesh.allowUpload();
+            glEnable(-1);
+            renderer.renderMesh(mesh, material, transform);
+            assertEquals(GL_INVALID_ENUM, glGetError());
+            assertTrue(mesh.isUploaded());
+
+            Mesh empty = new Mesh(new float[0], new float[0], new float[0], new int[0]);
+            renderer.renderMesh(empty, material, transform);
+            assertTrue(empty.isUploaded());
+            assertEquals(GL_NO_ERROR, glGetError());
+        } finally {
+            renderer.dispose();
+        }
+    }
+
     private static void verifyUploadRecovery() {
         Renderer3DImpl renderer = new Renderer3DImpl();
         int callerVao = glGenVertexArrays();

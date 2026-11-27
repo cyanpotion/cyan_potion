@@ -31,9 +31,11 @@ import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL15;
 import org.lwjgl.opengl.GL20;
 import org.lwjgl.opengl.GL30;
+import org.lwjgl.opengl.GL32;
 import org.lwjgl.system.MemoryStack;
 
 import java.nio.FloatBuffer;
+import java.nio.LongBuffer;
 import java.util.IdentityHashMap;
 import java.util.Map;
 
@@ -246,7 +248,7 @@ public class Renderer3DImpl implements Renderer3D {
         int previousArrayBuffer = glGetInteger(GL15.GL_ARRAY_BUFFER_BINDING);
         int[] ids = new int[4];
         int vao = 0;
-        try {
+        try (MemoryStack stack = MemoryStack.stackPush()) {
             GL15.glGenBuffers(ids);
             vao = GL30.glGenVertexArrays();
             if (vao == 0 || ids[0] == 0 || ids[1] == 0 || ids[2] == 0 || ids[3] == 0) {
@@ -254,11 +256,14 @@ public class Renderer3DImpl implements Renderer3D {
             }
             MeshBuffers buffers = new MeshBuffers(vao, ids[0], ids[1], ids[2], ids[3]);
             GL30.glBindVertexArray(vao);
-            uploadAttribute(buffers.position(), 0, 3, mesh.getPositions());
-            uploadAttribute(buffers.normal(), 1, 3, mesh.getNormals());
-            uploadAttribute(buffers.uv(), 2, 2, mesh.getTexCoords());
+            LongBuffer size = stack.mallocLong(1);
+            uploadAttribute(buffers.position(), 0, 3, mesh.getPositions(), size);
+            uploadAttribute(buffers.normal(), 1, 3, mesh.getNormals(), size);
+            uploadAttribute(buffers.uv(), 2, 2, mesh.getTexCoords(), size);
             GL15.glBindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, buffers.indices());
-            GL15.glBufferData(GL15.GL_ELEMENT_ARRAY_BUFFER, mesh.getIndices(), GL15.GL_STATIC_DRAW);
+            int[] indices = mesh.getIndices();
+            GL15.glBufferData(GL15.GL_ELEMENT_ARRAY_BUFFER, indices, GL15.GL_STATIC_DRAW);
+            verifyBufferSize(GL15.GL_ELEMENT_ARRAY_BUFFER, (long) indices.length * Integer.BYTES, size);
             return buffers;
         } catch (RuntimeException | Error failure) {
             GL30.glDeleteVertexArrays(vao);
@@ -270,11 +275,22 @@ public class Renderer3DImpl implements Renderer3D {
         }
     }
 
-    private static void uploadAttribute(int buffer, int location, int components, float[] data) {
+    private static void uploadAttribute(int buffer, int location, int components, float[] data, LongBuffer size) {
         GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, buffer);
         GL15.glBufferData(GL15.GL_ARRAY_BUFFER, data, GL15.GL_STATIC_DRAW);
+        verifyBufferSize(GL15.GL_ARRAY_BUFFER, (long) data.length * Float.BYTES, size);
         GL20.glVertexAttribPointer(location, components, GL_FLOAT, false, 0, 0);
         GL20.glEnableVertexAttribArray(location);
+    }
+
+    private static void verifyBufferSize(int target, long expectedBytes, LongBuffer size) {
+        // A rejected query leaves the sentinel alone, including when zero bytes would be valid.
+        size.put(0, -1L);
+        GL32.glGetBufferParameteri64v(target, GL15.GL_BUFFER_SIZE, size);
+        long actualBytes = size.get(0);
+        if (actualBytes != expectedBytes) {
+            throw new IllegalStateException("OpenGL mesh buffer expected " + expectedBytes + " bytes, got " + actualBytes);
+        }
     }
     
     @Override
