@@ -7,6 +7,7 @@ import java.awt.datatransfer.DataFlavor;
 import java.awt.datatransfer.Transferable;
 import java.awt.datatransfer.UnsupportedFlavorException;
 import java.io.ByteArrayInputStream;
+import java.io.IOException;
 import java.io.StringReader;
 import java.util.Map;
 
@@ -38,6 +39,14 @@ class ClipboardUtilTest {
     }
 
     @Test
+    void fallsBackToPlainTextWhenTheStringTransferFails() {
+        String text = "Text \u4E2D\uD842\uDFB7";
+        assertEquals(text, readClipboard(Map.of(
+                DataFlavor.stringFlavor, new IOException("Clipboard string is unavailable"),
+                PLAIN_UTF8, new ByteArrayInputStream(text.getBytes(UTF_8)))));
+    }
+
+    @Test
     void returnsEmptyTextForHtmlOrAnEmptyClipboard() {
         DataFlavor html = new DataFlavor("text/html;class=java.io.Reader", "HTML reader");
         assertEquals("", readClipboard(Map.of(html, new StringReader("<b>text</b>"))));
@@ -63,11 +72,15 @@ class ClipboardUtilTest {
             }
 
             @Override
-            public Object getTransferData(DataFlavor flavor) throws UnsupportedFlavorException {
+            public Object getTransferData(DataFlavor flavor) throws UnsupportedFlavorException, IOException {
                 if (!isDataFlavorSupported(flavor)) {
                     throw new UnsupportedFlavorException(flavor);
                 }
-                return values.get(flavor);
+                Object value = values.get(flavor);
+                if (value instanceof IOException failure) {
+                    throw failure;
+                }
+                return value;
             }
         }, null);
         return ClipboardUtil.getText(clipboard.getContents(null));

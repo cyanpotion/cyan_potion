@@ -94,7 +94,11 @@ public class ClipboardUtil {
                     return text;
                 }
             }
+        } catch (UnsupportedFlavorException | IOException | IllegalArgumentException failure) {
+            LOGGER.warn("Cannot read clipboard string", failure);
+        }
 
+        try {
             DataFlavor[] plainTextFlavors = Arrays.stream(contents.getTransferDataFlavors())
                     .filter(flavor -> flavor.isMimeTypeEqual("text/plain") && flavor.isFlavorTextType())
                     .toArray(DataFlavor[]::new);
