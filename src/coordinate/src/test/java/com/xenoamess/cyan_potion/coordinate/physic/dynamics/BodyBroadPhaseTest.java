@@ -93,6 +93,30 @@ class BodyBroadPhaseTest {
         assertTrue(world.step().isEmpty());
     }
 
+    @Test
+    void keepsPairOrderAtTheFallbackThresholdAfterRemovingABody() {
+        var box = new ColliderShape.Box(0.5, 0.5);
+        for (boolean extraPair : new boolean[]{false, true}) {
+            var world = new PhysicsWorld2D(1, 0, 0);
+            var removed = world.createBody(new BodyDefinition(BodyType.STATIC, box, 100, 0, 0, 0, 0,
+                    MATERIAL, true));
+            for (int i = 0; i < 32; i++) {
+                world.createBody(new BodyDefinition(BodyType.STATIC, box, 0, 0, 0, 0, 0, MATERIAL, true));
+            }
+            for (int group = 15; group >= 0; group--) {
+                double center = group == 1 && extraPair ? 11.25 : 10 + 4 * group;
+                world.createBody(new BodyDefinition(BodyType.STATIC, box, center + 0.5, 0, 0, 0, 0, MATERIAL, true));
+                world.createBody(new BodyDefinition(BodyType.STATIC, box, center, 0, 0, 0, 0, MATERIAL, true));
+            }
+            assertTrue(world.removeBody(removed).isEmpty());
+
+            List<ContactEvent> actual = world.step();
+
+            assertEquals(extraPair ? 513 : 512, actual.size());
+            assertEquals(bruteForceEvents(world.bodies(), new boolean[64][64], 1), actual);
+        }
+    }
+
     private static List<ContactEvent> bruteForceEvents(List<BodyState> states, boolean[][] previous, long tick) {
         List<ContactEvent> events = new ArrayList<>();
         for (int first = 0; first < states.size(); first++) {

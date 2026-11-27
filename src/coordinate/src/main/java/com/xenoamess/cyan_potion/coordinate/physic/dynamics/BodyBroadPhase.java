@@ -3,6 +3,7 @@ package com.xenoamess.cyan_potion.coordinate.physic.dynamics;
 import com.xenoamess.cyan_potion.coordinate.physic.dynamics.PhysicsWorld2D.Body;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.function.BiConsumer;
@@ -13,9 +14,8 @@ final class BodyBroadPhase {
     private static final int MAX_SORTED_CANDIDATES = 65_536;
     private static final int SWEEP_AXIS_SAMPLES = 32;
     private static final Comparator<Bounds> SWEEP_ORDER = Comparator.comparingDouble(Bounds::minX)
-            .thenComparingLong(bounds -> bounds.body().handle.id());
-    private static final Comparator<Pair> SOLVER_ORDER = Comparator.comparingLong((Pair pair) -> pair.first().handle.id())
-            .thenComparingLong(pair -> pair.second().handle.id());
+            .thenComparingInt(Bounds::index);
+    private static final long[] NO_CANDIDATES = new long[0];
 
     private BodyBroadPhase() {
     }
@@ -26,14 +26,15 @@ final class BodyBroadPhase {
             return;
         }
         long totalPairs = bodies.size() * (bodies.size() - 1L) / 2;
-        long limit = Math.min(MAX_SORTED_CANDIDATES, Math.max(bodies.size() * 8L, totalPairs / 8));
+        int limit = (int) Math.min(MAX_SORTED_CANDIDATES, Math.max(bodies.size() * 8L, totalPairs / 8));
         boolean sweepY = prefersSweepY(bodies);
         List<Bounds> bounds = new ArrayList<>(bodies.size());
-        for (Body body : bodies) {
-            bounds.add(Bounds.of(body, sweepY));
+        for (int index = 0; index < bodies.size(); index++) {
+            bounds.add(Bounds.of(bodies.get(index), index, sweepY));
         }
         bounds.sort(SWEEP_ORDER);
-        List<Pair> candidates = new ArrayList<>();
+        long[] candidates = NO_CANDIDATES;
+        int candidateCount = 0;
         for (int i = 0; i < bounds.size(); i++) {
             Bounds a = bounds.get(i);
             for (int j = i + 1; j < bounds.size(); j++) {
@@ -41,18 +42,26 @@ final class BodyBroadPhase {
                 if (b.minX() > a.maxX()) {
                     break;
                 }
-                if (a.maxY() >= b.minY() && b.maxY() >= a.minY() && eligible.test(a.body(), b.body())) {
-                    if (candidates.size() == limit) {
+                if (a.maxY() >= b.minY() && b.maxY() >= a.minY()
+                        && eligible.test(bodies.get(a.index()), bodies.get(b.index()))) {
+                    if (candidateCount == limit) {
                         visitAllPairs(bodies, eligible, visitor);
                         return;
                     }
-                    candidates.add(Pair.inIdOrder(a.body(), b.body()));
+                    if (candidateCount == candidates.length) {
+                        candidates = Arrays.copyOf(candidates, Math.min(limit, Math.max(8, candidates.length * 2)));
+                    }
+                    // The nonnegative indexes sort in body ID order.
+                    int first = Math.min(a.index(), b.index());
+                    int second = Math.max(a.index(), b.index());
+                    candidates[candidateCount++] = ((long) first << 32) | second;
                 }
             }
         }
-        candidates.sort(SOLVER_ORDER);
-        for (Pair candidate : candidates) {
-            visitor.accept(candidate.first(), candidate.second());
+        Arrays.sort(candidates, 0, candidateCount);
+        for (int i = 0; i < candidateCount; i++) {
+            long candidate = candidates[i];
+            visitor.accept(bodies.get((int) (candidate >>> 32)), bodies.get((int) candidate));
         }
     }
 
@@ -67,8 +76,8 @@ final class BodyBroadPhase {
         double occupiedX = 0;
         double occupiedY = 0;
         for (int i = 0; i < sampleCount; i++) {
-            Body body = bodies.get((int) (i * lastIndex / (sampleCount - 1)));
-            Bounds box = Bounds.of(body, false);
+            int index = (int) (i * lastIndex / (sampleCount - 1));
+            Bounds box = Bounds.of(bodies.get(index), index, false);
             minX = Math.min(minX, box.minX());
             maxX = Math.max(maxX, box.maxX());
             minY = Math.min(minY, box.minY());
@@ -101,14 +110,8 @@ final class BodyBroadPhase {
         }
     }
 
-    private record Pair(Body first, Body second) {
-        private static Pair inIdOrder(Body a, Body b) {
-            return a.handle.id() < b.handle.id() ? new Pair(a, b) : new Pair(b, a);
-        }
-    }
-
-    private record Bounds(Body body, double minX, double maxX, double minY, double maxY) {
-        private static Bounds of(Body body, boolean transpose) {
+    private record Bounds(int index, double minX, double maxX, double minY, double maxY) {
+        private static Bounds of(Body body, int index, boolean transpose) {
             ColliderShape shape = body.definition.shape();
             double halfWidth;
             double halfHeight;
@@ -124,7 +127,7 @@ final class BodyBroadPhase {
             double minY = Math.nextDown(body.nextY - halfHeight);
             double maxY = Math.nextUp(body.nextY + halfHeight);
             // Put the chosen sweep axis first so the pair scan uses a single set of comparisons.
-            return transpose ? new Bounds(body, minY, maxY, minX, maxX) : new Bounds(body, minX, maxX, minY, maxY);
+            return transpose ? new Bounds(index, minY, maxY, minX, maxX) : new Bounds(index, minX, maxX, minY, maxY);
         }
     }
 }
