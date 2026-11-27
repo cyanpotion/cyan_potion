@@ -23,6 +23,8 @@ import org.apache.log4j.AppenderSkeleton;
 import org.apache.log4j.Logger;
 import org.apache.log4j.spi.LoggingEvent;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceLock;
+import org.junit.jupiter.api.parallel.Resources;
 import org.joml.Vector2f;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
@@ -820,6 +822,51 @@ class GameManagerDispatchTest {
         dispatchKey(manager, GLFW_KEY_A, GLFW_REPEAT, GLFW_MOD_CONTROL | bothLocks);
         dispatchKey(manager, GLFW_KEY_A, GLFW_RELEASE, GLFW_MOD_CONTROL | bothLocks);
         assertInputSelection(input, -1, -1, 1);
+    }
+
+    @Test
+    @ResourceLock(Resources.SYSTEM_PROPERTIES)
+    void commandSelectAllUsesTheMacEditingShortcut() {
+        try (TestGameManager manager = new TestGameManager()) {
+            InputBox input = new InputBox(manager.getGameWindow());
+            String text = "A\uD842\uDFB7B";
+            input.setContentString(text);
+            input.setInFocusNow(true);
+            input.setNowInsertPos(1);
+            manager.getGameWindowComponentTree().getRoot().newNode(input);
+
+            String originalOsName = System.getProperty("os.name");
+            try {
+                for (String osName : List.of("Windows 11", "Linux")) {
+                    System.setProperty("os.name", osName);
+                    dispatchKey(manager, GLFW_KEY_A, GLFW_PRESS, GLFW_MOD_SUPER);
+                    assertInputSelection(input, -1, -1, 1);
+                }
+
+                System.setProperty("os.name", "Mac OS X");
+                int locks = GLFW_MOD_CAPS_LOCK | GLFW_MOD_NUM_LOCK;
+                for (int held : List.of(GLFW_MOD_SHIFT, GLFW_MOD_ALT, GLFW_MOD_CONTROL)) {
+                    dispatchKey(manager, GLFW_KEY_A, GLFW_PRESS, GLFW_MOD_SUPER | locks | held);
+                    assertInputSelection(input, -1, -1, 1);
+                }
+                dispatchKey(manager, GLFW_KEY_A, GLFW_REPEAT, GLFW_MOD_SUPER | locks);
+                dispatchKey(manager, GLFW_KEY_A, GLFW_RELEASE, GLFW_MOD_SUPER | locks);
+                assertInputSelection(input, -1, -1, 1);
+
+                dispatchKey(manager, GLFW_KEY_A, GLFW_PRESS, GLFW_MOD_SUPER | locks);
+                assertInputSelection(input, 0, text.length(), 0);
+                manager.poll = () -> manager.getCallbackManager().getCharCallback().invoke(0, 'x');
+                manager.solveEvents();
+                assertEquals("x", input.getContentString());
+                assertInputSelection(input, -1, -1, 1);
+            } finally {
+                if (originalOsName == null) {
+                    System.clearProperty("os.name");
+                } else {
+                    System.setProperty("os.name", originalOsName);
+                }
+            }
+        }
     }
 
     @Test
