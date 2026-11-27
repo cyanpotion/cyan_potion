@@ -379,6 +379,65 @@ class ParticleWorld2DTest {
     }
 
     @Test
+    void continuousPredictionAcceptsWideMovementWithProvableAxisSeparation() {
+        for (boolean vertical : new boolean[]{false, true}) {
+            var world = new ParticleWorld2D(2, 0, 0, ParticleWorld2D.CollisionDetection.CONTINUOUS);
+            var box = vertical ? new ColliderShape.Box(0.875, 0.25) : new ColliderShape.Box(0.25, 0.875);
+            double offset = -0x1p-55;
+            world.setObstacles(List.of(new Obstacle(1, box, vertical ? offset : 0, vertical ? 0 : offset),
+                    new Obstacle(2, new ColliderShape.Circle(0.25), vertical ? 3 : 0, vertical ? 0 : 3)));
+            double max = Double.MAX_VALUE;
+            var mover = particle(world, vertical ? 1 : -max, vertical ? max : 1,
+                    vertical ? 0 : max, vertical ? -max : 0, 1, 0.125);
+
+            world.step();
+
+            assertEquals(new ParticleState(mover, vertical ? 1 : max, vertical ? -max : 1,
+                    vertical ? 0 : max, vertical ? -max : 0, 1, 0.125), world.state(mover));
+        }
+    }
+
+    @Test
+    void wideSweepThatCanMeetAnObstacleRollsBackAndLeavesForcesAvailable() {
+        var world = new ParticleWorld2D(2, 0, 0, ParticleWorld2D.CollisionDetection.CONTINUOUS);
+        var wall = new ColliderShape.Box(0.125, 0.5);
+        world.setObstacles(List.of(new Obstacle(1, wall, 0, 0)));
+        var witness = particle(world, 10, 5, 0, 0, 1, 0.125);
+        var mover = particle(world, -Double.MAX_VALUE, 0.625, Double.MAX_VALUE, 0, 1, 0.125);
+        var before = world.particles();
+        world.applyForce(witness, 0.125, 0);
+
+        var failure = assertThrows(ArithmeticException.class, world::step);
+        assertEquals("Particle sweep displacement exceeds the finite range", failure.getMessage());
+        assertEquals(0, world.tick());
+        assertEquals(before, world.particles());
+
+        world.setObstacles(List.of(new Obstacle(1, wall, 0, -2)));
+        world.step();
+
+        assertEquals(1, world.tick());
+        assertEquals(Double.MAX_VALUE, world.state(mover).x());
+        assertEquals(10.5, world.state(witness).x());
+        assertEquals(0.25, world.state(witness).velocityX());
+    }
+
+    @Test
+    void verifiesAWideSweepAfterTwoDistanceProjections() {
+        var world = new ParticleWorld2D(2, 0, 0, ParticleWorld2D.CollisionDetection.CONTINUOUS);
+        world.setObstacles(List.of(new Obstacle(1, new ColliderShape.Box(0.125, 0.5), 0, -2)));
+        double unit = 0x1p1022;
+        var leftPin = particle(world, 0, 0, 0, 0, 0, 0.125);
+        var rightPin = particle(world, 2.75 * unit, 0, 0, 0, 0, 0.125);
+        var mover = particle(world, -3 * unit, 0, 0, 0, 1, 0.125);
+        world.createDistanceConstraint(leftPin, mover, 1.75 * unit, 0);
+        world.createDistanceConstraint(rightPin, mover, unit, 0);
+
+        world.step();
+
+        assertEquals(new ParticleState(mover, 1.75 * unit, 0, 2.375 * unit, 0, 1, 0.125), world.state(mover));
+    }
+
+    @Test
     void recoversBothPredictedPositionsWhenTheShortStepScalesAnOverflowingAcceleration() {
         for (var mode : ParticleWorld2D.CollisionDetection.values()) {
             var world = new ParticleWorld2D(0x1p-6, 0x1p1021, -0x1p1021, mode);

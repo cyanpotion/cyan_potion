@@ -350,20 +350,26 @@ public final class ParticleWorld2D {
         if (sweep && (particle.nextX != particle.lastProjectionX || particle.nextY != particle.lastProjectionY)) {
             double dx = particle.nextX - particle.lastProjectionX;
             double dy = particle.nextY - particle.lastProjectionY;
-            checkFinite(dx, dy, "Particle sweep displacement");
-            Motion motion = ColliderSlide2D.moveAndSlideOrdered(particle.shape,
-                    particle.lastProjectionX, particle.lastProjectionY, dx, dy, obstacles);
-            // A newly added obstacle may overlap a particle. Let the penetration solver handle the exit.
-            if (motion.status() != ColliderSlide2D.Status.INITIAL_OVERLAP) {
-                particle.nextX = motion.x();
-                particle.nextY = motion.y();
-                // An iteration that cannot verify a new position does not erase the prior hit.
-                if (motion.status() != ColliderSlide2D.Status.ITERATION_LIMIT
-                        || motion.appliedX() != 0 || motion.appliedY() != 0 || !motion.touches().isEmpty()) {
-                    particle.sweepTouches = motion.touches();
+            if (!Double.isFinite(dx) || !Double.isFinite(dy)) {
+                if (sweepMayMeetObstacle(particle)) {
+                    throw new ArithmeticException("Particle sweep displacement exceeds the finite range");
                 }
-            } else {
                 particle.sweepTouches = List.of();
+            } else {
+                Motion motion = ColliderSlide2D.moveAndSlideOrdered(particle.shape,
+                        particle.lastProjectionX, particle.lastProjectionY, dx, dy, obstacles);
+                // A newly added obstacle may overlap a particle. Let the penetration solver handle the exit.
+                if (motion.status() != ColliderSlide2D.Status.INITIAL_OVERLAP) {
+                    particle.nextX = motion.x();
+                    particle.nextY = motion.y();
+                    // An iteration that cannot verify a new position does not erase the prior hit.
+                    if (motion.status() != ColliderSlide2D.Status.ITERATION_LIMIT
+                            || motion.appliedX() != 0 || motion.appliedY() != 0 || !motion.touches().isEmpty()) {
+                        particle.sweepTouches = motion.touches();
+                    }
+                } else {
+                    particle.sweepTouches = List.of();
+                }
             }
         }
         boolean corrected = false;
@@ -379,6 +385,35 @@ public final class ParticleWorld2D {
         particle.obstacleProjectionComplete = !corrected;
         particle.lastProjectionX = particle.nextX;
         particle.lastProjectionY = particle.nextY;
+    }
+
+    private boolean sweepMayMeetObstacle(Particle particle) {
+        double minX = Math.min(particle.lastProjectionX, particle.nextX);
+        double maxX = Math.max(particle.lastProjectionX, particle.nextX);
+        double minY = Math.min(particle.lastProjectionY, particle.nextY);
+        double maxY = Math.max(particle.lastProjectionY, particle.nextY);
+        double radius = particle.shape.radius();
+        for (Obstacle obstacle : obstacles) {
+            double halfWidth;
+            double halfHeight;
+            if (obstacle.shape() instanceof ColliderShape.Box box) {
+                halfWidth = box.halfWidth();
+                halfHeight = box.halfHeight();
+            } else {
+                halfWidth = ((ColliderShape.Circle) obstacle.shape()).radius();
+                halfHeight = halfWidth;
+            }
+            if (overlapsSweptAxis(minX, maxX, radius, obstacle.x(), halfWidth)
+                    && overlapsSweptAxis(minY, maxY, radius, obstacle.y(), halfHeight)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean overlapsSweptAxis(double min, double max, double radius, double center, double halfExtent) {
+        double nearest = Math.max(min, Math.min(max, center));
+        return !(CollisionGeometry.axisOverlap(radius, nearest, halfExtent, center) < 0);
     }
 
     private void clipObstacleVelocities(Particle particle, List<Contact> endpointContacts) {
