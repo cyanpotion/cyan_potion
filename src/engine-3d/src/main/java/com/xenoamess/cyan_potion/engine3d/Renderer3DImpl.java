@@ -184,6 +184,7 @@ public class Renderer3DImpl implements Renderer3D {
         try (MemoryStack stack = MemoryStack.stackPush()) {
             enable(GL_DEPTH_TEST, depthTest);
             glDepthFunc(GL_LESS);
+            glDepthMask(true);
             enable(GL_CULL_FACE, faceCulling);
             glCullFace(GL_BACK);
             glFrontFace(GL_CCW);
@@ -305,7 +306,17 @@ public class Renderer3DImpl implements Renderer3D {
     
     @Override
     public void clearDepthBuffer() {
-        GL11.glClear(GL11.GL_DEPTH_BUFFER_BIT);
+        boolean depthWriteEnabled = glGetBoolean(GL_DEPTH_WRITEMASK);
+        if (!depthWriteEnabled) {
+            glDepthMask(true);
+        }
+        try {
+            glClear(GL_DEPTH_BUFFER_BIT);
+        } finally {
+            if (!depthWriteEnabled) {
+                glDepthMask(false);
+            }
+        }
     }
     
     @Override
@@ -370,14 +381,15 @@ public class Renderer3DImpl implements Renderer3D {
     }
 
     private record FrameState(int program, int vao, int arrayBuffer, int activeTexture, int texture,
-                              boolean depthTest, int depthFunction, boolean culling, int cullMode, int frontMode) {
+                              boolean depthTest, int depthFunction, boolean depthWrite, boolean culling,
+                              int cullMode, int frontMode) {
         static FrameState capture() {
             int activeTexture = glGetInteger(GL13.GL_ACTIVE_TEXTURE);
             GL13.glActiveTexture(GL13.GL_TEXTURE0);
             return new FrameState(glGetInteger(GL20.GL_CURRENT_PROGRAM), glGetInteger(GL30.GL_VERTEX_ARRAY_BINDING),
                     glGetInteger(GL15.GL_ARRAY_BUFFER_BINDING), activeTexture, glGetInteger(GL_TEXTURE_BINDING_2D),
-                    glIsEnabled(GL_DEPTH_TEST), glGetInteger(GL_DEPTH_FUNC), glIsEnabled(GL_CULL_FACE),
-                    glGetInteger(GL_CULL_FACE_MODE), glGetInteger(GL_FRONT_FACE));
+                    glIsEnabled(GL_DEPTH_TEST), glGetInteger(GL_DEPTH_FUNC), glGetBoolean(GL_DEPTH_WRITEMASK),
+                    glIsEnabled(GL_CULL_FACE), glGetInteger(GL_CULL_FACE_MODE), glGetInteger(GL_FRONT_FACE));
         }
 
         void restore() {
@@ -389,6 +401,7 @@ public class Renderer3DImpl implements Renderer3D {
             GL13.glActiveTexture(activeTexture);
             enable(GL_DEPTH_TEST, depthTest);
             glDepthFunc(depthFunction);
+            glDepthMask(depthWrite);
             enable(GL_CULL_FACE, culling);
             glCullFace(cullMode);
             glFrontFace(frontMode);

@@ -18,6 +18,65 @@ import static org.lwjgl.opengl.GL30.*;
 class NativeRenderer3DTest {
     @Test
     void rendersTextureAndKeepsMeshBuffersOwnedByTheirRenderer() {
+        withContext(NativeRenderer3DTest::verifyRenderer);
+    }
+
+    @Test
+    void writesDepthForOcclusionAndRestoresTheCallersMask() {
+        withContext(() -> {
+            Renderer3DImpl renderer = new Renderer3DImpl();
+            try (MemoryStack stack = MemoryStack.stackPush()) {
+                glViewport(0, 0, 64, 64);
+                glDepthMask(true);
+                glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+                glDepthMask(false);
+                Mesh mesh = triangle();
+
+                renderer.begin();
+                renderer.renderMesh(mesh, new Material(1, 0, 0), new Matrix4f().translation(0, 0, -0.5f));
+                renderer.renderMesh(mesh, new Material(0, 1, 0), new Matrix4f().translation(0, 0, 0.5f));
+                renderer.end();
+
+                var pixel = stack.malloc(4);
+                glReadPixels(32, 32, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel);
+                assertEquals(0, Byte.toUnsignedInt(pixel.get(1)), "far triangle must remain hidden");
+                assertTrue(Byte.toUnsignedInt(pixel.get(0)) > 100, "near triangle must remain visible");
+                assertFalse(glGetBoolean(GL_DEPTH_WRITEMASK));
+                assertEquals(GL_NO_ERROR, glGetError());
+            } finally {
+                renderer.dispose();
+            }
+        });
+    }
+
+    @Test
+    void clearsDepthAndRestoresTheCallersMask() {
+        withContext(() -> {
+            Renderer3DImpl renderer = new Renderer3DImpl();
+            try (MemoryStack stack = MemoryStack.stackPush()) {
+                renderer.init();
+                glDepthMask(true);
+                glClearDepth(0.25);
+                glClear(GL_DEPTH_BUFFER_BIT);
+                var depth = stack.mallocFloat(1);
+                glReadPixels(32, 32, 1, 1, GL_DEPTH_COMPONENT, GL_FLOAT, depth);
+                assertEquals(0.25f, depth.get(0), 0.0001f);
+                glClearDepth(0.75);
+                glDepthMask(false);
+
+                renderer.clearDepthBuffer();
+
+                glReadPixels(32, 32, 1, 1, GL_DEPTH_COMPONENT, GL_FLOAT, depth);
+                assertEquals(0.75f, depth.get(0), 0.0001f);
+                assertFalse(glGetBoolean(GL_DEPTH_WRITEMASK));
+                assertEquals(GL_NO_ERROR, glGetError());
+            } finally {
+                renderer.dispose();
+            }
+        });
+    }
+
+    private static void withContext(Runnable operation) {
         assertTrue(glfwInit());
         long window = 0;
         try {
@@ -25,25 +84,31 @@ class NativeRenderer3DTest {
             glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
             glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
             glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
+            glfwWindowHint(GLFW_DEPTH_BITS, 24);
             window = glfwCreateWindow(64, 64, "3D renderer test", 0, 0);
             assertNotEquals(0, window);
             glfwMakeContextCurrent(window);
             GL.createCapabilities();
-            verifyRenderer();
+            operation.run();
         } finally {
             if (window != 0) {
-                glfwDestroyWindow(window);
+                glfwMakeContextCurrent(0);
                 GL.setCapabilities(null);
+                glfwDestroyWindow(window);
             }
             glfwTerminate();
         }
     }
 
-    private static void verifyRenderer() {
-        Mesh mesh = new Mesh(
+    private static Mesh triangle() {
+        return new Mesh(
                 new float[]{-0.8f, -0.8f, 0, 0.8f, -0.8f, 0, 0, 0.8f, 0},
                 new float[]{0, 0, 1, 0, 0, 1, 0, 0, 1},
                 new float[]{0, 0, 1, 0, 0.5f, 1}, new int[]{0, 1, 2});
+    }
+
+    private static void verifyRenderer() {
+        Mesh mesh = triangle();
         Material material = new Material(1, 0, 0);
         int priorTexture = glGenTextures();
         int diffuseTexture = glGenTextures();
@@ -64,6 +129,7 @@ class NativeRenderer3DTest {
             glDisable(GL_DEPTH_TEST);
             glDisable(GL_CULL_FACE);
             glDepthFunc(GL_ALWAYS);
+            glDepthMask(true);
             glViewport(0, 0, 64, 64);
             glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
             material.setDiffuseTextureId(diffuseTexture);
@@ -87,6 +153,7 @@ class NativeRenderer3DTest {
             assertEquals(0, glGetInteger(GL_CURRENT_PROGRAM));
             assertEquals(GL_ALWAYS, glGetInteger(GL_DEPTH_FUNC));
             assertFalse(glIsEnabled(GL_DEPTH_TEST));
+            assertTrue(glGetBoolean(GL_DEPTH_WRITEMASK));
             assertFalse(glIsEnabled(GL_CULL_FACE));
             glActiveTexture(GL_TEXTURE0);
             assertEquals(priorTexture, glGetInteger(GL_TEXTURE_BINDING_2D));

@@ -130,7 +130,7 @@ public interface Renderer3D {
     void setClearColor(float r, float g, float b, float a);
 
     /**
-     * Clears the depth buffer.
+     * Clears the depth buffer using the current clear value and scissor state while preserving the depth write mask.
      */
     void clearDepthBuffer();
 
