@@ -9,10 +9,13 @@ import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class PictureTextureTest {
@@ -38,23 +41,65 @@ class PictureTextureTest {
     @Test
     void pictureSubclassesStillReceiveThePublicArgbUpload(@TempDir Path directory) throws IOException {
         Path png = directory.resolve("picture.png");
+        int[] argb = writePicture(png);
+        assertEquals(BufferedImage.TYPE_4BYTE_ABGR, ImageIO.read(png.toFile()).getType());
+
+        try (var resources = new ResourceManager(null)) {
+            var texture = new CapturingTexture(resources, png);
+            assertTrue(Texture.loadAsPictureTexture(texture));
+            assertArrayEquals(argb, texture.argb);
+        }
+    }
+
+    @Test
+    void reportsUnreadableAndUnsupportedPicturesWithoutPublishingAResource(@TempDir Path directory) throws IOException {
+        Path unsupported = Files.writeString(directory.resolve("unknown picture.png"), "not an image");
+        Path missing = directory.resolve("missing picture.png");
+
+        try (var resources = new ResourceManager(null)) {
+            resources.putResourceLoader(Texture.class, Texture.STRING_PICTURE, Texture::loadAsPictureTexture);
+            for (Path picture : List.of(unsupported, missing)) {
+                Texture texture = resources.fetchResource(Texture.class, Texture.STRING_PICTURE, picture.toUri().toString());
+                assertFalse(texture.load());
+                assertFalse(texture.isInMemory());
+                assertEquals(-1, texture.getGlTexture2DInt());
+            }
+            assertTrue(resources.getInMemoryResources().isEmpty());
+        }
+    }
+
+    @Test
+    void canLoadTheSameResourceAfterReplacingATruncatedPng(@TempDir Path directory) throws IOException {
+        Path png = directory.resolve("truncated picture.png");
+        Files.write(png, new byte[]{(byte) 0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n',
+                0, 0, 0, 13, 'I', 'H', 'D', 'R'});
+
+        try (var resources = new ResourceManager(null)) {
+            resources.putResourceLoader(Texture.class, Texture.STRING_PICTURE, Texture::loadAsPictureTexture);
+            var texture = new CapturingTexture(resources, png);
+            assertFalse(texture.load());
+            assertFalse(texture.isInMemory());
+
+            int[] argb = writePicture(png);
+            assertTrue(texture.load());
+            assertTrue(texture.isInMemory());
+            assertArrayEquals(argb, texture.argb);
+        }
+    }
+
+    private static int[] writePicture(Path png) throws IOException {
         var image = new BufferedImage(2, 1, BufferedImage.TYPE_4BYTE_ABGR);
         int[] argb = {0x10203040, 0xC0A09080};
         image.setRGB(0, 0, 2, 1, argb, 0, 2);
         assertTrue(ImageIO.write(image, "png", png.toFile()));
-        assertEquals(BufferedImage.TYPE_4BYTE_ABGR, ImageIO.read(png.toFile()).getType());
-        var texture = new CapturingTexture(png);
-
-        assertTrue(Texture.loadAsPictureTexture(texture));
-
-        assertArrayEquals(argb, texture.argb);
+        return argb;
     }
 
     private static final class CapturingTexture extends Texture {
         private int[] argb;
 
-        private CapturingTexture(Path path) {
-            super(new ResourceManager(null), ResourceInfo.of(Texture.class, STRING_PICTURE, path.toUri().toString()));
+        private CapturingTexture(ResourceManager resources, Path path) {
+            super(resources, ResourceInfo.of(Texture.class, STRING_PICTURE, path.toUri().toString()));
         }
 
         @Override

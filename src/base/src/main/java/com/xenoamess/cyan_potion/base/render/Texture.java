@@ -480,15 +480,17 @@ public class Texture extends NormalResource implements Bindable {
         ResourceInfo<Texture> resourceInfo = texture.getResourceInfo();
         assert (resourceInfo.getType().equals(STRING_PICTURE));
 
-        BufferedImage bufferedImage = null;
+        BufferedImage bufferedImage;
         try (InputStream inputStream = resourceInfo.getFileObject().getContent().getInputStream()) {
             bufferedImage = ImageIO.read(inputStream);
         } catch (IOException e) {
-            LOGGER.error("Texture.loadAsPictureTexture(String fullResourceURI) fails:{}", resourceInfo, e);
+            LOGGER.error("Cannot read picture texture: {}", resourceInfo, e);
+            return false;
         }
-
-
-        IllegalArgumentExceptionUtilsx.isAnyNullInParamsThenThrowIllegalArgumentException(bufferedImage);
+        if (bufferedImage == null) {
+            LOGGER.error("Unsupported picture texture format: {}", resourceInfo);
+            return false;
+        }
         final int entireWidth = bufferedImage.getWidth();
         final int entireHeight = bufferedImage.getHeight();
         // Subclasses may override the public ARGB crop upload.
