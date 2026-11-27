@@ -1,6 +1,7 @@
 package com.xenoamess.cyan_potion.base.render;
 
 import com.xenoamess.cyan_potion.base.GameManager;
+import com.xenoamess.cyan_potion.base.steam.SteamTextureUtils;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.lwjgl.opengl.GL;
@@ -17,6 +18,24 @@ import static org.lwjgl.opengl.GL30.*;
 
 @EnabledIfEnvironmentVariable(named = "CYAN_POTION_NATIVE_TESTS", matches = "true")
 class NativeTextureUploadTest {
+    @Test
+    void uploadsAnOpaqueWhitePixelForTheSteamAvatarFallback() {
+        withContext(() -> {
+            try (GameManager manager = new GameManager(); MemoryStack stack = MemoryStack.stackPush()) {
+                SteamTextureUtils.PUT_TEXTURE_LOADER_STEAM_AVATAR.apply(manager);
+                var resources = manager.getResourceManager();
+                Texture avatar = resources.fetchResource(Texture.class, SteamTextureUtils.STRING_STEAM_AVATAR,
+                        "steam-avatar-test", "0", SteamTextureUtils.STRING_SMALL);
+
+                assertTrue(avatar.load());
+
+                assertTrue(avatar.isInMemory());
+                assertEquals(4L, resources.getTotalMemorySize());
+                assertTexturePixels(1, 1, stack.bytes((byte) 255, (byte) 255, (byte) 255, (byte) 255), stack);
+            }
+        });
+    }
+
     @Test
     void uploadsPackedPixelsAndRestoresTheCallersUnpackState() {
         withContext(() -> {

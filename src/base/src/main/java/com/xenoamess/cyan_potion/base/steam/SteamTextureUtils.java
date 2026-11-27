@@ -33,7 +33,7 @@ import com.xenoamess.commonx.java.lang.IllegalArgumentExceptionUtilsx;
 import com.xenoamess.cyan_potion.base.GameManager;
 import com.xenoamess.cyan_potion.base.memory.ResourceInfo;
 import com.xenoamess.cyan_potion.base.render.Texture;
-import org.lwjgl.system.MemoryUtil;
+import org.lwjgl.system.MemoryStack;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -89,8 +89,7 @@ public class SteamTextureUtils {
     };
 
     /**
-     * If not run with steam,
-     * then return a all-black picture.
+     * Loads a Steam avatar texture, falling back to an opaque white pixel when the avatar is unavailable.
      *
      * @param texture the texture to load.
      * @return if load succeed
@@ -160,14 +159,9 @@ public class SteamTextureUtils {
     private static void loadAsPureWhite(Texture texture) {
         LOGGER.error("[steam]cannot getImageBuffer from avatar:{}, generate a white texture instead.",
                 texture.getResourceInfo());
-        int width = 1;
-        int height = 1;
-        ByteBuffer byteBuffer = MemoryUtil.memAlloc(width * height * 4);
-        for (int i = 0; i < width * height * 4; i++) {
-            byteBuffer.put((byte) 255);
+        byte white = (byte) 255;
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            texture.bake(1, 1, stack.bytes(white, white, white, white));
         }
-        byteBuffer.flip();
-        texture.bake(width, height, byteBuffer);
-        MemoryUtil.memFree(byteBuffer);
     }
 }
