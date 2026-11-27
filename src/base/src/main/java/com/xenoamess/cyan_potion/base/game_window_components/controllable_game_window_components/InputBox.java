@@ -128,8 +128,7 @@ public class InputBox extends AbstractControllableGameWindowComponent {
     private final Vector4f cursorColor = new Vector4f(1f, 1f, 1f, 1);
 
     /**
-     * if allowMultiLine is true then this InputBox allows multiline.
-     * otherwise does not allow multiLine(all contents must be in one line. all /n will be deleted).
+     * Whether content may contain line breaks. Stored line breaks use LF.
      */
     private final AtomicBoolean allowMultiLine = new AtomicBoolean(true);
 
@@ -634,13 +633,23 @@ public class InputBox extends AbstractControllableGameWindowComponent {
 
     // A negative caret keeps the existing cursor, clamped after setting the text.
     private void setContentString(String text, int caret) {
-        if (!isAllowMultiLine()) {
+        boolean multiLine = isAllowMultiLine();
+        if (text.indexOf('\r') >= 0 || (!multiLine && text.indexOf('\n') >= 0)) {
+            StringBuilder normalized = new StringBuilder(text.length());
             int removedBeforeCaret = 0;
-            for (int newline = text.indexOf('\n'); newline >= 0 && newline < caret;
-                 newline = text.indexOf('\n', newline + 1)) {
-                removedBeforeCaret++;
+            for (int i = 0; i < text.length(); i++) {
+                char unit = text.charAt(i);
+                if (unit == '\r' && multiLine && (i + 1 == text.length() || text.charAt(i + 1) != '\n')) {
+                    normalized.append('\n');
+                } else if (unit == '\r' || (unit == '\n' && !multiLine)) {
+                    if (i < caret) {
+                        removedBeforeCaret++;
+                    }
+                } else {
+                    normalized.append(unit);
+                }
             }
-            text = text.replace(NEXT_LINE_STRING, "");
+            text = normalized.toString();
             caret -= removedBeforeCaret;
         }
 

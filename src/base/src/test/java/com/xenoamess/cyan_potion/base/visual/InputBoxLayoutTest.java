@@ -173,6 +173,38 @@ class InputBoxLayoutTest {
         assertEquals(8, input.getNowInsertPos());
     }
 
+    @Test
+    void singleLineInsertionRemovesWindowsLineEndingsBeforeLimitingLength() {
+        input.setAllowMultiLine(false);
+        input.setContentString("abcdef");
+        input.setNowInsertPos(1);
+        input.setContentStringLengthLimit(6);
+
+        input.insertString("X\r\nY\rZ");
+
+        assertEquals("aXYZbc", input.getContentString());
+        assertEquals(4, input.getNowInsertPos());
+    }
+
+    @Test
+    void multilineTextEventsNormalizeLineEndingsAndKeepTheCaretBeforeTheSuffix() {
+        input.setContentString("AB");
+        input.setNowInsertPos(1);
+        input.setInFocusNow(true);
+
+        input.process(new TextEvent(0, "\r\n\uD842\uDFB7\rZ"));
+
+        assertEquals("A\n\uD842\uDFB7\nZB", input.getContentString());
+        assertEquals(6, input.getNowInsertPos());
+    }
+
+    @Test
+    void multilineContentReplacementConvertsATrailingCarriageReturn() {
+        input.setContentString("A\r\nB\r");
+
+        assertEquals("A\nB\n", input.getContentString());
+    }
+
     private void navigate(int key) {
         input.process(new KeyboardEvent(0, key, 0, GLFW_PRESS, 0));
     }
