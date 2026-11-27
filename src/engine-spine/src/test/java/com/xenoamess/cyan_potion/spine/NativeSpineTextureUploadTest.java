@@ -9,7 +9,9 @@ import com.xenoamess.cyan_potion.base.GameWindow;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.junit.jupiter.api.io.TempDir;
+import org.lwjgl.opengl.ARBDrawBuffersBlend;
 import org.lwjgl.opengl.GL;
+import org.lwjgl.opengl.GL40;
 import org.lwjgl.system.MemoryStack;
 
 import javax.imageio.ImageIO;
@@ -160,6 +162,76 @@ class NativeSpineTextureUploadTest {
                 }
             }
         });
+    }
+
+    @Test
+    void drawsAndDisposesWithoutChangingOtherDrawBuffersBlendState() throws IOException {
+        AssetFiles files = createAssetFiles();
+        withRenderer(renderer -> {
+            try (SpineAsset asset = renderer.load(files.skeleton(), files.atlas(), 1, false);
+                 MemoryStack stack = MemoryStack.stackPush()) {
+                var playback = asset.newPlayback();
+                playback.skeleton().setPosition(32, 32);
+                playback.skeleton().setScale(16, 16);
+                playback.update(0);
+                glViewport(0, 0, 64, 64);
+                glClear(GL_COLOR_BUFFER_BIT);
+                var pixel = stack.malloc(4);
+                assertEquals(1, renderer.draw(asset, playback));
+                glReadPixels(24, 40, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel);
+                int referencePixel = pixel.getInt(0);
+                assertTrue((pixel.get(0) | pixel.get(1) | pixel.get(2)) != 0);
+
+                glEnablei(GL_BLEND, 0);
+                glDisablei(GL_BLEND, 1);
+                var capabilities = GL.getCapabilities();
+                boolean indexedFactors = capabilities.OpenGL40 || capabilities.GL_ARB_draw_buffers_blend;
+                if (capabilities.OpenGL40) {
+                    GL40.glBlendFuncSeparatei(0, GL_ONE, GL_ZERO, GL_ONE, GL_ZERO);
+                    GL40.glBlendFuncSeparatei(1, GL_SRC_ALPHA, GL_ONE, GL_ZERO, GL_ONE);
+                    GL40.glBlendEquationSeparatei(0, GL_FUNC_SUBTRACT, GL_FUNC_ADD);
+                    GL40.glBlendEquationSeparatei(1, GL_FUNC_REVERSE_SUBTRACT, GL_FUNC_SUBTRACT);
+                } else if (capabilities.GL_ARB_draw_buffers_blend) {
+                    ARBDrawBuffersBlend.glBlendFuncSeparateiARB(0, GL_ONE, GL_ZERO, GL_ONE, GL_ZERO);
+                    ARBDrawBuffersBlend.glBlendFuncSeparateiARB(1, GL_SRC_ALPHA, GL_ONE, GL_ZERO, GL_ONE);
+                    ARBDrawBuffersBlend.glBlendEquationSeparateiARB(0, GL_FUNC_SUBTRACT, GL_FUNC_ADD);
+                    ARBDrawBuffersBlend.glBlendEquationSeparateiARB(1, GL_FUNC_REVERSE_SUBTRACT, GL_FUNC_SUBTRACT);
+                }
+                assertEquals(GL_NO_ERROR, glGetError(), "caller blend setup");
+
+                glClear(GL_COLOR_BUFFER_BIT);
+                assertEquals(1, renderer.draw(asset, playback));
+                glReadPixels(24, 40, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel);
+                assertEquals(referencePixel, pixel.getInt(0), "visible atlas pixel");
+                assertCallerBlendState(indexedFactors);
+                asset.close();
+                assertCallerBlendState(indexedFactors);
+                renderer.close();
+                assertCallerBlendState(indexedFactors);
+            }
+        });
+    }
+
+    private static void assertCallerBlendState(boolean indexedFactors) {
+        assertAll(
+            () -> assertTrue(glIsEnabledi(GL_BLEND, 0), "first draw buffer blend enable"),
+            () -> assertFalse(glIsEnabledi(GL_BLEND, 1), "second draw buffer blend enable"));
+        if (indexedFactors) {
+            assertAll(
+                () -> assertEquals(GL_ONE, glGetIntegeri(GL_BLEND_SRC_RGB, 0)),
+                () -> assertEquals(GL_ZERO, glGetIntegeri(GL_BLEND_DST_RGB, 0)),
+                () -> assertEquals(GL_ONE, glGetIntegeri(GL_BLEND_SRC_ALPHA, 0)),
+                () -> assertEquals(GL_ZERO, glGetIntegeri(GL_BLEND_DST_ALPHA, 0)),
+                () -> assertEquals(GL_FUNC_SUBTRACT, glGetIntegeri(GL_BLEND_EQUATION_RGB, 0)),
+                () -> assertEquals(GL_FUNC_ADD, glGetIntegeri(GL_BLEND_EQUATION_ALPHA, 0)),
+                () -> assertEquals(GL_SRC_ALPHA, glGetIntegeri(GL_BLEND_SRC_RGB, 1)),
+                () -> assertEquals(GL_ONE, glGetIntegeri(GL_BLEND_DST_RGB, 1)),
+                () -> assertEquals(GL_ZERO, glGetIntegeri(GL_BLEND_SRC_ALPHA, 1)),
+                () -> assertEquals(GL_ONE, glGetIntegeri(GL_BLEND_DST_ALPHA, 1)),
+                () -> assertEquals(GL_FUNC_REVERSE_SUBTRACT, glGetIntegeri(GL_BLEND_EQUATION_RGB, 1)),
+                () -> assertEquals(GL_FUNC_SUBTRACT, glGetIntegeri(GL_BLEND_EQUATION_ALPHA, 1)));
+        }
+        assertEquals(GL_NO_ERROR, glGetError());
     }
 
     @Test

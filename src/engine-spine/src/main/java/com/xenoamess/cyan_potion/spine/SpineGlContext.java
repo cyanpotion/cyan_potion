@@ -13,7 +13,9 @@ import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.glutils.ShaderProgram;
 import com.badlogic.gdx.utils.GdxNativesLoader;
 import com.xenoamess.cyan_potion.base.GameWindow;
+import org.lwjgl.opengl.ARBDrawBuffersBlend;
 import org.lwjgl.opengl.GL;
+import org.lwjgl.opengl.GL40;
 
 import java.lang.reflect.Proxy;
 import java.util.function.Supplier;
@@ -32,7 +34,7 @@ final class SpineGlContext {
             throw new IllegalStateException("Spine requires the engine window's current OpenGL 3.0+ context");
         }
         GdxNativesLoader.load();
-        var gl = new Lwjgl3GL31();
+        var gl = new FirstDrawBufferGl();
         bindings = new GdxBindings(application(), graphics(window), gl, gl, gl, null, null);
     }
 
@@ -78,6 +80,54 @@ final class SpineGlContext {
         Mesh.clearAllMeshes(bindings.app());
         Texture.clearAllTextures(bindings.app());
         ShaderProgram.clearAllShaderPrograms(bindings.app());
+    }
+
+    static void setBlendEquation(int rgb, int alpha) {
+        var capabilities = GL.getCapabilities();
+        if (capabilities.OpenGL40) {
+            GL40.glBlendEquationSeparatei(0, rgb, alpha);
+        } else if (capabilities.GL_ARB_draw_buffers_blend) {
+            ARBDrawBuffersBlend.glBlendEquationSeparateiARB(0, rgb, alpha);
+        } else {
+            glBlendEquationSeparate(rgb, alpha);
+        }
+    }
+
+    private static void setBlendFunction(int srcRgb, int dstRgb, int srcAlpha, int dstAlpha) {
+        var capabilities = GL.getCapabilities();
+        if (capabilities.OpenGL40) {
+            GL40.glBlendFuncSeparatei(0, srcRgb, dstRgb, srcAlpha, dstAlpha);
+        } else if (capabilities.GL_ARB_draw_buffers_blend) {
+            ARBDrawBuffersBlend.glBlendFuncSeparateiARB(0, srcRgb, dstRgb, srcAlpha, dstAlpha);
+        } else {
+            glBlendFuncSeparate(srcRgb, dstRgb, srcAlpha, dstAlpha);
+        }
+    }
+
+    // The batch writes one color output. Keep its blend settings on that draw buffer.
+    private static final class FirstDrawBufferGl extends Lwjgl3GL31 {
+        @Override
+        public void glEnable(int capability) {
+            if (capability == GL_BLEND) {
+                glEnablei(GL_BLEND, 0);
+            } else {
+                super.glEnable(capability);
+            }
+        }
+
+        @Override
+        public void glDisable(int capability) {
+            if (capability == GL_BLEND) {
+                glDisablei(GL_BLEND, 0);
+            } else {
+                super.glDisable(capability);
+            }
+        }
+
+        @Override
+        public void glBlendFuncSeparate(int srcRgb, int dstRgb, int srcAlpha, int dstAlpha) {
+            setBlendFunction(srcRgb, dstRgb, srcAlpha, dstAlpha);
+        }
     }
 
     private static Application application() {
@@ -166,7 +216,7 @@ final class SpineGlContext {
             glActiveTexture(GL_TEXTURE0);
             return new GlState(activeTexture, glGetInteger(GL_TEXTURE_BINDING_2D), glGetInteger(GL_CURRENT_PROGRAM),
                 glGetInteger(GL_VERTEX_ARRAY_BINDING), glGetInteger(GL_ARRAY_BUFFER_BINDING),
-                glIsEnabled(GL_BLEND), glGetBoolean(GL_DEPTH_WRITEMASK),
+                glIsEnabledi(GL_BLEND, 0), glGetBoolean(GL_DEPTH_WRITEMASK),
                 glGetInteger(GL_BLEND_SRC_RGB), glGetInteger(GL_BLEND_DST_RGB), glGetInteger(GL_BLEND_SRC_ALPHA),
                 glGetInteger(GL_BLEND_DST_ALPHA), glGetInteger(GL_BLEND_EQUATION_RGB), glGetInteger(GL_BLEND_EQUATION_ALPHA));
         }
@@ -180,12 +230,12 @@ final class SpineGlContext {
             glBindVertexArray(vao);
             glBindBuffer(GL_ARRAY_BUFFER, arrayBuffer);
             glDepthMask(depthMask);
-            glBlendFuncSeparate(srcRgb, dstRgb, srcAlpha, dstAlpha);
-            glBlendEquationSeparate(equationRgb, equationAlpha);
+            setBlendFunction(srcRgb, dstRgb, srcAlpha, dstAlpha);
+            setBlendEquation(equationRgb, equationAlpha);
             if (blending) {
-                glEnable(GL_BLEND);
+                glEnablei(GL_BLEND, 0);
             } else {
-                glDisable(GL_BLEND);
+                glDisablei(GL_BLEND, 0);
             }
         }
     }

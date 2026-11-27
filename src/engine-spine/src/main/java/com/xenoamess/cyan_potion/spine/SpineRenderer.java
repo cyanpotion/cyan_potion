@@ -28,7 +28,6 @@ import static org.lwjgl.opengl.GL11.glEnable;
 import static org.lwjgl.opengl.GL11.glGetInteger;
 import static org.lwjgl.opengl.GL11.glIsEnabled;
 import static org.lwjgl.opengl.GL14.GL_FUNC_ADD;
-import static org.lwjgl.opengl.GL14.glBlendEquation;
 import static org.lwjgl.opengl.GL33.GL_SAMPLER_BINDING;
 import static org.lwjgl.opengl.GL33.glBindSampler;
 
@@ -154,7 +153,7 @@ public final class SpineRenderer implements AutoCloseable {
             projection.setToOrtho2D(0, 0, window.getLogicWindowWidth(), window.getLogicWindowHeight());
             batch.setProjectionMatrix(projection);
             renderer.setPremultipliedAlpha(asset.premultipliedAlpha());
-            glBlendEquation(GL_FUNC_ADD);
+            SpineGlContext.setBlendEquation(GL_FUNC_ADD, GL_FUNC_ADD);
             int before = batch.totalRenderCalls;
 
             // The context selects texture unit zero for the batch. Use each atlas texture's own filtering.
