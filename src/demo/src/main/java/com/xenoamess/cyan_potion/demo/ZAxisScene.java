@@ -40,9 +40,7 @@ import com.xenoamess.cyan_potion.mcp.AutomationTarget;
 import org.joml.Vector4f;
 import org.joml.Vector4fc;
 
-import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.util.List;
 
@@ -184,15 +182,7 @@ public final class ZAxisScene extends AbstractGameWindowComponent implements Aut
         window.bindGlViewportToFullWindow();
         getGameWindowComponentTreeNode().draw();
         BufferedImage image = FramebufferCapture.readBackBuffer(window, false);
-        return () -> encodePng(image);
-    }
-
-    private static byte[] encodePng(BufferedImage image) throws IOException {
-        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        if (!ImageIO.write(image, "png", bytes)) {
-            throw new IOException("No PNG encoder available");
-        }
-        return bytes.toByteArray();
+        return () -> DemoScreenshot.encodePng(image);
     }
 
     @Override
