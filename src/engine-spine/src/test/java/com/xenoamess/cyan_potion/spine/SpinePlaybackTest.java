@@ -87,6 +87,42 @@ class SpinePlaybackTest {
     }
 
     @Test
+    void rejectsPhysicsRigsWithInvalidReferenceScales() {
+        assertAll(
+            () -> assertInvalidReferenceScale("0", 1, 0),
+            () -> assertInvalidReferenceScale("-1", 1, -1),
+            () -> assertInvalidReferenceScale("1e40", 1, Float.POSITIVE_INFINITY),
+            () -> assertInvalidReferenceScale("0.01", Float.MIN_VALUE, 0));
+    }
+
+    @Test
+    void advancesRotationalPhysicsWithTheImportedReferenceScale() throws IOException {
+        var data = readRotationalPhysics("50", 2);
+        assertEquals(100, data.getReferenceScale());
+        var playback = new SpinePlayback(data);
+        var bone = playback.skeleton().getRootBone();
+        float initialRotation = bone.getWorldRotationX();
+
+        playback.update(1f / 60);
+
+        assertTrue(Float.isFinite(bone.getA()) && Float.isFinite(bone.getB())
+            && Float.isFinite(bone.getC()) && Float.isFinite(bone.getD()));
+        assertNotEquals(initialRotation, bone.getWorldRotationX());
+    }
+
+    @Test
+    void allowsANonphysicsRigWithNoReferenceScale() throws IOException {
+        var data = read("4.2.43", 1);
+        data.setReferenceScale(0);
+        var playback = new SpinePlayback(data);
+
+        playback.play("slide", false);
+        playback.update(0.5f);
+
+        assertEquals(5, playback.skeleton().getRootBone().getWorldX(), 0.001f);
+    }
+
+    @Test
     void advancesAPhysicsPoseWithTheExportedStep() throws IOException {
         var playback = new SpinePlayback(readPhysics(60));
         var unconstrained = new SpinePlayback(read("4.2.43", 1));
@@ -110,6 +146,26 @@ class SpinePlaybackTest {
         var failure = assertThrows(IllegalArgumentException.class, () -> new SpinePlayback(data));
         assertTrue(failure.getMessage().contains("sway"), failure::getMessage);
         assertTrue(failure.getMessage().contains(Float.toString(step)), failure::getMessage);
+    }
+
+    private void assertInvalidReferenceScale(String exportedScale, float importScale, float appliedScale) throws IOException {
+        var data = readRotationalPhysics(exportedScale, importScale);
+        assertEquals(appliedScale, data.getReferenceScale());
+        var failure = assertThrows(IllegalArgumentException.class, () -> new SpinePlayback(data));
+        assertTrue(failure.getMessage().contains("Spine physics reference scale must be positive and finite"),
+            failure::getMessage);
+        assertTrue(failure.getMessage().contains(Float.toString(appliedScale)), failure::getMessage);
+    }
+
+    private SkeletonData readRotationalPhysics(String referenceScale, float scale) throws IOException {
+        Path file = Files.writeString(directory.resolve("rotate.json"), """
+            {
+              "skeleton": {"spine": "4.2.43", "referenceScale": %s},
+              "bones": [{"name": "root", "length": 10}],
+              "physics": [{"name": "sway", "bone": "root", "rotate": 1, "wind": 1, "gravity": 1, "fps": 60}]
+            }
+            """.formatted(referenceScale));
+        return SpineData.read(new FileHandle(file.toFile()), new TextureAtlas(), scale);
     }
 
     private SkeletonData readPhysics(int fps) throws IOException {
