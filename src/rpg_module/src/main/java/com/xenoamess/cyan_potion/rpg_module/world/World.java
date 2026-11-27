@@ -52,7 +52,6 @@ import lombok.Getter;
 import lombok.Setter;
 import lombok.ToString;
 import org.joml.Matrix4f;
-import org.joml.Vector2f;
 import org.joml.Vector3f;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -428,13 +427,16 @@ public class World extends AbstractEntityScene {
         if (lerpFloat == null) {
             lerpFloat = new FrameFloat(this.getGameManager(), CAMERA_LERP);
         }
-        Vector2f vector2f = new Vector2f(
-                this.getCamera().getPosX(),
-                this.getCamera().getPosY()).lerp(new Vector2f(getPlayer().getCenterPosX(), getPlayer().getCenterPosY()),
-                Math.min(lerpFloat.getValue(), 1f)
-        );
-
-        this.getCamera().setPos(vector2f.x, vector2f.y);
+        var camera = getCamera();
+        float cameraX = camera.getPosX();
+        float cameraY = camera.getPosY();
+        var player = getPlayer();
+        float playerX = player.getCenterPosX();
+        float playerY = player.getCenterPosY();
+        float followAmount = Math.min(lerpFloat.getValue(), 1f);
+        // Match the rounding of JOML's vector interpolation on each axis.
+        camera.setPos(cameraX + (playerX - cameraX) * followAmount,
+                cameraY + (playerY - cameraY) * followAmount);
         this.correctCamera();
         return true;
     }

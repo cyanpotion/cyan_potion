@@ -6,6 +6,7 @@ import com.xenoamess.cyan_potion.base.io.input.key.Key;
 import com.xenoamess.cyan_potion.base.io.input.key.Keymap;
 import com.xenoamess.cyan_potion.base.io.input.keyboard.KeyboardEvent;
 import com.xenoamess.cyan_potion.base.setting_file.GameSettings;
+import org.joml.Vector2f;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -16,6 +17,7 @@ import java.util.Collections;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_RIGHT;
+import static org.lwjgl.glfw.GLFW.GLFW_KEY_UP;
 import static org.lwjgl.glfw.GLFW.GLFW_PRESS;
 
 class WorldCameraFollowingTest {
@@ -58,6 +60,19 @@ class WorldCameraFollowingTest {
             assertEquals(startX + 52, world.getPlayer().getCenterPosX(), 0.0001f);
             assertEquals(world.getPlayer().getCenterPosX(), world.getCamera().getPosX(), 0.0001f);
             assertEquals(startY, world.getCamera().getPosY(), 0.0001f);
+
+            manager.getKeymap().put(new Key(Key.TYPE_KEY, GLFW_KEY_UP), new Key(Keymap.XENOAMESS_KEY_UP));
+            new KeyboardEvent(0, GLFW_KEY_UP, 0, GLFW_PRESS, 0).apply(manager);
+            var camera = world.getCamera();
+            for (double step : new double[]{0.033, 0.19, 0.2, 0.25}) {
+                var expected = new Vector2f(camera.getPosX(), camera.getPosY());
+                manager.setTimeToLastUpdate(step);
+                manager.getGameWindowComponentTree().update();
+                expected.lerp(new Vector2f(world.getPlayer().getCenterPosX(), world.getPlayer().getCenterPosY()),
+                        Math.min((float) (step * World.CAMERA_LERP), 1f));
+                assertEquals(Float.floatToRawIntBits(expected.x), Float.floatToRawIntBits(camera.getPosX()));
+                assertEquals(Float.floatToRawIntBits(expected.y), Float.floatToRawIntBits(camera.getPosY()));
+            }
         }
     }
 
