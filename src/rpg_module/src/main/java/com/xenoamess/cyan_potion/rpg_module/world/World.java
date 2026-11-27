@@ -143,9 +143,10 @@ public class World extends AbstractEntityScene {
      * <p>loadGameMap.</p>
      *
      * @param gameMap gameMap
-     * @throws IllegalArgumentException if the map or one of its events belongs to a different world
+     * @throws IllegalArgumentException if the map or one of its events belongs to a different world,
+     *                                  or an event is outside the collision index limits
      */
-    public void loadGameMap(GameMap gameMap) {
+    public synchronized void loadGameMap(GameMap gameMap) {
         Objects.requireNonNull(gameMap);
         if (gameMap.getWorld() != this) {
             throw new IllegalArgumentException("RPG map belongs to a different world");
@@ -156,12 +157,17 @@ public class World extends AbstractEntityScene {
                 throw new IllegalArgumentException("RPG map contains an event from a different world");
             }
         }
+        // Validate the full destination before detaching any events from the current map.
+        for (EventUnit event : nextEvents) {
+            AbstractShape shape = event.getShape();
+            if (shape != null) {
+                shape.getBoxes();
+            }
+        }
         for (EventUnit event : activeMapEvents) {
-            synchronized (event.getScene()) {
-                AbstractShape shape = event.getShape();
-                if (shape != null) {
-                    shape.unregister();
-                }
+            AbstractShape shape = event.getShape();
+            if (shape != null) {
+                shape.unregister();
             }
         }
         getDynamicEntityList().removeIf(activeMapEvents::contains);
@@ -169,9 +175,7 @@ public class World extends AbstractEntityScene {
 
         this.setGameMap(gameMap);
         for (EventUnit event : nextEvents) {
-            synchronized (event.getScene()) {
-                event.registerShape();
-            }
+            event.registerShape();
             activeMapEvents.add(event);
             getDynamicEntityList().add(event);
         }
