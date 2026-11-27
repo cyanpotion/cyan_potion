@@ -40,7 +40,7 @@ class WorldMapRegistrationFailureTest {
             var player = world.getPlayer();
             var previousEntities = List.copyOf(world.getDynamicEntityList());
             var previousCells = Set.copyOf(world.getBoxToShapeMap().keySet());
-            assertFalse(player.canMove(64, 0));
+            assertFalse(player.canMove(-64, 0));
             assertTrue(player.canMove(160, 0));
 
             assertThrows(IllegalArgumentException.class, () -> world.loadGameMap(nextMap));
@@ -50,7 +50,7 @@ class WorldMapRegistrationFailureTest {
             assertEquals(previousCells, world.getBoxToShapeMap().keySet());
             assertTrue(previousShape.isRegistered());
             assertFalse(firstEvent.getShape().isRegistered());
-            assertFalse(player.canMove(64, 0));
+            assertFalse(player.canMove(-64, 0));
             assertTrue(player.canMove(160, 0));
 
             laterEvent.setShape(laterShape);
@@ -60,7 +60,7 @@ class WorldMapRegistrationFailureTest {
             assertEquals(List.of(player, firstEvent, laterEvent), world.getDynamicEntityList());
             assertFalse(previousShape.isRegistered());
             assertTrue(laterShape.isRegistered());
-            assertTrue(player.canMove(64, 0));
+            assertTrue(player.canMove(-64, 0));
             assertFalse(player.canMove(160, 0));
         }
     }
@@ -85,7 +85,7 @@ class WorldMapRegistrationFailureTest {
             assertEquals(oldCells, world.getBoxToShapeMap().keySet());
             assertTrue(activeShape.isRegistered());
             assertTrue(world.getDynamicEntityList().contains(activeEvent));
-            assertFalse(world.getPlayer().canMove(64, 0));
+            assertFalse(world.getPlayer().canMove(-64, 0));
         }
     }
 
@@ -100,7 +100,7 @@ class WorldMapRegistrationFailureTest {
         Files.writeString(data.resolve("Tilesets.json"), """
                 [null,{"id":1,"tilesetNames":["","","","","","","","",""]}]
                 """);
-        writeMap(data.resolve("Map001.json"), event(1, 4));
+        writeMap(data.resolve("Map001.json"), event(1, 0));
         writeMap(data.resolve("Map002.json"), event(1, 7) + "," + event(2, 9));
         var settings = new GameSettings(null);
         settings.setDefaultResourcesFolderPath(root.toUri().toString());

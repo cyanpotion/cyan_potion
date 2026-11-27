@@ -14,6 +14,7 @@ import com.xenoamess.cyan_potion.base.render.Model;
 import com.xenoamess.cyan_potion.base.render.Texture;
 import com.xenoamess.cyan_potion.base.setting_file.GameSettings;
 import com.xenoamess.cyan_potion.base.visual.Picture;
+import com.xenoamess.cyan_potion.coordinate.physic.shapes.HorizontalRectangle;
 import com.xenoamess.cyan_potion.rpg_module.event_unit_program_language_grammar.GrammarMap;
 import com.xenoamess.cyan_potion.rpg_module.game_map.GameMap;
 import com.xenoamess.cyan_potion.rpg_module.jsons.GameSystemJson;
@@ -22,6 +23,7 @@ import com.xenoamess.cyan_potion.rpg_module.render.WalkingAnimation4Dirs;
 import com.xenoamess.cyan_potion.rpg_module.render.WalkingAnimation4DirsResource;
 import com.xenoamess.cyan_potion.rpg_module.units.Unit;
 import com.xenoamess.cyan_potion.rpg_module.world.World;
+import org.joml.Vector3f;
 import org.joml.Vector4fc;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -573,6 +575,61 @@ class RpgStartupMapTest {
             assertNotSame(middle, reloaded);
             assertSame(middle.getBindable(), reloaded.getBindable());
             assertSame(reloaded, animation.getCurrentPicture(manager));
+        }
+    }
+
+    @Test
+    void longPlayerStepsCannotCrossTheBuiltInBlockingEvent() throws IOException {
+        copyBuiltInMapAssets();
+        try (GameManager manager = new GameManager() {
+            private final GameWindow window = new GameWindow(this);
+
+            @Override
+            public GameWindow getGameWindow() {
+                return window;
+            }
+        }) {
+            configureSettingsAndSaves(manager);
+            GameWindow window = manager.getGameWindow();
+            window.setLogicWindowSize(640, 480);
+            World world = new World(window);
+            var player = world.getPlayer();
+            var event = world.getGameMap().getEventUnits().get(0);
+            assertEquals("EV001", event.getEventUnitJson().name);
+            assertTrue(event.getShape().isRegistered());
+            assertTrue(player.tryMove(0, -64));
+            assertEquals(event.getCenterPosY(), player.getCenterPosY());
+
+            assertFalse(player.canMove(-200, 0));
+            assertFalse(player.tryMove(-200, 0));
+            assertEquals(544, player.getCenterPosX());
+
+            manager.getGameWindowComponentTree().init();
+            manager.getGameWindowComponentTree().getRoot().newNode(world);
+            manager.getKeymap().put(new Key(Key.TYPE_KEY, GLFW_KEY_LEFT), new Key(Keymap.XENOAMESS_KEY_LEFT));
+            manager.setTimeToLastUpdate(2);
+            new KeyboardEvent(0, GLFW_KEY_LEFT, 0, GLFW_PRESS, 0).apply(manager);
+            manager.getGameWindowComponentTree().update();
+            new KeyboardEvent(0, GLFW_KEY_LEFT, 0, GLFW_RELEASE, 0).apply(manager);
+            assertEquals(544, player.getCenterPosX());
+            assertEquals(544, player.getShape().getCenterPosX());
+
+            assertTrue(player.tryMove(0, 32));
+            assertFalse(player.canMove(-200, -60));
+            assertTrue(player.canMove(-200, 0));
+            assertTrue(player.tryMove(-200, 0), "A long step may run alongside the event");
+            assertEquals(344, player.getCenterPosX());
+
+            assertTrue(player.tryMove(0, -32));
+            assertFalse(player.canMove(200, 0));
+            var otherPlane = new Vector3f(event.getShape().getCenterPos()).add(0, 0, 1);
+            event.setShape(new HorizontalRectangle(null, otherPlane, new Vector3f(event.getShape().getSize())));
+            assertTrue(event.getShape().isRegistered());
+            assertTrue(player.canMove(200, 0));
+            event.setShape(null);
+            assertTrue(player.canMove(200, 0));
+            assertTrue(player.tryMove(200, 0));
+            assertEquals(544, player.getCenterPosX());
         }
     }
 

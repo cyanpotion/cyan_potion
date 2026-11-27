@@ -28,6 +28,8 @@ import com.xenoamess.cyan_potion.base.memory.ResourceInfo;
 import com.xenoamess.cyan_potion.base.memory.ResourceManager;
 import com.xenoamess.cyan_potion.base.render.Bindable;
 import com.xenoamess.cyan_potion.coordinate.AbstractEntityScene;
+import com.xenoamess.cyan_potion.coordinate.physic.dynamics.ColliderCast2D;
+import com.xenoamess.cyan_potion.coordinate.physic.dynamics.ColliderShape;
 import com.xenoamess.cyan_potion.coordinate.physic.shapes.AbstractShape;
 import com.xenoamess.cyan_potion.coordinate.physic.shapes.HorizontalRectangle;
 import com.xenoamess.cyan_potion.rpg_module.RpgModuleDataCenter;
@@ -158,7 +160,8 @@ public class Player extends Unit {
                 || movesFartherOutsideMap(getCenterPosY(), movementY, map.getHeight()))) {
             return true;
         }
-        return entersTouchingEvent(world, movementX, movementY);
+        return entersTouchingEvent(world, movementX, movementY)
+                || crossesBlockingEventOnLongStep(world, movementX, movementY);
     }
 
     private static boolean movesFartherOutsideMap(float position, float movement, int tileCount) {
@@ -166,6 +169,58 @@ public class Player extends Unit {
         float lastTileCenter = (tileCount - 1) * (float) RpgModuleDataCenter.TILE_SIZE;
         // A map switch can leave the player outside the new map while they move back in.
         return destination < Math.min(0, position) || destination > Math.max(lastTileCenter, position);
+    }
+
+    private boolean crossesBlockingEventOnLongStep(World world, float movementX, float movementY) {
+        int tileSize = RpgModuleDataCenter.TILE_SIZE;
+        if (Math.abs(movementX) <= tileSize && Math.abs(movementY) <= tileSize) {
+            return false;
+        }
+        AbstractShape playerShape = getShape();
+        if (playerShape == null || playerShape.getClass() != HorizontalRectangle.class) {
+            return false;
+        }
+        Vector3f start = playerShape.getCenterPos();
+        Vector3f size = playerShape.getSize();
+        float endX = start.x + movementX;
+        float endY = start.y + movementY;
+        if (!Float.isFinite(endX) || !Float.isFinite(endY)
+                || !Float.isFinite(size.x) || !Float.isFinite(size.y) || size.x <= 0 || size.y <= 0) {
+            return false;
+        }
+        var playerBox = new ColliderShape.Box(size.x / 2.0, size.y / 2.0);
+        float minX = Math.min(start.x, endX);
+        float minY = Math.min(start.y, endY);
+        float maxX = Math.max(start.x, endX);
+        float maxY = Math.max(start.y, endY);
+        for (Set<AbstractShape> bucket : world.getBoxToShapeMap().values()) {
+            for (AbstractShape candidate : bucket) {
+                if (!(candidate.getEntity() instanceof EventUnit) || candidate.getClass() != HorizontalRectangle.class) {
+                    continue;
+                }
+                Vector3f target = candidate.getCenterPos();
+                Vector3f targetSize = candidate.getSize();
+                if (start.z != target.z || !target.isFinite() || !Float.isFinite(targetSize.x)
+                        || !Float.isFinite(targetSize.y) || targetSize.x <= 0 || targetSize.y <= 0) {
+                    continue;
+                }
+                double halfWidth = targetSize.x / 2.0;
+                double halfHeight = targetSize.y / 2.0;
+                double rangeX = playerBox.halfWidth() + halfWidth;
+                double rangeY = playerBox.halfHeight() + halfHeight;
+                if (target.x + rangeX < minX || target.x - rangeX > maxX
+                        || target.y + rangeY < minY || target.y - rangeY > maxY) {
+                    continue;
+                }
+                var hit = ColliderCast2D.cast(playerBox, start.x, start.y, (double) endX - start.x,
+                        (double) endY - start.y, new ColliderShape.Box(halfWidth, halfHeight), target.x, target.y, 0, 0)
+                        .orElse(null);
+                if (hit != null && !hit.initialOverlap() && hit.fraction() < 1) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private boolean entersTouchingEvent(World world, float movementX, float movementY) {
