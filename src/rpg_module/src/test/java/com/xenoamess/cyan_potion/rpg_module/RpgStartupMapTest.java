@@ -5,6 +5,7 @@ import com.xenoamess.cyan_potion.base.GameManager;
 import com.xenoamess.cyan_potion.base.GameWindow;
 import com.xenoamess.cyan_potion.base.memory.ResourceManager;
 import com.xenoamess.cyan_potion.base.setting_file.GameSettings;
+import com.xenoamess.cyan_potion.rpg_module.game_map.GameMap;
 import com.xenoamess.cyan_potion.rpg_module.jsons.GameSystemJson;
 import com.xenoamess.cyan_potion.rpg_module.world.World;
 import org.junit.jupiter.api.Test;
@@ -18,6 +19,8 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -85,6 +88,61 @@ class RpgStartupMapTest {
             manager.getRuntimeManager().save();
             assertEquals(1, manager.getSaveManager().getCurrentSaveFileObject().load().size());
         }
+    }
+
+    @Test
+    void rejectsDuplicateMapIdsBeforeOpeningMapsAndCanRetryWithSparseIds() throws IOException {
+        Path data = writeTwoMaps();
+        Path mapIndex = writeDuplicateMapIndex(data);
+        writeStart(data, 1, 0, 0);
+        var rows = GameMap.getGameMapInfoJsons(DataCenter.getObjectMapper(),
+                ResourceManager.resolveFile(mapIndex.toUri().toString()));
+        assertEquals("Original", rows.get(1).getName());
+        assertNull(rows.get(2));
+        assertEquals("Duplicate", rows.get(3).getName());
+
+        try (GameManager manager = new GameManager()) {
+            configureSettingsAndSaves(manager);
+            GameWindow window = new GameWindow(manager);
+            assertDuplicateMapId(window);
+
+            Path firstMap = data.resolve("Map001.json");
+            Files.writeString(firstMap, "[");
+            assertDuplicateMapId(window);
+            manager.getRuntimeManager().save();
+            assertTrue(manager.getSaveManager().getCurrentSaveFileObject().load().isEmpty());
+
+            writeMap(firstMap, 2, 5);
+            writeMap(data.resolve("Map003.json"), 3, 4);
+            Files.writeString(mapIndex, """
+                    [null,{"id":3,"name":"Third"},null,{"id":1,"name":"Original"}]
+                    """);
+            writeStart(data, 3, 2, 3);
+            World world = new World(window);
+            var maps = world.getRpgModuleDataCenter().getGameMaps();
+            assertEquals(4, maps.size());
+            assertNull(maps.get(0));
+            assertEquals("Original", maps.get(1).getGameMapInfoJson().getName());
+            assertNull(maps.get(2));
+            assertSame(maps.get(3), world.getGameMap());
+            assertEquals("Third", world.getGameMap().getGameMapInfoJson().getName());
+            assertNotNull(world.getTile(2, 3));
+            manager.getRuntimeManager().save();
+            assertEquals(1, manager.getSaveManager().getCurrentSaveFileObject().load().size());
+        }
+    }
+
+    private static void assertDuplicateMapId(GameWindow window) {
+        var failure = assertThrows(IllegalStateException.class, () -> new World(window));
+        assertTrue(failure.getMessage().contains("MapInfos.json"));
+        assertTrue(failure.getMessage().contains("duplicate map ID 1"));
+        assertTrue(failure.getMessage().contains("slots 1 and 3"));
+    }
+
+    private static Path writeDuplicateMapIndex(Path data) throws IOException {
+        return Files.writeString(data.resolve("MapInfos.json"), """
+                [null,{"id":1,"name":"Original"},null,{"id":1,"name":"Duplicate"}]
+                """);
     }
 
     private static void assertOutsideMap(Path data, GameWindow window, int startX, int startY) throws IOException {

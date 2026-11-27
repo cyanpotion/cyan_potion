@@ -46,6 +46,7 @@ import org.slf4j.LoggerFactory;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -152,9 +153,24 @@ public class GameMap {
     }
 
     static List<GameMap> getGameMaps(World world) {
+        String resourcesPath = world.getGameManager().getDataCenter().getGameSettings().getDefaultResourcesFolderPath();
+        FileObject mapInfosFile = ResourceManager.resolveFile(resourcesPath + "www/data/MapInfos.json");
         List<GameMapInfoJson> gameMapInfoJsons =
-                getGameMapInfoJsons(DataCenter.getObjectMapper(),
-                        ResourceManager.resolveFile(world.getGameManager().getDataCenter().getGameSettings().getDefaultResourcesFolderPath() + "www/data/MapInfos.json"));
+                getGameMapInfoJsons(DataCenter.getObjectMapper(), mapInfosFile);
+
+        Map<Integer, Integer> slotsById = new HashMap<>();
+        for (int slot = 0; slot < gameMapInfoJsons.size(); slot++) {
+            GameMapInfoJson mapInfo = gameMapInfoJsons.get(slot);
+            if (mapInfo == null) {
+                continue;
+            }
+            int id = mapInfo.getId();
+            Integer firstSlot = slotsById.putIfAbsent(id, slot);
+            if (firstSlot != null) {
+                throw new IllegalStateException("RPG map index " + mapInfosFile.getName().getURI()
+                        + " has duplicate map ID " + id + " at slots " + firstSlot + " and " + slot);
+            }
+        }
 
         ArrayList<GameMap> gameMaps = new ArrayList<>();
         for (GameMapInfoJson au : gameMapInfoJsons) {
