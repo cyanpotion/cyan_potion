@@ -137,7 +137,8 @@ public final class ZAxisScene extends AbstractGameWindowComponent implements Aut
                 .put("maximum", getGameWindow().getLogicWindowWidth() - 1);
         properties.putObject("y").put("type", "integer").put("minimum", 0)
                 .put("maximum", getGameWindow().getLogicWindowHeight() - 1);
-        return List.of(new Command(CLICK, "Left-click a position in the logical window", schema));
+        return List.of(new Command(CLICK,
+                "Left-click a position in the logical window when the physical left button is released", schema));
     }
 
     @Override
@@ -151,9 +152,18 @@ public final class ZAxisScene extends AbstractGameWindowComponent implements Aut
         GameWindow window = getGameWindow();
         int x = coordinate(arguments.path("x"), window.getLogicWindowWidth());
         int y = coordinate(arguments.path("y"), window.getLogicWindowHeight());
-        new MouseButtonEvent(window.getWindow(), GLFW_MOUSE_BUTTON_LEFT, GLFW_PRESS, 0, x, y).apply(getGameManager());
-        new MouseButtonEvent(window.getWindow(), GLFW_MOUSE_BUTTON_LEFT, GLFW_RELEASE, 0, x, y).apply(getGameManager());
+        dispatchClick(window, x, y);
         return state();
+    }
+
+    static void dispatchClick(GameWindow window, int x, int y) {
+        var manager = window.getGameManager();
+        var press = new MouseButtonEvent(window.getWindow(), GLFW_MOUSE_BUTTON_LEFT, GLFW_PRESS, 0, x, y);
+        if (manager.getKeymap().isKeyDownRaw(press.getKeyRaw())) {
+            throw new IllegalStateException("Release the left mouse button before using ui_click");
+        }
+        press.apply(manager);
+        new MouseButtonEvent(window.getWindow(), GLFW_MOUSE_BUTTON_LEFT, GLFW_RELEASE, 0, x, y).apply(manager);
     }
 
     static int coordinate(JsonNode value, int limit) {
