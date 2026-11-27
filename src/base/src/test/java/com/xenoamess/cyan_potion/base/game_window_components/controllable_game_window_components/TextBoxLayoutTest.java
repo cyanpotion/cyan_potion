@@ -20,6 +20,58 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class TextBoxLayoutTest {
     @Test
+    void recognizesCarriageReturnsAndPreservesEmptyLines() {
+        TextBox box = narrowTextBox();
+        box.setWidth(160);
+        try (CountingFont font = fixtureFont(box)) {
+            for (boolean wordWrap : List.of(false, true)) {
+                box.setWordWrap(wordWrap);
+                List<Glyph> expected = layout(box, font, "A\n\n\uD842\uDFB7\nB");
+
+                assertEquals(List.of(36f, 76f, 96f), expected.stream().map(Glyph::baseline).toList());
+                assertTrue(expected.get(1).page() >= Font.PIC_NUM);
+                assertEquals(expected, layout(box, font, "A\r\n\r\n\uD842\uDFB7\r\nB"));
+                assertEquals(expected, layout(box, font, "A\r\n\r\uD842\uDFB7\rB"));
+            }
+        }
+    }
+
+    @Test
+    void recognizesUnicodeLineAndParagraphSeparators() {
+        TextBox box = narrowTextBox();
+        box.setWidth(160);
+        try (CountingFont font = fixtureFont(box)) {
+            for (boolean wordWrap : List.of(false, true)) {
+                box.setWordWrap(wordWrap);
+                List<Glyph> expected = layout(box, font, "A\n\uD842\uDFB7");
+
+                for (String separator : List.of("\u0085", "\u2028", "\u2029")) {
+                    font.glyphCalls = 0;
+                    assertEquals(expected, layout(box, font, "A" + separator + "\uD842\uDFB7"),
+                            () -> "separator U+" + Integer.toHexString(separator.codePointAt(0)));
+                    assertEquals(2, font.glyphCalls);
+                }
+            }
+        }
+    }
+
+    @Test
+    void stopsWordMeasurementAtUnicodeNextLine() {
+        TextBox box = narrowTextBox();
+        box.setWordWrap(true);
+        try (CountingFont font = fixtureFont(box)) {
+            float realWidth = font.measureText("A B", 0).width() * font.getScale(20) + 1;
+            box.setWidth(realWidth * 2);
+
+            List<Glyph> expected = layout(box, font, "A B\nCDEFG");
+
+            assertEquals(36f, expected.get(2).baseline());
+            assertEquals(56f, expected.get(3).baseline());
+            assertEquals(expected, layout(box, font, "A B\u0085CDEFG"));
+        }
+    }
+
+    @Test
     void keepsAnOverwideFirstWordOnEachExplicitLine() {
         TextBox box = narrowTextBox();
         box.setWordWrap(true);

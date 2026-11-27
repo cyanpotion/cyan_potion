@@ -56,6 +56,8 @@ import static org.lwjgl.opengl.GL11.glEnd;
 @ToString
 public class TextBox extends AbstractControllableGameWindowComponent {
 
+    private static final int NEXT_LINE = '\u0085';
+
     private Boolean wordWrapOverride;
 
     @Getter
@@ -160,10 +162,15 @@ public class TextBox extends AbstractControllableGameWindowComponent {
                 int codePoint = text.codePointAt(offset);
                 int firstEnd = offset + Character.charCount(codePoint);
                 int runEnd = firstEnd;
-                if (codePoint == '\n') {
+                if (isExplicitLineBreak(codePoint)) {
                     lineTop += lineHeight;
                     penX.put(0, 0);
                     hasTextOnLine = false;
+                    offset = firstEnd;
+                    if (codePoint == '\r' && offset < text.length() && text.charAt(offset) == '\n') {
+                        offset++;
+                    }
+                    continue;
                 }
                 if (codePoint < ' ') {
                     offset = runEnd;
@@ -181,7 +188,7 @@ public class TextBox extends AbstractControllableGameWindowComponent {
                     if (wordWrap) {
                         while (runEnd < text.length()) {
                             int next = text.codePointAt(runEnd);
-                            if (Character.isWhitespace(next)) {
+                            if (Character.isWhitespace(next) || next == NEXT_LINE) {
                                 break;
                             }
                             if (hasTextOnLine && next >= ' ') {
@@ -219,6 +226,13 @@ public class TextBox extends AbstractControllableGameWindowComponent {
                 }
             }
         }
+    }
+
+    private static boolean isExplicitLineBreak(int codePoint) {
+        return switch (codePoint) {
+            case '\n', '\r', NEXT_LINE, '\u2028', '\u2029' -> true;
+            default -> false;
+        };
     }
 
     @FunctionalInterface
