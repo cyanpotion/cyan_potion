@@ -8,6 +8,8 @@ import com.esotericsoftware.spine.utils.TwoColorPolygonBatch;
 import com.xenoamess.cyan_potion.base.GameWindow;
 import org.lwjgl.opengl.GL;
 
+import java.io.BufferedReader;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.LinkedHashSet;
 import java.util.Set;
@@ -51,8 +53,7 @@ public final class SpineRenderer implements AutoCloseable {
      */
     public SpineAsset load(Path skeletonPath, Path atlasPath, float scale, boolean premultipliedAlpha) {
         return use(() -> SpineGlContext.withTextureUpload(() -> {
-            var atlasFile = new FileHandle(atlasPath.toFile());
-            var atlasData = new TextureAtlas.TextureAtlasData(atlasFile, atlasFile.parent(), false);
+            var atlasData = readAtlasData(atlasPath);
             TextureAtlas atlas = new TextureAtlas();
             try {
                 atlas.load(atlasData);
@@ -65,6 +66,17 @@ public final class SpineRenderer implements AutoCloseable {
                 throw failure;
             }
         }));
+    }
+
+    static TextureAtlas.TextureAtlasData readAtlasData(Path atlasPath) {
+        // TextureAtlasData uses FileHandle.reader(int), which normally uses the JVM default charset.
+        var atlasFile = new FileHandle(atlasPath.toFile()) {
+            @Override
+            public BufferedReader reader(int bufferSize) {
+                return super.reader(bufferSize, StandardCharsets.UTF_8.name());
+            }
+        };
+        return new TextureAtlas.TextureAtlasData(atlasFile, atlasFile.parent(), false);
     }
 
     /**
