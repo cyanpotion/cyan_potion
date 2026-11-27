@@ -182,6 +182,9 @@ public class PlayAudioEvent implements MainThreadEvent {
         if (gameManager.getDataCenter().getGameSettings().isDebug()) {
             LOGGER.debug("{}", this);
         }
+        float volume = this.getVolume();
+        Source.requireValidVolume(volume);
+
         Source usedSource;
         if (this.getSource() == null) {
             usedSource = this.getAudioManager().useSource();
@@ -193,7 +196,7 @@ public class PlayAudioEvent implements MainThreadEvent {
             usedSource.setCurrentWaveData(this.waveData);
         }
 
-        usedSource.setVolume(this.getVolume());
+        usedSource.setVolume(volume);
         usedSource.setPitch(this.getPitch());
         usedSource.setPosition(this.getPosition());
         usedSource.setVelocity(this.getVelocity());

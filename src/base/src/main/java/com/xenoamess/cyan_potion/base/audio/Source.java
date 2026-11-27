@@ -214,8 +214,15 @@ public class Source implements Closeable {
      */
     @MainThreadOnly
     public void setVolume(float volume) {
+        requireValidVolume(volume);
+        AL10.alSourcef(this.getAlSourceInt(), AL10.AL_GAIN, volume);
         this.volume = volume;
-        AL10.alSourcef(this.getAlSourceInt(), AL10.AL_GAIN, this.volume);
+    }
+
+    static void requireValidVolume(float volume) {
+        if (!Float.isFinite(volume) || volume < 0) {
+            throw new IllegalArgumentException("Audio gain must be finite and nonnegative, got " + volume);
+        }
     }
 
     /**

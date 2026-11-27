@@ -441,6 +441,80 @@ public class AudioManagerTest {
         });
     }
 
+    @Test
+    @EnabledIfEnvironmentVariable(named = "CYAN_POTION_NATIVE_AUDIO_TESTS", matches = "true")
+    void directlySettingAnInvalidGainPreservesTheJavaAndOpenAlValues() throws IOException {
+        withLoopback(stack -> {
+            try (var game = new GameManager(); var audio = game.getAudioManager()) {
+                Source source = audio.useSource();
+                int name = source.getAlSourceInt();
+                source.setVolume(0.75f);
+
+                for (float invalid : new float[]{-1, Float.NaN, Float.POSITIVE_INFINITY}) {
+                    assertAll(
+                            () -> assertThrows(IllegalArgumentException.class, () -> source.setVolume(invalid)),
+                            () -> assertEquals(0.75f, source.getVolume()),
+                            () -> assertEquals(0.75f, AL10.alGetSourcef(name, AL10.AL_GAIN)),
+                            () -> assertEquals(AL10.AL_NO_ERROR, AL10.alGetError()));
+                }
+
+                source.setVolume(0);
+                assertEquals(0f, AL10.alGetSourcef(name, AL10.AL_GAIN));
+                source.setVolume(2);
+                assertEquals(2f, AL10.alGetSourcef(name, AL10.AL_GAIN));
+                assertEquals(AL10.AL_NO_ERROR, AL10.alGetError());
+            }
+        });
+    }
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "CYAN_POTION_NATIVE_AUDIO_TESTS", matches = "true")
+    void invalidPlaybackGainLeavesAnActiveSourceAndLaterPlaybackIntact(@TempDir Path directory) throws IOException {
+        withLoopback(stack -> {
+            try (var game = new GameManager(); var audio = game.getAudioManager()) {
+                game.getDataCenter().setGameSettings(new GameSettings(null));
+                var wave = lookupWave(game, directory);
+                wave.bake(stack.shorts((short) 100, (short) 200), AL10.AL_FORMAT_MONO16, 48_000);
+                Source source = audio.useSource(wave);
+                var position = new Vector3f(1, 2, 3);
+                source.setPosition(position);
+                source.setVolume(0.75f);
+                source.setLooping(true);
+                source.setPlayOverEvent(Event.EMPTY);
+                source.play();
+
+                var invalid = new PlayAudioEvent(audio, source, wave, null);
+                invalid.setVolume(Float.NaN);
+                invalid.setPosition(new Vector3f(4, 5, 6));
+                invalid.setLooping(false);
+
+                assertAll(
+                        () -> assertThrows(IllegalArgumentException.class, () -> invalid.apply(game)),
+                        () -> assertEquals(AL10.AL_NO_ERROR, AL10.alGetError()),
+                        () -> assertEquals(0.75f, source.getVolume()),
+                        () -> assertEquals(0.75f, AL10.alGetSourcef(source.getAlSourceInt(), AL10.AL_GAIN)),
+                        () -> assertEquals(position, readSourceVector(stack, source, AL10.AL_POSITION)),
+                        () -> assertTrue(source.isLooping()),
+                        () -> assertSame(Event.EMPTY, source.getPlayOverEvent()),
+                        () -> assertTrue(source.isPlaying()));
+
+                Source next = audio.useSource();
+                var playback = new PlayAudioEvent(audio, next, wave, null);
+                playback.setVolume(-1);
+                assertThrows(IllegalArgumentException.class, () -> playback.apply(game));
+                assertNull(next.getCurrentWaveData());
+                assertEquals(0, AL10.alGetSourcei(next.getAlSourceInt(), AL10.AL_BUFFER));
+
+                playback.setVolume(2);
+                playback.apply(game);
+                assertEquals(2f, AL10.alGetSourcef(next.getAlSourceInt(), AL10.AL_GAIN));
+                assertEquals(AL10.AL_NO_ERROR, AL10.alGetError());
+                assertTrue(source.isPlaying());
+                assertTrue(next.isPlaying());
+            }
+        });
+    }
+
     private static Vector3f readSourceVector(MemoryStack stack, Source source, int property) {
         var values = stack.mallocFloat(3);
         AL10.alGetSourcefv(source.getAlSourceInt(), property, values);
