@@ -25,6 +25,11 @@ import static java.nio.file.StandardCopyOption.REPLACE_EXISTING;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.lwjgl.glfw.GLFW.*;
 import static org.lwjgl.opengl.GL30.*;
+import static org.lwjgl.opengl.GL33.GL_SAMPLER_BINDING;
+import static org.lwjgl.opengl.GL33.glBindSampler;
+import static org.lwjgl.opengl.GL33.glDeleteSamplers;
+import static org.lwjgl.opengl.GL33.glGenSamplers;
+import static org.lwjgl.opengl.GL33.glSamplerParameteri;
 
 @EnabledIfEnvironmentVariable(named = "CYAN_POTION_NATIVE_TESTS", matches = "true")
 class NativeSpineTextureUploadTest {
@@ -35,6 +40,55 @@ class NativeSpineTextureUploadTest {
     void uploadsAtlasAndReplacementPixelsWithAnUnpackBufferBound() throws IOException {
         AssetFiles files = createAssetFiles();
         withRenderer(renderer -> verifyUpload(renderer, files.skeleton(), files.atlas(), files.image()));
+    }
+
+    @Test
+    void drawsAtlasWithItsOwnFilteringAndRestoresCallerSamplers() throws IOException {
+        AssetFiles files = createAssetFiles();
+        withRenderer(renderer -> {
+            int mipmapSampler = glGenSamplers();
+            int otherSampler = glGenSamplers();
+            try (SpineAsset asset = renderer.load(files.skeleton(), files.atlas(), 1, false);
+                 MemoryStack stack = MemoryStack.stackPush()) {
+                var playback = asset.newPlayback();
+                playback.skeleton().setPosition(32, 32);
+                playback.skeleton().setScale(16, 16);
+                playback.update(0);
+                glViewport(0, 0, 64, 64);
+                glSamplerParameteri(mipmapSampler, GL_TEXTURE_MIN_FILTER, GL_NEAREST_MIPMAP_NEAREST);
+                glBindSampler(1, otherSampler);
+                glActiveTexture(GL_TEXTURE1);
+
+                var referencePixel = stack.malloc(4);
+                glClear(GL_COLOR_BUFFER_BIT);
+                assertEquals(1, renderer.draw(asset, playback));
+                glReadPixels(24, 40, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, referencePixel);
+                assertTrue((referencePixel.get(0) | referencePixel.get(1) | referencePixel.get(2)) != 0,
+                    "the atlas texture should be visible without a caller sampler");
+
+                var actualPixel = stack.malloc(4);
+                glBindSampler(0, mipmapSampler);
+                glClear(GL_COLOR_BUFFER_BIT);
+                assertEquals(1, renderer.draw(asset, playback));
+                glReadPixels(24, 40, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, actualPixel);
+
+                int activeTexture = glGetInteger(GL_ACTIVE_TEXTURE);
+                glActiveTexture(GL_TEXTURE0);
+                int restoredMipmapSampler = glGetInteger(GL_SAMPLER_BINDING);
+                glActiveTexture(GL_TEXTURE1);
+                int restoredOtherSampler = glGetInteger(GL_SAMPLER_BINDING);
+                glActiveTexture(activeTexture);
+                assertAll(
+                    () -> assertEquals(referencePixel.getInt(0), actualPixel.getInt(0), "atlas pixel with caller sampler"),
+                    () -> assertEquals(GL_TEXTURE1, activeTexture),
+                    () -> assertEquals(mipmapSampler, restoredMipmapSampler),
+                    () -> assertEquals(otherSampler, restoredOtherSampler),
+                    () -> assertEquals(GL_NO_ERROR, glGetError()));
+            } finally {
+                glDeleteSamplers(otherSampler);
+                glDeleteSamplers(mipmapSampler);
+            }
+        });
     }
 
     @Test
@@ -229,6 +283,8 @@ class NativeSpineTextureUploadTest {
 
             GameWindow window = new GameWindow(null);
             window.setWindow(handle);
+            window.setLogicWindowWidth(64);
+            window.setLogicWindowHeight(64);
             try (SpineRenderer renderer = new SpineRenderer(window)) {
                 assertEquals(GL_NO_ERROR, glGetError());
                 operation.accept(renderer);

@@ -6,14 +6,18 @@ import com.badlogic.gdx.math.Matrix4;
 import com.esotericsoftware.spine.SkeletonRenderer;
 import com.esotericsoftware.spine.utils.TwoColorPolygonBatch;
 import com.xenoamess.cyan_potion.base.GameWindow;
+import org.lwjgl.opengl.GL;
 
 import java.nio.file.Path;
 import java.util.LinkedHashSet;
 import java.util.Set;
 import java.util.function.Supplier;
 
+import static org.lwjgl.opengl.GL11.glGetInteger;
 import static org.lwjgl.opengl.GL14.GL_FUNC_ADD;
 import static org.lwjgl.opengl.GL14.glBlendEquation;
+import static org.lwjgl.opengl.GL33.GL_SAMPLER_BINDING;
+import static org.lwjgl.opengl.GL33.glBindSampler;
 
 /** Draws Spine 4.2 skeletons in the existing engine window. */
 public final class SpineRenderer implements AutoCloseable {
@@ -80,11 +84,25 @@ public final class SpineRenderer implements AutoCloseable {
             renderer.setPremultipliedAlpha(asset.premultipliedAlpha());
             glBlendEquation(GL_FUNC_ADD);
             int before = batch.totalRenderCalls;
-            batch.begin();
+
+            // The context selects texture unit zero for the batch. Use each atlas texture's own filtering.
+            var capabilities = GL.getCapabilities();
+            int sampler = capabilities.OpenGL33 || capabilities.GL_ARB_sampler_objects
+                ? glGetInteger(GL_SAMPLER_BINDING) : 0;
+            if (sampler != 0) {
+                glBindSampler(0, 0);
+            }
             try {
-                renderer.draw(batch, playback.skeleton());
+                batch.begin();
+                try {
+                    renderer.draw(batch, playback.skeleton());
+                } finally {
+                    batch.end();
+                }
             } finally {
-                batch.end();
+                if (sampler != 0) {
+                    glBindSampler(0, sampler);
+                }
             }
             return batch.totalRenderCalls - before;
         });
