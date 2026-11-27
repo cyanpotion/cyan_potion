@@ -12,10 +12,14 @@ import com.xenoamess.cyan_potion.base.visual.Picture;
 import com.xenoamess.cyan_potion.rpg_module.event_unit_program_language_grammar.GrammarMap;
 import com.xenoamess.cyan_potion.rpg_module.game_map.GameMap;
 import com.xenoamess.cyan_potion.rpg_module.jsons.GameSystemJson;
+import com.xenoamess.cyan_potion.rpg_module.render.TextureUtils;
 import com.xenoamess.cyan_potion.rpg_module.world.World;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
+import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -23,6 +27,7 @@ import java.util.Collections;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -235,6 +240,56 @@ class RpgStartupMapTest {
             assertSame(terrain, world.getTile(0, 0).getBindables().get(0));
             assertNotNull(tileset.getGameTilesetTextureByID(1));
             assertTrue(world.getRpgModuleDataCenter().getGameTileset(2).getIdTextureMap().isEmpty());
+        }
+    }
+
+    @Test
+    void requiresTheNamedA2FileBeforeRegisteringItsVariants() throws IOException {
+        copyBuiltInMapAssets();
+        var mapper = DataCenter.getObjectMapper();
+        Path mapFile = root.resolve("www/data/Map001.json");
+        var map = mapper.readTree(mapFile.toFile());
+        ((ArrayNode) map.path("data")).set(0, mapper.getNodeFactory().numberNode(2816));
+        mapper.writeValue(mapFile.toFile(), map);
+
+        try (GameManager manager = new GameManager()) {
+            configureSettingsAndSaves(manager);
+            World world = new World(new GameWindow(manager));
+            assertNull(world.getTile(0, 0).getBindables().get(0));
+            assertNotNull(world.getTile(1, 0).getBindables().get(0));
+        }
+
+        Path tilesetFile = root.resolve("www/data/Tilesets.json");
+        var tilesets = mapper.readTree(tilesetFile.toFile());
+        ((ArrayNode) tilesets.at("/1/tilesetNames")).set(1, mapper.getNodeFactory().textNode("startup-a2"));
+        mapper.writeValue(tilesetFile.toFile(), tilesets);
+        Path atlas = root.resolve("www/img/tilesets/startup-a2.png");
+
+        try (GameManager manager = new GameManager()) {
+            configureSettingsAndSaves(manager);
+            GameWindow window = new GameWindow(manager);
+            var failure = assertThrows(IllegalStateException.class, () -> new World(window));
+            assertTrue(failure.getMessage().contains("RPG A2 tile atlas"));
+            assertTrue(failure.getMessage().contains(atlas.toUri().toString()));
+            assertInstanceOf(FileNotFoundException.class, failure.getCause());
+            var resources = manager.getResourceManager();
+            var descriptors = resources.getDefaultResourcesURIMap().get(Texture.class);
+            assertTrue(descriptors == null || descriptors.keySet().stream()
+                    .noneMatch(info -> TextureUtils.STRING_A2.equals(info.getType())));
+
+            var image = new BufferedImage(64, 48, BufferedImage.TYPE_INT_ARGB);
+            assertTrue(ImageIO.write(image, "png", atlas.toFile()));
+            World world = new World(window);
+            var tileset = world.getGameMap().getGameTileset();
+            Texture firstVariant = tileset.getGameTilesetTextureByID(2816);
+            Texture lastVariant = tileset.getGameTilesetTextureByID(4351);
+            assertSame(firstVariant, world.getTile(0, 0).getBindables().get(0));
+            assertArrayEquals(new String[]{"0", "0"}, firstVariant.getResourceInfo().getValues());
+            assertArrayEquals(new String[]{"31", "47"}, lastVariant.getResourceInfo().getValues());
+            assertTextureFile(atlas, firstVariant);
+            assertEquals(1536, tileset.getIdTextureMap().values().stream()
+                    .filter(texture -> TextureUtils.STRING_A2.equals(texture.getResourceInfo().getType())).count());
+            assertTrue(resources.getInMemoryResources().isEmpty());
         }
     }
 

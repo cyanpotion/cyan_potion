@@ -39,6 +39,7 @@ import org.slf4j.LoggerFactory;
 
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
+import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
@@ -475,13 +476,29 @@ public class TextureUtils {
 
 
     /**
-     * <p>getTilesetTexturesA2.</p>
+     * Enumerates A2 texture descriptors for an existing atlas.
      *
      * @param resourceManager         a {@link com.xenoamess.cyan_potion.base.memory.ResourceManager} object.
      * @param tilesetTexturesFilepath tilesetTexturesFilepath
-     * @return return
+     * @return the texture descriptors in group and variant order
+     * @throws IllegalArgumentException if the atlas path cannot be resolved
+     * @throws IllegalStateException if the atlas file is missing or its type cannot be checked
      */
     public static List<Texture> getTilesetTexturesA2(ResourceManager resourceManager, String tilesetTexturesFilepath) {
+        FileObject atlas = ResourceManager.resolveFile(tilesetTexturesFilepath);
+        if (atlas == null) {
+            throw new IllegalArgumentException("Cannot resolve RPG A2 tile atlas " + tilesetTexturesFilepath);
+        }
+        try {
+            // A startup retry may follow a repair of the atlas file.
+            atlas.refresh();
+            if (!atlas.isFile()) {
+                throw new FileNotFoundException(tilesetTexturesFilepath);
+            }
+        } catch (IOException failure) {
+            throw new IllegalStateException("Cannot read RPG A2 tile atlas " + tilesetTexturesFilepath, failure);
+        }
+
         final List<Texture> res = new LinkedList<>();
 
         for (int k = 0; k < 32; k++) {
