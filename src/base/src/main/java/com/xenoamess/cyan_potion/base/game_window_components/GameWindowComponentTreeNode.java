@@ -69,6 +69,11 @@ public class GameWindowComponentTreeNode implements Closeable {
 
     private final AtomicBoolean alive = new AtomicBoolean(true);
 
+    // Guarded by children after construction.
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    private boolean attachedToRoot;
+
     @EqualsAndHashCode.Exclude
     @ToString.Exclude
     private volatile boolean eventDispatchEnabled = true;
@@ -104,6 +109,7 @@ public class GameWindowComponentTreeNode implements Closeable {
             if (window != null && window.getGameManager() != gameWindowComponentTree.getGameManager()) {
                 throw new IllegalArgumentException("The root window belongs to a different game manager");
             }
+            attachedToRoot = true;
             gameWindowComponent.attachToTreeNode(this);
             return;
         }
@@ -115,9 +121,12 @@ public class GameWindowComponentTreeNode implements Closeable {
         }
         synchronized (parent.children) {
             parent.requireOpenForChild();
+            attachedToRoot = parent.attachedToRoot;
             gameWindowComponent.attachToTreeNode(this);
-            gameWindowComponentTree.leafNodesRemove(parent);
-            gameWindowComponentTree.leafNodesAdd(this);
+            if (attachedToRoot) {
+                gameWindowComponentTree.leafNodesRemove(parent);
+                gameWindowComponentTree.leafNodesAdd(this);
+            }
             parent.appendChild(this);
         }
     }
@@ -181,14 +190,9 @@ public class GameWindowComponentTreeNode implements Closeable {
     }
 
     private void detachClosedNode() {
-        gameWindowComponentTree.leafNodesRemove(this);
+        setSubtreeAttachedToRoot(false);
         if (parent != null) {
-            synchronized (parent.children) {
-                parent.childrenRemove(this);
-                if (parent.isAlive() && parent.children.isEmpty()) {
-                    gameWindowComponentTree.leafNodesAdd(parent);
-                }
-            }
+            parent.childrenRemove(this);
         }
     }
 
@@ -397,7 +401,8 @@ public class GameWindowComponentTreeNode implements Closeable {
     }
 
     /**
-     * Adds a live node that was created for this parent. Adding the same child again is idempotent.
+     * Adds a live node that was created for this parent, restoring its reachable leaves when needed.
+     * Adding the same child again is idempotent.
      *
      * @param child the existing direct child
      * @throws IllegalArgumentException if the child's parent or tree is different
@@ -410,15 +415,21 @@ public class GameWindowComponentTreeNode implements Closeable {
         }
         synchronized (children) {
             requireOpenForChild();
-            if (!child.isAlive()) {
-                throw new IllegalStateException("Cannot add a closed scene node");
-            }
-            for (var existingChild : children) {
-                if (existingChild == child) {
-                    return;
+            synchronized (child.children) {
+                if (!child.isAlive()) {
+                    throw new IllegalStateException("Cannot add a closed scene node");
+                }
+                for (var existingChild : children) {
+                    if (existingChild == child) {
+                        return;
+                    }
+                }
+                appendChild(child);
+                if (attachedToRoot) {
+                    gameWindowComponentTree.leafNodesRemove(this);
+                    child.setSubtreeAttachedToRoot(true);
                 }
             }
-            appendChild(child);
         }
     }
 
@@ -435,15 +446,42 @@ public class GameWindowComponentTreeNode implements Closeable {
     }
 
     /**
-     * <p>childrenRemove.</p>
+     * Temporarily removes a direct child and its leaves from the tree. The caller can reattach the child
+     * to this parent or close it.
      *
-     * @param gameWindowComponentTreeNode gameWindowComponentTreeNode
+     * @param gameWindowComponentTreeNode the direct child to remove
      */
     public void childrenRemove(GameWindowComponentTreeNode gameWindowComponentTreeNode) {
-        synchronized (this.children) {
-            if (this.children.removeIf(child -> child == gameWindowComponentTreeNode)) {
-                this.childSnapshot = null;
-                this.zOrder = null;
+        synchronized (children) {
+            if (children.removeIf(child -> child == gameWindowComponentTreeNode)) {
+                childSnapshot = null;
+                zOrder = null;
+                if (attachedToRoot) {
+                    gameWindowComponentTreeNode.setSubtreeAttachedToRoot(false);
+                    if (children.isEmpty() && isAlive()) {
+                        gameWindowComponentTree.leafNodesAdd(this);
+                    }
+                }
+            }
+        }
+    }
+
+    private void setSubtreeAttachedToRoot(boolean attached) {
+        synchronized (children) {
+            if (attachedToRoot == attached || (attached && !isAlive())) {
+                return;
+            }
+            attachedToRoot = attached;
+            if (children.isEmpty()) {
+                if (attached) {
+                    gameWindowComponentTree.leafNodesAdd(this);
+                } else {
+                    gameWindowComponentTree.leafNodesRemove(this);
+                }
+                return;
+            }
+            for (var child : children) {
+                child.setSubtreeAttachedToRoot(attached);
             }
         }
     }

@@ -79,6 +79,76 @@ class SceneTreeOrderTest {
     }
 
     @Test
+    void detachedBranchDoesNotIndexLeavesUntilItIsReattached() {
+        try (var manager = new GameManager()) {
+            var window = new GameWindow(manager);
+            List<String> calls = new ArrayList<>();
+            try (var tree = new GameWindowComponentTree(manager, new TestComponent(window))) {
+                var parent = tree.getRoot().newNode(new TestComponent(window));
+                var branch = parent.newNode(new TestComponent(window));
+                var leaf = branch.newNode(new Probe(window, "original", 1, calls));
+                assertSame(leaf, tree.leafNodesFirst());
+
+                parent.childrenRemove(branch);
+                var indexAfterDetach = tree.leafNodesFirst();
+                var added = new Probe(window, "added", 2, calls) {
+                    @Override
+                    public boolean update() {
+                        calls.add("update added");
+                        return true;
+                    }
+                };
+                var addedLeaf = leaf.newNode(added);
+                var indexAfterOfflineAdd = tree.leafNodesFirst();
+                tree.update();
+                tree.draw();
+                tree.process(new Pulse());
+                var detachedCalls = List.copyOf(calls);
+
+                parent.childrenAdd(branch);
+                tree.update();
+                tree.draw();
+                tree.process(new Pulse());
+
+                assertAll(
+                        () -> assertSame(parent, indexAfterDetach),
+                        () -> assertSame(parent, indexAfterOfflineAdd),
+                        () -> assertEquals(List.of(), detachedCalls),
+                        () -> assertSame(branch, parent.getChildren().get(0)),
+                        () -> assertSame(addedLeaf, tree.leafNodesFirst()),
+                        () -> assertEquals(List.of("update added", "draw original", "draw added", "input added"), calls));
+            }
+        }
+    }
+
+    @Test
+    void closingTheLastLeafOfADetachedBranchDoesNotIndexThatBranch() {
+        try (var manager = new GameManager()) {
+            var window = new GameWindow(manager);
+            try (var tree = new GameWindowComponentTree(manager, new TestComponent(window))) {
+                var parent = tree.getRoot().newNode(new TestComponent(window));
+                var branch = parent.newNode(new TestComponent(window));
+                var leaf = branch.newNode(new TestComponent(window));
+
+                parent.childrenRemove(branch);
+                leaf.close();
+                var indexAfterOfflineClose = tree.leafNodesFirst();
+
+                parent.childrenAdd(branch);
+                var indexAfterReattach = tree.leafNodesFirst();
+                branch.close();
+
+                assertAll(
+                        () -> assertSame(parent, indexAfterOfflineClose),
+                        () -> assertSame(branch, indexAfterReattach),
+                        () -> assertSame(parent, tree.leafNodesFirst()),
+                        () -> assertFalse(leaf.isAlive()),
+                        () -> assertFalse(branch.isAlive()));
+            }
+        }
+    }
+
+    @Test
     void closesAndDetachesEveryNodeAfterComponentCleanupFails() {
         var manager = new GameManager();
         var window = new GameWindow(manager);
