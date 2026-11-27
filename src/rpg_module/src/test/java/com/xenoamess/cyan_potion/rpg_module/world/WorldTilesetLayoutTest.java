@@ -71,16 +71,21 @@ class WorldTilesetLayoutTest {
             assertEquals(400, world.getGameMap().getGameTileset().getIdTextureMap().size());
             assertTile(world, 0, 0, "A5", "0", "0");
             assertTile(world, 1, 0, "A5", "0", "127");
-            assertTile(world, 2, 0, "B", "0", "0");
+            assertTile(world, 2, 0, "B", "0", "1");
             assertTile(world, 0, 1, "B", "1", "127");
             assertTile(world, 1, 1, "C", "0", "0");
             assertTile(world, 2, 1, "C", "1", "7");
+            assertTexture(world.getGameMap().getGameTileset().getGameTilesetTextureByID(0), "B", "0", "0");
         }
     }
 
     @Test
     void preservesEmptyLayerIndicesAndDrawsNonemptyLayersInOrder() throws IOException {
         writeAtlas("six-layer-field", 8, 1);
+        BufferedImage bAtlas = new BufferedImage(16, 1, BufferedImage.TYPE_INT_ARGB);
+        bAtlas.setRGB(0, 0, 0xffff00ff);
+        bAtlas.setRGB(1, 0, 0xff008040);
+        writeAtlas("six-layer-b", bAtlas);
         try (GameManager manager = new GameManager()) {
             List<Bindable> draws = new ArrayList<>();
             GameWindow window = new GameWindow(manager) {
@@ -93,9 +98,9 @@ class WorldTilesetLayoutTest {
                     }
                 }
             };
-            World world = loadWorld(window, "six-layer-field", "", "", """
+            World world = loadWorld(window, "six-layer-field", "six-layer-b", "", """
                     1536,0,0,0,0,0,
-                    0,1540,0,0,0,0,
+                    0,1,0,0,0,0,
                     1538,1541,0,0,0,0,
                     0,0,0,0,0,0,
                     0,0,0,0,0,0,
@@ -105,7 +110,7 @@ class WorldTilesetLayoutTest {
             Texture base = tileset.getGameTilesetTextureByID(1536);
             Texture firstOverlay = tileset.getGameTilesetTextureByID(1538);
             Texture firstTop = tileset.getGameTilesetTextureByID(1542);
-            Texture secondLower = tileset.getGameTilesetTextureByID(1540);
+            Texture secondLower = tileset.getGameTilesetTextureByID(1);
             Texture secondUpper = tileset.getGameTilesetTextureByID(1541);
             var firstTile = world.getTile(0, 0).getBindables();
             var secondTile = world.getTile(1, 0).getBindables();
@@ -121,19 +126,27 @@ class WorldTilesetLayoutTest {
     }
 
     private static void assertTile(World world, int x, int y, String type, String group, String frame) {
-        Texture tile = assertInstanceOf(Texture.class, world.getTile(x, y).getBindables().get(0));
+        assertTexture(world.getTile(x, y).getBindables().get(0), type, group, frame);
+    }
+
+    private static void assertTexture(Bindable bindable, String type, String group, String frame) {
+        Texture tile = assertInstanceOf(Texture.class, bindable);
         assertEquals(type, tile.getResourceInfo().getType());
         assertArrayEquals(new String[]{group, frame}, tile.getResourceInfo().getValues());
     }
 
     private Path writeAtlas(String name, int width, int height) throws IOException {
+        return writeAtlas(name, new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB));
+    }
+
+    private Path writeAtlas(String name, BufferedImage image) throws IOException {
         Path file = Files.createDirectories(root.resolve("www/img/tilesets")).resolve(name + ".png");
-        assertTrue(ImageIO.write(new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB), "png", file.toFile()));
+        assertTrue(ImageIO.write(image, "png", file.toFile()));
         return file;
     }
 
     private World loadWorld(GameManager manager, String a5, String b, String c) throws IOException {
-        return loadWorld(new GameWindow(manager), a5, b, c, "1536,1663,0,255,256,271");
+        return loadWorld(new GameWindow(manager), a5, b, c, "1536,1663,1,255,256,271");
     }
 
     private World loadWorld(GameWindow window, String a5, String b, String c, String tileIds) throws IOException {

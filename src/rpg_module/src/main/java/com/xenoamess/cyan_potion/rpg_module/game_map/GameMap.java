@@ -112,8 +112,9 @@ public class GameMap {
 
         for (int offset = 0; offset < gameMapJson.data.size(); offset += tileCount) {
             for (int i = 0; i < tileCount; i++) {
-                int textureId = gameMapJson.data.getPrimitive(offset + i);
-                gameTiles.get(i).addBindable(tileset.getGameTilesetTextureByID(textureId));
+                int tileId = gameMapJson.data.getPrimitive(offset + i);
+                // RPG Maker reserves map tile ID 0 for an empty layer.
+                gameTiles.get(i).addBindable(tileId == 0 ? null : tileset.getGameTilesetTextureByID(tileId));
             }
         }
 
