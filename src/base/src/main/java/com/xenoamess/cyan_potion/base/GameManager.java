@@ -258,6 +258,8 @@ public class GameManager implements Closeable {
     @Setter
     private boolean canRender = false;
 
+    private long presentedFrames;
+
     private static ScheduledExecutorService createWorkerExecutor() {
         var executor = new ScheduledThreadPoolExecutor(10);
         executor.setExecuteExistingDelayedTasksAfterShutdownPolicy(false);
@@ -798,7 +800,7 @@ public class GameManager implements Closeable {
     private void runFrames(LongSupplier clock, LongConsumer waitForFrame) {
         Thread loopThread = Thread.currentThread();
         double timeForFPS = 0;
-        int drawFramesForFPS = 0;
+        long framesAtLastReport = presentedFrames;
         long lastTick = clock.getAsLong();
         long frameCredit = 0;
         int previousFps = 0;
@@ -844,11 +846,11 @@ public class GameManager implements Closeable {
                 setCanRender(false);
                 this.setCurrentTimeMillis(System.currentTimeMillis());
                 draw();
-                drawFramesForFPS++;
                 if (timeForFPS >= 10) {
-                    LOGGER.info("FPS : {}", drawFramesForFPS / timeForFPS);
+                    long frames = presentedFrames;
+                    LOGGER.info("FPS : {}", (frames - framesAtLastReport) / timeForFPS);
                     timeForFPS = 0;
-                    drawFramesForFPS = 0;
+                    framesAtLastReport = frames;
                 }
             } else if (maxFps > 0) {
                 long remainingCredit = NANOS_PER_SECOND - frameCredit;
@@ -1014,6 +1016,10 @@ public class GameManager implements Closeable {
      */
     protected void draw() {
         getGameWindow().draw();
+    }
+
+    void recordPresentedFrame() {
+        presentedFrames++;
     }
 
 

@@ -19,6 +19,9 @@ import com.xenoamess.cyan_potion.base.io.input.keyboard.KeyboardEvent;
 import com.xenoamess.cyan_potion.base.io.input.keyboard.TextEvent;
 import com.xenoamess.cyan_potion.base.io.input.mouse.MouseButtonEvent;
 import com.xenoamess.cyan_potion.base.setting_file.GameSettings;
+import org.apache.log4j.AppenderSkeleton;
+import org.apache.log4j.Logger;
+import org.apache.log4j.spi.LoggingEvent;
 import org.junit.jupiter.api.Test;
 import org.joml.Vector2f;
 import org.lwjgl.system.MemoryStack;
@@ -1190,6 +1193,64 @@ class GameManagerDispatchTest {
         assertEquals(2, waits.get());
         assertEquals(List.of(0.05, 0.05, 0.05, 0.05, 0.05, 0.05), steps);
         assertFalse(manager.isCanRender());
+    }
+
+    @Test
+    void reportsPresentedFramesWithinEachSample() {
+        AtomicLong time = new AtomicLong();
+        List<String> messages = new ArrayList<>();
+        String loopThread = Thread.currentThread().getName();
+        var appender = new AppenderSkeleton() {
+            @Override
+            protected void append(LoggingEvent event) {
+                String message = event.getRenderedMessage();
+                if (loopThread.equals(event.getThreadName()) && message.startsWith("FPS : ")) {
+                    messages.add(message);
+                }
+            }
+
+            @Override
+            public void close() {
+            }
+
+            @Override
+            public boolean requiresLayout() {
+                return false;
+            }
+        };
+        Logger logger = Logger.getLogger(GameManager.class);
+        logger.addAppender(appender);
+        try (var manager = new TestGameManager() {
+            private int draws;
+
+            @Override
+            protected void loopOnce() {
+                time.addAndGet(5_000_000_000L);
+            }
+
+            @Override
+            protected void draw() {
+                draws++;
+                if (draws == 4 || draws == 5) {
+                    recordPresentedFrame();
+                } else {
+                    super.draw();
+                }
+                if (draws == 7) {
+                    shutdown();
+                }
+            }
+        }) {
+            manager.getDataCenter().getGameSettings().setMaxFPS(0);
+            manager.setAlive(true);
+            manager.runLoop(time::get, ignored -> {
+                throw new AssertionError("Uncapped loop should not wait for a frame");
+            });
+        } finally {
+            logger.removeAppender(appender);
+        }
+
+        assertEquals(List.of("FPS : 0.0", "FPS : 0.2", "FPS : 0.0"), messages);
     }
 
     @Test

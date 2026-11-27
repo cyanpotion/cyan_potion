@@ -784,8 +784,10 @@ public class GameWindow extends SubManager implements AbstractMutableArea {
         glClearColor(0, 0, 0, 1);
         glClear(GL_COLOR_BUFFER_BIT);
         this.bindGlViewportToFullWindow();
-        this.getGameManager().getGameWindowComponentTree().draw();
+        GameManager manager = getGameManager();
+        manager.getGameWindowComponentTree().draw();
         glfwSwapBuffers(getWindow());
+        manager.recordPresentedFrame();
     }
 
     //---drawBindableRelative start---
