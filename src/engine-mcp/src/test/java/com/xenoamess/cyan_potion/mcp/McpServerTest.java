@@ -52,16 +52,22 @@ class McpServerTest {
     private static String rpc(int id, String method, Object parameters) throws Exception {
         return AutomationBridge.JSON.writeValueAsString(Map.of("jsonrpc", "2.0", "id", id, "method", method, "params", parameters));
     }
-    private static void initialize(McpServer server) throws Exception {
-        assertEquals("2025-11-25", server.process(rpc(1, "initialize", Map.of("protocolVersion", "2025-11-25"))).path("result").path("protocolVersion").asText());
+    private static JsonNode initialize(McpServer server) throws Exception {
+        JsonNode initialization = server.process(rpc(1, "initialize", Map.of("protocolVersion", "2025-11-25")))
+                .path("result");
+        assertEquals("2025-11-25", initialization.path("protocolVersion").asText());
         assertNull(server.process("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}"));
+        return initialization;
     }
     @Test void protocolLifecycleAndErrors() throws Exception {
         McpServer server = new McpServer(Path.of("missing-session"));
         assertEquals(-32700, server.process("{").path("error").path("code").asInt());
         assertEquals(-32600, server.process("[]").path("error").path("code").asInt());
         assertEquals(-32002, server.process(rpc(1, "tools/list", Map.of())).path("error").path("code").asInt());
-        initialize(server);
+        String instructions = initialize(server).path("instructions").asText();
+        assertTrue(instructions.contains("engine_commands to discover the commands advertised by the running game"));
+        assertFalse(instructions.contains("ui_click"));
+        assertFalse(instructions.contains("ui_key"));
         assertEquals(5, server.process(rpc(2, "tools/list", Map.of())).path("result").path("tools").size());
         assertEquals(-32602, server.process(rpc(3, "tools/call", Map.of("name", "missing"))).path("error").path("code").asInt());
         assertTrue(server.process(rpc(4, "tools/call", Map.of("name", "engine_status"))).path("result").path("isError").asBoolean());

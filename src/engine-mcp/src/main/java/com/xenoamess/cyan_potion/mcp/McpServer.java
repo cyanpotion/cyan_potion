@@ -122,7 +122,12 @@ public final class McpServer {
                 initialized = true;
                 return result(id, Map.of("protocolVersion", "2025-11-25", "capabilities", Map.of("tools", Map.of()),
                         "serverInfo", Map.of("name", "cyan-potion-engine", "version", "0.1.0"),
-                        "instructions", "Inspect engine_commands and engine_status before changing state. Use game commands or ui_click/ui_key; both share the game rules. Take engine_screenshot to verify the displayed result. Failed commands must leave game state unchanged. The engine must be running; session discovery is local to this checkout."));
+                        "instructions", "Use engine_commands to discover the commands advertised by the running game. "
+                                + "Check engine_status before changing state. "
+                                + "Direct game commands and available UI commands share the game rules. "
+                                + "Use engine_screenshot to verify the displayed result. "
+                                + "Failed commands must leave game state unchanged. "
+                                + "Start the game before calling game tools. Session discovery is local to this checkout."));
             }
             if ("ping".equals(method)) {
                 JsonNode parameters = request.path("params");
