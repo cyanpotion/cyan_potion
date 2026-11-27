@@ -4,6 +4,7 @@ import com.xenoamess.cyan_potion.base.GameManager;
 import com.xenoamess.cyan_potion.base.GameWindow;
 import com.xenoamess.cyan_potion.base.game_window_components.controllable_game_window_components.InputBox;
 import com.xenoamess.cyan_potion.base.game_window_components.controllable_game_window_components.TextBox;
+import com.xenoamess.cyan_potion.base.io.input.mouse.MouseButtonEvent;
 import com.xenoamess.cyan_potion.base.memory.ResourceInfo;
 import com.xenoamess.cyan_potion.base.render.FramebufferCapture;
 import com.xenoamess.cyan_potion.base.setting_file.GameSettings;
@@ -34,7 +35,6 @@ import static org.lwjgl.glfw.GLFW.GLFW_KEY_UP;
 import static org.lwjgl.glfw.GLFW.GLFW_MOUSE_BUTTON_LEFT;
 import static org.lwjgl.glfw.GLFW.GLFW_PRESS;
 import static org.lwjgl.glfw.GLFW.GLFW_RELEASE;
-import static org.lwjgl.glfw.GLFW.glfwSetCursorPos;
 import static org.lwjgl.opengl.GL11.GL_BACK;
 import static org.lwjgl.opengl.GL11.GL_COLOR_BUFFER_BIT;
 import static org.lwjgl.opengl.GL11.GL_NO_ERROR;
@@ -262,7 +262,6 @@ class NativeFontRenderingTest {
         try (window) {
             window.init();
             window.showWindow();
-            window.focusWindow();
             window.pollEvents();
             try (Font font = DrawTextStructTest.fixtureFont(manager)) {
                 Font.setCurrentFont(font);
@@ -274,10 +273,10 @@ class NativeFontRenderingTest {
                 input.setContentString("A\ud83d\ude80 A\n\nA\ud83d\ude80 A");
                 manager.getGameWindowComponentTree().getRoot().newNode(input);
 
-                mouse(window, 22, 30, GLFW_PRESS);
+                mouseAtClientPosition(window, 22, 30, GLFW_PRESS);
                 assertEquals(0, input.getNowInsertPos());
                 assertEquals(0, input.getNowSelectStartPos());
-                mouse(window, 180, 30, GLFW_RELEASE);
+                mouseAtClientPosition(window, 180, 30, GLFW_RELEASE);
                 assertEquals(0, input.getNowSelectStartPos());
                 assertEquals(5, input.getNowSelectEndPos());
 
@@ -318,7 +317,6 @@ class NativeFontRenderingTest {
         try (window) {
             window.init();
             window.showWindow();
-            window.focusWindow();
             window.pollEvents();
             try (Font font = DrawTextStructTest.fixtureFont(manager)) {
                 Font.setCurrentFont(font);
@@ -331,9 +329,9 @@ class NativeFontRenderingTest {
 
                 assertFalse(input.isInFocusNow());
                 int[] initial = drawInput(window, input, "Edit");
-                mouse(window, 100, 45, GLFW_PRESS);
+                mouseAtClientPosition(window, 100, 45, GLFW_PRESS);
                 sceneTree.update();
-                mouse(window, 100, 45, GLFW_RELEASE);
+                mouseAtClientPosition(window, 100, 45, GLFW_RELEASE);
                 assertTrue(input.isInFocusNow());
                 int[] focused = drawInput(window, input, "Edit");
 
@@ -519,10 +517,14 @@ class NativeFontRenderingTest {
         }
     }
 
-    private static void mouse(GameWindow window, double x, double y, int action) {
-        glfwSetCursorPos(window.getWindow(), x, y);
+    private static void mouseAtClientPosition(GameWindow window, double x, double y, int action) {
+        // These synthetic clicks use the real window's geometry independently of desktop focus.
+        float logicalX = (float) (x / window.getRealWindowWidth() * window.getLogicWindowWidth());
+        float logicalY = (float) (y / window.getRealWindowHeight() * window.getLogicWindowHeight());
+        window.setMousePosX(logicalX);
+        window.setMousePosY(logicalY);
         var manager = window.getGameManager();
-        manager.getCallbackManager().getMouseButtonCallback().invoke(window.getWindow(), GLFW_MOUSE_BUTTON_LEFT, action, 0);
+        manager.eventListAdd(new MouseButtonEvent(window.getWindow(), GLFW_MOUSE_BUTTON_LEFT, action, 0, logicalX, logicalY));
         manager.solveEvents();
     }
 
