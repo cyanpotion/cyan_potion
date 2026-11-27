@@ -57,10 +57,14 @@ public class Mesh {
      * @throws NullPointerException if any attribute or index array is null
      */
     public Mesh(float[] positions, float[] normals, float[] texCoords, int[] indices) {
-        this.positions = Objects.requireNonNull(positions, "positions").clone();
-        this.normals = Objects.requireNonNull(normals, "normals").clone();
-        this.texCoords = Objects.requireNonNull(texCoords, "texCoords").clone();
-        this.indices = Objects.requireNonNull(indices, "indices").clone();
+        this(positions, normals, texCoords, indices, true);
+    }
+
+    private Mesh(float[] positions, float[] normals, float[] texCoords, int[] indices, boolean copyInputs) {
+        this.positions = copyInputs ? Objects.requireNonNull(positions, "positions").clone() : positions;
+        this.normals = copyInputs ? Objects.requireNonNull(normals, "normals").clone() : normals;
+        this.texCoords = copyInputs ? Objects.requireNonNull(texCoords, "texCoords").clone() : texCoords;
+        this.indices = copyInputs ? Objects.requireNonNull(indices, "indices").clone() : indices;
 
         if (this.positions.length % 3 != 0) {
             throw new IllegalArgumentException("Each vertex must have three position components");
@@ -150,7 +154,8 @@ public class Mesh {
             }
         }
 
-        return new Mesh(positions, normals, texCoords, indices);
+        // These arrays are local to the factory and can be owned by the mesh.
+        return new Mesh(positions, normals, texCoords, indices, false);
     }
 
     public float[] getPositions() {
