@@ -42,6 +42,7 @@ public final class PhysicsDemoScene extends AbstractGameWindowComponent {
     private final AutomationBridge bridge;
     private final Texture white;
     private final Model circle;
+    private final RopeLayout ropeLayout = new RopeLayout();
     private boolean closed;
 
     /**
@@ -135,19 +136,47 @@ public final class PhysicsDemoScene extends AbstractGameWindowComponent {
         window.drawBindableRelativeCenter(white, (float) PhysicsDemoSession.PEG_X,
                 (float) PhysicsDemoSession.PEG_Y, pegDiameter, pegDiameter, circle, FLOOR);
         List<ParticleState> nodes = session.ropeNodes();
-        for (int i = 1; i < nodes.size(); i++) {
-            ParticleState previous = nodes.get(i - 1);
-            ParticleState node = nodes.get(i);
-            double dx = node.x() - previous.x();
-            double dy = node.y() - previous.y();
-            window.drawBindableRelativeCenter(white, (float) (previous.x() + dx / 2),
-                    (float) (previous.y() + dy / 2), (float) Math.hypot(dx, dy), 3,
-                    Model.COMMON_MODEL, ROPE, (float) Math.atan2(-dy, dx));
+        float[] transforms = ropeLayout.transforms(nodes);
+        for (int offset = 0; offset < transforms.length; offset += RopeLayout.TRANSFORM_SIZE) {
+            window.drawBindableRelativeCenter(white, transforms[offset], transforms[offset + 1],
+                    transforms[offset + 2], 3, Model.COMMON_MODEL, ROPE, transforms[offset + 3]);
         }
         for (ParticleState node : nodes) {
             float diameter = (float) (node.radius() * 2);
             window.drawBindableRelativeCenter(white, (float) node.x(), (float) node.y(),
                     diameter, diameter, circle, node.mass() == 0 ? BALL : ROPE);
+        }
+    }
+
+    static final class RopeLayout {
+        static final int TRANSFORM_SIZE = 4;
+
+        private List<ParticleState> snapshot;
+        private float[] transforms = new float[0];
+
+        /** Returns center X, center Y, length and rotation for each segment in draw order. */
+        float[] transforms(List<ParticleState> nodes) {
+            if (nodes == snapshot) {
+                return transforms;
+            }
+
+            int size = Math.max(0, nodes.size() - 1) * TRANSFORM_SIZE;
+            if (transforms.length != size) {
+                transforms = new float[size];
+            }
+            ParticleState previous = size == 0 ? null : nodes.get(0);
+            for (int offset = 0, i = 1; offset < size; offset += TRANSFORM_SIZE, i++) {
+                ParticleState node = nodes.get(i);
+                double dx = node.x() - previous.x();
+                double dy = node.y() - previous.y();
+                transforms[offset] = (float) (previous.x() + dx / 2);
+                transforms[offset + 1] = (float) (previous.y() + dy / 2);
+                transforms[offset + 2] = (float) Math.hypot(dx, dy);
+                transforms[offset + 3] = (float) Math.atan2(-dy, dx);
+                previous = node;
+            }
+            snapshot = nodes;
+            return transforms;
         }
     }
 

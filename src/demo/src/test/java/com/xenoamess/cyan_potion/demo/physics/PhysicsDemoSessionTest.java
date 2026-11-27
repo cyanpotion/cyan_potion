@@ -3,6 +3,7 @@ package com.xenoamess.cyan_potion.demo.physics;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.xenoamess.cyan_potion.coordinate.physic.dynamics.ParticleWorld2D.ParticleState;
 import com.xenoamess.cyan_potion.mcp.AutomationBridge;
 import com.xenoamess.cyan_potion.mcp.McpServer;
 import org.junit.jupiter.api.Test;
@@ -22,6 +23,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
 import static com.xenoamess.cyan_potion.mcp.AutomationBridge.JSON;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
@@ -84,6 +86,41 @@ class PhysicsDemoSessionTest {
             }
         }
         assertEquals(original, session.execute("reset", JSON.createObjectNode()));
+    }
+
+    @Test
+    void ropeLayoutUsesCurrentSnapshotAndReusesSegmentStorage() {
+        PhysicsDemoScene.RopeLayout layout = new PhysicsDemoScene.RopeLayout();
+        float[] segments = layout.transforms(session.ropeNodes());
+        float[] initial = segments.clone();
+        assertRopeSegments(session.ropeNodes(), segments);
+        assertSame(segments, layout.transforms(session.ropeNodes()));
+
+        session.execute("step", ticks(25));
+        assertSame(segments, layout.transforms(session.ropeNodes()));
+        assertRopeSegments(session.ropeNodes(), segments);
+        session.execute("step", ticks(95));
+        assertSame(segments, layout.transforms(session.ropeNodes()));
+        assertRopeSegments(session.ropeNodes(), segments);
+
+        session.execute("reset", JSON.createObjectNode());
+        assertSame(segments, layout.transforms(session.ropeNodes()));
+        assertArrayEquals(initial, segments);
+    }
+
+    private static void assertRopeSegments(List<ParticleState> nodes, float[] segments) {
+        assertEquals((nodes.size() - 1) * 4, segments.length);
+        for (int i = 0; i < nodes.size() - 1; i++) {
+            ParticleState start = nodes.get(i);
+            ParticleState end = nodes.get(i + 1);
+            double dx = end.x() - start.x();
+            double dy = end.y() - start.y();
+            int offset = i * 4;
+            assertEquals((float) (start.x() + dx / 2), segments[offset]);
+            assertEquals((float) (start.y() + dy / 2), segments[offset + 1]);
+            assertEquals((float) Math.hypot(dx, dy), segments[offset + 2]);
+            assertEquals((float) Math.atan2(-dy, dx), segments[offset + 3]);
+        }
     }
 
     @Test
