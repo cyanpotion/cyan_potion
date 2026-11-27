@@ -332,7 +332,7 @@ public class World extends AbstractEntityScene {
         Vector2f vector2f = new Vector2f(
                 this.getCamera().getPosX(),
                 this.getCamera().getPosY()).lerp(new Vector2f(getPlayer().getCenterPosX(), getPlayer().getCenterPosY()),
-                lerpFloat.getValue()
+                Math.min(lerpFloat.getValue(), 1f)
         );
 
         this.getCamera().setPos(vector2f.x, vector2f.y);
