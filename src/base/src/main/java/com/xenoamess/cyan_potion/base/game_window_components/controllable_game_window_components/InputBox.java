@@ -1024,6 +1024,9 @@ public class InputBox extends AbstractControllableGameWindowComponent {
             setNowInsertPos(offsetWithoutLineBreaks(text, getNowInsertPos()));
             setNowSelectStartPos(offsetWithoutLineBreaks(text, getNowSelectStartPos()));
             setNowSelectEndPos(offsetWithoutLineBreaks(text, getNowSelectEndPos()));
+            if (mouseSelectionAnchor >= 0) {
+                mouseSelectionAnchor = offsetWithoutLineBreaks(text, mouseSelectionAnchor);
+            }
             limitNowInsertPos();
             limitSelection();
         }

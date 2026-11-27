@@ -150,6 +150,42 @@ class InputBoxLayoutTest {
     }
 
     @Test
+    void switchesToSingleLineWithoutMovingTheActiveMouseAnchor() {
+        GameWindow window = input.getGameWindow();
+        float toLogicalX = (float) window.getLogicWindowWidth() / window.getRealWindowWidth();
+        String singleLine = "AB\uD842\uDFB7CD";
+        input.setContentString(singleLine);
+        float singleLineEnd = logicalCaretX(5, toLogicalX);
+        input.setInFocusNow(true);
+
+        for (boolean updateBeforeRelease : List.of(false, true)) {
+            input.setAllowMultiLine(true);
+            input.setContentString("A\nB\uD842\uDFB7CD");
+            float press = logicalCaretX(5, toLogicalX);
+            float drag = logicalCaretX(6, toLogicalX);
+            input.process(new MouseButtonEvent(0, GLFW_MOUSE_BUTTON_LEFT, GLFW_PRESS, 0, press, 60));
+            window.setMousePosX(drag);
+            window.setMousePosY(60);
+            input.update();
+            assertSelection(6, 5, 6);
+
+            input.setAllowMultiLine(false);
+            assertEquals(singleLine, input.getContentString());
+            assertSelection(5, 4, 5);
+
+            if (updateBeforeRelease) {
+                window.setMousePosX(singleLineEnd);
+                window.setMousePosY(30);
+                input.update();
+                assertSelection(5, 4, 5);
+            }
+            input.process(new MouseButtonEvent(0, GLFW_MOUSE_BUTTON_LEFT, GLFW_RELEASE, 0, singleLineEnd, 30));
+            assertSelection(5, 4, 5);
+            assertEquals("C", singleLine.substring(input.getNowSelectStartPos(), input.getNowSelectEndPos()));
+        }
+    }
+
+    @Test
     void losingFocusDuringADragLetsTheReleasePassWithoutChangingTheSelection() {
         for (Runnable loseFocus : List.<Runnable>of(() -> navigate(GLFW_KEY_ESCAPE), () -> input.setInFocusNow(false))) {
             dragToTheEndWithoutReleasing();
@@ -692,6 +728,13 @@ class InputBoxLayoutTest {
         input.process(new TextEvent(0, "x"));
         assertEquals("AB\nAxB", input.getContentString());
         assertEquals(5, input.getNowInsertPos());
+    }
+
+    private float logicalCaretX(int offset, float toLogicalX) {
+        input.setNowInsertPos(offset);
+        Vector2f position = new Vector2f();
+        input.drawTextGivenHeightLeftTopAndGetIndex(Float.NaN, Float.NaN, false, position);
+        return position.x * toLogicalX;
     }
 
     private void assertSelection(int caret, int start, int end) {
