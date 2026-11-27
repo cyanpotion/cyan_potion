@@ -1,8 +1,10 @@
 package com.xenoamess.cyan_potion.mcp;
 
+import com.fasterxml.jackson.core.JsonGenerator;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectReader;
+import com.fasterxml.jackson.databind.ObjectWriter;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -26,6 +28,9 @@ public final class McpServer {
     private static final String EVENT_STREAM_METADATA = "com.xenoamess.cyan-potion/eventStreamId";
     private static final ObjectReader EVENT_RESPONSES = AutomationBridge.JSON.reader()
             .with(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS);
+    private static final ObjectWriter STDIO_RESPONSES = AutomationBridge.JSON.writer()
+            .without(JsonGenerator.Feature.AUTO_CLOSE_TARGET)
+            .without(JsonGenerator.Feature.FLUSH_PASSED_TO_STREAM);
     private static final List<ToolSpec> TOOL_SPECS = List.of(
             tool("engine_status", "Read the running engine and game state", Map.of(), List.of(), true),
             tool("engine_commands", "Discover game commands and their JSON schemas", Map.of(), List.of(), true),
@@ -63,7 +68,8 @@ public final class McpServer {
             if (line.isBlank()) continue;
             JsonNode response = process(line);
             if (response != null) {
-                output.println(AutomationBridge.JSON.writeValueAsString(response));
+                STDIO_RESPONSES.writeValue(output, response);
+                output.println();
                 if (output.checkError()) {
                     return;
                 }

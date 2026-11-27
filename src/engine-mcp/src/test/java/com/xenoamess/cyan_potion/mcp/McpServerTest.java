@@ -14,7 +14,6 @@ import java.io.OutputStream;
 import java.io.PrintStream;
 import java.io.PrintWriter;
 import java.io.StringReader;
-import java.io.StringWriter;
 import java.math.BigDecimal;
 import java.net.InetSocketAddress;
 import java.net.Proxy;
@@ -219,14 +218,16 @@ class McpServerTest {
         var server = new McpServer(Path.of("missing-session"));
         String initialize = rpc(1, "initialize", Map.of("protocolVersion", "2025-11-25"));
         String initialized = "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}";
-        String toolsWithStringId = "{\"jsonrpc\":\"2.0\",\"id\":\"tools\",\"method\":\"tools/list\"}";
+        String toolsId = "tools\n\u68cb\uD83C\uDFAE".repeat(1_000);
+        String toolsWithStringId = AutomationBridge.JSON.writeValueAsString(
+                Map.of("jsonrpc", "2.0", "id", toolsId, "method", "tools/list"));
         String input = String.join("\n", initialize + " {}", initialize + " trailing", initialize,
                 initialized + " {}", rpc(2, "tools/list", Map.of()), initialized, toolsWithStringId + " \t");
-        var output = new StringWriter();
+        var output = new ByteArrayOutputStream();
 
-        server.run(new BufferedReader(new StringReader(input)), new PrintWriter(output));
+        server.run(new BufferedReader(new StringReader(input)), new PrintWriter(output, true, StandardCharsets.UTF_8));
 
-        List<String> lines = output.toString().lines().toList();
+        List<String> lines = output.toString(StandardCharsets.UTF_8).lines().toList();
         for (int index : List.of(0, 1, 3)) {
             JsonNode parseError = AutomationBridge.JSON.readTree(lines.get(index));
             assertEquals(-32700, parseError.path("error").path("code").asInt());
@@ -239,7 +240,7 @@ class McpServerTest {
         JsonNode beforeNotification = AutomationBridge.JSON.readTree(lines.get(4));
         assertEquals(-32002, beforeNotification.path("error").path("code").asInt());
         JsonNode afterNotification = AutomationBridge.JSON.readTree(lines.get(5));
-        assertEquals("tools", afterNotification.path("id").asText());
+        assertEquals(toolsId, afterNotification.path("id").asText());
         assertEquals(5, afterNotification.path("result").path("tools").size());
     }
 
