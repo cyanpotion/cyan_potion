@@ -198,6 +198,63 @@ class DistanceJointTest {
     }
 
     @Test
+    void opposingTangentialVelocitiesCanHaveAZeroJointProjection() {
+        var world = new PhysicsWorld2D(Double.MIN_VALUE, 0, 0);
+        var circle = new ColliderShape.Circle(0.125);
+        var first = world.createBody(new BodyDefinition(BodyType.DYNAMIC, circle, 64, 64, 1e308, -1e308, 1,
+                PhysicsMaterial.DEFAULT, false));
+        var second = world.createBody(new BodyDefinition(BodyType.DYNAMIC, circle, 65, 65, -1e308, 1e308, 1,
+                PhysicsMaterial.DEFAULT, false));
+        world.createDistanceJoint(first, second, Math.hypot(1, 1));
+        var before = world.bodies();
+
+        world.step();
+        world.step();
+
+        assertEquals(2, world.tick());
+        assertEquals(before, world.bodies());
+    }
+
+    @Test
+    void removesAFiniteObliqueJointSpeedWhenOneDifferenceOverflows() {
+        var world = new PhysicsWorld2D(Double.MIN_VALUE, 0, 0);
+        var circle = new ColliderShape.Circle(0.125);
+        var first = body(world, BodyType.DYNAMIC, circle, 64, 64, 1e308, 1, false);
+        var second = body(world, BodyType.DYNAMIC, circle, 64.125, 65, -1e308, 1, false);
+        world.createDistanceJoint(first, second, Math.hypot(0.125, 1));
+
+        world.step();
+
+        assertEquals(1, world.tick());
+        var a = world.state(first);
+        var b = world.state(second);
+        assertEquals(64.0 / 65, a.velocityX() / 1e308, 1e-15);
+        assertEquals(-8.0 / 65, a.velocityY() / 1e308, 1e-15);
+        assertEquals(-a.velocityX(), b.velocityX());
+        assertEquals(-a.velocityY(), b.velocityY());
+    }
+
+    @Test
+    void unrepresentableAxialJointSpeedRollsBackAndCanBeRetried() {
+        var world = new PhysicsWorld2D(Double.MIN_VALUE, 0, 0);
+        var circle = new ColliderShape.Circle(0.125);
+        var first = body(world, BodyType.DYNAMIC, circle, 64, 64, 1e308, 1, false);
+        var second = body(world, BodyType.DYNAMIC, circle, 65, 64, -1e308, 1, false);
+        world.createDistanceJoint(first, second, 1);
+        var before = world.bodies();
+
+        assertThrows(ArithmeticException.class, world::step);
+        assertEquals(0, world.tick());
+        assertEquals(before, world.bodies());
+
+        world.setVelocity(second, 1e308, 0);
+        world.step();
+        assertEquals(1, world.tick());
+        assertEquals(1e308, world.state(first).velocityX());
+        assertEquals(1e308, world.state(second).velocityX());
+    }
+
+    @Test
     void failedJointCalculationKeepsPreviousStateAndQueuedForces() {
         PhysicsWorld2D world = new PhysicsWorld2D(STEP, 0, 0);
         ColliderShape shape = new ColliderShape.Circle(0.125);

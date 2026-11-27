@@ -117,10 +117,23 @@ final class DistanceJoint {
             }
             double updatedChange = relativeChange - speed;
             if (!Double.isFinite(updatedChange)) {
-                throw new ArithmeticException("Velocity exceeds the supported range for joint " + handle.id());
+                speed = recoverSpeed(speed);
+                updatedChange = relativeChange - speed;
             }
             applyVelocity(-speed);
             relativeChange = updatedChange;
+        }
+
+        private double recoverSpeed(double speed) {
+            if (!Double.isFinite(speed) && axis.x != 0 && axis.y != 0
+                    && Double.isFinite(a.nextVelocityX) && Double.isFinite(a.nextVelocityY)
+                    && Double.isFinite(b.nextVelocityX) && Double.isFinite(b.nextVelocityY)) {
+                speed = ContactSolver.exactRelativeSpeed(a, b, axis.x, axis.y);
+            }
+            if (!Double.isFinite(relativeChange - speed)) {
+                throw new ArithmeticException("Velocity exceeds the supported range for joint " + handle.id());
+            }
+            return speed;
         }
 
         private void applyVelocity(double change) {

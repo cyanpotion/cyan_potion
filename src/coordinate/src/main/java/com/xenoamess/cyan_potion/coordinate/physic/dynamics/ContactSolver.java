@@ -184,6 +184,19 @@ final class ContactSolver {
                 b.nextX, b.nextY);
     }
 
+    static double exactRelativeSpeed(Body a, Body b, double axisX, double axisY) {
+        // The component differences can overflow even when their projection fits in a double.
+        return exactProjectedDifference(a.nextVelocityX, b.nextVelocityX, axisX)
+                .add(exactProjectedDifference(a.nextVelocityY, b.nextVelocityY, axisY)).doubleValue();
+    }
+
+    private static BigDecimal exactProjectedDifference(double a, double b, double axis) {
+        if (!Double.isFinite(a) || !Double.isFinite(b) || !Double.isFinite(axis)) {
+            throw new ArithmeticException("Contact velocity projection requires finite inputs");
+        }
+        return new BigDecimal(b).subtract(new BigDecimal(a)).multiply(new BigDecimal(axis));
+    }
+
     static final class Step {
         private final Map<BodyPair, VelocityConstraint> beforeMove;
         private final List<VelocityRow> jointsBeforeMove;
@@ -347,20 +360,7 @@ final class ContactSolver {
                 return speed;
             }
             speed += (b.nextVelocityY - a.nextVelocityY) * axisY;
-            return Double.isFinite(speed) ? speed : exactRelativeSpeed(axisX, axisY);
-        }
-
-        private double exactRelativeSpeed(double axisX, double axisY) {
-            // The component differences can overflow even when their projection fits in a double.
-            return exactProjectedDifference(a.nextVelocityX, b.nextVelocityX, axisX)
-                    .add(exactProjectedDifference(a.nextVelocityY, b.nextVelocityY, axisY)).doubleValue();
-        }
-
-        private static BigDecimal exactProjectedDifference(double a, double b, double axis) {
-            if (!Double.isFinite(a) || !Double.isFinite(b) || !Double.isFinite(axis)) {
-                throw new ArithmeticException("Contact velocity projection requires finite inputs");
-            }
-            return new BigDecimal(b).subtract(new BigDecimal(a)).multiply(new BigDecimal(axis));
+            return Double.isFinite(speed) ? speed : exactRelativeSpeed(a, b, axisX, axisY);
         }
 
         private void apply(double relativeChange, double axisX, double axisY) {
