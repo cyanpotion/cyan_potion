@@ -17,6 +17,41 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ShapeIndexTest {
     @Test
+    void movementAddsToTheCenterWithoutRoundingThroughTheBounds() {
+        float smallStep = 0x1p-13f;
+        var start = new Vector3f(smallStep, -smallStep, 4);
+        var shape = new HorizontalRectangle(null, start, new Vector3f(8192, 8192, 0));
+
+        shape.move(0, 0);
+        assertEquals(start, shape.getCenterPos());
+
+        shape.moveX(smallStep);
+        shape.moveY(-smallStep);
+        assertEquals(new Vector3f(2 * smallStep, -2 * smallStep, 4), shape.getCenterPos());
+    }
+
+    @Test
+    void registeredMovementPreservesSmallOffsetsAndUpdatesCrossedCells() {
+        AbstractEntityScene scene = scene();
+        float smallStep = 0x1p-13f;
+        var shape = new HorizontalRectangle(null, new Vector3f(smallStep, 64, 0), new Vector3f(8192, 2, 0));
+        var owner = new StaticEntity(scene, smallStep, 64, 8192, 2, 0, null, shape);
+        owner.registerShape();
+        var cells = Set.copyOf(scene.getBoxToShapeMap().keySet());
+
+        assertTrue(shape.tryMove(0, 0));
+        assertEquals(smallStep, shape.getCenterPosX());
+        assertEquals(cells, scene.getBoxToShapeMap().keySet());
+        assertTrue(shape.tryMove(smallStep, 0));
+        assertEquals(2 * smallStep, shape.getCenterPosX());
+
+        shape.forceMove(128, 0);
+        assertEquals(128 + 2 * smallStep, shape.getCenterPosX());
+        assertEquals(shape.getBoxes(), scene.getBoxToShapeMap().keySet());
+        assertFalse(cells.equals(scene.getBoxToShapeMap().keySet()));
+    }
+
+    @Test
     void probeAndRejectedMoveLeaveTheRegisteredBoxesUntouched() {
         AbstractEntityScene scene = scene();
         HorizontalRectangle mover = rectangle(scene, 10, 24);

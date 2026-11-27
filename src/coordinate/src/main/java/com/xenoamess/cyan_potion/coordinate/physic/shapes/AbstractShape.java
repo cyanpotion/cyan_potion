@@ -596,6 +596,20 @@ public abstract class AbstractShape implements AbstractMutableArea {
         this.getCenterPos().y = centerPosY;
     }
 
+    @Override
+    public void moveX(float movementX) {
+        if (movementX != 0f) {
+            setCenterPosX(getCenterPosX() + movementX);
+        }
+    }
+
+    @Override
+    public void moveY(float movementY) {
+        if (movementY != 0f) {
+            setCenterPosY(getCenterPosY() + movementY);
+        }
+    }
+
     /**
      * {@inheritDoc}
      */
