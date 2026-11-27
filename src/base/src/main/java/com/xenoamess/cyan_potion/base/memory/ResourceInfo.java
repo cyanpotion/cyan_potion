@@ -74,6 +74,8 @@ class ResourceInfoSerializer extends JsonSerializer<ResourceInfo> {
 
 @SuppressWarnings("rawtypes")
 class ResourceInfoDeserializer extends JsonDeserializer<ResourceInfo> {
+    static final Object REQUESTED_RESOURCE_CLASS = new Object();
+
     @JsonIgnore
     private static final transient Logger LOGGER =
             LoggerFactory.getLogger(ResourceInfoDeserializer.class);
@@ -96,7 +98,8 @@ class ResourceInfoDeserializer extends JsonDeserializer<ResourceInfo> {
         String className = arrayNode.get(0).asText();
         Class<? extends AbstractResource> resourceInfoResourceClass;
         try {
-            resourceInfoResourceClass = loadResourceClass(className).asSubclass(AbstractResource.class);
+            Class<?> requestedClass = (Class<?>) deserializationContext.getAttribute(REQUESTED_RESOURCE_CLASS);
+            resourceInfoResourceClass = loadResourceClass(className, requestedClass).asSubclass(AbstractResource.class);
         } catch (ClassNotFoundException | ClassCastException failure) {
             LOGGER.error("Cannot use class {} as a resource", className, failure);
             return null;
@@ -119,7 +122,11 @@ class ResourceInfoDeserializer extends JsonDeserializer<ResourceInfo> {
         );
     }
 
-    private static Class<?> loadResourceClass(String className) throws ClassNotFoundException {
+    private static Class<?> loadResourceClass(String className, Class<?> requestedClass) throws ClassNotFoundException {
+        if (requestedClass != null && (className.equals(requestedClass.getName())
+                || requestedClass.isMemberClass() && className.equals(requestedClass.getCanonicalName()))) {
+            return requestedClass;
+        }
         ClassLoader loader = ResourceInfo.class.getClassLoader();
         try {
             return loader.loadClass(className);
@@ -250,13 +257,22 @@ public final class ResourceInfo<T extends AbstractResource> {
      */
     @SuppressWarnings("rawtypes")
     public static ResourceInfo of(String json) {
-        ResourceInfo resourceInfo = null;
+        return of(json, null);
+    }
+
+    static ResourceInfo<?> of(String json, Class<? extends AbstractResource> requestedClass) {
         try {
-            resourceInfo = getObjectMapper().readValue(json, ResourceInfo.class);
+            var mapper = getObjectMapper();
+            if (requestedClass != null && requestedClass.getClassLoader() != ResourceInfo.class.getClassLoader()) {
+                return mapper.readerFor(ResourceInfo.class)
+                        .withAttribute(ResourceInfoDeserializer.REQUESTED_RESOURCE_CLASS, requestedClass)
+                        .readValue(json);
+            }
+            return mapper.readValue(json, ResourceInfo.class);
         } catch (JsonProcessingException e) {
             LOGGER.error("getResourceJson(String json) fails, {}", json, e);
+            return null;
         }
-        return resourceInfo;
     }
 
     /**

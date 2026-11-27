@@ -348,12 +348,13 @@ public class ResourceManager extends SubManager {
      */
     @SuppressWarnings("unused")
     public <T extends AbstractResource> void putResource(String resourceInfoJson, T t) {
-        this.putResource(parseResourceInfo(resourceInfoJson), t);
+        this.putResource(parseResourceInfo(resourceInfoJson, null), t);
     }
 
     @SuppressWarnings("unchecked")
-    private static <T extends AbstractResource> ResourceInfo<T> parseResourceInfo(String json) {
-        ResourceInfo<?> descriptor = json == null ? null : ResourceInfo.of(json);
+    private static <T extends AbstractResource> ResourceInfo<T> parseResourceInfo(
+            String json, Class<? extends AbstractResource> requestedClass) {
+        ResourceInfo<?> descriptor = json == null ? null : ResourceInfo.of(json, requestedClass);
         if (descriptor == null) {
             throw new IllegalArgumentException("Invalid resource descriptor JSON: " + json);
         }
@@ -422,7 +423,7 @@ public class ResourceManager extends SubManager {
     @SuppressWarnings("unused")
     public <T extends AbstractResource> T getResource(Class<T> tClass,
                                                       String resourceInfoJson) {
-        return this.getResource(tClass, parseResourceInfo(resourceInfoJson));
+        return this.getResource(tClass, parseResourceInfo(resourceInfoJson, tClass));
     }
 
     /**
@@ -451,7 +452,7 @@ public class ResourceManager extends SubManager {
      */
     @SuppressWarnings("unused")
     public boolean ifExistResource(String resourceInfoJson) {
-        return this.ifExistResource(parseResourceInfo(resourceInfoJson));
+        return this.ifExistResource(parseResourceInfo(resourceInfoJson, null));
     }
 
 
@@ -504,7 +505,7 @@ public class ResourceManager extends SubManager {
      * @throws IllegalArgumentException if the JSON descriptor is invalid or declares a different class
      */
     public <T extends AbstractResource> T fetchResource(Class<T> tClass, String resourceInfoJson) {
-        return this.fetchResource(tClass, parseResourceInfo(resourceInfoJson));
+        return this.fetchResource(tClass, parseResourceInfo(resourceInfoJson, tClass));
     }
 
     /**
