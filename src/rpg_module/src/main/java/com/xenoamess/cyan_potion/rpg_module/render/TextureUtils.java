@@ -45,7 +45,6 @@ import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
-import java.util.LinkedList;
 import java.util.List;
 import java.util.Objects;
 
@@ -499,22 +498,20 @@ public class TextureUtils {
             throw new IllegalStateException("Cannot read RPG A2 tile atlas " + tilesetTexturesFilepath, failure);
         }
 
-        final List<Texture> res = new LinkedList<>();
-
-        for (int k = 0; k < 32; k++) {
-            for (int ti = 0; ti < 48; ti++) {
-                res.add(
-                        resourceManager.fetchResource(
-                                Texture.class,
-                                STRING_A2,
-                                tilesetTexturesFilepath,
-                                Integer.toString(k),
-                                Integer.toString(ti)
-                        )
-                );
+        int groupCount = 32;
+        String[] variantKeys = new String[A2_QUADRANTS.length];
+        for (int variant = 0; variant < variantKeys.length; variant++) {
+            variantKeys[variant] = Integer.toString(variant);
+        }
+        List<Texture> textures = new ArrayList<>(groupCount * variantKeys.length);
+        for (int group = 0; group < groupCount; group++) {
+            String groupKey = Integer.toString(group);
+            for (String variantKey : variantKeys) {
+                textures.add(resourceManager.fetchResource(Texture.class, STRING_A2, tilesetTexturesFilepath,
+                        groupKey, variantKey));
             }
         }
-        return res;
+        return textures;
     }
 
     /**
