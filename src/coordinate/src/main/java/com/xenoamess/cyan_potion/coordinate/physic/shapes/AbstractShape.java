@@ -89,7 +89,7 @@ public abstract class AbstractShape implements AbstractMutableArea {
     @ToString.Exclude
     @Getter
     @Setter
-    private AbstractEntity entity;
+    private volatile AbstractEntity entity;
 
     @Getter
     @Setter
@@ -455,7 +455,8 @@ public abstract class AbstractShape implements AbstractMutableArea {
     }
 
     /**
-     * <p>canMove.</p>
+     * Checks movement for the current owner. Returns false if the shape is detached
+     * or if ownership changes while waiting for the scene.
      *
      * @param movementX a float.
      * @param movementY a float.
@@ -489,8 +490,15 @@ public abstract class AbstractShape implements AbstractMutableArea {
     }
 
     private boolean checkMovement(float movementX, float movementY, boolean commit) {
-        AbstractEntityScene scene = getEntity().getScene();
+        AbstractEntity owner = getEntity();
+        AbstractEntityScene scene = owner == null ? null : owner.getScene();
+        if (scene == null) {
+            return false;
+        }
         synchronized (scene) {
+            if (getEntity() != owner) {
+                return false;
+            }
             AbstractShape projected = projectMovement(movementX, movementY);
             Set<ImmutablePair<Integer, Integer>> boxes = projectedBoxes(projected);
             Set<AbstractShape> collisions = findCollisions(scene, projected, boxes);
@@ -628,7 +636,8 @@ public abstract class AbstractShape implements AbstractMutableArea {
     }
 
     /**
-     * <p>tryMove.</p>
+     * Tries to move the shape in its owning scene. Returns false if the shape is detached
+     * or if ownership changes while waiting for the scene.
      *
      * @param movementX a float.
      * @param movementY a float.

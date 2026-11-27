@@ -2,6 +2,7 @@ package com.xenoamess.cyan_potion.coordinate;
 
 import com.xenoamess.cyan_potion.base.GameManager;
 import com.xenoamess.cyan_potion.base.GameWindow;
+import com.xenoamess.cyan_potion.coordinate.entity.AbstractDynamicEntity;
 import com.xenoamess.cyan_potion.coordinate.entity.StaticEntity;
 import com.xenoamess.cyan_potion.coordinate.physic.shapes.HorizontalRectangle;
 import org.joml.Vector3f;
@@ -9,6 +10,7 @@ import org.junit.jupiter.api.Test;
 
 import java.lang.management.ManagementFactory;
 import java.util.Set;
+import java.util.concurrent.Callable;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 
@@ -131,6 +133,106 @@ class ConcurrentShapeRegistrationTest {
         }
     }
 
+    @Test
+    void waitingMovementQueryDoesNotUseTheSourceSceneAfterTransfer() throws Exception {
+        try (var manager = new GameManager()) {
+            var source = scene(manager);
+            var destination = scene(manager);
+            var mover = rectangle(source, 64);
+            var originalOwner = mover.getEntity();
+            var obstacle = rectangle(destination, 320);
+            var destinationOwner = new StaticEntity(destination, 64, 64, 24, 24, 0, null, null);
+
+            assertFalse(checkWhileChangingOwner(source, () -> mover.canMove(256, 0), () -> {
+                originalOwner.setShape(null);
+                destinationOwner.setShape(mover);
+                destinationOwner.registerShape();
+            }));
+
+            assertFalse(mover.canMove(256, 0));
+            assertFalse(mover.tryMove(256, 0));
+            assertTrue(mover.canMove(128, 0));
+            assertEquals(64f, mover.getCenterPosX());
+            assertTrue(destination.getBoxToShapeMap().get(mover.getBoxes().iterator().next()).contains(mover));
+            assertTrue(destination.getBoxToShapeMap().get(obstacle.getBoxes().iterator().next()).contains(obstacle));
+            assertTrue(destination.getShapeCollisionSet().isEmpty());
+            assertTrue(source.getBoxToShapeMap().isEmpty());
+        }
+    }
+
+    @Test
+    void waitingEntityMovementDoesNotMoveTheOldOwnerOrItsTransferredShape() throws Exception {
+        try (var manager = new GameManager()) {
+            var source = scene(manager);
+            var destination = scene(manager);
+            var mover = rectangle(64);
+            var originalOwner = movingEntity(source, mover);
+            var destinationOwner = movingEntity(destination, null);
+            originalOwner.registerShape();
+
+            assertFalse(checkWhileChangingOwner(source, () -> originalOwner.tryMove(256, 0), () -> {
+                originalOwner.setShape(null);
+                destinationOwner.setShape(mover);
+                destinationOwner.registerShape();
+            }));
+
+            assertEquals(64f, originalOwner.getCenterPosX());
+            assertEquals(64f, originalOwner.getPicture().getCenterPosX());
+            assertEquals(64f, mover.getCenterPosX());
+            assertTrue(source.getBoxToShapeMap().isEmpty());
+            assertEquals(mover.getBoxes(), destination.getBoxToShapeMap().keySet());
+            assertTrue(destination.getShapeCollisionSet().isEmpty());
+
+            assertTrue(destinationOwner.tryMove(256, 0));
+            assertEquals(320f, destinationOwner.getCenterPosX());
+            assertEquals(320f, destinationOwner.getPicture().getCenterPosX());
+            assertEquals(320f, mover.getCenterPosX());
+            assertEquals(mover.getBoxes(), destination.getBoxToShapeMap().keySet());
+            assertEquals(64f, originalOwner.getCenterPosX());
+        }
+    }
+
+    @Test
+    void detachedShapeRejectsWaitingAndNewCheckedMoves() throws Exception {
+        try (var manager = new GameManager()) {
+            var source = scene(manager);
+            var mover = rectangle(source, 64);
+            var owner = mover.getEntity();
+
+            assertFalse(checkWhileChangingOwner(source, () -> mover.tryMove(256, 0),
+                    () -> owner.setShape(null)));
+
+            assertFalse(mover.canMove(256, 0));
+            assertFalse(mover.tryMove(256, 0));
+            assertEquals(64f, mover.getCenterPosX());
+            assertFalse(mover.isRegistered());
+            assertTrue(source.getBoxToShapeMap().isEmpty());
+            assertTrue(source.getShapeCollisionSet().isEmpty());
+        }
+    }
+
+    private static boolean checkWhileChangingOwner(AbstractEntityScene source, Callable<Boolean> move,
+                                                   Runnable changeOwner) throws Exception {
+        var movement = new FutureTask<>(move);
+        var worker = new Thread(movement, "checked-shape-movement-test");
+        worker.setDaemon(true);
+
+        synchronized (source) {
+            worker.start();
+            awaitSceneMonitor(worker, source);
+            changeOwner.run();
+        }
+        return movement.get(5, TimeUnit.SECONDS);
+    }
+
+    private static AbstractDynamicEntity movingEntity(AbstractEntityScene scene, HorizontalRectangle shape) {
+        return new AbstractDynamicEntity(scene, 64, 64, 24, 24, 0, null, shape) {
+            @Override
+            public void update() {
+            }
+        };
+    }
+
     private static AbstractEntityScene scene(GameManager manager) {
         return new AbstractEntityScene(new GameWindow(manager)) {
             @Override
@@ -140,9 +242,13 @@ class ConcurrentShapeRegistrationTest {
     }
 
     private static HorizontalRectangle rectangle(AbstractEntityScene scene, float x) {
-        var shape = new HorizontalRectangle(null, new Vector3f(x, 64, 0), new Vector3f(24, 24, 0));
+        var shape = rectangle(x);
         new StaticEntity(scene, x, 64, 24, 24, 0, null, shape).registerShape();
         return shape;
+    }
+
+    private static HorizontalRectangle rectangle(float x) {
+        return new HorizontalRectangle(null, new Vector3f(x, 64, 0), new Vector3f(24, 24, 0));
     }
 
     private static void awaitSceneMonitor(Thread worker, AbstractEntityScene scene) throws InterruptedException {
