@@ -139,10 +139,21 @@ public class World extends AbstractEntityScene {
      * @throws IllegalArgumentException if the scale is not finite and positive
      */
     public void changeScale(float newScale) {
+        this.setScale(newScale);
+    }
+
+    /**
+     * Sets the RPG viewport scale and updates the corresponding tile range and matrix.
+     *
+     * @param newScale the viewport scale
+     * @throws IllegalArgumentException if the scale is not finite and positive
+     */
+    @Override
+    public void setScale(float newScale) {
         if (!Float.isFinite(newScale) || newScale <= 0) {
             throw new IllegalArgumentException("RPG viewport scale must be finite and positive, got " + newScale);
         }
-        this.setScale(newScale);
+        super.setScale(newScale);
         recalculateScaleMatrix4f();
         this.calculateView(this.getGameWindow());
     }

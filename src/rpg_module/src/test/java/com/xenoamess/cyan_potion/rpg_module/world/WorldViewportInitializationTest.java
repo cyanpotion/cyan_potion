@@ -3,6 +3,7 @@ package com.xenoamess.cyan_potion.rpg_module.world;
 import com.xenoamess.cyan_potion.base.DataCenter;
 import com.xenoamess.cyan_potion.base.GameManager;
 import com.xenoamess.cyan_potion.base.GameWindow;
+import com.xenoamess.cyan_potion.base.game_window_components.AbstractScene;
 import com.xenoamess.cyan_potion.base.render.Bindable;
 import com.xenoamess.cyan_potion.base.render.Model;
 import com.xenoamess.cyan_potion.base.render.Texture;
@@ -77,6 +78,39 @@ class WorldViewportInitializationTest {
     }
 
     @Test
+    void inheritedScaleSetterRefreshesViewportAtTheSameWindowSize() throws IOException {
+        writeMap(30, 20);
+        try (GameManager manager = new GameManager()) {
+            configureSettings(manager, "2");
+            RecordingWindow window = createWindow(manager);
+            World world = new World(window);
+            world.getPlayer().setPicture(new Picture());
+            drawMap(world, window);
+            assertEquals(9 * 8, window.draws.size());
+
+            AbstractScene scene = world;
+            scene.setScale(0.5f);
+            drawMap(world, window);
+
+            assertAll(
+                    () -> assertEquals(24, world.getViewX()),
+                    () -> assertEquals(19, world.getViewY()),
+                    () -> assertEquals(24 * 19, window.draws.size()),
+                    () -> assertEquals(0.5f, world.getScaleMatrix4f().m00()),
+                    () -> assertTrue(window.draws.stream().allMatch(draw -> draw.width() == 16 && draw.height() == 16)),
+                    () -> assertTileCovers(window, 0.5f, 0.5f),
+                    () -> assertTileCovers(window, 319.5f, 0.5f),
+                    () -> assertTileCovers(window, 0.5f, 239.5f),
+                    () -> assertTileCovers(window, 319.5f, 239.5f));
+        }
+    }
+
+    private static void assertTileCovers(RecordingWindow window, float x, float y) {
+        assertTrue(window.draws.stream().anyMatch(draw -> draw.covers(x, y)),
+                () -> "No tile covers the viewport point (" + x + ", " + y + ")");
+    }
+
+    @Test
     void rejectsInvalidRuntimeScalesAndKeepsTheViewportUsable() throws IOException {
         writeMap();
         try (GameManager manager = new GameManager()) {
@@ -88,10 +122,12 @@ class WorldViewportInitializationTest {
             float cameraY = world.getCamera().getPosY();
             int columns = world.getViewX();
             int rows = world.getViewY();
+            AbstractScene scene = world;
 
             for (float invalidScale : new float[]{Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY, 0, -1}) {
                 assertAll("Scale " + invalidScale,
                         () -> assertThrows(IllegalArgumentException.class, () -> world.changeScale(invalidScale)),
+                        () -> assertThrows(IllegalArgumentException.class, () -> scene.setScale(invalidScale)),
                         () -> assertEquals(columns, world.getViewX()),
                         () -> assertEquals(rows, world.getViewY()),
                         () -> {
