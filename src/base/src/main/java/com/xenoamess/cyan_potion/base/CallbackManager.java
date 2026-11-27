@@ -79,6 +79,8 @@ public class CallbackManager extends SubManager {
     @JsonIgnore
     private static final transient Logger LOGGER =
             LoggerFactory.getLogger(CallbackManager.class);
+    private static final GLFWJoystickCallbackI DEFAULT_JOYSTICK_CALLBACK =
+            (joystick, event) -> LOGGER.debug("jid : {}, event : {}", joystick, event);
 
     @EqualsAndHashCode.Exclude
     @ToString.Exclude
@@ -95,6 +97,9 @@ public class CallbackManager extends SubManager {
     @EqualsAndHashCode.Exclude
     @ToString.Exclude
     private long previousJoystickCallback;
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    private volatile Thread windowCallbackThread;
 
     /**
      * <p>Constructor for Callbacks.</p>
@@ -158,9 +163,18 @@ public class CallbackManager extends SubManager {
             };
 
     @Getter
-    @Setter
-    private GLFWJoystickCallbackI joystickCallback =
-            (int jid, int event) -> LOGGER.debug("jid : {}, event : {}", jid, event);
+    private volatile GLFWJoystickCallbackI joystickCallback = DEFAULT_JOYSTICK_CALLBACK;
+
+    /**
+     * Sets the GLFW joystick notification handler. A live window on the calling thread
+     * installs it immediately. Requests from other threads take effect before the next engine event poll.
+     *
+     * @param joystickCallback the requested handler, or null to ignore joystick notifications
+     */
+    public void setJoystickCallback(GLFWJoystickCallbackI joystickCallback) {
+        this.joystickCallback = joystickCallback;
+        installJoystickCallbackIfRequested();
+    }
 
     @Getter
     @Setter
@@ -303,7 +317,12 @@ public class CallbackManager extends SubManager {
      * @return a {@link org.lwjgl.glfw.GLFWJoystickCallbackI} object.
      */
     public GLFWJoystickCallbackI wrapJoystickCallback() {
-        return (jid, event) -> CallbackManager.this.getJoystickCallback().invoke(jid, event);
+        return (jid, event) -> {
+            GLFWJoystickCallbackI handler = getJoystickCallback();
+            if (handler != null) {
+                handler.invoke(jid, event);
+            }
+        };
     }
 
     /**
@@ -386,10 +405,8 @@ public class CallbackManager extends SubManager {
                 this.wrapScrollCallback()
         );
 
-        if (installedJoystickCallback == null) {
-            installedJoystickCallback = GLFWJoystickCallback.create(this.wrapJoystickCallback());
-            previousJoystickCallback = nglfwSetJoystickCallback(installedJoystickCallback.address());
-        }
+        windowCallbackThread = Thread.currentThread();
+        installJoystickCallbackIfRequested();
 
         glfwSetWindowCloseCallback(
                 gameWindow.getWindow(),
@@ -407,7 +424,23 @@ public class CallbackManager extends SubManager {
         );
     }
 
+    void installJoystickCallbackIfRequested() {
+        if (windowCallbackThread != Thread.currentThread() || installedJoystickCallback != null) {
+            return;
+        }
+        GLFWJoystickCallbackI handler = getJoystickCallback();
+        GameManager manager = getGameManager();
+        if (handler == null || (handler == DEFAULT_JOYSTICK_CALLBACK
+                && (manager == null || !manager.getDataCenter().isDebugEnabled()))) {
+            return;
+        }
+
+        installedJoystickCallback = GLFWJoystickCallback.create(wrapJoystickCallback());
+        previousJoystickCallback = nglfwSetJoystickCallback(installedJoystickCallback.address());
+    }
+
     public void freeWrapperCallbacks(GameWindow gameWindow) {
+        windowCallbackThread = null;
         restoreErrorCallback();
 
         free(

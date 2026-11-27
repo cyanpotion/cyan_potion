@@ -699,6 +699,10 @@ public class GameWindow extends SubManager implements AbstractMutableArea {
      * <p>pollEvents.</p>
      */
     public void pollEvents() {
+        GameManager manager = getGameManager();
+        if (manager != null) {
+            manager.getCallbackManager().installJoystickCallbackIfRequested();
+        }
         glfwPollEvents();
     }
 

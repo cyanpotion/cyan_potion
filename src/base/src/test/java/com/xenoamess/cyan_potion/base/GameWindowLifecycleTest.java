@@ -12,6 +12,7 @@ import org.joml.Vector3f;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.lwjgl.glfw.GLFWErrorCallback;
+import org.lwjgl.glfw.GLFWJoystickCallback;
 import org.lwjgl.opengl.GL;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL13;
@@ -30,6 +31,7 @@ import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static com.xenoamess.multi_language.MultiLanguageStructure.ENGLISH;
@@ -53,7 +55,9 @@ import static org.lwjgl.glfw.GLFW.glfwDestroyWindow;
 import static org.lwjgl.glfw.GLFW.glfwGetCurrentContext;
 import static org.lwjgl.glfw.GLFW.glfwGetError;
 import static org.lwjgl.glfw.GLFW.glfwGetPlatform;
+import static org.lwjgl.glfw.GLFW.GLFW_CONNECTED;
 import static org.lwjgl.glfw.GLFW.glfwInit;
+import static org.lwjgl.glfw.GLFW.nglfwSetJoystickCallback;
 import static org.lwjgl.glfw.GLFW.glfwMakeContextCurrent;
 import static org.lwjgl.glfw.GLFW.glfwSetErrorCallback;
 import static org.lwjgl.glfw.GLFW.glfwSetWindowSize;
@@ -697,6 +701,83 @@ class GameWindowLifecycleTest {
         assertEquals(1, GL20.glGetVertexAttribi(0, GL20.GL_VERTEX_ATTRIB_ARRAY_ENABLED));
         assertEquals(0, GL20.glGetVertexAttribi(1, GL20.GL_VERTEX_ATTRIB_ARRAY_ENABLED));
         assertEquals(GL_NO_ERROR, glGetError());
+    }
+
+    @Test
+    void registersGlfwJoystickCallbacksOnlyWhenRequestedAndRestoresExternalOwnership() {
+        assertTrue(glfwInit());
+        var notification = new AtomicInteger();
+        try (var external = GLFWJoystickCallback.create((joystick, event) -> {})) {
+            long previous = nglfwSetJoystickCallback(external.address());
+            try {
+                try (GameWindow window = createWindow()) {
+                    window.init();
+                    var callbacks = window.getGameManager().getCallbackManager();
+                    assertEquals(external.address(), currentJoystickCallback(external.address()),
+                            "ordinary window keeps the external joystick callback");
+
+                    CompletableFuture.runAsync(() -> callbacks.setJoystickCallback(
+                            (joystick, event) -> notification.set(joystick))).join();
+                    assertEquals(external.address(), currentJoystickCallback(external.address()),
+                            "worker request waits for the window thread");
+                    window.pollEvents();
+                    long installed = currentJoystickCallback(external.address());
+                    assertNotEquals(0L, installed);
+                    assertNotEquals(external.address(), installed);
+                    GLFWJoystickCallback.create(installed).invoke(2, GLFW_CONNECTED);
+                    assertEquals(2, notification.get());
+
+                    callbacks.setJoystickCallback(null);
+                    GLFWJoystickCallback.create(installed).invoke(3, GLFW_CONNECTED);
+                    assertEquals(2, notification.get());
+                }
+                assertEquals(external.address(), currentJoystickCallback(external.address()));
+
+                try (GameWindow window = createWindow()) {
+                    window.init();
+                    window.getGameManager().getCallbackManager().setJoystickCallback(
+                            (joystick, event) -> notification.set(joystick));
+                    long installed = currentJoystickCallback(external.address());
+                    assertNotEquals(0L, installed);
+                    assertNotEquals(external.address(), installed);
+                    GLFWJoystickCallback.create(installed).invoke(4, GLFW_CONNECTED);
+                    assertEquals(4, notification.get());
+                }
+                assertEquals(external.address(), currentJoystickCallback(external.address()));
+
+                var debug = new GameSettings(null);
+                debug.setDebug(true);
+                try (GameWindow window = createWindow(debug)) {
+                    window.init();
+                    long installed = currentJoystickCallback(external.address());
+                    assertNotEquals(0L, installed);
+                    assertNotEquals(external.address(), installed);
+                }
+                assertEquals(external.address(), currentJoystickCallback(external.address()));
+
+                try (GameWindow window = createWindow()) {
+                    window.getGameManager().getCallbackManager().setJoystickCallback(
+                            (joystick, event) -> notification.set(joystick));
+                    window.init();
+                    long installed = currentJoystickCallback(external.address());
+                    assertNotEquals(0L, installed);
+                    assertNotEquals(external.address(), installed);
+                    GLFWJoystickCallback.create(installed).invoke(5, GLFW_CONNECTED);
+                    assertEquals(5, notification.get());
+                }
+                assertEquals(external.address(), currentJoystickCallback(external.address()));
+            } finally {
+                nglfwSetJoystickCallback(previous);
+            }
+        } finally {
+            glfwTerminate();
+        }
+    }
+
+    private static long currentJoystickCallback(long temporary) {
+        long current = nglfwSetJoystickCallback(temporary);
+        nglfwSetJoystickCallback(current);
+        return current;
     }
 
     @Test
