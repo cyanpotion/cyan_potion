@@ -164,6 +164,25 @@ class TextBoxLayoutTest {
     }
 
     @Test
+    void narrowNoBreakSpaceKeepsThePercentSignWithItsNumber() {
+        TextBox box = narrowTextBox();
+        box.setWordWrap(true);
+        try (Font font = fixtureFont(box)) {
+            float realWidth = font.measureText("MMMM 100 ", 0).width() * font.getScale(20) + 0.1f;
+            box.setWidth(realWidth * 2);
+
+            List<Glyph> explicit = layout(box, font, "MMMM \n100 %");
+            List<Glyph> narrowSpace = layout(box, font, "MMMM 100\u202F%");
+            List<Glyph> ordinarySpace = layout(box, font, "MMMM 100 %");
+
+            assertEquals(explicit, narrowSpace);
+            assertEquals(56f, narrowSpace.get(5).baseline());
+            assertEquals(36f, ordinarySpace.get(5).baseline());
+            assertEquals(56f, ordinarySpace.get(ordinarySpace.size() - 1).baseline());
+        }
+    }
+
+    @Test
     void stopsMeasuringALongLinkOnceItAlreadyNeedsANewLine() {
         TextBox box = narrowTextBox();
         box.setWordWrap(true);

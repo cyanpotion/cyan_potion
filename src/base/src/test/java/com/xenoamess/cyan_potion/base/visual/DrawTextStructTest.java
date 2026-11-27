@@ -100,6 +100,29 @@ class DrawTextStructTest {
     }
 
     @Test
+    void fallsBackToAWhitespaceGlyphForNarrowNoBreakSpace() {
+        String plain = "100 %";
+        String narrow = "100\u202F%";
+        assertEquals(font.measureText(plain, 0), font.measureText(narrow, 0));
+        assertEquals(font.measureText(plain, -3), font.measureText(narrow, -3));
+
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            var penX = stack.floats(0);
+            var penY = stack.floats(0);
+            var quad = STBTTAlignedQuad.malloc(stack);
+            int expectedPage = font.writeGlyphQuad(' ', penX, penY, quad);
+            float expectedAdvance = penX.get(0);
+
+            penX.put(0, 0);
+            int page = font.writeGlyphQuad('\u202F', penX, penY, quad);
+            assertEquals(expectedPage, page);
+            assertEquals(expectedAdvance, penX.get(0), TOLERANCE);
+            assertEquals(quad.x0(), quad.x1(), TOLERANCE);
+            assertEquals(quad.y0(), quad.y1(), TOLERANCE);
+        }
+    }
+
+    @Test
     void laysOutBlankLabelsWithoutStartingGraphics() {
         GameWindow window = new GameWindow(manager);
         window.setLogicWindowSize(320, 180);
