@@ -261,7 +261,8 @@ public abstract class AbstractScene extends AbstractControllableGameWindowCompon
      * @return relativePosX
      */
     public float absolutePosToRelativeX(Camera camera, float absolutePosX, float scale) {
-        return (absolutePosX - camera.getPosX()) * scale + this.getGameWindow().getLogicWindowWidth() / 2F;
+        return projectCoordinate(absolutePosX, camera.getPosX(), scale,
+                this.getGameWindow().getLogicWindowWidth() / 2F);
     }
 
     /**
@@ -294,7 +295,16 @@ public abstract class AbstractScene extends AbstractControllableGameWindowCompon
      * @return relativePosY
      */
     public float absolutePosToRelativeY(Camera camera, float absolutePosX, float scale) {
-        return (absolutePosX - camera.getPosY()) * scale + this.getGameWindow().getLogicWindowHeight() / 2F;
+        return projectCoordinate(absolutePosX, camera.getPosY(), scale,
+                this.getGameWindow().getLogicWindowHeight() / 2F);
+    }
+
+    private static float projectCoordinate(float position, float cameraPosition, float scale, float midpoint) {
+        float offset = position - cameraPosition;
+        if (Float.isInfinite(offset)) {
+            return (float) (((double) position - cameraPosition) * scale + midpoint);
+        }
+        return offset * scale + midpoint;
     }
 
 }
