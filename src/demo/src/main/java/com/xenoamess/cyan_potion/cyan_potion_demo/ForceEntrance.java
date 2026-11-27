@@ -25,12 +25,18 @@
 package com.xenoamess.cyan_potion.cyan_potion_demo;
 
 import com.xenoamess.cyan_potion.base.GameManager;
-import com.xenoamess.cyan_potion.base.memory.ResourceManager;
+import com.xenoamess.cyan_potion.base.io.AtomicFile;
 import com.xenoamess.x8l.X8lTree;
 import com.xenoamess.x8l.dealers.JsonDealer;
+import com.xenoamess.x8l.dealers.LanguageDealer;
 import com.xenoamess.x8l.dealers.XmlDealer;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.Path;
 import java.util.Map;
 
 /**
@@ -56,17 +62,40 @@ public class ForceEntrance {
 
     /**
      * Exports the default X8L demo settings as JSON and XML.
+     *
+     * @throws UncheckedIOException if the settings cannot be read or exported
      */
     public static void generateJsonAndXml() {
         try {
-            X8lTree x8lTree = X8lTree.load(ResourceManager.resolveFile(SETTINGS_BASE + ".x8l"));
+            Path json = exportTarget(".json");
+            Path xml = exportTarget(".xml");
+            X8lTree x8lTree = X8lTree.load(Path.of(SETTINGS_BASE + ".x8l"));
             x8lTree.trimForce();
-            x8lTree.setLanguageDealer(JsonDealer.INSTANCE);
-            X8lTree.save(ResourceManager.resolveFile(SETTINGS_BASE + ".json"), x8lTree);
-            x8lTree.setLanguageDealer(XmlDealer.INSTANCE);
-            X8lTree.save(ResourceManager.resolveFile(SETTINGS_BASE + ".xml"), x8lTree);
-        } catch (IOException e) {
-            e.printStackTrace();
+            byte[] jsonBytes = encode(x8lTree, JsonDealer.INSTANCE);
+            byte[] xmlBytes = encode(x8lTree, XmlDealer.INSTANCE);
+            AtomicFile.replace(json, output -> output.write(jsonBytes));
+            AtomicFile.replace(xml, output -> output.write(xmlBytes));
+        } catch (IOException failure) {
+            throw new UncheckedIOException("Cannot export RPG demo settings from " + SETTINGS_BASE + ".x8l", failure);
         }
+    }
+
+    private static Path exportTarget(String extension) throws IOException {
+        Path target = Path.of(SETTINGS_BASE + extension);
+        if (Files.notExists(target, LinkOption.NOFOLLOW_LINKS)) {
+            return target;
+        }
+        Path existing = target.toRealPath();
+        if (!Files.isRegularFile(existing)) {
+            throw new IOException("Settings export target must be a regular file: " + target);
+        }
+        return existing;
+    }
+
+    private static byte[] encode(X8lTree tree, LanguageDealer format) throws IOException {
+        tree.setLanguageDealer(format);
+        var output = new ByteArrayOutputStream();
+        X8lTree.save(output, tree);
+        return output.toByteArray();
     }
 }

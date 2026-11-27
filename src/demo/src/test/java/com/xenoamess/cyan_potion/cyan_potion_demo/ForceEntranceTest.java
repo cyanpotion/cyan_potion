@@ -1,6 +1,8 @@
 package com.xenoamess.cyan_potion.cyan_potion_demo;
 
 import com.xenoamess.cyan_potion.base.GameManager;
+import com.xenoamess.cyan_potion.base.setting_file.SettingFileParsers;
+import com.xenoamess.x8l.X8lTree;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.lwjgl.system.Configuration;
@@ -13,6 +15,7 @@ import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -69,6 +72,48 @@ class ForceEntranceTest {
         assertDebugEnabled(false, "SettingFilePath=" + settings.toUri());
     }
 
+    @Test
+    void rejectsADirectoryExportTargetAndWritesBothFormatsOnRetry() throws Exception {
+        Path settings = Files.createDirectory(gameDirectory.resolve("settings"));
+        Path source = settings.resolve("RpgModuleDemoSettings.x8l");
+        Path json = settings.resolve("RpgModuleDemoSettings.json");
+        Path xml = Files.createDirectory(settings.resolve("RpgModuleDemoSettings.xml"));
+        Path marker = Files.writeString(xml.resolve("keep.txt"), "directory contents");
+        String textPath = "配置文本.x8l";
+        writeSettings(source, textPath);
+        byte[] x8l = Files.readAllBytes(source);
+        Files.writeString(json, "previous JSON settings");
+
+        LaunchResult rejected = launch(ExportSettings.class);
+        assertNotEquals(0, rejected.exitCode());
+        assertTrue(rejected.output().contains("Settings export target must be a regular file"), rejected::output);
+        assertEquals("previous JSON settings", Files.readString(json));
+        assertEquals("directory contents", Files.readString(marker));
+        assertArrayEquals(x8l, Files.readAllBytes(source));
+
+        Files.delete(marker);
+        Files.delete(xml);
+        Files.writeString(xml, "previous XML settings");
+        LaunchResult exported = launch(ExportSettings.class);
+        assertEquals(0, exported.exitCode(), exported::output);
+        for (Path output : List.of(json, xml)) {
+            var parsed = SettingFileParsers.parse(X8lTree.load(output));
+            assertEquals("DemoEntryTest", parsed.getGameName());
+            assertEquals(textPath, parsed.getTextFilePath());
+        }
+        assertArrayEquals(x8l, Files.readAllBytes(source));
+        try (var files = Files.list(settings)) {
+            assertEquals(List.of("RpgModuleDemoSettings.json", "RpgModuleDemoSettings.x8l", "RpgModuleDemoSettings.xml"),
+                    files.map(path -> path.getFileName().toString()).sorted().toList());
+        }
+    }
+
+    public static class ExportSettings {
+        public static void main(String[] args) {
+            ForceEntrance.generateJsonAndXml();
+        }
+    }
+
     private void writeDebugSettings(Path settings, String debugSection) throws IOException {
         Files.writeString(gameDirectory.resolve("debug-test-text.x8l"), """
                 <merge version=1.1>
@@ -116,13 +161,19 @@ class ForceEntranceTest {
     }
 
     private String launchAndReadOutput(String... arguments) throws Exception {
+        LaunchResult result = launch(ForceEntrance.class, arguments);
+        assertNotEquals(0, result.exitCode(), "The test checkpoint should stop startup");
+        return result.output();
+    }
+
+    private LaunchResult launch(Class<?> entry, String... arguments) throws Exception {
         Path log = gameDirectory.resolve("launch.log");
         Path java = Path.of(System.getProperty("java.home"), "bin", "java");
         String classpath = System.getProperty("surefire.test.class.path", System.getProperty("java.class.path"));
         Path argfile = gameDirectory.resolve("launch.args");
         String escaped = classpath.replace("\\", "\\\\").replace("\"", "\\\"");
         Files.writeString(argfile, "-cp\n\"" + escaped + "\"\n");
-        List<String> command = new ArrayList<>(List.of(java.toString(), "@" + argfile, ForceEntrance.class.getName()));
+        List<String> command = new ArrayList<>(List.of(java.toString(), "@" + argfile, entry.getName()));
         command.addAll(List.of(arguments));
         Process process = new ProcessBuilder(command)
                 .directory(gameDirectory.toFile())
@@ -131,14 +182,16 @@ class ForceEntranceTest {
                 .start();
         try {
             assertTrue(process.waitFor(20, TimeUnit.SECONDS), "Launch did not stop at the test checkpoint");
-            assertNotEquals(0, process.exitValue(), "The test checkpoint should stop startup");
-            return Files.readString(log);
+            return new LaunchResult(process.exitValue(), Files.readString(log));
         } finally {
             if (process.isAlive()) {
                 process.destroyForcibly();
                 process.waitFor(5, TimeUnit.SECONDS);
             }
         }
+    }
+
+    private record LaunchResult(int exitCode, String output) {
     }
 
     private static void assertOtherFormatsPreserved(Path settings) throws IOException {
