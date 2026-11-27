@@ -17,7 +17,9 @@ import java.io.InputStreamReader;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.function.Supplier;
 
@@ -63,16 +65,63 @@ public final class SpineRenderer implements AutoCloseable {
      * @throws IllegalArgumentException if a decoded atlas image exceeds the OpenGL texture limit
      */
     public SpineAsset load(Path skeletonPath, Path atlasPath, float scale, boolean premultipliedAlpha) {
+        return loadAtlas(skeletonPath, () -> readAtlasData(atlasPath), scale, premultipliedAlpha);
+    }
+
+    /**
+     * Reads atlas layout and page paths without opening image files or a graphics context.
+     *
+     * @param atlasPath path to the atlas
+     * @return parsed atlas for inspection or loading on the window thread
+     */
+    public static AtlasData readAtlas(Path atlasPath) {
+        return new AtlasData(readAtlasData(atlasPath));
+    }
+
+    /** Parsed layout and referenced image paths for a Spine atlas. */
+    public static final class AtlasData {
+        private final TextureAtlas.TextureAtlasData data;
+        private final List<Path> pagePaths;
+
+        private AtlasData(TextureAtlas.TextureAtlasData data) {
+            this.data = data;
+            List<Path> paths = new ArrayList<>(data.getPages().size);
+            for (var page : data.getPages()) {
+                paths.add(page.textureFile.file().toPath());
+            }
+            this.pagePaths = List.copyOf(paths);
+        }
+
+        /**
+         * Returns the page paths resolved relative to the atlas.
+         *
+         * @return the referenced image paths in atlas order
+         */
+        public List<Path> pagePaths() {
+            return pagePaths;
+        }
+    }
+
+    /**
+     * Loads a Spine export using a layout previously read by {@link #readAtlas(Path)}.
+     *
+     * @param skeletonPath path to the binary or JSON skeleton
+     * @param atlas parsed layout for the matching atlas
+     * @param scale import scale applied to skeleton coordinates
+     * @param premultipliedAlpha whether the atlas pixels already contain premultiplied alpha
+     * @return an asset that can be shared by independent playback instances
+     */
+    public SpineAsset loadFromAtlasData(Path skeletonPath, AtlasData atlas, float scale, boolean premultipliedAlpha) {
+        return loadAtlas(skeletonPath, () -> atlas.data, scale, premultipliedAlpha);
+    }
+
+    private SpineAsset loadAtlas(Path skeletonPath, Supplier<TextureAtlas.TextureAtlasData> atlasSource,
+                                 float scale, boolean premultipliedAlpha) {
         return use(() -> SpineGlContext.withTextureUpload(() -> {
-            var atlasData = readAtlasData(atlasPath);
+            var atlasData = atlasSource.get();
             TextureAtlas atlas = new TextureAtlas();
             try {
-                for (var page : atlasData.getPages()) {
-                    var image = TextureData.Factory.loadFromFile(page.textureFile, page.format, page.useMipMaps);
-                    page.texture = createTexture(image, "Spine atlas page " + page.textureFile);
-                    atlas.getTextures().add(page.texture);
-                }
-                atlas.load(atlasData);
+                uploadPages(atlas, atlasData);
                 var data = SpineData.read(new FileHandle(skeletonPath.toFile()), atlas, scale);
                 SpineAsset asset = new SpineAsset(this, atlas, data, premultipliedAlpha);
                 assets.add(asset);
@@ -82,6 +131,24 @@ public final class SpineRenderer implements AutoCloseable {
                 throw failure;
             }
         }));
+    }
+
+    private static void uploadPages(TextureAtlas atlas, TextureAtlas.TextureAtlasData atlasData) {
+        synchronized (atlasData) {
+            try {
+                for (var page : atlasData.getPages()) {
+                    var image = TextureData.Factory.loadFromFile(page.textureFile, page.format, page.useMipMaps);
+                    page.texture = createTexture(image, "Spine atlas page " + page.textureFile);
+                    atlas.getTextures().add(page.texture);
+                }
+                atlas.load(atlasData);
+            } finally {
+                // The loaded atlas owns the textures. The parsed layout can be used by another load.
+                for (var page : atlasData.getPages()) {
+                    page.texture = null;
+                }
+            }
+        }
     }
 
     static TextureAtlas.TextureAtlasData readAtlasData(Path atlasPath) {

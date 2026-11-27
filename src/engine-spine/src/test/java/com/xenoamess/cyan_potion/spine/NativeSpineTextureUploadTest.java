@@ -45,6 +45,29 @@ class NativeSpineTextureUploadTest {
     }
 
     @Test
+    void loadsTheSameLayoutTwiceAfterRemovingTheAtlasIndex() throws IOException {
+        AssetFiles files = createAssetFiles();
+        var atlas = SpineRenderer.readAtlas(files.atlas());
+        Files.delete(files.atlas());
+
+        withRenderer(renderer -> {
+            try (SpineAsset first = renderer.loadFromAtlasData(files.skeleton(), atlas, 1, false);
+                 SpineAsset second = renderer.loadFromAtlasData(files.skeleton(), atlas, 1, false)) {
+                var firstRegion = (RegionAttachment) first.newPlayback().skeleton().findSlot("image").getAttachment();
+                var secondRegion = (RegionAttachment) second.newPlayback().skeleton().findSlot("image").getAttachment();
+                int firstTexture = firstRegion.getRegion().getTexture().getTextureObjectHandle();
+                int secondTexture = secondRegion.getRegion().getTexture().getTextureObjectHandle();
+                assertNotEquals(firstTexture, secondTexture);
+                assertTrue(glIsTexture(firstTexture));
+                assertTrue(glIsTexture(secondTexture));
+                assertUploadedPixels(firstTexture);
+                assertUploadedPixels(secondTexture);
+                assertEquals(GL_NO_ERROR, glGetError());
+            }
+        });
+    }
+
+    @Test
     void restoresUnpackSettingsWhenTheUploadChangesThemAndFails() {
         withRenderer(renderer -> {
             glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
