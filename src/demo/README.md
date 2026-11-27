@@ -75,6 +75,6 @@ Invoke-RuntimeJava -cp $demoClasspath com.xenoamess.cyan_potion.demo.ZAxisExampl
 
 The four colored panels have Z values of 0, 10, 20, and 1000. Click a panel to see the Z value of the top layer at that point.
 
-The example publishes `src/demo/target/z-axis-automation-session.json`. Pass `SessionFile=path` as one argument to change it. MCP exposes `ui_click` with integer `x` and `y` coordinates in the logical viewport. `engine_status` reports `lastClickedZ`, which starts as `null`. `engine_screenshot` captures the rendered layers. Run `node scripts/z-axis-smoke.mjs` to check the native window and public MCP command.
+The example publishes `src/demo/target/z-axis-automation-session.json`. Pass `SessionFile=path` as one argument to change it. MCP exposes `ui_click` with integer `x` and `y` coordinates in the logical viewport. `engine_status` reports `lastClickedZ`, which starts as `null`. `engine_screenshot` captures the rendered layers. Run `node scripts/z-axis-smoke.mjs` without options to check the native window and public MCP command.
 
 `ui_click` returns an error while the physical left mouse button is held. The physical gesture continues until the user releases the button.
