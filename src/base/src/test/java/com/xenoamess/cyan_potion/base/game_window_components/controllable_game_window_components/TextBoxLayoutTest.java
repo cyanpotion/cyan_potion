@@ -60,6 +60,36 @@ class TextBoxLayoutTest {
         }
     }
 
+    @Test
+    void wrapsWhenTheGraveAccentExtendsPastTheFinalAccent() {
+        assertWrapsStackedAccents("x\u0300\u0301");
+    }
+
+    @Test
+    void wrapsWhenTheCaronExtendsPastTheFinalAccent() {
+        assertWrapsStackedAccents("W\u030C\u0301");
+    }
+
+    private static void assertWrapsStackedAccents(String word) {
+        TextBox box = narrowTextBox();
+        box.setWordWrap(true);
+        box.setWidth(160);
+        try (Font font = fixtureFont(box)) {
+            List<Glyph> unwrapped = layout(box, font, "A " + word);
+            float earlierRight = unwrapped.get(unwrapped.size() - 2).right();
+            float lastRight = unwrapped.get(unwrapped.size() - 1).right();
+            assertTrue(earlierRight > lastRight);
+
+            float realWidth = (earlierRight + lastRight) * 0.5f - 10;
+            box.setWidth(realWidth * 2);
+
+            List<Glyph> explicit = layout(box, font, "A \n" + word);
+            List<Glyph> automatic = layout(box, font, "A " + word);
+            assertEquals(List.of(36f, 56f), automatic.stream().map(Glyph::baseline).distinct().toList());
+            assertEquals(explicit, automatic);
+        }
+    }
+
     private static TextBox narrowTextBox() {
         GameManager manager = new GameManager();
         MultiLanguageStructure texts = new MultiLanguageStructure();
@@ -93,9 +123,9 @@ class TextBoxLayoutTest {
         box.setContentString(text);
         List<Glyph> glyphs = new ArrayList<>();
         box.layoutText(box.getContentString(), font, (page, left, baseline, scale, quad) ->
-                glyphs.add(new Glyph(page, left + quad.x0() * scale, baseline)));
+                glyphs.add(new Glyph(page, left + quad.x0() * scale, left + quad.x1() * scale, baseline)));
         return glyphs;
     }
 
-    private record Glyph(int page, float left, float baseline) { }
+    private record Glyph(int page, float left, float right, float baseline) { }
 }
