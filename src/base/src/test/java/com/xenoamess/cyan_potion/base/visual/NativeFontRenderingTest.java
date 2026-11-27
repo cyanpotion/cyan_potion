@@ -150,6 +150,58 @@ class NativeFontRenderingTest {
     }
 
     @Test
+    void textBoxKeepsSpacedSupplementaryGlyphsInOneAtlasBatch() {
+        GameManager manager = createManager();
+        GameWindow window = manager.getGameWindow();
+        Path asset = DrawTextStructTest.assetsPath().resolve("www/fonts/SourceHanSans-Normal.ttc");
+        ResourceInfo<Font> source = ResourceInfo.of(Font.class, Font.STRING_TTF_FILE, asset.toUri().toString());
+        Font previous = Font.getCurrentFont();
+
+        try (window; BatchCountingFont font = new BatchCountingFont(manager, source)) {
+            window.init();
+            window.showWindow();
+            Font.setCurrentFont(font);
+            String glyph = "\uD842\uDFB7";
+            float left = 30;
+            TextBox box = new TextBox(window);
+            box.init(left, 30, 240, 100);
+            box.setWordWrap(false);
+            box.setCharHeight(font.getMaxCharHeight());
+
+            float[] offsets = new float[3];
+            int glyphPage = -1;
+            try (MemoryStack stack = MemoryStack.stackPush()) {
+                var penX = stack.floats(0);
+                var penY = stack.floats(0);
+                var quad = STBTTAlignedQuad.malloc(stack);
+                for (int i = 0; i < offsets.length; i++) {
+                    offsets[i] = penX.get(0);
+                    glyphPage = font.writeGlyphQuad(glyph.codePointAt(0), penX, penY, quad);
+                    font.writeGlyphQuad(' ', penX, penY, quad);
+                }
+            }
+
+            font.pages.clear();
+            int[] together = drawTextBox(window, box, glyph + " " + glyph + " " + glyph);
+            List<Integer> pages = List.copyOf(font.pages);
+            glClear(GL_COLOR_BUFFER_BIT);
+            box.setContentString(glyph);
+            float scale = font.getScale(box.getCharHeight() / window.getLogicWindowHeight() * window.getRealWindowHeight());
+            float clientToLogical = (float) window.getLogicWindowWidth() / window.getRealWindowWidth();
+            for (float offset : offsets) {
+                box.setLeftTopPosX(left + offset * scale * clientToLogical);
+                box.ifVisibleThenDraw();
+            }
+
+            assertArrayEquals(capturePixels(window), together);
+            assertTrue(Arrays.stream(together).anyMatch(pixel -> (pixel & 0xffffff) != 0));
+            assertEquals(List.of(glyphPage), pages, () -> "TextBox atlas batches, frame hash " + Arrays.hashCode(together));
+        } finally {
+            Font.setCurrentFont(previous);
+        }
+    }
+
+    @Test
     void drawsBakedMixedAtlasTextAgainAndReloadsItsTextures() {
         GameManager manager = createManager();
         GameWindow window = manager.getGameWindow();

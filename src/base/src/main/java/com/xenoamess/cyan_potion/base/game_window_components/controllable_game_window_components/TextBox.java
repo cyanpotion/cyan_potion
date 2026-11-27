@@ -131,14 +131,7 @@ public class TextBox extends AbstractControllableGameWindowComponent {
         if (font == null) {
             return;
         }
-        font.bind();
-        glEnable(GL_TEXTURE_2D);
-        Vector4fc color = getTextColor();
-        if (color != null) {
-            glColor4f(color.x(), color.y(), color.z(), color.w());
-        }
-
-        try (GlyphPainter painter = new GlyphPainter(font)) {
+        try (GlyphPainter painter = new GlyphPainter(font, getTextColor())) {
             layoutText(text, font, painter);
         }
     }
@@ -249,16 +242,29 @@ public class TextBox extends AbstractControllableGameWindowComponent {
 
     private static final class GlyphPainter implements GlyphVisitor, AutoCloseable {
         private final Font font;
+        private final Vector4fc color;
         private int activePage = -1;
 
-        private GlyphPainter(Font font) {
+        private GlyphPainter(Font font, Vector4fc color) {
             this.font = font;
+            this.color = color;
         }
 
         @Override
         public void visit(int page, float left, float baseline, float scale, STBTTAlignedQuad quad) {
+            if (quad.x0() == quad.x1() || quad.y0() == quad.y1()) {
+                return;
+            }
             if (page != activePage) {
-                close();
+                if (activePage >= 0) {
+                    close();
+                } else {
+                    font.bind();
+                    glEnable(GL_TEXTURE_2D);
+                    if (color != null) {
+                        glColor4f(color.x(), color.y(), color.z(), color.w());
+                    }
+                }
                 glBindTexture(GL_TEXTURE_2D, font.atlasTexture(page));
                 glBegin(GL_QUADS);
                 activePage = page;

@@ -363,6 +363,21 @@ class TextBoxLayoutTest {
         }
     }
 
+    @Test
+    void drawsBlankTextWithoutUploadingAnAtlas() {
+        TextBox box = narrowTextBox();
+        box.setContentString("  \n\t ");
+        Font previous = Font.getCurrentFont();
+        try (Font font = fixtureFont(box)) {
+            Font.setCurrentFont(font);
+
+            assertTrue(box.ifVisibleThenDraw());
+            assertTrue(font.getFontTextures().isEmpty());
+        } finally {
+            Font.setCurrentFont(previous);
+        }
+    }
+
     private static MultiLanguageStructure testLanguages() {
         MultiLanguageStructure texts = new MultiLanguageStructure();
         texts.putText(MultiLanguageStructure.ENGLISH, "text-box-test", "Text box layout");
