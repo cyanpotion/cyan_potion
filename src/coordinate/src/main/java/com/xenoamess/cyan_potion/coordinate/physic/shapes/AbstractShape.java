@@ -131,7 +131,7 @@ public abstract class AbstractShape implements AbstractMutableArea {
     }
 
     /**
-     * <p>relation.</p>
+     * Resolves exact overloads, registered rules, and the geometry fallbacks for the two shapes.
      *
      * @param k     shape.
      * @param v     another shape.
@@ -141,66 +141,14 @@ public abstract class AbstractShape implements AbstractMutableArea {
      * @return return
      */
     public static <K extends AbstractShape, V extends AbstractShape> ShapeRelation relation(K k, V v, boolean rough) {
-        ShapeRelation res = RELATION_UNDEFINED;
-
-        Method excludeMethod = null;
-        try {
-            excludeMethod = AbstractShape.class.getMethod(
-                    STRING_RELATION, AbstractShape.class, boolean.class);
-        } catch (NoSuchMethodException e) {
-            //do nothing
-        }
-
-        Method method = null;
-        try {
-            method = k.getClass().getMethod(
-                    STRING_RELATION, v.getClass(), boolean.class);
-            if (method.equals(excludeMethod)) {
-                method = null;
-            }
-        } catch (NoSuchMethodException e) {
-            //do nothing
-        }
-
-        if (method != null) {
-            try {
-                res = (ShapeRelation) method.invoke(k, v, rough);
-            } catch (IllegalAccessException | InvocationTargetException e) {
-                LOGGER.error("AbstractShape.relation(K k, V v, boolean rough) fails:", e);
-            }
-        }
+        ShapeRelation res = invokeRelation(k, v, v.getClass(), rough);
         if (res != RELATION_UNDEFINED) {
             return res;
         }
-
-        method = null;
-        try {
-            method = v.getClass().getMethod(
-                    STRING_RELATION, k.getClass(), boolean.class);
-            if (method.equals(excludeMethod)) {
-                method = null;
-            }
-        } catch (NoSuchMethodException e) {
-            //do nothing
-        }
-
-        if (method != null) {
-            try {
-                res = (ShapeRelation) method.invoke(v, k, rough);
-                if (res == RELATION_INNER) {
-                    res = RELATION_OUTER;
-                } else if (res == RELATION_OUTER) {
-                    res = RELATION_INNER;
-                }
-            } catch (IllegalAccessException | InvocationTargetException e) {
-                LOGGER.error("AbstractShape.relation(K k, V v, boolean rough) fails:", e);
-            }
-        }
+        res = reverseRelation(invokeRelation(v, k, k.getClass(), rough));
         if (res != RELATION_UNDEFINED) {
             return res;
         }
-
-        //if cannot find the relation function in it,then goto
 
         ShapeRelationJudge shapeComparator =
                 getSHAPE_RELATION_JUDGES().get(
@@ -210,12 +158,7 @@ public abstract class AbstractShape implements AbstractMutableArea {
                     getSHAPE_RELATION_JUDGES().get(
                             new ImmutablePair(v.getClass(), k.getClass()));
             if (shapeComparator != null) {
-                res = shapeComparator.relation(v, k, rough);
-                if (res == RELATION_INNER) {
-                    res = RELATION_OUTER;
-                } else if (res == RELATION_OUTER) {
-                    res = RELATION_INNER;
-                }
+                res = reverseRelation(shapeComparator.relation(v, k, rough));
             }
         } else {
             res = shapeComparator.relation(k, v, rough);
@@ -229,7 +172,42 @@ public abstract class AbstractShape implements AbstractMutableArea {
         if (v instanceof ShapeGroup group) {
             return group.relationWithChildren(k);
         }
+        res = inheritedRelation(k, v, rough);
+        return res != RELATION_UNDEFINED ? res : reverseRelation(inheritedRelation(v, k, rough));
+    }
+
+    private static ShapeRelation invokeRelation(AbstractShape source, AbstractShape target, Class<?> targetType,
+                                                 boolean rough) {
+        try {
+            Method method = source.getClass().getMethod(STRING_RELATION, targetType, boolean.class);
+            return (ShapeRelation) method.invoke(source, target, rough);
+        } catch (NoSuchMethodException ignored) {
+            return RELATION_UNDEFINED;
+        } catch (IllegalAccessException | InvocationTargetException failure) {
+            LOGGER.error("AbstractShape.relation(K k, V v, boolean rough) fails:", failure);
+            return RELATION_UNDEFINED;
+        }
+    }
+
+    private static ShapeRelation inheritedRelation(AbstractShape source, AbstractShape target, boolean rough) {
+        // AbstractShape.relation(AbstractShape, boolean) is the shared dispatch entry point.
+        for (Class<?> type = target.getClass().getSuperclass(); type != AbstractShape.class; type = type.getSuperclass()) {
+            ShapeRelation relation = invokeRelation(source, target, type, rough);
+            if (relation != RELATION_UNDEFINED) {
+                return relation;
+            }
+        }
         return RELATION_UNDEFINED;
+    }
+
+    private static ShapeRelation reverseRelation(ShapeRelation relation) {
+        if (relation == RELATION_INNER) {
+            return RELATION_OUTER;
+        }
+        if (relation == RELATION_OUTER) {
+            return RELATION_INNER;
+        }
+        return relation;
     }
 
     /**
