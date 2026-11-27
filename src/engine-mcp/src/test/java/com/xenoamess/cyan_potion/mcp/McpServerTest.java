@@ -56,6 +56,26 @@ class McpServerTest {
         assertNull(server.process("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/cancelled\"}"));
     }
 
+    @Test void toolDiscoveryRejectsUnknownCursorsAndAllowsARetry() throws Exception {
+        var server = new McpServer(Path.of("missing-session"));
+        var cursor = Map.of("cursor", "stale-page-token");
+        JsonNode beforeInitialization = server.process(rpc(8, "tools/list", cursor));
+        assertEquals(-32002, beforeInitialization.at("/error/code").asInt());
+
+        initialize(server);
+        JsonNode rejected = server.process(rpc(2, "tools/list", cursor));
+        assertEquals(2, rejected.path("id").asInt());
+        assertEquals(-32602, rejected.at("/error/code").asInt(), rejected::toString);
+        assertFalse(rejected.has("result"));
+        JsonNode nullCursor = server.process(
+                "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/list\",\"params\":{\"cursor\":null}}");
+        assertEquals(-32602, nullCursor.at("/error/code").asInt());
+
+        JsonNode retry = server.process(rpc(4, "tools/list", Map.of()));
+        assertEquals(5, retry.at("/result/tools").size());
+        assertFalse(retry.path("result").has("nextCursor"));
+    }
+
     @Test void invalidVersionParametersLeaveInitializationAvailable() throws Exception {
         var server = new McpServer(Path.of("missing-session"));
         List<String> invalid = List.of(
