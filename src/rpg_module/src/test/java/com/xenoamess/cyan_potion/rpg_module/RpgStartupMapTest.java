@@ -1106,6 +1106,65 @@ class RpgStartupMapTest {
     }
 
     @Test
+    void reachesTheFourthFrameOfAnExtendedTrackDuringKeyboardMovement() throws IOException {
+        copyBuiltInMapAssets();
+        List<Bindable> drawn = new ArrayList<>();
+        try (GameManager manager = new GameManager() {
+            private final GameWindow window = new GameWindow(this) {
+                @Override
+                public void drawBindableRelativeCenter(Bindable bindable, float centerPosX, float centerPosY,
+                                                       float width, float height, Model model, Vector4fc colorScale,
+                                                       float rotateRadius) {
+                    drawn.add(bindable);
+                }
+            };
+
+            @Override
+            public GameWindow getGameWindow() {
+                return window;
+            }
+        }) {
+            configureSettingsAndSaves(manager);
+            WalkingAnimation4DirsResource.PUT_WALKING_ANIMATION_4_DIRS_RESOURCE_LOADERS.apply(manager);
+            GameWindow window = manager.getGameWindow();
+            window.setLogicWindowSize(640, 480);
+            World world = new World(window);
+            var player = world.getPlayer();
+            var animation = assertInstanceOf(WalkingAnimation4Dirs.class, player.getPicture());
+            String atlas = root.resolve("www/img/characters/r2c_male_test.png").toUri().toString();
+            List<AbstractPictureInterface> extended = new ArrayList<>();
+            for (int frame = 6; frame < 10; frame++) {
+                extended.add(new Picture(manager.getResourceManager().fetchResource(Texture.class,
+                        TextureUtils.STRING_CHARACTER, atlas, "0", Integer.toString(frame))));
+            }
+
+            var tree = manager.getGameWindowComponentTree();
+            tree.init();
+            tree.getRoot().newNode(world);
+            manager.getKeymap().put(new Key(Key.TYPE_KEY, GLFW_KEY_RIGHT), new Key(Keymap.XENOAMESS_KEY_RIGHT));
+            manager.setTimeToLastUpdate(0.25);
+            new KeyboardEvent(0, GLFW_KEY_RIGHT, 0, GLFW_PRESS, 0).apply(manager);
+
+            for (boolean useExtendedTrack : new boolean[]{false, true}) {
+                int[] expectedIndices = useExtendedTrack ? new int[]{1, 2, 3, 0} : new int[]{1, 2, 1, 0};
+                if (useExtendedTrack) {
+                    animation.getFaceDirFrameMap().put(90, extended);
+                    assertSame(extended.get(3), animation.getFrame(3));
+                }
+                for (int index : expectedIndices) {
+                    tree.update();
+                    drawn.clear();
+                    world.draw();
+                    Texture frame = assertInstanceOf(Texture.class, drawn.get(drawn.size() - 1));
+                    assertEquals(index, animation.getIndex());
+                    assertArrayEquals(new String[]{"0", Integer.toString(6 + index)},
+                            frame.getResourceInfo().getValues());
+                }
+            }
+        }
+    }
+
+    @Test
     void facesUpForBothSignsOfZeroHorizontalMovement() throws IOException {
         copyBuiltInMapAssets();
         try (GameManager manager = new GameManager()) {

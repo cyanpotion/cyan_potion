@@ -204,7 +204,12 @@ public class WalkingAnimation4Dirs extends Animation {
         if (!getUnit().isMoving()) {
             return 1;
         }
-        return textureIndexForStep(super.getIndex());
+        int index = super.getIndex();
+        if (index != FRAMES_PER_TRACK) {
+            return index;
+        }
+        List<AbstractPictureInterface> frames = framesForFacing();
+        return frames != null && frames.size() > index ? index : textureIndexForStep(index);
     }
 
     private static int textureIndexForStep(int step) {
