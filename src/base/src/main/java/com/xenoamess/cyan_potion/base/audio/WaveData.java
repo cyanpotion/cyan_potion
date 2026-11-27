@@ -326,6 +326,13 @@ public class WaveData extends NormalResource {
         return device != MemoryUtil.NULL && bufferDevice == device;
     }
 
+    synchronized boolean loadForBinding() {
+        if (bufferDevice != MemoryUtil.NULL && !belongsToDevice(currentOpenAlDevice())) {
+            throw new IllegalStateException("Cannot attach a buffer from another OpenAL device: " + getResourceInfo());
+        }
+        return load();
+    }
+
     synchronized void discardBufferAfterDeviceClose(long device) {
         if (belongsToDevice(device)) {
             clearBuffer();

@@ -32,6 +32,7 @@ import lombok.Setter;
 import lombok.ToString;
 import org.joml.Vector3f;
 import org.lwjgl.openal.AL10;
+import org.lwjgl.openal.ALC10;
 
 import java.io.Closeable;
 import java.util.Objects;
@@ -55,6 +56,9 @@ public class Source implements Closeable {
     @Getter
     @Setter
     private int alSourceInt = -1;
+
+    @ToString.Exclude
+    private final long openAlContext;
 
     @Getter
     @Setter
@@ -112,6 +116,7 @@ public class Source implements Closeable {
         }
 
         this.alSourceInt = source;
+        this.openAlContext = ALC10.alcGetCurrentContext();
         boolean initialized = false;
         try {
             this.clean();
@@ -121,6 +126,12 @@ public class Source implements Closeable {
             if (!initialized) {
                 AL10.alDeleteSources(source);
             }
+        }
+    }
+
+    void requireCurrentContext() {
+        if (openAlContext != ALC10.alcGetCurrentContext()) {
+            throw new IllegalStateException("Cannot play a source from another OpenAL context");
         }
     }
 
@@ -155,7 +166,7 @@ public class Source implements Closeable {
     @MainThreadOnly
     public void setCurrentWaveData(WaveData waveData) {
         Objects.requireNonNull(waveData, "waveData");
-        if (!waveData.load() || waveData.getAlBufferInt() == -1) {
+        if (!waveData.loadForBinding() || waveData.getAlBufferInt() == -1) {
             throw new IllegalStateException("Cannot load audio resource " + waveData.getResourceInfo());
         }
         requireNoOpenAlError("Check OpenAL before attaching audio");

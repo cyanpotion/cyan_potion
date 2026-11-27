@@ -196,14 +196,29 @@ public class PlayAudioEvent implements MainThreadEvent {
         float volume = this.getVolume();
         Source.requireValidVolume(volume);
 
+        AudioManager manager = getAudioManager();
+        if (manager == null) {
+            startPlayback(null, volume);
+        } else {
+            manager.runWithOpenAlContext(() -> startPlayback(manager, volume));
+        }
+        return null;
+    }
+
+    private void startPlayback(AudioManager manager, float volume) {
         Source usedSource = this.getSource();
         if (usedSource == null) {
             WaveData requested = Objects.requireNonNull(this.waveData, "No wave data is attached to the source");
-            usedSource = this.getAudioManager().useSource(requested);
-        } else if (usedSource.isClosed()) {
-            throw new IllegalStateException("Cannot play audio on a closed source");
-        } else if (this.waveData != null) {
-            usedSource.setCurrentWaveData(this.waveData);
+            usedSource = Objects.requireNonNull(manager, "A playback manager is required to borrow a source")
+                    .useSource(requested);
+        } else {
+            if (usedSource.isClosed()) {
+                throw new IllegalStateException("Cannot play audio on a closed source");
+            }
+            usedSource.requireCurrentContext();
+            if (this.waveData != null) {
+                usedSource.setCurrentWaveData(this.waveData);
+            }
         }
 
         usedSource.setVolume(volume);
@@ -215,6 +230,5 @@ public class PlayAudioEvent implements MainThreadEvent {
         usedSource.setLooping(this.isLooping());
         usedSource.setPlayOverEvent(this.getPlayOverEvent());
         usedSource.play();
-        return null;
     }
 }

@@ -1077,6 +1077,88 @@ public class AudioManagerTest {
         return source;
     }
 
+    @Test
+    @EnabledIfEnvironmentVariable(named = "CYAN_POTION_NATIVE_AUDIO_TESTS", matches = "true")
+    void queuedPlaybackRejectsForeignHandlesAndRetriesInItsOwnContext(@TempDir Path directory) {
+        checkQueuedPlaybackContext(directory.resolve("process"), false);
+        checkQueuedPlaybackContext(directory.resolve("thread"), true);
+    }
+
+    private static void checkQueuedPlaybackContext(Path directory, boolean threadLocal) {
+        try (var owner = new GameManager() {
+            private final GameWindow window = new GameWindow(this) {
+                @Override
+                public void pollEvents() {
+                }
+            };
+
+            @Override
+            public GameWindow getGameWindow() {
+                return window;
+            }
+        }; var caller = new GameManager(); var stack = MemoryStack.stackPush()) {
+            owner.getDataCenter().setGameSettings(new GameSettings(null));
+            AudioManager ownerAudio = owner.getAudioManager();
+            AudioManager callerAudio = caller.getAudioManager();
+            openLoopbackAudio(ownerAudio, stack, true);
+            var wave = lookupWave(owner, directory.resolve("owner"));
+            wave.bake(stack.shorts((short) 100, (short) 200), AL10.AL_FORMAT_MONO16, 48_000);
+            Source owned = ownerAudio.useSource();
+
+            openLoopbackAudio(callerAudio, stack, threadLocal);
+            Source unrelated = playLoopingSource(caller, directory.resolve("caller"), stack);
+            WaveData otherWave = unrelated.getCurrentWaveData();
+            otherWave.setLastUsedFrameIndex(17);
+            assertEquals(owned.getAlSourceInt(), unrelated.getAlSourceInt());
+            assertEquals(wave.getAlBufferInt(), otherWave.getAlBufferInt());
+            long callerContext = callerAudio.getOpenalContext();
+            var callerCapabilities = AL.getCapabilities();
+            var callerDeviceCapabilities = ALC.getCapabilities();
+            Runnable checkCaller = () -> assertAll(
+                    () -> assertEquals(callerContext, ALC10.alcGetCurrentContext()),
+                    () -> assertEquals(threadLocal ? callerContext : 0L, EXTThreadLocalContext.alcGetThreadContext()),
+                    () -> assertSame(callerCapabilities, AL.getCapabilities()),
+                    () -> assertSame(callerDeviceCapabilities, ALC.getCapabilities()),
+                    () -> assertTrue(unrelated.isPlaying()),
+                    () -> assertEquals(1f, unrelated.getVolume()),
+                    () -> assertEquals(1f, AL10.alGetSourcef(unrelated.getAlSourceInt(), AL10.AL_GAIN)),
+                    () -> assertEquals(17L, otherWave.getLastUsedFrameIndex()),
+                    () -> assertEquals(otherWave.getAlBufferInt(), AL10.alGetSourcei(unrelated.getAlSourceInt(), AL10.AL_BUFFER)),
+                    () -> assertEquals(AL10.AL_NO_ERROR, AL10.alGetError()));
+
+            ownerAudio.playWaveData(otherWave);
+            var rejectedSource = new PlayAudioEvent(ownerAudio, unrelated, null);
+            rejectedSource.setVolume(0.25f);
+            ownerAudio.play(rejectedSource);
+            owner.solveEvents();
+            checkCaller.run();
+            ownerAudio.runWithOpenAlContext(() -> assertAll(
+                    () -> assertTrue(owned.isInitial()),
+                    () -> assertNull(owned.getCurrentWaveData()),
+                    () -> assertEquals(0, AL10.alGetSourcei(owned.getAlSourceInt(), AL10.AL_BUFFER)),
+                    () -> assertEquals(AL10.AL_NO_ERROR, AL10.alGetError())));
+
+            ownerAudio.playWaveData(wave);
+            owner.solveEvents();
+            checkCaller.run();
+            ownerAudio.runWithOpenAlContext(() -> assertAll(
+                    () -> assertTrue(owned.isPlaying()),
+                    () -> assertSame(wave, owned.getCurrentWaveData()),
+                    () -> assertEquals(wave.getAlBufferInt(), AL10.alGetSourcei(owned.getAlSourceInt(), AL10.AL_BUFFER)),
+                    () -> assertEquals(AL10.AL_NO_ERROR, AL10.alGetError())));
+
+            var explicitRetry = new PlayAudioEvent(ownerAudio, owned, null);
+            explicitRetry.setVolume(0.5f);
+            ownerAudio.play(explicitRetry);
+            owner.solveEvents();
+            checkCaller.run();
+            ownerAudio.runWithOpenAlContext(() -> assertAll(
+                    () -> assertTrue(owned.isPlaying()),
+                    () -> assertEquals(0.5f, AL10.alGetSourcef(owned.getAlSourceInt(), AL10.AL_GAIN)),
+                    () -> assertEquals(AL10.AL_NO_ERROR, AL10.alGetError())));
+        }
+    }
+
     private static void checkForeignAudioContextSurvives(Path directory, boolean threadLocal) {
         try (var retiring = new GameManager(); var active = new GameManager(); var stack = MemoryStack.stackPush()) {
             AudioManager retiringAudio = retiring.getAudioManager();
