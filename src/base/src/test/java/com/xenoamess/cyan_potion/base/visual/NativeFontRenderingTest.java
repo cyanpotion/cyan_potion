@@ -3,6 +3,7 @@ package com.xenoamess.cyan_potion.base.visual;
 import com.xenoamess.cyan_potion.base.GameManager;
 import com.xenoamess.cyan_potion.base.GameWindow;
 import com.xenoamess.cyan_potion.base.game_window_components.controllable_game_window_components.InputBox;
+import com.xenoamess.cyan_potion.base.game_window_components.controllable_game_window_components.TextBox;
 import com.xenoamess.cyan_potion.base.render.FramebufferCapture;
 import com.xenoamess.cyan_potion.base.setting_file.GameSettings;
 import com.xenoamess.multi_language.MultiLanguageStructure;
@@ -194,6 +195,60 @@ class NativeFontRenderingTest {
         } finally {
             Font.setCurrentFont(previous);
         }
+    }
+
+    @Test
+    void textBoxPreservesWrappingAndDrawsSupplementaryCodePoints() {
+        GameManager manager = createManager();
+        GameWindow window = manager.getGameWindow();
+        Font previous = Font.getCurrentFont();
+        try (window) {
+            window.init();
+            window.showWindow();
+            try (Font font = DrawTextStructTest.fixtureFont(manager)) {
+                Font.setCurrentFont(font);
+                TextBox textBox = new TextBox(window);
+                textBox.init(30, 30, 220, 100);
+                textBox.setCharHeight(24);
+                float width = font.measureText("A B", 0).width() * font.getScale(textBox.getCharHeight()) + 1;
+
+                textBox.setWordWrap(true);
+                int[] expectedWordWrap = drawTextBox(window, textBox, "A \nBC");
+                textBox.setWidth(width);
+                assertArrayEquals(expectedWordWrap, drawTextBox(window, textBox, "A BC"), "whole-word wrapping");
+
+                textBox.setWordWrap(false);
+                textBox.setWidth(220);
+                int[] expectedCharacterWrap = drawTextBox(window, textBox, "A B\nC");
+                textBox.setWidth(width);
+                assertArrayEquals(expectedCharacterWrap, drawTextBox(window, textBox, "A BC"), "per-character wrapping");
+
+                textBox.setWidth(220);
+                int[] replacement = drawTextBox(window, textBox, "A\uFFFDZ");
+                assertArrayEquals(replacement, drawTextBox(window, textBox, "A\uD83D\uDE80Z"),
+                        "a missing supplementary code point uses one replacement glyph");
+                int[] glyph = drawTextBox(window, textBox, "A\uD842\uDFB7Z");
+                assertFalse(Arrays.equals(replacement, glyph));
+                assertArrayEquals(glyph, drawTextBox(window, textBox, "A\uD842\uDFB7Z"));
+
+                int[] expectedGlyphWrap = drawTextBox(window, textBox, "A\n\uD842\uDFB7\nZ");
+                textBox.setWidth(font.measureText("A", 0).width() * font.getScale(textBox.getCharHeight()) + 1);
+                assertArrayEquals(expectedGlyphWrap, drawTextBox(window, textBox, "A\uD842\uDFB7Z"),
+                        "a supplementary code point wraps as one unit");
+            }
+        } finally {
+            Font.setCurrentFont(previous);
+        }
+    }
+
+    private static int[] drawTextBox(GameWindow window, TextBox box, String text) {
+        box.setContentString(text);
+        glClearColor(0, 0, 0, 1);
+        glClear(GL_COLOR_BUFFER_BIT);
+        box.ifVisibleThenDraw();
+        var frame = FramebufferCapture.readBackBuffer(window, false);
+        assertEquals(GL_NO_ERROR, glGetError());
+        return frame.getRGB(0, 0, frame.getWidth(), frame.getHeight(), null, 0, frame.getWidth());
     }
 
     private static int[] drawInput(GameWindow window, InputBox input, String text) {

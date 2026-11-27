@@ -32,8 +32,9 @@ import lombok.Setter;
 import lombok.ToString;
 import org.joml.Vector4f;
 import org.joml.Vector4fc;
+import org.lwjgl.stb.STBTTAlignedQuad;
+import org.lwjgl.system.MemoryStack;
 
-import static com.xenoamess.cyan_potion.base.visual.Font.EACH_CHAR_NUM;
 import static org.lwjgl.opengl.GL11.GL_QUADS;
 import static org.lwjgl.opengl.GL11.GL_TEXTURE_2D;
 import static org.lwjgl.opengl.GL11.glBegin;
@@ -41,7 +42,6 @@ import static org.lwjgl.opengl.GL11.glBindTexture;
 import static org.lwjgl.opengl.GL11.glColor4f;
 import static org.lwjgl.opengl.GL11.glEnable;
 import static org.lwjgl.opengl.GL11.glEnd;
-import static org.lwjgl.stb.STBTruetype.stbtt_GetPackedQuad;
 
 
 /**
@@ -96,197 +96,93 @@ public class TextBox extends AbstractControllableGameWindowComponent {
      * <p>drawText.</p>
      */
     public void drawText() {
-        float realLeftTopPosX =
-                this.getLeftTopPosX() / this.getGameWindow().getLogicWindowWidth() * this.getGameWindow().getRealWindowWidth();
-        float realLeftTopPosY =
-                this.getLeftTopPosY() / this.getGameWindow().getLogicWindowHeight() * this.getGameWindow().getRealWindowHeight();
-        float realWidth =
-                this.getWidth() / this.getGameWindow().getLogicWindowWidth() * this.getGameWindow().getRealWindowWidth();
-        //noinspection unused
-        float realHeight =
-                this.getHeight() / this.getGameWindow().getLogicWindowHeight() * this.getGameWindow().getRealWindowHeight();
-        float realCharHeight =
-                this.getCharHeight() / this.getGameWindow().getLogicWindowHeight() * this.getGameWindow().getRealWindowHeight();
+        String text = getContentString();
+        if (text.isEmpty()) {
+            return;
+        }
+        GameWindow window = getGameWindow();
+        float left = getLeftTopPosX() / window.getLogicWindowWidth() * window.getRealWindowWidth();
+        float lineTop = getLeftTopPosY() / window.getLogicWindowHeight() * window.getRealWindowHeight();
+        float width = getWidth() / window.getLogicWindowWidth() * window.getRealWindowWidth();
+        float lineHeight = getCharHeight() / window.getLogicWindowHeight() * window.getRealWindowHeight();
 
         Font font = Font.getCurrentFont();
-
-        float scaleY = font.getScale(realCharHeight);
-        float scaleX = scaleY;
-
+        float scale = font.getScale(lineHeight);
         font.bind();
-
-        float lineStartPosX = realLeftTopPosX;
-        float lineStartPosY = realLeftTopPosY;
-
-
-        font.getXb().put(0, lineStartPosX);
-        font.getYb().put(0, lineStartPosY);
-
         glEnable(GL_TEXTURE_2D);
-
-        glBegin(GL_QUADS);
-
-        float lastXReal = lineStartPosX;
-        float lastYReal = lineStartPosY;
-        float lastXShould = lineStartPosX;
-        float lastYShould = lineStartPosY;
-
-        for (int i = 0; i < this.getContentString().length(); i++) {
-            if (this.getTextColor() != null) {
-                glColor4f(
-                        this.getTextColor().x(),
-                        this.getTextColor().y(),
-                        this.getTextColor().z(),
-                        this.getTextColor().w()
-                );
-            }
-
-            if (this.getContentString().charAt(i) == '\n') {
-                lineStartPosX = realLeftTopPosX;
-                lineStartPosY += realCharHeight;
-                lastXReal = lineStartPosX;
-                lastYReal = lineStartPosY;
-                lastXShould = lineStartPosX;
-                lastYShould = lineStartPosY;
-                font.getXb().put(0, lineStartPosX);
-                font.getYb().put(0, lineStartPosY);
-                continue;
-            }
-            if (this.getContentString().charAt(i) < 32) {
-                continue;
-            }
-            if (Character.isWhitespace(this.getContentString().charAt(i))) {
-                glEnd();
-                glBindTexture(GL_TEXTURE_2D,
-                        font.getFontTextures().getPrimitive(this.getContentString().charAt(i) / EACH_CHAR_NUM));
-                glBegin(GL_QUADS);
-                stbtt_GetPackedQuad(
-                        font.getCharDatas().get(this.getContentString().charAt(i) / EACH_CHAR_NUM), Font.BITMAP_W,
-                        Font.BITMAP_H,
-                        this.getContentString().charAt(i) % EACH_CHAR_NUM,
-                        font.getXb(), font.getYb(), font.getQ(), false);
-
-                float charWidthShould = font.getQ().x1() - font.getQ().x0();
-                float charHeightShould = font.getQ().y1() - font.getQ().y0();
-                float spaceLeftToCharShould = font.getQ().x0() - lastXShould;
-                float spaceUpToCharShould = font.getQ().y0() - lastYShould;
-                float nowX0 = lastXReal + spaceLeftToCharShould * scaleX;
-                float nowY0 = lineStartPosY + spaceUpToCharShould * scaleY;
-
-                Font.drawBoxTC(
-                        nowX0, nowY0 + realCharHeight * 0.8f,
-                        nowX0 + charWidthShould * scaleX,
-                        nowY0 + charHeightShould * scaleY + realCharHeight * 0.8f,
-                        font.getQ().s0(), font.getQ().t0(), font.getQ().s1(),
-                        font.getQ().t1()
-                );
-
-                lastXReal = nowX0 + charWidthShould * scaleX;
-                lastYReal = lineStartPosY;
-                lastXShould = font.getQ().x1();
-                lastYShould = lineStartPosY;
-                continue;
-            }
-
-            float lastXRealBak = lastXReal;
-            float lastYRealBak = lastYReal;
-            float lastXShouldBak = lastXShould;
-            float lastYShouldBak = lastYShould;
-            float xbBak = font.getXb().get(0);
-            float ybBak = font.getYb().get(0);
-            int ti;
-
-            for (ti = i; ti < this.getContentString().length() && (isWordWrap() || ti < i + 1); ti++) {
-                char nowChar = this.getContentString().charAt(ti);
-                if (Character.isWhitespace(nowChar)) {
-                    break;
-                }
-                if (nowChar < 32) {
-                    continue;
-                }
-                glEnd();
-                glBindTexture(GL_TEXTURE_2D,
-                        font.getFontTextures().getPrimitive(nowChar / EACH_CHAR_NUM));
-                glBegin(GL_QUADS);
-                stbtt_GetPackedQuad(
-                        font.getCharDatas().get(nowChar / EACH_CHAR_NUM), Font.BITMAP_W, Font.BITMAP_H,
-                        nowChar % EACH_CHAR_NUM,
-                        font.getXb(), font.getYb(), font.getQ(), false);
-                float charWidthShould = font.getQ().x1() - font.getQ().x0();
-                //noinspection unused
-                float charHeightShould = font.getQ().y1() - font.getQ().y0();
-                float spaceLeftToCharShould = font.getQ().x0() - lastXShould;
-                float spaceUpToCharShould = font.getQ().y0() - lastYShould;
-                float nowX0 = lastXReal + spaceLeftToCharShould * scaleX;
-                //noinspection unused
-                float nowY0 = lineStartPosY + spaceUpToCharShould * scaleY;
-
-                lastXReal = nowX0 + charWidthShould * scaleX;
-                lastYReal = lineStartPosY;
-                lastXShould = font.getQ().x1();
-                lastYShould = lineStartPosY;
-            }
-
-            boolean ifChangeLine = lastXReal > lineStartPosX + realWidth;
-
-            lastXReal = lastXRealBak;
-            lastYReal = lastYRealBak;
-            lastXShould = lastXShouldBak;
-            lastYShould = lastYShouldBak;
-            font.getXb().put(0, xbBak);
-            font.getYb().put(0, ybBak);
-
-            if (ifChangeLine) {
-                lineStartPosX = realLeftTopPosX;
-                lineStartPosY += realCharHeight;
-                lastXReal = lineStartPosX;
-                lastYReal = lineStartPosY;
-                lastXShould = lineStartPosX;
-                lastYShould = lineStartPosY;
-                font.getXb().put(0, lineStartPosX);
-                font.getYb().put(0, lineStartPosY);
-            }
-
-            for (ti = i; ti < this.getContentString().length() && (isWordWrap() || ti < i + 1); ti++) {
-                char nowChar = this.getContentString().charAt(ti);
-                if (Character.isWhitespace(nowChar)) {
-                    break;
-                }
-                if (nowChar < 32) {
-                    continue;
-                }
-                glEnd();
-                glBindTexture(GL_TEXTURE_2D,
-                        font.getFontTextures().getPrimitive(nowChar / EACH_CHAR_NUM));
-                glBegin(GL_QUADS);
-                stbtt_GetPackedQuad(
-                        font.getCharDatas().get(nowChar / EACH_CHAR_NUM), Font.BITMAP_W, Font.BITMAP_H,
-                        nowChar % EACH_CHAR_NUM,
-                        font.getXb(), font.getYb(), font.getQ(), false);
-                float charWidthShould = font.getQ().x1() - font.getQ().x0();
-                float charHeightShould = font.getQ().y1() - font.getQ().y0();
-                float spaceLeftToCharShould = font.getQ().x0() - lastXShould;
-                float spaceUpToCharShould = font.getQ().y0() - lastYShould;
-                float nowX0 = lastXReal + spaceLeftToCharShould * scaleX;
-                float nowY0 = lineStartPosY + spaceUpToCharShould * scaleY;
-
-                Font.drawBoxTC(
-                        nowX0, nowY0 + realCharHeight * 0.8f,
-                        nowX0 + charWidthShould * scaleX,
-                        nowY0 + charHeightShould * scaleY + realCharHeight * 0.8f,
-                        font.getQ().s0(), font.getQ().t0(), font.getQ().s1(),
-                        font.getQ().t1()
-                );
-
-                lastXReal = nowX0 + charWidthShould * scaleX;
-                lastYReal = lineStartPosY;
-                lastXShould = font.getQ().x1();
-                lastYShould = lineStartPosY;
-            }
-
-            i = ti - 1;
+        Vector4fc color = getTextColor();
+        if (color != null) {
+            glColor4f(color.x(), color.y(), color.z(), color.w());
         }
-        glEnd();
+
+        int activePage = -1;
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            var penX = stack.floats(0);
+            var penY = stack.floats(0);
+            var quad = STBTTAlignedQuad.malloc(stack);
+
+            for (int offset = 0; offset < text.length();) {
+                int codePoint = text.codePointAt(offset);
+                int runEnd = offset + Character.charCount(codePoint);
+                if (codePoint == '\n') {
+                    lineTop += lineHeight;
+                    penX.put(0, 0);
+                }
+                if (codePoint < ' ') {
+                    offset = runEnd;
+                    continue;
+                }
+
+                if (!Character.isWhitespace(codePoint)) {
+                    float previousPenX = penX.get(0);
+                    font.writeGlyphQuad(codePoint, penX, penY, quad);
+                    if (isWordWrap()) {
+                        while (runEnd < text.length()) {
+                            int next = text.codePointAt(runEnd);
+                            if (Character.isWhitespace(next)) {
+                                break;
+                            }
+                            if (next >= ' ') {
+                                font.writeGlyphQuad(next, penX, penY, quad);
+                            }
+                            runEnd += Character.charCount(next);
+                        }
+                    }
+                    if (quad.x1() * scale > width) {
+                        lineTop += lineHeight;
+                        penX.put(0, 0);
+                    } else {
+                        penX.put(0, previousPenX);
+                    }
+                }
+
+                float baseline = lineTop + lineHeight * 0.8f;
+                while (offset < runEnd) {
+                    int character = text.codePointAt(offset);
+                    offset += Character.charCount(character);
+                    if (character < ' ') {
+                        continue;
+                    }
+                    int page = font.writeGlyphQuad(character, penX, penY, quad);
+                    if (page != activePage) {
+                        if (activePage >= 0) {
+                            glEnd();
+                            activePage = -1;
+                        }
+                        glBindTexture(GL_TEXTURE_2D, font.atlasTexture(page));
+                        glBegin(GL_QUADS);
+                        activePage = page;
+                    }
+                    Font.drawBoxTC(left + quad.x0() * scale, baseline + quad.y0() * scale,
+                            left + quad.x1() * scale, baseline + quad.y1() * scale,
+                            quad.s0(), quad.t0(), quad.s1(), quad.t1());
+                }
+            }
+        } finally {
+            if (activePage >= 0) {
+                glEnd();
+            }
+        }
     }
 
     /**
