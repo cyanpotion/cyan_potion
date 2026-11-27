@@ -32,7 +32,6 @@ import lombok.ToString;
 import org.lwjgl.opengl.GL;
 import org.lwjgl.opengl.GL15;
 import org.lwjgl.opengl.GLCapabilities;
-import org.lwjgl.system.MemoryStack;
 
 import java.io.Closeable;
 import java.util.ArrayList;
@@ -159,19 +158,19 @@ public class Model implements Closeable {
         int previousVertexArray = supportsVertexArrays ? glGetInteger(GL_VERTEX_ARRAY_BINDING) : 0;
         int[] buffers = new int[3];
         int array = 0;
-        try (MemoryStack stack = MemoryStack.stackPush()) {
+        try {
             GL15.glGenBuffers(buffers);
             if (buffers[0] == 0 || buffers[1] == 0 || buffers[2] == 0) {
                 throw new IllegalStateException("Cannot create buffers for the model");
             }
 
             glBindBuffer(GL_ARRAY_BUFFER, buffers[0]);
-            glBufferData(GL_ARRAY_BUFFER, stack.floats(vertices), GL_STATIC_DRAW);
+            glBufferData(GL_ARRAY_BUFFER, vertices, GL_STATIC_DRAW);
             glBindBuffer(GL_ARRAY_BUFFER, buffers[1]);
-            glBufferData(GL_ARRAY_BUFFER, stack.floats(texCoords), GL_STATIC_DRAW);
+            glBufferData(GL_ARRAY_BUFFER, texCoords, GL_STATIC_DRAW);
             // Upload index data without touching the caller's VAO element binding.
             glBindBuffer(GL_ARRAY_BUFFER, buffers[2]);
-            glBufferData(GL_ARRAY_BUFFER, stack.ints(indices), GL_STATIC_DRAW);
+            glBufferData(GL_ARRAY_BUFFER, indices, GL_STATIC_DRAW);
 
             if (supportsVertexArrays) {
                 array = glGenVertexArrays();

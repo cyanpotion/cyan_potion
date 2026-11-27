@@ -237,6 +237,43 @@ class GameWindowLifecycleTest {
     }
 
     @Test
+    void uploadsLargeModelsAndDrawsTheLastIndexedVertices() {
+        try (GameWindow window = createWindow(); Model model = new Model()) {
+            window.init();
+            int vertexCount = 10_000;
+            float[] positions = new float[vertexCount * 3];
+            float[] coordinates = new float[vertexCount * 2];
+            int[] indices = new int[30_000];
+
+            float[] quadPositions = Model.getCommonVerticesFloatArray();
+            float[] quadCoordinates = Model.getCommonTextureFloatArray();
+            int[] quadIndices = Model.getCommonIndicesIntArray();
+            int firstQuadVertex = vertexCount - quadPositions.length / 3;
+            System.arraycopy(quadPositions, 0, positions, firstQuadVertex * 3, quadPositions.length);
+            System.arraycopy(quadCoordinates, 0, coordinates, firstQuadVertex * 2, quadCoordinates.length);
+            for (int i = 0; i < quadIndices.length; i++) {
+                indices[indices.length - quadIndices.length + i] = firstQuadVertex + quadIndices[i];
+            }
+
+            int callerBuffer = GL15.glGenBuffers();
+            try {
+                GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, callerBuffer);
+                model.init(positions, coordinates, indices);
+                assertEquals(callerBuffer, glGetInteger(GL15.GL_ARRAY_BUFFER_BINDING));
+                assertEquals(indices.length, model.getDrawCount());
+
+                assertArrayBufferSize(model.getVertexObject(), positions.length * Float.BYTES);
+                assertArrayBufferSize(model.getTextureCoordObject(), coordinates.length * Float.BYTES);
+                assertArrayBufferSize(model.getIndexObject(), indices.length * Integer.BYTES);
+                GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, callerBuffer);
+                assertDrawsRedPixel(window, model);
+            } finally {
+                GL15.glDeleteBuffers(callerBuffer);
+            }
+        }
+    }
+
+    @Test
     void rejectsOutOfBoundsModelIndicesBeforePublishingBuffersAndAllowsRetry() {
         try (GameWindow window = createWindow(); Model model = new Model()) {
             window.init();
@@ -330,6 +367,11 @@ class GameWindowLifecycleTest {
             GL.setCapabilities(null);
             glfwTerminate();
         }
+    }
+
+    private static void assertArrayBufferSize(int buffer, int expectedSize) {
+        GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, buffer);
+        assertEquals(expectedSize, GL15.glGetBufferParameteri(GL15.GL_ARRAY_BUFFER, GL15.GL_BUFFER_SIZE));
     }
 
     private static void assertVertexArray(int vao, int vertexBuffer, int indexBuffer) {
