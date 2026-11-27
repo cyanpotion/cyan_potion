@@ -184,16 +184,84 @@ public class ShapeGroupTest {
     }
 
     @Test
-    void compactGroupsKeepCellsAvailableForCustomCollisionRelations() {
-        AbstractEntityScene scene = scene();
-        var group = group(rectangle(-300, 64, 3), rectangle(400, 64, 3));
-        var gap = new GroupGapRectangle();
-        new StaticEntity(scene, 0, 0, 20, 20, 3, null, group);
-        new StaticEntity(scene, 64, 64, 20, 20, 3, null, gap);
-        assertTrue(group.register());
+    void compactGroupsKeepCustomCollisionsInEitherRegistrationOrder() {
+        try (var manager = new GameManager()) {
+            var window = new GameWindow(manager);
+            for (boolean groupFirst : new boolean[]{true, false}) {
+                var scene = new AbstractEntityScene(window) { };
+                var group = group(rectangle(-300, 64, 3), rectangle(400, 64, 3));
+                var gap = new GroupGapRectangle(64);
+                new StaticEntity(scene, 0, 0, 20, 20, 3, null, group);
+                new StaticEntity(scene, 64, 64, 20, 20, 3, null, gap);
 
-        assertFalse(gap.register());
-        assertEquals(Set.of(group), scene.getShapeCollisionSet().get(gap));
+                assertEquals(RELATION_NO_COLLIDE, group.relation(gap, true));
+                if (groupFirst) {
+                    assertTrue(group.register());
+                    assertFalse(gap.register());
+                } else {
+                    assertTrue(gap.register());
+                    assertFalse(group.register());
+                }
+                assertFalse(group.register());
+                assertEquals(Set.of(group), scene.getShapeCollisionSet().get(gap));
+                assertEquals(Set.of(gap), scene.getShapeCollisionSet().get(group));
+            }
+        }
+    }
+
+    @Test
+    void groupMovementUsesTheNeighborCollisionOverloadInItsProjectedCells() {
+        try (var manager = new GameManager()) {
+            var scene = new AbstractEntityScene(new GameWindow(manager)) { };
+            var group = group(rectangle(-300, 64, 3), rectangle(400, 64, 3));
+            var gap = new GroupGapRectangle(576);
+            new StaticEntity(scene, 0, 0, 20, 20, 3, null, group);
+            new StaticEntity(scene, 576, 64, 20, 20, 3, null, gap);
+            assertTrue(group.register());
+            assertTrue(gap.register());
+
+            assertFalse(group.canMove(256, 0));
+            assertFalse(group.tryMove(256, 0));
+            assertEquals(0f, group.getCenterPosX());
+            assertTrue(scene.getShapeCollisionSet().isEmpty());
+
+            group.forceMove(256, 0);
+            assertEquals(256f, group.getCenterPosX());
+            assertEquals(Set.of(group), scene.getShapeCollisionSet().get(gap));
+            assertEquals(Set.of(gap), scene.getShapeCollisionSet().get(group));
+
+            group.unregister();
+            assertEquals(gap.getBoxes(), scene.getBoxToShapeMap().keySet());
+            assertTrue(scene.getShapeCollisionSet().isEmpty());
+        }
+    }
+
+    @Test
+    @SuppressWarnings("rawtypes")
+    void groupRegistrationUsesTheCurrentRuleForTwoBuiltInShapes() {
+        try (var manager = new GameManager()) {
+            var scene = new AbstractEntityScene(new GameWindow(manager)) { };
+            var group = group(rectangle(-300, 64, 3), rectangle(400, 64, 3));
+            var gap = rectangle(64, 64, 3);
+            new StaticEntity(scene, 0, 0, 20, 20, 3, null, group);
+            new StaticEntity(scene, 64, 64, 20, 20, 3, null, gap);
+            assertTrue(gap.register());
+            assertTrue(group.register());
+
+            var judges = AbstractShape.getSHAPE_RELATION_JUDGES();
+            var key = ImmutablePair.<Class, Class>of(ShapeGroup.class, HorizontalRectangle.class);
+            judges.put(key, (first, second, rough) -> RELATION_COLLIDE);
+            try {
+                assertFalse(group.register());
+                assertEquals(Set.of(group), scene.getShapeCollisionSet().get(gap));
+                assertEquals(Set.of(gap), scene.getShapeCollisionSet().get(group));
+            } finally {
+                judges.remove(key);
+            }
+
+            assertTrue(group.register());
+            assertTrue(scene.getShapeCollisionSet().isEmpty());
+        }
     }
 
     @Test
@@ -308,8 +376,8 @@ public class ShapeGroupTest {
     }
 
     public static final class GroupGapRectangle extends HorizontalRectangle {
-        private GroupGapRectangle() {
-            super(null, new Vector3f(64, 64, 3), new Vector3f(20, 20, 0));
+        private GroupGapRectangle(float x) {
+            super(null, new Vector3f(x, 64, 3), new Vector3f(20, 20, 0));
         }
 
         public ShapeRelation relation(ShapeGroup group, boolean rough) {

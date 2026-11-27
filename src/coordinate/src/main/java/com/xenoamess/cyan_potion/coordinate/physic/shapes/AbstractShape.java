@@ -525,7 +525,7 @@ public abstract class AbstractShape implements AbstractMutableArea {
                         continue;
                     }
                 }
-                if (candidate.relation(other, true) == RELATION_COLLIDE) {
+                if (collidesInScene(candidate, other)) {
                     if (collisions == null) {
                         collisions = newIdentitySet();
                     }
@@ -534,6 +534,19 @@ public abstract class AbstractShape implements AbstractMutableArea {
             }
         }
         return collisions == null ? Set.of() : collisions;
+    }
+
+    private static boolean collidesInScene(AbstractShape candidate, AbstractShape other) {
+        if (candidate.getClass() == ShapeGroup.class) {
+            Class<?> otherType = other.getClass();
+            // The built-in group's instance relation checks its children. Include extension rules in the index.
+            if (!SHAPE_RELATION_JUDGES.isEmpty()
+                    || (otherType != ShapeGroup.class && otherType != HorizontalRectangle.class
+                    && otherType != Circle.class)) {
+                return relation(candidate, other, true) == RELATION_COLLIDE;
+            }
+        }
+        return candidate.relation(other, true) == RELATION_COLLIDE;
     }
 
     private void updateRegistration(AbstractEntityScene scene, Set<ImmutablePair<Integer, Integer>> boxes,
