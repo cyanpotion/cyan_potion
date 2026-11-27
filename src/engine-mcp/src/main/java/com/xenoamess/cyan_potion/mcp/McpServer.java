@@ -264,8 +264,12 @@ public final class McpServer {
         }
         URI uri = URI.create(session.path("url").asText());
         if (!"http".equals(uri.getScheme()) || !"127.0.0.1".equals(uri.getHost()) || !"/automation".equals(uri.getPath())) throw new IllegalArgumentException("Session endpoint must be the local engine bridge");
-        HttpRequest request = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(12)).header("Content-Type", "application/json")
-                .header("Authorization", "Bearer " + session.path("token").asText()).POST(HttpRequest.BodyPublishers.ofString(AutomationBridge.JSON.writeValueAsString(operation))).build();
+        HttpRequest request = HttpRequest.newBuilder(uri)
+                .timeout(Duration.ofSeconds(12))
+                .header("Content-Type", "application/json")
+                .header("Authorization", "Bearer " + session.path("token").asText())
+                .POST(HttpRequest.BodyPublishers.ofByteArray(AutomationBridge.JSON.writeValueAsBytes(operation)))
+                .build();
         String operationName = operation.path("operation").asText();
         try {
             return client.send(request, HttpResponse.BodyHandlers.ofByteArray());

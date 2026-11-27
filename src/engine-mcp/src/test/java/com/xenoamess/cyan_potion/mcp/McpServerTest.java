@@ -893,10 +893,11 @@ class McpServerTest {
         AutomationTarget target = new AutomationTarget() {
             private int position;
             private BigDecimal appliedDistance = BigDecimal.ZERO;
+            private String appliedLabel = "";
 
             @Override public JsonNode state() {
                 return AutomationBridge.JSON.createObjectNode()
-                        .put("position", position).put("distance", appliedDistance).put("label", statusLabel);
+                        .put("position", position).put("distance", appliedDistance).put("label", appliedLabel);
             }
 
             @Override public List<Command> commands() {
@@ -911,6 +912,7 @@ class McpServerTest {
                 motion.put("steps", applied);
                 position += applied;
                 appliedDistance = motion.path("distance").decimalValue();
+                appliedLabel = motion.path("label").textValue();
                 return state();
             }
 
@@ -924,7 +926,7 @@ class McpServerTest {
             var server = new McpServer(session);
             initialize(server);
             var distance = new BigDecimal("640.00000000000000000001");
-            var motion = Map.of("steps", 7, "distance", distance);
+            var motion = Map.of("steps", 7, "distance", distance, "label", statusLabel);
             var commandArguments = Map.of("name", "advance", "arguments", Map.of("motion", motion));
             JsonNode result = server.process(rpc(2, "tools/call",
                     Map.of("name", "engine_command", "arguments", commandArguments))).path("result");
@@ -943,6 +945,7 @@ class McpServerTest {
             assertEquals(1, events.size());
             assertEquals(7, events.get(0).at("/arguments/motion/steps").asInt());
             assertEquals(distance, events.get(0).at("/arguments/motion/distance").decimalValue());
+            assertEquals(statusLabel, events.get(0).at("/arguments/motion/label").asText());
             String text = history.at("/content/0/text").asText();
             assertTrue(text.contains(distance.toPlainString()), text);
             assertEquals(AutomationBridge.JSON.writeValueAsString(events), text);
