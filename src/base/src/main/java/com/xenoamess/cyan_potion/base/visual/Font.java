@@ -892,7 +892,8 @@ public class Font extends NormalResource {
     }
 
     private TextMetrics measureLine(String text, float characterSpace) {
-        float height = 0.0f;
+        float top = Float.POSITIVE_INFINITY;
+        float bottom = Float.NEGATIVE_INFINITY;
         float right = 0.0f;
         try (MemoryStack stack = MemoryStack.stackPush()) {
             FloatBuffer penX = stack.floats(0.0f);
@@ -907,10 +908,16 @@ public class Font extends NormalResource {
                 writeGlyphQuad(character, penX, penY, quad);
                 float glyphRight = Character.isSpaceChar(character) ? penX.get(0) : quad.x1();
                 right = Math.max(right, glyphRight);
-                height = Math.max(height, quad.y1() - quad.y0());
+                float glyphTop = quad.y0();
+                float glyphBottom = quad.y1();
+                if (glyphBottom > glyphTop) {
+                    top = Math.min(top, glyphTop);
+                    bottom = Math.max(bottom, glyphBottom);
+                }
                 penX.put(0, penX.get(0) - characterSpace);
             }
         }
+        float height = bottom - top;
         return new TextMetrics(right, height > 0.0f ? height : getMaxCharHeight());
     }
 

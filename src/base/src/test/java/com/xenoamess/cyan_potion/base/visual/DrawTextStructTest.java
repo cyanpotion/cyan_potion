@@ -70,6 +70,38 @@ class DrawTextStructTest {
     }
 
     @Test
+    void measuresTheUnionOfAscenderAndDescenderInk() {
+        float expectedHeight;
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            var penX = stack.floats(0);
+            var penY = stack.floats(0);
+            var quad = STBTTAlignedQuad.malloc(stack);
+            font.writeGlyphQuad('T', penX, penY, quad);
+            float firstTop = quad.y0();
+            float firstBottom = quad.y1();
+            font.writeGlyphQuad('g', penX, penY, quad);
+            float actualTop = Math.min(firstTop, quad.y0());
+            float actualBottom = Math.max(firstBottom, quad.y1());
+            expectedHeight = actualBottom - actualTop;
+            assertTrue(expectedHeight > Math.max(firstBottom - firstTop, quad.y1() - quad.y0()));
+        }
+
+        assertEquals(expectedHeight, font.measureText("Tg", 0).height(), TOLERANCE);
+        DrawTextStruct layout = layout("Tg");
+        layout.setLeftTopPosXY(10, 20);
+        layout.setHeight(60);
+        layout.bake();
+        assertEquals(60 / expectedHeight, layout.getScaleY(), TOLERANCE);
+    }
+
+    @Test
+    void keepsBlankGlyphsOutOfTheInkHeight() {
+        float punctuation = font.measureText("'", 0).height();
+        assertEquals(punctuation, font.measureText(" ' \t", 0).height(), TOLERANCE);
+        assertEquals(font.getMaxCharHeight(), font.measureText(" \t\n", 0).height(), TOLERANCE);
+    }
+
+    @Test
     void reusesTextMetricsAndUpdatesResourceUseUntilTheFontCloses() {
         font.measureText(MIXED_TEXT, 0);
         Font.TextMetrics first = font.measureText(MIXED_TEXT, 0);
