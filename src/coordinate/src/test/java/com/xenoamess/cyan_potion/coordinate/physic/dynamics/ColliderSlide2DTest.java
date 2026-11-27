@@ -56,6 +56,29 @@ class ColliderSlide2DTest {
     }
 
     @Test
+    void movesFreelyPastAnExactCornerGraze() {
+        var moving = new ColliderShape.Box(0.25, 0.1);
+        var target = new ColliderShape.Box(0.25, 0.2);
+        List<Obstacle> obstacles = List.of(new Obstacle(1, target, 0, 0));
+
+        Motion motion = ColliderSlide2D.moveAndSlide(moving, -1, 0.2, 1, 0.2, obstacles);
+
+        assertMotion(motion, 0, 0.4, 1, 0.2, Status.RESOLVED);
+        assertTrue(motion.touches().isEmpty());
+    }
+
+    @Test
+    void recordsTheNarrowCornerOverlapWhileSliding() {
+        var box = new ColliderShape.Box(0.25, 0.25);
+        List<Obstacle> obstacles = List.of(new Obstacle(1, box, 0, 0x1p-56));
+
+        Motion motion = ColliderSlide2D.moveAndSlide(box, -1, 0.25, 1, 0.5, obstacles);
+
+        assertMotion(motion, -0.5, 0.75, 0.5, 0.5, Status.RESOLVED);
+        assertEquals(List.of(new Touch(1, -1, 0)), motion.touches());
+    }
+
+    @Test
     void perpendicularWallsStopBothAxesAndTieOrderIsStable() {
         Obstacle right = new Obstacle(41, new ColliderShape.Box(0.5, 10), 2.5, 0);
         Obstacle top = new Obstacle(3, new ColliderShape.Box(10, 0.5), 0, 2.5);

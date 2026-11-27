@@ -57,6 +57,36 @@ class ColliderCast2DTest {
     }
 
     @Test
+    void boxCastRejectsACornerGrazeHiddenByTheRoundedExtent() {
+        var moving = new ColliderShape.Box(0.25, 0.1);
+        var target = new ColliderShape.Box(0.25, 0.2);
+        BigDecimal yAtEntry = new BigDecimal(0.2).add(new BigDecimal(0.2).multiply(new BigDecimal(0.5)));
+        BigDecimal extent = new BigDecimal(moving.halfHeight()).add(new BigDecimal(target.halfHeight()));
+        assertEquals(0, yAtEntry.compareTo(extent));
+
+        assertTrue(ColliderCast2D.cast(moving, -1, 0.2, 1, 0.2,
+                target, 0, 0, 0, 0).isEmpty());
+        assertTrue(ColliderCast2D.cast(moving, -1, 0.2, 0.625, 0.1,
+                target, 0, 0, 0.125, 0).isEmpty());
+    }
+
+    @Test
+    void boxCastKeepsACornerOverlapHiddenByTheRoundedCenters() {
+        var box = new ColliderShape.Box(0.25, 0.25);
+        double targetY = 0x1p-56;
+        BigDecimal yAtEntry = new BigDecimal(0.5).subtract(new BigDecimal(targetY));
+        assertTrue(yAtEntry.compareTo(new BigDecimal(0.5)) < 0);
+
+        var duringStep = ColliderCast2D.cast(box, -1, 0.25, 1, 0.5,
+                box, 0, targetY, 0, 0).orElseThrow();
+        assertHit(duringStep, 0.5, -1, 0, false);
+
+        var terminal = ColliderCast2D.cast(box, -1, 0.25, 0.625, 0.25,
+                box, 0, targetY, 0.125, 0).orElseThrow();
+        assertHit(terminal, 1, -1, 0, false);
+    }
+
+    @Test
     void boxCastRetainsPositiveOverlapWhenEntryAndExitRoundToTheSameFraction() {
         var hit = ColliderCast2D.cast(UNIT_BOX, -0x1p60, 0, 0x1p61, 0, UNIT_BOX, 0, 0, 0, 0).orElseThrow();
 

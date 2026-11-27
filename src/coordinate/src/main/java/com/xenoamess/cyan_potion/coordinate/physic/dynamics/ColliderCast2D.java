@@ -89,7 +89,8 @@ public final class ColliderCast2D {
                         movingBox.halfHeight(), movingY, targetBox.halfHeight(), targetY))) {
                     return Optional.empty();
                 }
-                Hit candidate = ColliderCastMath.boxCandidate(px, py, dx, dy, combinedHalfWidth, combinedHalfHeight);
+                Hit candidate = ColliderCastMath.boxCandidate(movingBox, movingX, movingY, movingDeltaX, movingDeltaY,
+                        targetBox, targetX, targetY, targetDeltaX, targetDeltaY);
                 if (candidate == null || candidate.fraction() < 1 - ColliderCastMath.BOX_END_TOLERANCE) {
                     return Optional.ofNullable(candidate);
                 }

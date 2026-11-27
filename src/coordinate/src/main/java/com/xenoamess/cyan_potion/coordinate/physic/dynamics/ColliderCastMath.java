@@ -37,7 +37,16 @@ final class ColliderCastMath {
     }
 
     // A candidate just past the step is checked against the original geometry by ColliderCast2D.
-    static Hit boxCandidate(double px, double py, double dx, double dy, double hx, double hy) {
+    static Hit boxCandidate(ColliderShape.Box moving, double movingX, double movingY,
+                            double movingDeltaX, double movingDeltaY,
+                            ColliderShape.Box target, double targetX, double targetY,
+                            double targetDeltaX, double targetDeltaY) {
+        double px = movingX - targetX;
+        double py = movingY - targetY;
+        double dx = movingDeltaX - targetDeltaX;
+        double dy = movingDeltaY - targetDeltaY;
+        double hx = moving.halfWidth() + target.halfWidth();
+        double hy = moving.halfHeight() + target.halfHeight();
         double nx = dx > 0 ? -1 : 1;
         double ny = dy > 0 ? -1 : 1;
         double enterX = dx == 0 ? Double.NEGATIVE_INFINITY : fractionTo(nx * hx, px, dx);
@@ -58,15 +67,32 @@ final class ColliderCastMath {
             return null;
         }
         if (uncertainOverlap && dx != 0 && dy != 0) {
-            // Each fraction rounds once during subtraction and again during division.
-            if ((closeFractions(enterX, exitY) && compareFractions(nx * hx, px, dx, -ny * hy, py, dy) >= 0)
-                    || (closeFractions(enterY, exitX) && compareFractions(ny * hy, py, dy, -nx * hx, px, dx) >= 0)) {
+            boolean xEntryNearYExit = closeFractions(enterX, exitY);
+            boolean yEntryNearXExit = closeFractions(enterY, exitX);
+            if ((xEntryNearYExit || yEntryNearXExit)
+                    && (slabInputsRounded(movingX, movingDeltaX, moving.halfWidth(),
+                    targetX, targetDeltaX, target.halfWidth())
+                    || slabInputsRounded(movingY, movingDeltaY, moving.halfHeight(),
+                    targetY, targetDeltaY, target.halfHeight()))) {
+                return exactBoxImpact(moving, movingX, movingY, movingDeltaX, movingDeltaY,
+                        target, targetX, targetY, targetDeltaX, targetDeltaY);
+            }
+            if ((xEntryNearYExit && compareFractions(nx * hx, px, dx, -ny * hy, py, dy) >= 0)
+                    || (yEntryNearXExit && compareFractions(ny * hy, py, dy, -nx * hx, px, dx) >= 0)) {
                 return null;
             }
         }
         boolean xEntersLast = closeFractions(enterX, enterY)
                 ? compareFractions(nx * hx, px, dx, ny * hy, py, dy) >= 0 : enterX >= enterY;
         return xEntersLast ? hit(enterX, nx, 0) : hit(enterY, 0, ny);
+    }
+
+    // When the relative inputs are exact, the rounded-fraction predicate already has all the data.
+    private static boolean slabInputsRounded(double movingCenter, double movingDelta, double movingHalf,
+                                             double targetCenter, double targetDelta, double targetHalf) {
+        return CollisionGeometry.additionError(movingCenter, -targetCenter, movingCenter - targetCenter) != 0
+                || CollisionGeometry.additionError(movingDelta, -targetDelta, movingDelta - targetDelta) != 0
+                || CollisionGeometry.additionError(movingHalf, targetHalf, movingHalf + targetHalf) != 0;
     }
 
     static Hit exactBoxImpact(ColliderShape.Box moving, double movingX, double movingY,
@@ -92,12 +118,18 @@ final class ColliderCastMath {
         if (movingDelta == targetDelta) {
             return null; // The parallel slab has already been checked.
         }
-        BigDecimal motion = new BigDecimal(movingDelta).subtract(new BigDecimal(targetDelta));
-        BigDecimal offset = new BigDecimal(movingCenter).subtract(new BigDecimal(targetCenter));
+        BigDecimal motion = exactSum(movingDelta, -targetDelta);
+        BigDecimal offset = exactSum(movingCenter, -targetCenter);
         double normal = motion.signum() > 0 ? -1 : 1;
         BigDecimal distance = normal < 0 ? offset.negate() : offset;
-        BigDecimal extent = new BigDecimal(movingHalf).add(new BigDecimal(targetHalf));
+        BigDecimal extent = exactSum(movingHalf, targetHalf);
         return new ExactSlab(distance.subtract(extent), distance.add(extent), motion.abs(), normal);
+    }
+
+    private static BigDecimal exactSum(double a, double b) {
+        double sum = a + b;
+        return CollisionGeometry.additionError(a, b, sum) == 0
+                ? new BigDecimal(sum) : new BigDecimal(a).add(new BigDecimal(b));
     }
 
     private record ExactSlab(BigDecimal entryDistance, BigDecimal exitDistance, BigDecimal speed, double normal) {
