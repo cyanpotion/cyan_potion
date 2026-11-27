@@ -1455,6 +1455,61 @@ public class AudioManagerTest {
         return new Vector3f(values.get(0), values.get(1), values.get(2));
     }
 
+    @Test
+    @EnabledIfEnvironmentVariable(named = "CYAN_POTION_NATIVE_AUDIO_TESTS", matches = "true")
+    void failedInitializationReleasesItsDeviceAndRestoresTheCaller(@TempDir Path directory) {
+        checkFailedInitialization(directory.resolve("process"), false);
+        checkFailedInitialization(directory.resolve("thread"), true);
+    }
+
+    private static void checkFailedInitialization(Path directory, boolean threadLocal) {
+        try (var caller = new GameManager(); var stack = MemoryStack.stackPush()) {
+            AudioManager callerAudio = caller.getAudioManager();
+            openLoopbackAudio(callerAudio, stack, threadLocal);
+            Source playing = playLoopingSource(caller, directory, stack);
+            long callerContext = callerAudio.getOpenalContext();
+            var callerDeviceCapabilities = ALC.getCapabilities();
+            var callerAudioCapabilities = AL.getCapabilities();
+            var expected = new IllegalStateException("test listener initialization failure");
+            var startup = new AudioManager(null) {
+                private boolean listenerFailureTriggered;
+
+                @Override
+                public void setListenerVelocity(Vector3f value) {
+                    if (!listenerFailureTriggered) {
+                        listenerFailureTriggered = true;
+                        throw expected;
+                    }
+                    super.setListenerVelocity(value);
+                }
+            };
+            try {
+                RuntimeException failure = assertThrows(RuntimeException.class, startup::init);
+                assertAll(
+                        () -> assertEquals(-1L, startup.getOpenalContext()),
+                        () -> assertEquals(-1L, startup.getOpenalDevice()),
+                        () -> assertNull(startup.getListenerPosition()),
+                        () -> assertNull(startup.getListenerVelocity()),
+                        () -> assertEquals(callerContext, ALC10.alcGetCurrentContext()),
+                        () -> assertEquals(threadLocal ? callerContext : 0L, EXTThreadLocalContext.alcGetThreadContext()),
+                        () -> assertSame(callerDeviceCapabilities, ALC.getCapabilities()),
+                        () -> assertSame(callerAudioCapabilities, AL.getCapabilities()),
+                        () -> assertTrue(playing.isPlaying()),
+                        () -> assertEquals(AL10.AL_NO_ERROR, AL10.alGetError()));
+
+                if (startup.listenerFailureTriggered) {
+                    assertSame(expected, failure);
+                    startup.init();
+                    assertEquals(startup.getOpenalContext(), ALC10.alcGetCurrentContext());
+                    assertTrue(AL10.alIsSource(startup.useSource().getAlSourceInt()));
+                    assertEquals(AL10.AL_NO_ERROR, AL10.alGetError());
+                }
+            } finally {
+                startup.close();
+            }
+        }
+    }
+
     private static void openLoopbackAudio(AudioManager audio, MemoryStack stack, boolean threadLocal) {
         long device = SOFTLoopback.alcLoopbackOpenDeviceSOFT((ByteBuffer) null);
         assertNotEquals(0, device);

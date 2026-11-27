@@ -146,8 +146,31 @@ public class AudioManager extends SubManager {
     @MainThreadOnly
     public synchronized void init() {
         this.close();
-
         ensureOpenAlLibrary();
+
+        ALCCapabilities previousDevice = ALC.getCapabilities();
+        long previousThreadContext = previousDevice.ALC_EXT_thread_local_context
+                ? alcGetThreadContext() : MemoryUtil.NULL;
+        ALCapabilities previousThreadAudio = previousThreadContext == MemoryUtil.NULL ? null : AL.getCapabilities();
+        Vector3f previousListenerPosition = listenerPosition;
+        Vector3f previousListenerVelocity = listenerVelocity;
+        try {
+            initializeDevice();
+        } catch (RuntimeException | Error failure) {
+            suppressCleanupFailure(failure, this::close);
+            suppressCleanupFailure(failure, () -> {
+                ALC.setCapabilities(previousDevice);
+                if (previousThreadContext != MemoryUtil.NULL) {
+                    restoreThreadContext(previousThreadContext, previousThreadAudio);
+                }
+            });
+            listenerPosition = previousListenerPosition;
+            listenerVelocity = previousListenerVelocity;
+            throw failure;
+        }
+    }
+
+    private void initializeDevice() {
         this.setOpenalDevice(alcOpenDevice((ByteBuffer) null));
         if (this.getOpenalDevice() == MemoryUtil.NULL) {
             throw new IllegalStateException("Failed to open the default " +
@@ -169,6 +192,16 @@ public class AudioManager extends SubManager {
             } catch (Source.SourceLimitException exhausted) {
                 LOGGER.debug("OpenAL initialized with {} temporary sources", getUnusedSources().size());
                 break;
+            }
+        }
+    }
+
+    private static void suppressCleanupFailure(Throwable failure, Runnable cleanup) {
+        try {
+            cleanup.run();
+        } catch (RuntimeException | Error cleanupFailure) {
+            if (cleanupFailure != failure) {
+                failure.addSuppressed(cleanupFailure);
             }
         }
     }
@@ -310,14 +343,18 @@ public class AudioManager extends SubManager {
                 }
                 action.run();
             } finally {
-                if (!alcSetThreadContext(previousThreadContext)) {
-                    throw new IllegalStateException("Failed to restore the previous OpenAL context");
-                }
-                AL.setCurrentThread(previousThreadAudio);
+                restoreThreadContext(previousThreadContext, previousThreadAudio);
             }
         } finally {
             ALC.setCapabilities(previousDevice);
         }
+    }
+
+    private static void restoreThreadContext(long context, ALCapabilities capabilities) {
+        if (!alcSetThreadContext(context)) {
+            throw new IllegalStateException("Failed to restore the previous OpenAL context");
+        }
+        AL.setCurrentThread(capabilities);
     }
 
     private static boolean isOpenAlHandle(long handle) {
