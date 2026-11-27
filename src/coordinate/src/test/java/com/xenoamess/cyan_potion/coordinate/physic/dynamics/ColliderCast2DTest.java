@@ -2,9 +2,13 @@ package com.xenoamess.cyan_potion.coordinate.physic.dynamics;
 
 import org.junit.jupiter.api.Test;
 
+import java.math.BigDecimal;
+import java.math.MathContext;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ColliderCast2DTest {
     private static final double EPSILON = 1e-10;
@@ -137,6 +141,42 @@ class ColliderCast2DTest {
     }
 
     @Test
+    void axialCircleCastNearTangencyDoesNotClaimContactBeforeReachingTheChord() {
+        double radius = 1.125;
+        double across = Math.nextDown(radius);
+        double along = -1e-7;
+        double travel = 7.7e-8;
+        BigDecimal endpoint = new BigDecimal(along).add(new BigDecimal(travel));
+        assertTrue(endpoint.multiply(endpoint).compareTo(exactHalfChordSquared(radius, across)) > 0);
+
+        assertFalse(ColliderCast2D.cast(new ColliderShape.Circle(0.625), along, across, travel, 0,
+                new ColliderShape.Circle(0.5), 0, 0, 0, 0).isPresent());
+    }
+
+    @Test
+    void axialCircleCastNearTangencyMatchesTheExactChordAcrossScales() {
+        for (int exponent : new int[] {-900, 0, 900}) {
+            ColliderShape.Circle moving = new ColliderShape.Circle(Math.scalb(0.625, exponent));
+            ColliderShape.Circle target = new ColliderShape.Circle(Math.scalb(0.5, exponent));
+            double radius = moving.radius() + target.radius();
+            double across = Math.nextDown(radius);
+            double along = Math.scalb(-1e-7, exponent);
+            double travel = Math.scalb(8e-8, exponent);
+            BigDecimal halfChord = exactHalfChordSquared(radius, across).sqrt(MathContext.DECIMAL128);
+            double expectedFraction = new BigDecimal(-along).subtract(halfChord)
+                    .divide(new BigDecimal(travel), MathContext.DECIMAL128).doubleValue();
+            double expectedAxialNormal = halfChord.divide(new BigDecimal(radius), MathContext.DECIMAL128)
+                    .doubleValue();
+
+            var hit = ColliderCast2D.cast(moving, -across, along, 0, travel, target, 0, 0, 0, 0).orElseThrow();
+            assertEquals(expectedFraction, hit.fraction(), 4 * Math.ulp(expectedFraction));
+            assertEquals(-expectedAxialNormal, hit.normalY(), 4 * Math.ulp(expectedAxialNormal));
+            assertEquals(-across / radius, hit.normalX(), EPSILON);
+            assertFalse(hit.initialOverlap());
+        }
+    }
+
+    @Test
     void axialCircleCastKeepsSubnormalEndpointTouch() {
         double radius = Double.MIN_VALUE;
         ColliderShape.Circle circle = new ColliderShape.Circle(radius);
@@ -245,6 +285,12 @@ class ColliderCast2DTest {
                 () -> ColliderCast2D.cast(CIRCLE, 0, 0, 1, 0, UNIT_BOX, 2, Double.NEGATIVE_INFINITY, 0, 0));
         assertThrows(IllegalArgumentException.class,
                 () -> ColliderCast2D.cast(CIRCLE, 0, 0, 1, 0, UNIT_BOX, 2, 0, Double.NaN, 0));
+    }
+
+    private static BigDecimal exactHalfChordSquared(double radius, double across) {
+        BigDecimal exactRadius = new BigDecimal(radius);
+        BigDecimal exactAcross = new BigDecimal(Math.abs(across));
+        return exactRadius.subtract(exactAcross).multiply(exactRadius.add(exactAcross));
     }
 
     private static void assertHit(ColliderCast2D.Hit hit, double fraction, double normalX, double normalY,

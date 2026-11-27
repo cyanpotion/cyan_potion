@@ -164,11 +164,14 @@ final class ColliderCastMath {
     }
 
     private static Hit axialCircle(double along, double across, double movement, double radius, boolean xAxis) {
-        if (movement == 0 || Math.abs(across) >= radius) {
+        double absoluteAcross = Math.abs(across);
+        if (movement == 0 || absoluteAcross >= radius) {
             return null;
         }
         double sine = across / radius;
-        double cosine = chordCosine(sine);
+        // Preserve the gap between the offset and the radius before division near tangency.
+        double cosine = absoluteAcross < radius * 0.5 ? chordCosine(sine)
+                : Math.sqrt(((radius - absoluteAcross) / radius) * (1 + Math.abs(sine)));
         double direction = movement > 0 ? -1 : 1;
         double fraction = fractionTo(direction * radius * cosine, along, movement);
         fraction = verifyCircleEndpoint(fraction, along, across, movement, 0, radius);
