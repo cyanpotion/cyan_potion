@@ -93,7 +93,7 @@ public class TextEvent implements Event {
     }
 
     /**
-     * Joins character events in list order, skipping empty markers.
+     * Joins encodable code points in list order, skipping empty markers.
      *
      * @param charEvents a {@link java.util.List} object.
      * @return a {@link java.lang.String} object.
@@ -101,8 +101,12 @@ public class TextEvent implements Event {
     public static String getStringFromCharEvents(List<CharEvent> charEvents) {
         StringBuilder stringBuilder = new StringBuilder();
         for (CharEvent event : charEvents) {
-            if (!(event instanceof EmptyEvent)) {
-                stringBuilder.appendCodePoint(event.getCodepoint());
+            if (event instanceof EmptyEvent) {
+                continue;
+            }
+            int codepoint = event.getCodepoint();
+            if (Character.isValidCodePoint(codepoint)) {
+                stringBuilder.appendCodePoint(codepoint);
             }
         }
         return stringBuilder.toString();

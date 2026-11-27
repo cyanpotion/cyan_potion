@@ -537,6 +537,57 @@ class GameManagerDispatchTest {
     }
 
     @Test
+    void outOfRangeCharactersDoNotInterruptTheEventBatch() {
+        try (var manager = new TestGameManager()) {
+            List<String> calls = new ArrayList<>();
+            var receiver = new TestComponent(manager.getGameWindow());
+            receiver.registerProcessor(CharEvent.class, event -> {
+                calls.add("char " + event.getCodepoint());
+                return null;
+            });
+            receiver.registerProcessor(TextEvent.class, event -> {
+                calls.add("text " + event.getContentString());
+                return null;
+            });
+            manager.getGameWindowComponentTree().getRoot().newNode(receiver);
+            manager.delayMainThreadEventProcess(ignored -> {
+                calls.add("deferred");
+                return null;
+            }, Event.EMPTY);
+            manager.poll = () -> {
+                var characters = manager.getCallbackManager().getCharCallback();
+                characters.invoke(0, -1);
+                manager.eventListAdd(event(calls, "before"));
+                characters.invoke(0, 'a');
+                characters.invoke(0, 0x110000);
+                characters.invoke(0, 0x1f680);
+                manager.eventListAdd(ignored -> {
+                    calls.add("ordinary");
+                    return Set.of(event(calls, "follow-up"));
+                });
+                characters.invoke(0, Integer.MAX_VALUE);
+                manager.eventListAdd((MainThreadEvent) ignored -> {
+                    calls.add("main-thread");
+                    return Set.of();
+                });
+            };
+
+            String text = "a\ud83d\ude80";
+            assertAll(
+                    () -> assertDoesNotThrow(manager::solveEvents),
+                    () -> assertEquals(List.of("char -1", "before", "char 97", "char 1114112", "char 128640",
+                            "text " + text, "ordinary", "char 2147483647", "main-thread", "deferred"), calls),
+                    () -> {
+                        manager.solveEvents();
+                        assertEquals("follow-up", calls.get(calls.size() - 1));
+                    },
+                    () -> assertEquals(text, new TextEvent(0, List.of(new CharEvent(0, 'a'),
+                            new CharEvent(0, -1), new CharEvent(0, 0x110000),
+                            new CharEvent(0, 0x1f680))).getContentString()));
+        }
+    }
+
+    @Test
     void sendsTextToFocusedInputBoxBeforeBackspace() {
         TestGameManager manager = new TestGameManager();
         InputBox inputBox = new InputBox(manager.getGameWindow());

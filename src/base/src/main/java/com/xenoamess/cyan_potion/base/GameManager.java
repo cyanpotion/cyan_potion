@@ -909,10 +909,10 @@ public class GameManager implements Closeable {
     }
 
     /**
-     * Polls native input and dispatches one batch on the game thread. Consecutive character
-     * events produce a text event before the next ordinary event. Events posted by handlers
-     * stay in the queue for the next batch. Empty character markers and null follow-ups are ignored.
-     * Once closing begins, pending dispatch work is discarded.
+     * Polls native input and dispatches one batch on the game thread. Encodable code points
+     * from consecutive character events produce a text event before the next ordinary event.
+     * Events posted by handlers stay in the queue for the next batch. Empty character markers
+     * and null follow-ups are ignored. Once closing begins, pending dispatch work is discarded.
      */
     public void solveEvents() {
         Thread dispatcher = Thread.currentThread();
@@ -940,10 +940,12 @@ public class GameManager implements Closeable {
                     if (character instanceof EmptyEvent) {
                         continue;
                     }
-                    if (charEvents == null) {
-                        charEvents = new ArrayList<>();
+                    if (Character.isValidCodePoint(character.getCodepoint())) {
+                        if (charEvents == null) {
+                            charEvents = new ArrayList<>();
+                        }
+                        charEvents.add(character);
                     }
-                    charEvents.add(character);
                 } else if (charEvents != null) {
                     applyEvent(new TextEvent(getGameWindow().getWindow(), charEvents));
                     charEvents = null;
