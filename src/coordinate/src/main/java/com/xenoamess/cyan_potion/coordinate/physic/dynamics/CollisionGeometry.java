@@ -58,6 +58,14 @@ final class CollisionGeometry {
             return overlapsOnAxis(boxA.halfWidth(), ax, boxB.halfWidth(), bx)
                     & overlapsOnAxis(boxA.halfHeight(), ay, boxB.halfHeight(), by);
         }
+        if (a instanceof ColliderShape.Circle circleA && b instanceof ColliderShape.Circle circleB) {
+            double halfRadiusSum = (circleA.radius() + circleB.radius()) * 0.5;
+            // The inner square lies strictly inside the combined circle.
+            if (Math.abs(bx - ax) < halfRadiusSum && Math.abs(by - ay) < halfRadiusSum
+                    && Double.isFinite(halfRadiusSum)) {
+                return true;
+            }
+        }
         return detect(a, ax, ay, b, bx, by) != null;
     }
 

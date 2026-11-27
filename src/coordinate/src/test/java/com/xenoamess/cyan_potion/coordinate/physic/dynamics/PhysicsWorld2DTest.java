@@ -152,6 +152,26 @@ class PhysicsWorld2DTest {
     }
 
     @Test
+    void circleSensorKeepsContactThroughTangencyBeforeSeparating() {
+        var world = new PhysicsWorld2D(1, 0, 0);
+        var sensor = world.createBody(new BodyDefinition(BodyType.STATIC, new ColliderShape.Circle(2),
+                0, 0, 0, 0, 0, PhysicsMaterial.DEFAULT, true));
+        var moving = world.createBody(new BodyDefinition(BodyType.KINEMATIC, new ColliderShape.Circle(3),
+                1, 1, 0, 0, 0, PhysicsMaterial.DEFAULT, false));
+        assertEquals(List.of(new ContactEvent(1, ContactEvent.Type.BEGIN, sensor, moving, true)), world.step());
+
+        world.setVelocity(moving, 2, 3);
+        assertTrue(world.step().isEmpty());
+
+        double outside = Math.nextUp(4.0);
+        world.setVelocity(moving, 0, outside - 4);
+        assertEquals(List.of(new ContactEvent(3, ContactEvent.Type.END, sensor, moving, true)), world.step());
+
+        world.setVelocity(moving, -2, 1 - outside);
+        assertEquals(List.of(new ContactEvent(4, ContactEvent.Type.BEGIN, sensor, moving, true)), world.step());
+    }
+
+    @Test
     void mergesStartingAndEndingSensorContactsInPairOrder() {
         var world = new PhysicsWorld2D(1, 0, 0);
         var right = world.createBody(new BodyDefinition(BodyType.STATIC, CIRCLE, 4, 0, 0, 0, 0,

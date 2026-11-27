@@ -93,6 +93,19 @@ class CollisionGeometryTest {
     }
 
     @Test
+    void checksTheCircleOverlapBoundAtVerySmallAndLargeScales() {
+        double tiny = Double.MIN_VALUE;
+        var small = new ColliderShape.Circle(2 * tiny);
+        assertTrue(CollisionGeometry.intersects(small, 0, 0, small, tiny, -tiny));
+
+        double max = Double.MAX_VALUE;
+        double half = max * 0.5;
+        var large = new ColliderShape.Circle(max * 0.625);
+        assertFalse(CollisionGeometry.intersects(large, -half, -half, large, half, half));
+        assertTrue(CollisionGeometry.intersects(large, -half, 0, large, half, 0));
+    }
+
+    @Test
     void separatesCirclesWithADiagonalGapHiddenByRoundedDistance() {
         var circle = new ColliderShape.Circle(1);
         double offset = 0x1p-40;
