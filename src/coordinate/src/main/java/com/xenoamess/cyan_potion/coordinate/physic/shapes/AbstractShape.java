@@ -302,7 +302,8 @@ public abstract class AbstractShape implements AbstractMutableArea {
     public abstract boolean ifIn(Vector3f point);
 
     /**
-     * <p>getBoxes.</p>
+     * Returns the spatial cells occupied by this shape. The scene retains a snapshot
+     * when it installs a cell set returned by a custom shape.
      *
      * @return boxes that the shape is in.
      * box size is 128*128.
@@ -563,6 +564,13 @@ public abstract class AbstractShape implements AbstractMutableArea {
 
     private void updateRegistration(AbstractEntityScene scene, Set<ImmutablePair<Integer, Integer>> boxes,
                                     Set<AbstractShape> collisions) {
+        if (boxes != registeredBoxes) {
+            Class<?> type = getClass();
+            if (type != HorizontalRectangle.class && type != Circle.class && type != ShapeGroup.class) {
+                // A custom shape can reuse the same cell set for later reads or previews.
+                boxes = registeredBoxes.equals(boxes) ? registeredBoxes : Set.copyOf(boxes);
+            }
+        }
         if (boxes != registeredBoxes) {
             var spatialIndex = scene.getBoxToShapeMap();
             for (var box : registeredBoxes) {

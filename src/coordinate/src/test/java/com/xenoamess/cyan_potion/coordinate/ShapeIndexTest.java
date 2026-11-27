@@ -3,11 +3,14 @@ package com.xenoamess.cyan_potion.coordinate;
 import com.xenoamess.cyan_potion.base.GameManager;
 import com.xenoamess.cyan_potion.base.GameWindow;
 import com.xenoamess.cyan_potion.coordinate.entity.StaticEntity;
+import com.xenoamess.cyan_potion.coordinate.physic.shapes.AbstractShape;
 import com.xenoamess.cyan_potion.coordinate.physic.shapes.HorizontalRectangle;
 import org.apache.commons.lang3.NotImplementedException;
+import org.apache.commons.lang3.tuple.ImmutablePair;
 import org.joml.Vector3f;
 import org.junit.jupiter.api.Test;
 
+import java.util.LinkedHashSet;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -196,8 +199,77 @@ class ShapeIndexTest {
         assertEquals(boxes, scene.getBoxToShapeMap().keySet());
     }
 
+    @Test
+    void reregistrationReplacesTheOldCellsWhenACustomShapeReusesItsSet() {
+        try (var manager = new GameManager()) {
+            var scene = scene(manager);
+            var mover = new ReusableCellsRectangle();
+            registerAtCurrentPosition(scene, mover);
+            var obstacle = new HorizontalRectangle(null, new Vector3f(320, 64, 0), new Vector3f(24, 24, 0));
+            registerAtCurrentPosition(scene, obstacle);
+            var original = ImmutablePair.of(1, 1);
+            var destination = ImmutablePair.of(3, 1);
+
+            mover.move(256, 0);
+            assertFalse(mover.register());
+            assertFalse(scene.getBoxToShapeMap().containsKey(original));
+            assertEquals(Set.of(mover, obstacle), scene.getBoxToShapeMap().get(destination));
+            assertEquals(Set.of(obstacle), scene.getShapeCollisionSet().get(mover));
+            assertEquals(Set.of(mover), scene.getShapeCollisionSet().get(obstacle));
+
+            mover.unregister();
+            assertEquals(Set.of(destination), scene.getBoxToShapeMap().keySet());
+            assertEquals(Set.of(obstacle), scene.getBoxToShapeMap().get(destination));
+            assertTrue(scene.getShapeCollisionSet().isEmpty());
+        }
+    }
+
+    @Test
+    void previewCannotChangeWhichCellsAreRemovedOnUnregistration() {
+        try (var manager = new GameManager()) {
+            var scene = scene(manager);
+            var mover = new ReusableCellsRectangle();
+            registerAtCurrentPosition(scene, mover);
+            var initialCells = Set.copyOf(mover.getBoxes());
+
+            assertTrue(mover.canMove(256, 0));
+            assertEquals(64f, mover.getCenterPosX());
+            assertEquals(initialCells, scene.getBoxToShapeMap().keySet());
+
+            mover.unregister();
+            assertTrue(scene.getBoxToShapeMap().isEmpty());
+        }
+    }
+
+    @Test
+    void committedMovesKeepTheirCellsWhenTheCustomShapeClearsItsSet() {
+        try (var manager = new GameManager()) {
+            var scene = scene(manager);
+            var mover = new ReusableCellsRectangle();
+            registerAtCurrentPosition(scene, mover);
+
+            assertTrue(mover.tryMove(128, 0));
+            assertEquals(Set.of(ImmutablePair.of(2, 1)), scene.getBoxToShapeMap().keySet());
+            mover.forceMove(128, 0);
+            assertEquals(320f, mover.getCenterPosX());
+            assertEquals(Set.of(ImmutablePair.of(3, 1)), scene.getBoxToShapeMap().keySet());
+
+            mover.getBoxes().clear();
+            mover.unregister();
+            assertTrue(scene.getBoxToShapeMap().isEmpty());
+        }
+    }
+
+    private static void registerAtCurrentPosition(AbstractEntityScene scene, AbstractShape shape) {
+        new StaticEntity(scene, shape.getCenterPosX(), shape.getCenterPosY(), 24, 24, 0, null, shape).registerShape();
+    }
+
     private static AbstractEntityScene scene() {
-        return new AbstractEntityScene(new GameWindow(new GameManager())) {
+        return scene(new GameManager());
+    }
+
+    private static AbstractEntityScene scene(GameManager manager) {
+        return new AbstractEntityScene(new GameWindow(manager)) {
             @Override
             protected void initProcessors() {
             }
@@ -208,6 +280,32 @@ class ShapeIndexTest {
         HorizontalRectangle shape = new HorizontalRectangle(null, new Vector3f(x, 0, 0), new Vector3f(width, 24, 0));
         new StaticEntity(scene, x, 0, width, 24, 0, null, shape);
         return shape;
+    }
+
+    private static final class ReusableCellsRectangle extends HorizontalRectangle {
+        private final Set<ImmutablePair<Integer, Integer>> scratchCells;
+
+        private ReusableCellsRectangle() {
+            super(null, new Vector3f(64, 64, 0), new Vector3f(24, 24, 0));
+            scratchCells = new LinkedHashSet<>();
+        }
+
+        private ReusableCellsRectangle(ReusableCellsRectangle source) {
+            super(source);
+            scratchCells = source.scratchCells;
+        }
+
+        @Override
+        public Set<ImmutablePair<Integer, Integer>> getBoxes() {
+            scratchCells.clear();
+            scratchCells.addAll(super.getBoxes());
+            return scratchCells;
+        }
+
+        @Override
+        public ReusableCellsRectangle copy() {
+            return new ReusableCellsRectangle(this);
+        }
     }
 
     private static final class CopyTrackingRectangle extends HorizontalRectangle {
