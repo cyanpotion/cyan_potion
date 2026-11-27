@@ -152,6 +152,27 @@ class WorldTilesetLayoutTest {
         }
     }
 
+    @Test
+    void preservesRepeatedAndUnmappedIdsAtLayerBoundaries() throws IOException {
+        writeAtlas("repeated-tiles", 8, 1);
+        try (GameManager manager = new GameManager()) {
+            World world = loadWorld(new GameWindow(manager), "repeated-tiles", "", "", """
+                    1536,1536,1537,0,1800,1800,
+                    1800,0,1538,1538,1536,1536
+                    """);
+            var tileset = world.getGameMap().getGameTileset();
+            Texture first = tileset.getGameTilesetTextureByID(1536);
+            Texture second = tileset.getGameTilesetTextureByID(1537);
+            Texture third = tileset.getGameTilesetTextureByID(1538);
+            assertEquals(Arrays.asList(first, null), world.getTile(0, 0).getBindables());
+            assertEquals(Arrays.asList(first, null), world.getTile(1, 0).getBindables());
+            assertEquals(List.of(second, third), world.getTile(2, 0).getBindables());
+            assertEquals(Arrays.asList(null, third), world.getTile(0, 1).getBindables());
+            assertEquals(Arrays.asList(null, first), world.getTile(1, 1).getBindables());
+            assertEquals(Arrays.asList(null, first), world.getTile(2, 1).getBindables());
+        }
+    }
+
     private static void assertTile(World world, int x, int y, String type, String group, String frame) {
         assertTexture(world.getTile(x, y).getBindables().get(0), type, group, frame);
     }

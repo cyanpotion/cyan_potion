@@ -30,6 +30,7 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.xenoamess.cyan_potion.base.DataCenter;
 import com.xenoamess.cyan_potion.base.memory.ResourceManager;
+import com.xenoamess.cyan_potion.base.render.Texture;
 import com.xenoamess.cyan_potion.rpg_module.event_unit.EventUnit;
 import com.xenoamess.cyan_potion.rpg_module.jsons.EventUnitJson;
 import com.xenoamess.cyan_potion.rpg_module.jsons.GameMapInfoJson;
@@ -119,11 +120,17 @@ public class GameMap {
             gameTiles.add(new GameTile(layerCount));
         }
 
+        int previousTileId = 0;
+        Texture previousTexture = null;
         for (int offset = 0; offset < gameMapJson.data.size(); offset += tileCount) {
             for (int i = 0; i < tileCount; i++) {
                 int tileId = gameMapJson.data.getPrimitive(offset + i);
-                // RPG Maker reserves map tile ID 0 for an empty layer.
-                gameTiles.get(i).addBindable(tileId == 0 ? null : tileset.getGameTilesetTextureByID(tileId));
+                if (tileId != previousTileId) {
+                    // RPG Maker reserves map tile ID 0 for an empty layer.
+                    previousTexture = tileId == 0 ? null : tileset.getGameTilesetTextureByID(tileId);
+                    previousTileId = tileId;
+                }
+                gameTiles.get(i).addBindable(previousTexture);
             }
         }
 
