@@ -44,6 +44,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Queue;
 import java.util.Set;
+import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -220,14 +221,10 @@ public class ModManager implements AutoCloseable {
             }
         }
 
-        // Load within sandbox
-        sandbox.executeSandboxed(() -> {
-            try {
-                mod.load(scriptEngine);
-            } catch (ModLoadException e) {
-                throw new RuntimeException(e);
-            }
-        });
+        runModAction(() -> {
+            mod.load(scriptEngine);
+            return null;
+        }, "Failed to load mod: " + modId);
 
         loadedMods.put(modId, mod);
         log.info("Loaded mod: {} v{}", modId, mod.getVersion());
@@ -266,17 +263,23 @@ public class ModManager implements AutoCloseable {
             return;
         }
 
-        // Enable within sandbox
-        sandbox.executeSandboxed(() -> {
-            try {
-                mod.enable();
-            } catch (ModLoadException e) {
-                throw new RuntimeException(e);
-            }
-        });
+        runModAction(() -> {
+            mod.enable();
+            return null;
+        }, "Failed to enable mod: " + modId);
 
         // Move to top of load order (for event priority)
         // This is handled by the game loop/event system
+    }
+
+    private void runModAction(Callable<Void> action, String errorMessage) throws ModLoadException {
+        try {
+            sandbox.executeSandboxed(action);
+        } catch (ModLoadException failure) {
+            throw failure;
+        } catch (Exception failure) {
+            throw new ModLoadException(errorMessage, failure);
+        }
     }
 
     /**
