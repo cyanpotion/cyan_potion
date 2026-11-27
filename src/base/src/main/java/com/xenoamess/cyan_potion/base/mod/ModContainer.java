@@ -250,8 +250,8 @@ public class ModContainer {
      * @throws ModLoadException if enabling fails
      */
     public void enable() throws ModLoadException {
-        if (state != ModState.LOADED) {
-            throw new ModLoadException("Mod must be in LOADED state to enable: " + metadata.getId());
+        if (state != ModState.LOADED && state != ModState.DISABLED) {
+            throw new ModLoadException("Mod must be loaded or disabled to enable: " + metadata.getId());
         }
 
         try {
