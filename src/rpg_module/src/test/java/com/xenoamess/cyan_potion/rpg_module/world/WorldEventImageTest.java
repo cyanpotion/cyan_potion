@@ -56,6 +56,40 @@ class WorldEventImageTest {
     }
 
     @Test
+    void emptyMissingAndNullPageListsHaveTheSameEventBehavior() throws IOException {
+        writeMap("""
+                {"id":1,"x":2,"y":0,"pages":[]},
+                {"id":2,"x":3,"y":0},
+                {"id":3,"x":4,"y":0,"pages":null},
+                {"id":4,"x":0,"y":2,"pages":[{"through":true,
+                    "list":[{"code":108,"indent":0,"parameters":["Ordinary page"]}]}]}
+                """);
+        try (GameManager manager = new GameManager()) {
+            World world = loadWorld(manager);
+            var events = world.getGameMap().getEventUnits();
+            assertEquals(4, events.size());
+            for (int index = 0; index < 3; index++) {
+                EventUnit event = events.get(index);
+                assertEmptyPageEvent(event);
+                assertDoesNotThrow(() -> event.draw(world));
+                assertFalse(world.getPlayer().canMove((index + 2) * 32, 0));
+            }
+            assertNotSame(events.get(1).getEventUnitJson().pages, events.get(2).getEventUnitJson().pages);
+
+            EventUnit ordinaryEvent = events.get(3);
+            assertEquals(108, ordinaryEvent.getEventPages().get(0).getPageJson().list.get(0).code);
+            assertTrue(world.getPlayer().canMove(0, 64));
+        }
+    }
+
+    private static void assertEmptyPageEvent(EventUnit event) {
+        assertTrue(event.getEventUnitJson().pages.isEmpty());
+        assertTrue(event.getEventPages().isEmpty());
+        assertNull(picture(event).getBindable());
+        assertTrue(event.getShape().isRegistered());
+    }
+
+    @Test
     void absentAndEmptyCharacterNamesUseNoTextureWhileNamedImagesStillSelectTheirFrame() throws IOException {
         writeMap("""
                 {"id":1,"x":2,"y":0,"pages":[{"image":{"tileId":0}}]},

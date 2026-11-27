@@ -24,6 +24,8 @@
 
 package com.xenoamess.cyan_potion.rpg_module.jsons;
 
+import com.fasterxml.jackson.annotation.JsonSetter;
+import com.fasterxml.jackson.annotation.Nulls;
 import lombok.Data;
 
 import java.io.Serializable;
@@ -40,7 +42,8 @@ public class EventUnitJson implements Serializable {
     public int id;
     public String name;
     public String note;
-    public ArrayList<PageJson> pages;
+    @JsonSetter(nulls = Nulls.AS_EMPTY)
+    public ArrayList<PageJson> pages = new ArrayList<>();
     public int x;
     public int y;
 }
