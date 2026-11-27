@@ -41,6 +41,7 @@ public final class PhysicsWorld2D {
     private final List<Body> bodies = new ArrayList<>();
     private final Map<BodyHandle, Body> bodiesByHandle = new IdentityHashMap<>();
     private final ContactTracker contacts = new ContactTracker();
+    private ContactSolver.Cache contactCache = ContactSolver.Cache.EMPTY;
     private long lastBodyId;
     private long tick;
 
@@ -63,6 +64,7 @@ public final class PhysicsWorld2D {
         bodies.add(body);
         bodiesByHandle.put(handle, body);
         lastBodyId = id;
+        contactCache = ContactSolver.Cache.EMPTY;
         return handle;
     }
 
@@ -83,8 +85,7 @@ public final class PhysicsWorld2D {
             throw new IllegalArgumentException("Static bodies have no velocity");
         }
         requireFinite(x, y, "Velocity");
-        body.velocityX = x;
-        body.velocityY = y;
+        updateVelocity(body, x, y);
     }
 
     /** Accumulates a force on a dynamic body for the next successful step. */
@@ -109,8 +110,7 @@ public final class PhysicsWorld2D {
         if (!Double.isFinite(velocityX) || !Double.isFinite(velocityY)) {
             throw new ArithmeticException("Impulse caused velocity overflow for body " + handle.id());
         }
-        body.velocityX = velocityX;
-        body.velocityY = velocityY;
+        updateVelocity(body, velocityX, velocityY);
     }
 
     /**
@@ -123,12 +123,12 @@ public final class PhysicsWorld2D {
             body.stageState(gravityX, gravityY, stepSeconds);
             body.checkStagedState();
         }
-        ContactSolver.Step solver = ContactSolver.solveVelocitiesBeforeMove(bodies);
+        ContactSolver.Step solver = ContactSolver.solveVelocitiesBeforeMove(bodies, contactCache);
         for (Body body : bodies) {
             body.advancePosition(stepSeconds);
             body.checkStagedState();
         }
-        solver.solveAfterMove(bodies);
+        ContactSolver.Cache nextContactCache = solver.solveAfterMove(bodies);
         for (Body body : bodies) {
             body.checkStagedState();
         }
@@ -136,6 +136,7 @@ public final class PhysicsWorld2D {
         for (Body body : bodies) {
             body.commit();
         }
+        contactCache = nextContactCache;
         tick = nextTick;
         return events;
     }
@@ -146,6 +147,7 @@ public final class PhysicsWorld2D {
         List<ContactEvent> ended = contacts.remove(tick, handle);
         bodiesByHandle.remove(handle);
         bodies.remove(body);
+        contactCache = ContactSolver.Cache.EMPTY;
         return ended;
     }
 
@@ -156,6 +158,14 @@ public final class PhysicsWorld2D {
 
     public double stepSeconds() {
         return stepSeconds;
+    }
+
+    private void updateVelocity(Body body, double x, double y) {
+        if (Double.compare(body.velocityX, x) != 0 || Double.compare(body.velocityY, y) != 0) {
+            body.velocityX = x;
+            body.velocityY = y;
+            contactCache = ContactSolver.Cache.EMPTY;
+        }
     }
 
     private Body getBody(BodyHandle handle) {

@@ -41,12 +41,19 @@ final class ContactSolver {
     private static final double POSITION_CORRECTION_RATE = 0.8;
     private static final double MAX_POSITION_CORRECTION = 0.25;
     private static final double SAME_NORMAL_DOT = 1 - 1e-12;
+    // Carry impulses across up to five degrees of normal drift and tolerate low solver residual speeds.
+    private static final double WARM_START_NORMAL_DOT = Math.cos(Math.toRadians(5));
+    private static final double WARM_START_SEPARATION_SPEED = 0.05;
 
     private ContactSolver() {
     }
 
-    static Step solveVelocitiesBeforeMove(List<Body> bodies) {
+    static Step solveVelocitiesBeforeMove(List<Body> bodies, Cache cache) {
         Map<BodyPair, VelocityConstraint> constraints = collect(bodies, Map.of());
+        // All restitution targets must use velocities captured before the first cached impulse.
+        for (var entry : constraints.entrySet()) {
+            entry.getValue().warmStart(cache.impulses.get(entry.getKey()));
+        }
         solveVelocities(constraints.values());
         return new Step(constraints);
     }
@@ -65,7 +72,7 @@ final class ContactSolver {
                 if (contact == null) {
                     continue;
                 }
-                BodyPair pair = new BodyPair(a, b);
+                BodyPair pair = new BodyPair(a.handle, b.handle);
                 VelocityConstraint existing = previous.get(pair);
                 // The earlier constraint already applied its accumulated impulses.
                 if (existing != null && existing.hasSimilarNormal(contact)) {
@@ -145,13 +152,35 @@ final class ContactSolver {
             this.beforeMove = beforeMove;
         }
 
-        void solveAfterMove(List<Body> bodies) {
-            solveVelocities(collect(bodies, beforeMove).values());
+        Cache solveAfterMove(List<Body> bodies) {
+            Map<BodyPair, VelocityConstraint> afterMove = collect(bodies, beforeMove);
+            solveVelocities(afterMove.values());
             correctPositions(bodies);
+            Map<BodyPair, CachedImpulse> impulses = new LinkedHashMap<>();
+            for (var entry : afterMove.entrySet()) {
+                CachedImpulse impulse = entry.getValue().cacheImpulse();
+                if (impulse != null) {
+                    impulses.put(entry.getKey(), impulse);
+                }
+            }
+            return impulses.isEmpty() ? Cache.EMPTY : new Cache(impulses);
         }
     }
 
-    private record BodyPair(Body a, Body b) {
+    static final class Cache {
+        static final Cache EMPTY = new Cache(Map.of());
+
+        private final Map<BodyPair, CachedImpulse> impulses;
+
+        private Cache(Map<BodyPair, CachedImpulse> impulses) {
+            this.impulses = Map.copyOf(impulses);
+        }
+    }
+
+    private record CachedImpulse(double normalX, double normalY, double normalChange, double tangentChange) {
+    }
+
+    private record BodyPair(BodyHandle a, BodyHandle b) {
     }
 
     private record MassShares(double a, double b) {
@@ -172,6 +201,7 @@ final class ContactSolver {
         private final double normalX;
         private final double normalY;
         private final double friction;
+        private final double initialNormalSpeed;
         private final double targetNormalSpeed;
         // Accumulated changes in relative speed equal impulse multiplied by total inverse mass.
         private double normalChange;
@@ -186,13 +216,49 @@ final class ContactSolver {
             PhysicsMaterial materialA = a.definition.material();
             PhysicsMaterial materialB = b.definition.material();
             this.friction = Math.sqrt(materialA.friction()) * Math.sqrt(materialB.friction());
-            double closingSpeed = relativeSpeed(normalX, normalY);
-            this.targetNormalSpeed = canBounce && closingSpeed < -BOUNCE_SPEED
-                    ? -closingSpeed * Math.max(materialA.restitution(), materialB.restitution()) : 0;
+            this.initialNormalSpeed = relativeSpeed(normalX, normalY);
+            this.targetNormalSpeed = canBounce && initialNormalSpeed < -BOUNCE_SPEED
+                    ? -initialNormalSpeed * Math.max(materialA.restitution(), materialB.restitution()) : 0;
         }
 
         private boolean hasSimilarNormal(Contact contact) {
-            return normalX * contact.normalX() + normalY * contact.normalY() >= SAME_NORMAL_DOT;
+            return normalAlignment(contact.normalX(), contact.normalY()) >= SAME_NORMAL_DOT;
+        }
+
+        private double normalAlignment(double otherX, double otherY) {
+            return normalX * otherX + normalY * otherY;
+        }
+
+        private void warmStart(CachedImpulse impulse) {
+            if (impulse == null || initialNormalSpeed > WARM_START_SEPARATION_SPEED || targetNormalSpeed != 0) {
+                return;
+            }
+            double dot = normalAlignment(impulse.normalX(), impulse.normalY());
+            if (dot < WARM_START_NORMAL_DOT) {
+                return;
+            }
+            double cross = impulse.normalX() * normalY - impulse.normalY() * normalX;
+            double normal = Math.max(0, dot * impulse.normalChange() + cross * impulse.tangentChange());
+            double tangent = clampTangent(-cross * impulse.normalChange() + dot * impulse.tangentChange(), normal);
+            if (!Double.isFinite(normal) || !Double.isFinite(tangent)) {
+                return;
+            }
+            normalChange = normal;
+            tangentChange = tangent;
+            apply(normalChange, normalX, normalY);
+            apply(tangentChange, -normalY, normalX);
+        }
+
+        private CachedImpulse cacheImpulse() {
+            if (normalChange == 0 || targetNormalSpeed != 0) {
+                return null;
+            }
+            Contact finalContact = contactBetween(a, b);
+            if (finalContact == null
+                    || normalAlignment(finalContact.normalX(), finalContact.normalY()) < WARM_START_NORMAL_DOT) {
+                return null;
+            }
+            return new CachedImpulse(normalX, normalY, normalChange, tangentChange);
         }
 
         private void solve() {
@@ -204,12 +270,16 @@ final class ContactSolver {
             if (friction > 0) {
                 double tangentX = -normalY;
                 double tangentY = normalX;
-                double limit = friction * normalChange;
-                double nextTangentChange = Math.max(-limit, Math.min(limit, tangentChange
-                        - relativeSpeed(tangentX, tangentY)));
+                double nextTangentChange = clampTangent(tangentChange - relativeSpeed(tangentX, tangentY),
+                        normalChange);
                 apply(nextTangentChange - tangentChange, tangentX, tangentY);
                 tangentChange = nextTangentChange;
             }
+        }
+
+        private double clampTangent(double tangent, double normal) {
+            double limit = friction * normal;
+            return Math.max(-limit, Math.min(limit, tangent));
         }
 
         private double relativeSpeed(double axisX, double axisY) {
