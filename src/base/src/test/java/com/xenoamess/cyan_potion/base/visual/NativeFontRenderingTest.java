@@ -2,20 +2,30 @@ package com.xenoamess.cyan_potion.base.visual;
 
 import com.xenoamess.cyan_potion.base.GameManager;
 import com.xenoamess.cyan_potion.base.GameWindow;
+import com.xenoamess.cyan_potion.base.game_window_components.controllable_game_window_components.InputBox;
 import com.xenoamess.cyan_potion.base.setting_file.GameSettings;
 import com.xenoamess.multi_language.MultiLanguageStructure;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.joml.Vector2f;
 import org.lwjgl.system.MemoryUtil;
 
 import java.nio.ByteBuffer;
 import java.nio.file.Path;
+import java.util.LinkedHashSet;
+import java.util.List;
 
 import static com.xenoamess.multi_language.MultiLanguageStructure.ENGLISH;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.lwjgl.glfw.GLFW.GLFW_KEY_DOWN;
+import static org.lwjgl.glfw.GLFW.GLFW_KEY_UP;
+import static org.lwjgl.glfw.GLFW.GLFW_MOUSE_BUTTON_LEFT;
+import static org.lwjgl.glfw.GLFW.GLFW_PRESS;
+import static org.lwjgl.glfw.GLFW.GLFW_RELEASE;
+import static org.lwjgl.glfw.GLFW.glfwSetCursorPos;
 import static org.lwjgl.opengl.GL11.GL_BACK;
 import static org.lwjgl.opengl.GL11.GL_COLOR_BUFFER_BIT;
 import static org.lwjgl.opengl.GL11.GL_NO_ERROR;
@@ -32,17 +42,8 @@ import static org.lwjgl.opengl.GL11.glReadPixels;
 class NativeFontRenderingTest {
     @Test
     void drawsBakedMixedAtlasTextAgainAndReloadsItsTextures() {
-        GameManager manager = new GameManager() {
-            private final GameWindow window = new GameWindow(this);
-
-            @Override
-            public GameWindow getGameWindow() {
-                return window;
-            }
-        };
+        GameManager manager = createManager();
         GameWindow window = manager.getGameWindow();
-        configureWindow(manager, window);
-        Font.PUT_FONT_LOADER_TTF_FILE.apply(manager);
 
         try {
             window.init();
@@ -87,6 +88,129 @@ class NativeFontRenderingTest {
         } finally {
             window.close();
         }
+    }
+
+    @Test
+    void selectsAndMovesAcrossScaledTextRowsInARealWindow() {
+        GameManager manager = createManager();
+        GameWindow window = manager.getGameWindow();
+        window.setLogicWindowSize(640, 240);
+        manager.getGameWindowComponentTree().init();
+        manager.getKeymap().put("GLFW_MOUSE_BUTTON_LEFT", "XENOAMESS_MOUSE_BUTTON_LEFT");
+        Font previous = Font.getCurrentFont();
+        try (window) {
+            window.init();
+            window.showWindow();
+            window.focusWindow();
+            window.pollEvents();
+            try (Font font = DrawTextStructTest.fixtureFont(manager)) {
+                Font.setCurrentFont(font);
+                InputBox input = new InputBox(window);
+                input.init(40, 24, 560, 180);
+                input.setCharHeight(32);
+                input.setUseAllowCharSet(false);
+                input.setInFocusNow(true);
+                input.setContentString("A\ud83d\ude80 A\n\nA\ud83d\ude80 A");
+                manager.getGameWindowComponentTree().getRoot().newNode(input);
+
+                mouse(window, 22, 30, GLFW_PRESS);
+                assertEquals(0, input.getNowInsertPos());
+                assertEquals(0, input.getNowSelectStartPos());
+                mouse(window, 180, 30, GLFW_RELEASE);
+                assertEquals(0, input.getNowSelectStartPos());
+                assertEquals(5, input.getNowSelectEndPos());
+
+                var boundaries = new LinkedHashSet<Integer>();
+                for (int x = 20; x <= 180; x++) {
+                    boundaries.add(input.drawTextGivenHeightLeftTopAndGetIndex(x, 30, false, null));
+                }
+                assertEquals(List.of(0, 1, 3, 4, 5), List.copyOf(boundaries));
+                assertTrue(font.getFontTextures().isEmpty());
+                assertDrawsSelectionAndCaret(window, input);
+
+                key(window, GLFW_KEY_DOWN);
+                assertEquals(6, input.getNowInsertPos());
+                key(window, GLFW_KEY_DOWN);
+                assertEquals(7, input.getNowInsertPos());
+                key(window, GLFW_KEY_UP);
+                assertEquals(6, input.getNowInsertPos());
+
+                Vector2f caret = new Vector2f();
+                input.drawTextGivenHeightLeftTopAndGetIndex(Float.NaN, Float.NaN, false, caret);
+                assertEquals(20, caret.x, 0.001);
+                assertEquals(54, caret.y, 0.001);
+                assertEquals(GL_NO_ERROR, glGetError());
+            }
+        } finally {
+            Font.setCurrentFont(previous);
+        }
+    }
+
+    private static void assertDrawsSelectionAndCaret(GameWindow window, InputBox input) {
+        input.setCursorShineTime(0);
+        input.setCursorColor(1, 0, 0, 1);
+        input.setTextSelectColor(0, 1, 0, 1);
+        glClearColor(0, 0, 0, 1);
+        glClear(GL_COLOR_BUFFER_BIT);
+        input.drawTextGivenHeightLeftTopAndGetIndex(Float.NaN, Float.NaN, true, null);
+        int width = window.getFramebufferWidth();
+        int height = window.getFramebufferHeight();
+        ByteBuffer rgba = MemoryUtil.memAlloc(width * height * 4);
+        try {
+            glReadBuffer(GL_BACK);
+            glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+            assertEquals(GL_NO_ERROR, glGetError());
+            int[] colors = new int[3];
+            for (int pixelY = 0; pixelY < height; pixelY++) {
+                float y = (height - pixelY - 0.5f) * window.getRealWindowHeight() / height;
+                if (y < 18 || y >= 90) {
+                    continue;
+                }
+                int row = (int) ((y - 18) / 24);
+                for (int x = 0; x < width; x++) {
+                    int pixel = (pixelY * width + x) * 4;
+                    int red = Byte.toUnsignedInt(rgba.get(pixel));
+                    int green = Byte.toUnsignedInt(rgba.get(pixel + 1));
+                    int blue = Byte.toUnsignedInt(rgba.get(pixel + 2));
+                    if (red > 64 || green > 64 || blue > 64) {
+                        colors[row] |= blue > 64 ? 4 : red > green ? 1 : 2;
+                    }
+                }
+            }
+            assertEquals(3, colors[0], "selected glyphs and caret on the first row");
+            assertEquals(0, colors[1], "empty middle row");
+            assertEquals(4, colors[2], "unselected glyphs on the last row");
+        } finally {
+            MemoryUtil.memFree(rgba);
+        }
+    }
+
+    private static void mouse(GameWindow window, double x, double y, int action) {
+        glfwSetCursorPos(window.getWindow(), x, y);
+        var manager = window.getGameManager();
+        manager.getCallbackManager().getMouseButtonCallback().invoke(window.getWindow(), GLFW_MOUSE_BUTTON_LEFT, action, 0);
+        manager.solveEvents();
+    }
+
+    private static void key(GameWindow window, int key) {
+        var manager = window.getGameManager();
+        manager.getCallbackManager().getKeyCallback().invoke(window.getWindow(), key, 0, GLFW_PRESS, 0);
+        manager.solveEvents();
+    }
+
+    private static GameManager createManager() {
+        GameManager manager = new GameManager() {
+            private final GameWindow window = new GameWindow(this);
+
+            @Override
+            public GameWindow getGameWindow() {
+                return window;
+            }
+        };
+        GameWindow window = manager.getGameWindow();
+        configureWindow(manager, window);
+        Font.PUT_FONT_LOADER_TTF_FILE.apply(manager);
+        return manager;
     }
 
     private static void configureWindow(GameManager manager, GameWindow window) {

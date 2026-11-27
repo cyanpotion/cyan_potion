@@ -39,8 +39,11 @@ import org.apache.commons.lang3.StringUtils;
 import org.joml.Vector2f;
 import org.joml.Vector4f;
 import org.joml.Vector4fc;
+import org.lwjgl.stb.STBTTAlignedQuad;
+import org.lwjgl.system.MemoryStack;
 
 import java.awt.HeadlessException;
+import java.nio.FloatBuffer;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -67,8 +70,10 @@ import static org.lwjgl.opengl.GL11.GL_TEXTURE_2D;
 import static org.lwjgl.opengl.GL11.glBegin;
 import static org.lwjgl.opengl.GL11.glBindTexture;
 import static org.lwjgl.opengl.GL11.glColor4f;
+import static org.lwjgl.opengl.GL11.glDisable;
 import static org.lwjgl.opengl.GL11.glEnable;
 import static org.lwjgl.opengl.GL11.glEnd;
+import static org.lwjgl.opengl.GL11.glRectf;
 import static org.lwjgl.stb.STBTruetype.stbtt_GetPackedQuad;
 
 
@@ -112,8 +117,7 @@ public class InputBox extends AbstractControllableGameWindowComponent {
 
     @Getter
     @Setter
-    private float charHeight =
-            20.0f / this.getGameWindow().getLogicWindowHeight() * this.getGameWindow().getRealWindowHeight();
+    private float charHeight = 20.0f;
 
     private final Vector4f textColor = new Vector4f(1, 1, 1, 1);
 
@@ -485,325 +489,107 @@ public class InputBox extends AbstractControllableGameWindowComponent {
                                                      float distPosY,
                                                      boolean ifDraw,
                                                      Vector2f insertPos) {
-        float realLeftTopPosX = toRealX(getLeftTopPosX());
-        float realLeftTopPosY = toRealY(getLeftTopPosY());
-        //noinspection unused
-        float realWidth =
-                toRealX(getWidth());
-        //noinspection unused
-        float realHeight =
-                toRealY(getHeight());
-        float realCharHeight = toRealY(getCharHeight());
-
-
-        float insPosX0 = 0;
-        float insPosY0 = 0;
-        float insPosX1 = 0;
-        float insPosY1 = 0;
+        float left = toRealX(getLeftTopPosX());
+        float top = toRealY(getLeftTopPosY());
+        float rowHeight = toRealY(getCharHeight());
+        if (!Float.isFinite(rowHeight) || rowHeight <= 0 || !Float.isFinite(left) || !Float.isFinite(top)) {
+            return 0;
+        }
 
         Font font = Font.getCurrentFont();
-        String[] strings = this.getContentString().split(NEXT_LINE_STRING, -1);
+        float scale = font.getScale(rowHeight);
+        String text = getContentString();
+        int cursor = textBoundary(getNowInsertPos());
+        int selectionStart = hasSelection() ? Math.min(getNowSelectStartPos(), getNowSelectEndPos()) : -1;
+        int selectionEnd = Math.max(getNowSelectStartPos(), getNowSelectEndPos());
+        int hitLine = Float.isNaN(distPosX) || Float.isNaN(distPosY) ? -1
+                : Math.max(0, (int) Math.floor((distPosY - top) / rowHeight));
+        int hit = 0;
+        float caretX = left;
+        float caretTop = top;
+        int activePage = -1;
 
-        float minDist = Float.MAX_VALUE;
-
-        int index = 0;
-        int resIndex = -1;
-        int resLineIndex = -1;
-
-        for (int j = 0; j < strings.length; j++) {
-            String line = strings[j];
-
-            float x1 = realLeftTopPosX;
-            float y1 = realLeftTopPosY + realCharHeight * j;
-            float height = realCharHeight;
-            //noinspection unused
-            float characterSpace = 0;
-            String text = line;
-
+        if (ifDraw) {
             font.bind();
-            float scaleY = font.getScale(height);
-            float scaleX = scaleY;
-
-
-            float x = x1;
-            float y = y1;
-            font.getXb().put(0, x);
-            font.getYb().put(0, y);
-
             glEnable(GL_TEXTURE_2D);
-
-            if (this.getTextColor() != null) {
-                glColor4f(
-                        this.getTextColor().x(),
-                        this.getTextColor().y(),
-                        this.getTextColor().z(),
-                        this.getTextColor().w()
-                );
-            }
-            glBegin(GL_QUADS);
-            float lastXReal = x;
-            //noinspection unused
-            float lastYReal = y;
-            float lastXShould = x;
-            float lastYShould = y;
-            for (int i = 0; i < text.length(); i++) {
-                if (text.charAt(i) < 32) {
-                    continue;
+        }
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            FloatBuffer penX = stack.floats(0);
+            FloatBuffer penY = stack.floats(0);
+            STBTTAlignedQuad quad = STBTTAlignedQuad.malloc(stack);
+            int line = 0;
+            for (int start = 0; start <= text.length(); line++) {
+                int newline = text.indexOf('\n', start);
+                int end = newline < 0 ? text.length() : newline;
+                boolean hitRow = line == hitLine || (newline < 0 && hitLine > line);
+                if (hitRow) {
+                    hit = start;
                 }
-                glEnd();
-                glBindTexture(GL_TEXTURE_2D,
-                        font.getFontTextures().getPrimitive(text.charAt(i) / EACH_CHAR_NUM));
-                glBegin(GL_QUADS);
-                stbtt_GetPackedQuad(font.getCharDatas().get(text.charAt(i) / EACH_CHAR_NUM), Font.BITMAP_W,
-                        Font.BITMAP_H, text.charAt(i) % EACH_CHAR_NUM, font.getXb(),
-                        font.getYb(), font.getQ(), false);
-                float charWidthShould = font.getQ().x1() - font.getQ().x0();
-                float charHeightShould = font.getQ().y1() - font.getQ().y0();
-                float spaceLeftToCharShould = font.getQ().x0() - lastXShould;
-                float spaceUpToCharShould = font.getQ().y0() - lastYShould;
-                float nowX0 = lastXReal + spaceLeftToCharShould * scaleX;
-                float nowY0 = y + spaceUpToCharShould * scaleY;
-
-                if (
-                        (
-                                index >= getNowSelectStartPos()
-                                        && index < getNowSelectEndPos()
-                        )
-                                ||
-                                (
-                                        index < getNowSelectStartPos()
-                                                && index >= getNowSelectEndPos()
-                                )
-                ) {
-                    glColor4f(
-                            this.getTextSelectColor().x(),
-                            this.getTextSelectColor().y(),
-                            this.getTextSelectColor().z(),
-                            this.getTextSelectColor().w()
-                    );
-                } else {
-                    glColor4f(
-                            this.getTextColor().x(),
-                            this.getTextColor().y(),
-                            this.getTextColor().z(),
-                            this.getTextColor().w()
-                    );
-                }
-                if (ifDraw) {
-                    Font.drawBoxTC(
-                            nowX0, nowY0 + height * 0.8f,
-                            nowX0 + charWidthShould * scaleX,
-                            nowY0 + charHeightShould * scaleY + height * 0.8f,
-                            font.getQ().s0(), font.getQ().t0(),
-                            font.getQ().s1(), font.getQ().t1()
-                    );
-                }
-
-                float newX0 = nowX0;
-                float newX1 = nowX0 + charWidthShould * scaleX;
-                float newY0 = nowY0 + height * 0.8f;
-                float newY1 = nowY0 + charHeightShould * scaleY + height * 0.8f;
-
-                if (distPosX >= newX0 && distPosX <= newX1 && distPosY >= newY0 && distPosY <= newY1) {
-                    resIndex = index;
-                }
-                if (distPosY >= newY0 && distPosY <= newY1) {
-                    resLineIndex = j;
-                }
-                if (newY1 >= distPosY && resLineIndex == -1) {
-                    resLineIndex = j;
-                }
-
-                if (j == strings.length - 1 && resLineIndex == -1) {
-                    resLineIndex = j;
-                }
-
-                if (distPosX >= newX0 && distPosX <= newX1 && resLineIndex == j) {
-                    resIndex = index;
-                }
-
-                if (index == this.getNowInsertPos()) {
-                    insPosX0 = lastXReal;
-                    if (i != 0 && text.charAt(i - 1) == ' ') {
-                        insPosX0 = nowX0;
+                float rowTop = top + line * rowHeight;
+                float baseline = rowTop + rowHeight * 0.8f;
+                penX.put(0, 0);
+                penY.put(0, 0);
+                for (int offset = start; offset < end;) {
+                    float before = penX.get(0);
+                    if (cursor == offset) {
+                        caretX = left + before * scale;
+                        caretTop = rowTop;
                     }
-
-                    insPosY0 = realLeftTopPosY + realCharHeight * j;
-                    insPosX1 = insPosX0 + 5;
-                    insPosY1 = insPosY0 + realCharHeight;
-                    if (insertPos != null) {
-                        insertPos.set(lastXReal,
-                                realLeftTopPosY + realCharHeight * j + realCharHeight / 2);
-                    }
-                }
-                if (i == line.length() - 1) {
-                    newY0 = nowY0 + height * 0.8f;
-                    newY1 = nowY0 + charHeightShould * scaleY + height * 0.8f;
-                    if (distPosY >= newY0 && distPosY <= newY1) {
-                        resLineIndex = j;
-                    }
-                    if (newY1 >= distPosY && resLineIndex == -1) {
-                        resLineIndex = j;
-                    }
-
-                    if (index + 1 == this.getNowInsertPos()) {
-                        insPosX0 = nowX0 + charWidthShould * scaleX;
-                        insPosY0 = realLeftTopPosY + realCharHeight * j;
-                        insPosX1 = insPosX0 + 5;
-                        insPosY1 = insPosY0 + realCharHeight;
-                        if (insertPos != null) {
-                            insertPos.set(nowX0 + charWidthShould * scaleX,
-                                    realLeftTopPosY + realCharHeight * j + realCharHeight / 2);
-                        }
-                    }
-                }
-
-                lastXReal = nowX0 + charWidthShould * scaleX;
-                lastYReal = y;
-                lastXShould = font.getQ().x1();
-                lastYShould = y;
-                index++;
-
-
-                if (resIndex == -1 && resLineIndex == j && i == line.length() - 1) {
-                    int index2 = index - line.length();
-                    lastXReal = x;
-
-                    for (int i2 = 0; i2 < line.length(); i2++) {
-                        if (text.charAt(i2) < 32) {
-                            continue;
-                        }
-                        glEnd();
-                        glBindTexture(GL_TEXTURE_2D,
-                                font.getFontTextures().getPrimitive(text.charAt(i2) / EACH_CHAR_NUM));
-                        glBegin(GL_QUADS);
-                        stbtt_GetPackedQuad(
-                                font.getCharDatas().get(text.charAt(i2) / EACH_CHAR_NUM),
-                                Font.BITMAP_W,
-                                Font.BITMAP_H,
-                                text.charAt(i2) % EACH_CHAR_NUM,
-                                font.getXb(),
-                                font.getYb(),
-                                font.getQ(),
-                                false
-                        );
-                        charWidthShould = font.getQ().x1() - font.getQ().x0();
-                        charHeightShould = font.getQ().y1() - font.getQ().y0();
-                        spaceLeftToCharShould = font.getQ().x0() - lastXShould;
-                        spaceUpToCharShould = font.getQ().y0() - lastYShould;
-                        nowX0 = lastXReal + spaceLeftToCharShould * scaleX;
-                        nowY0 = y + spaceUpToCharShould * scaleY;
-
-                        if (
-                                (
-                                        index >= getNowSelectStartPos()
-                                                && index < getNowSelectEndPos()
-                                )
-                                        ||
-                                        (
-                                                index < getNowSelectStartPos()
-                                                        && index >= getNowSelectEndPos()
-                                        )
-                        ) {
-                            glColor4f(
-                                    this.getTextSelectColor().x(),
-                                    this.getTextSelectColor().y(),
-                                    this.getTextSelectColor().z(),
-                                    this.getTextSelectColor().w()
-                            );
-                        } else {
-                            glColor4f(
-                                    this.getTextColor().x(),
-                                    this.getTextColor().y(),
-                                    this.getTextColor().z(),
-                                    this.getTextColor().w()
-                            );
-                        }
-                        float nowDist = Math.abs(distPosX - nowX0);
-                        if (nowDist < minDist) {
-                            minDist = nowDist;
-                            resIndex = index2;
-                        }
-                        if (i2 == line.length() - 1) {
-                            nowDist =
-                                    Math.abs(distPosX - (nowX0 + charWidthShould * scaleX));
-                            if (nowDist < minDist) {
-                                minDist = nowDist;
-                                resIndex = index2 + 1;
+                    int codePoint = text.codePointAt(offset);
+                    int next = offset + Character.charCount(codePoint);
+                    if (codePoint >= ' ') {
+                        // The existing atlas covers the BMP. Give an unsupported code point one glyph and advance.
+                        int glyph = codePoint > Character.MAX_VALUE || Character.isSurrogate((char) codePoint)
+                                ? '\uFFFD' : codePoint;
+                        int page = glyph / EACH_CHAR_NUM;
+                        stbtt_GetPackedQuad(font.getCharDatas().get(page), Font.BITMAP_W, Font.BITMAP_H,
+                                glyph % EACH_CHAR_NUM, penX, penY, quad, false);
+                        if (ifDraw) {
+                            if (page != activePage) {
+                                if (activePage >= 0) {
+                                    glEnd();
+                                    activePage = -1;
+                                }
+                                glBindTexture(GL_TEXTURE_2D, font.getFontTextures().getPrimitive(page));
+                                glBegin(GL_QUADS);
+                                activePage = page;
                             }
+                            Vector4fc color = selectionStart >= 0 && offset >= selectionStart && offset < selectionEnd
+                                    ? textSelectColor : textColor;
+                            glColor4f(color.x(), color.y(), color.z(), color.w());
+                            Font.drawBoxTC(left + quad.x0() * scale, baseline + quad.y0() * scale,
+                                    left + quad.x1() * scale, baseline + quad.y1() * scale,
+                                    quad.s0(), quad.t0(), quad.s1(), quad.t1());
                         }
-                        index2++;
                     }
-                }
-            }
-
-            if (line.isEmpty()) {
-                float nowX0 = x;
-                float nowY0 = y;
-
-                //noinspection unused
-                float newX0 = nowX0;
-                //noinspection unused
-                float newX1 = nowX0 + realCharHeight * scaleX;
-                float newY0 = nowY0 + height * 0.8f;
-                float newY1 = nowY0 + realCharHeight * scaleY + height * 0.8f;
-
-                if (distPosY >= newY0 && distPosY <= newY1) {
-                    resLineIndex = j;
-                }
-                if (newY1 >= distPosY && resLineIndex == -1) {
-                    resLineIndex = j;
-                }
-                if (j == strings.length - 1 && resLineIndex == -1) {
-                    resLineIndex = j;
-                }
-
-                if (resLineIndex == j && distPosX >= nowX0) {
-                    resIndex = index;
-                }
-
-                if (index == this.getNowInsertPos()) {
-                    insPosX0 = lastXReal;
-                    insPosY0 = realLeftTopPosY + realCharHeight * j;
-                    insPosX1 = lastXReal + 5;
-                    insPosY1 =
-                            realLeftTopPosY + realCharHeight * j + realCharHeight;
-                    if (insertPos != null) {
-                        insertPos.set(lastXReal,
-                                realLeftTopPosY + realCharHeight * j + realCharHeight / 2);
+                    if (hitRow && distPosX >= left + (before + penX.get(0)) * 0.5f * scale) {
+                        hit = next;
                     }
+                    offset = next;
                 }
+                if (cursor == end) {
+                    caretX = left + penX.get(0) * scale;
+                    caretTop = rowTop;
+                }
+                start = end + 1;
             }
-
-            if (ifDraw && (((getGameManager().getCurrentTimeMillis() - this.slashStartTime) / this.getCursorShineTime()) % 2 == 0)) {
-                glColor4f(getCursorColor().x(), getCursorColor().y(),
-                        getCursorColor().z(), getCursorColor().w());
+        } finally {
+            if (activePage >= 0) {
                 glEnd();
-                glBindTexture(GL_TEXTURE_2D,
-                        font.getFontTextures().getPrimitive('|' / EACH_CHAR_NUM));
-                glBegin(GL_QUADS);
-                stbtt_GetPackedQuad(font.getCharDatas().get('|' / EACH_CHAR_NUM), Font.BITMAP_W,
-                        Font.BITMAP_H, '|' % EACH_CHAR_NUM, font.getXb(), font.getYb(),
-                        font.getQ(), false);
-                Font.drawBoxTC(
-                        insPosX0, insPosY0 - (insPosY1 - insPosY0) / 4,
-                        insPosX1 - (insPosX1 - insPosX0) / 3 * 2,
-                        insPosY1 + (insPosY1 - insPosY0) / 4,
-                        font.getQ().s0(), font.getQ().t0(),
-                        font.getQ().s1(), font.getQ().t1()
-                );
             }
-
-            glEnd();
-            index++;
         }
 
-        if (resIndex == -1) {
-            return 0;
-        } else {
-            return resIndex;
+        if (insertPos != null) {
+            insertPos.set(caretX, caretTop + rowHeight / 2);
         }
-
+        if (ifDraw && (cursorShineTime <= 0
+                || ((getGameManager().getCurrentTimeMillis() - slashStartTime) / cursorShineTime) % 2 == 0)) {
+            glDisable(GL_TEXTURE_2D);
+            glColor4f(cursorColor.x(), cursorColor.y(), cursorColor.z(), cursorColor.w());
+            glRectf(caretX, caretTop, caretX + Math.max(1, toRealX(2)), caretTop + rowHeight);
+            glEnable(GL_TEXTURE_2D);
+        }
+        return hit;
     }
 
     /**
