@@ -56,7 +56,8 @@ final class ContactTracker {
             PhysicsWorld2D.Body first = bodies.get(firstIndex);
             for (int secondIndex = firstIndex + 1; secondIndex < bodies.size(); secondIndex++) {
                 PhysicsWorld2D.Body second = bodies.get(secondIndex);
-                if (!CollisionGeometry.intersects(first.definition.shape(), first.nextX, first.nextY,
+                if (!first.allowsContactWith(second)
+                        || !CollisionGeometry.intersects(first.definition.shape(), first.nextX, first.nextY,
                         second.definition.shape(), second.nextX, second.nextY)) {
                     continue;
                 }

@@ -120,6 +120,21 @@ public final class PhysicsWorld2D {
         return bodies.stream().map(Body::snapshot).toList();
     }
 
+    /** Returns the current contact filter of an active body. */
+    public CollisionFilter collisionFilter(BodyHandle handle) {
+        return getBody(handle).collisionFilter;
+    }
+
+    /** Changes a body's filter. Contact events reflect the change after the next successful step. */
+    public void setCollisionFilter(BodyHandle handle, CollisionFilter filter) {
+        Body body = getBody(handle);
+        Objects.requireNonNull(filter, "filter");
+        if (!filter.equals(body.collisionFilter)) {
+            body.collisionFilter = filter;
+            solverCache = ContactSolver.Cache.EMPTY;
+        }
+    }
+
     /** Sets the current velocity of a kinematic or dynamic body. */
     public void setVelocity(BodyHandle handle, double x, double y) {
         Body body = getBody(handle);
@@ -238,6 +253,7 @@ public final class PhysicsWorld2D {
         final BodyHandle handle;
         final BodyDefinition definition;
         final double inverseMass;
+        private CollisionFilter collisionFilter = CollisionFilter.DEFAULT;
         double nextX;
         double nextY;
         double nextVelocityX;
@@ -257,6 +273,10 @@ public final class PhysicsWorld2D {
             y = definition.y();
             velocityX = definition.velocityX();
             velocityY = definition.velocityY();
+        }
+
+        boolean allowsContactWith(Body other) {
+            return collisionFilter.allows(other.collisionFilter);
         }
 
         private void stageState(double gravityX, double gravityY, double stepSeconds) {

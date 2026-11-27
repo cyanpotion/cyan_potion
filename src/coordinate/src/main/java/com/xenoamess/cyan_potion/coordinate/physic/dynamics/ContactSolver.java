@@ -165,7 +165,8 @@ final class ContactSolver {
     }
 
     private static boolean requiresResponse(Body a, Body b) {
-        return !a.definition.sensor() && !b.definition.sensor() && (a.inverseMass > 0 || b.inverseMass > 0);
+        return !a.definition.sensor() && !b.definition.sensor() && (a.inverseMass > 0 || b.inverseMass > 0)
+                && a.allowsContactWith(b);
     }
 
     private static Contact contactBetween(Body a, Body b) {
