@@ -20,6 +20,7 @@ final class BodyBroadPhase {
 
     private Bounds[] bounds = NO_BOUNDS;
     private int boundCount;
+    private long[] candidatePairs = NO_CANDIDATES;
 
     /** Visits pairs in ascending handle ID order, with the input bodies also in ID order. */
     void visitCandidates(List<Body> bodies, BiPredicate<Body, Body> eligible, BiConsumer<Body, Body> visitor) {
@@ -27,8 +28,7 @@ final class BodyBroadPhase {
         if (bodyCount < 2) {
             return;
         }
-        long totalPairs = bodyCount * (bodyCount - 1L) / 2;
-        int limit = (int) Math.min(MAX_SORTED_CANDIDATES, Math.max(bodyCount * 8L, totalPairs / 8));
+        int limit = candidateLimit(bodyCount);
         boolean sweepY = prefersSweepY(bodies);
         if (bodyCount > boundCount) {
             if (bodyCount > bounds.length) {
@@ -45,7 +45,7 @@ final class BodyBroadPhase {
         }
         // Solver and event scans can use different prefixes of the same workspace.
         Arrays.sort(bounds, 0, bodyCount, SWEEP_ORDER);
-        long[] candidates = NO_CANDIDATES;
+        long[] candidates = candidatePairs;
         int candidateCount = 0;
         for (int i = 0; i < bodyCount; i++) {
             Bounds a = bounds[i];
@@ -62,6 +62,7 @@ final class BodyBroadPhase {
                     }
                     if (candidateCount == candidates.length) {
                         candidates = Arrays.copyOf(candidates, Math.min(limit, Math.max(8, candidates.length * 2)));
+                        candidatePairs = candidates;
                     }
                     // The nonnegative indexes sort in body ID order.
                     int first = Math.min(a.index, b.index);
@@ -82,6 +83,15 @@ final class BodyBroadPhase {
             Arrays.fill(bounds, bodyCount, boundCount, null);
             boundCount = bodyCount;
         }
+        if (candidatePairs.length != 0
+                && (bodyCount < 2 || candidatePairs.length > 2 * candidateLimit(bodyCount))) {
+            candidatePairs = NO_CANDIDATES;
+        }
+    }
+
+    private static int candidateLimit(int bodyCount) {
+        long totalPairs = bodyCount * (bodyCount - 1L) / 2;
+        return (int) Math.min(MAX_SORTED_CANDIDATES, Math.max(bodyCount * 8L, totalPairs / 8));
     }
 
     private static boolean prefersSweepY(List<Body> bodies) {

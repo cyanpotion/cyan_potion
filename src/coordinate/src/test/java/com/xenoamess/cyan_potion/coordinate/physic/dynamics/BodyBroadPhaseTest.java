@@ -119,6 +119,51 @@ class BodyBroadPhaseTest {
     }
 
     @Test
+    void preservesPairOrderWhenAlternatingDenseAndSparseScans() {
+        var world = new PhysicsWorld2D(1, 0, 0);
+        var box = new ColliderShape.Box(0.5, 0.5);
+        var definition = new BodyDefinition(BodyType.KINEMATIC, box, 0, 0, 0, 0, 0, MATERIAL, true);
+        int count = 64;
+        List<BodyHandle> handles = new ArrayList<>();
+        for (int i = 0; i < count; i++) {
+            handles.add(world.createBody(definition));
+        }
+        boolean[][] contacts = new boolean[count][count];
+        List<ContactEvent> initial = world.step();
+        assertEquals(2016, initial.size());
+        assertEquals(bruteForceEvents(world.bodies(), contacts, 1), initial);
+
+        for (int i = 3; i < count; i++) {
+            world.setVelocity(handles.get(i), 4 * i, 0);
+        }
+        List<ContactEvent> spread = world.step();
+        assertEquals(2013, spread.size());
+        assertEquals(bruteForceEvents(world.bodies(), contacts, 2), spread);
+
+        for (int i = 3; i < count; i++) {
+            world.setVelocity(handles.get(i), -4 * i, 0);
+        }
+        List<ContactEvent> gathered = world.step();
+        assertEquals(2013, gathered.size());
+        assertEquals(bruteForceEvents(world.bodies(), contacts, 3), gathered);
+
+        for (int i = count - 1; i >= 8; i--) {
+            assertEquals(i, world.removeBody(handles.get(i)).size());
+        }
+        for (int i = 0; i < 8; i++) {
+            world.setVelocity(handles.get(i), 0, 0);
+        }
+        assertTrue(world.step().isEmpty());
+
+        var added = world.createBody(definition);
+        List<ContactEvent> expected = new ArrayList<>();
+        for (int i = 0; i < 8; i++) {
+            expected.add(new ContactEvent(5, ContactEvent.Type.BEGIN, handles.get(i), added, true));
+        }
+        assertEquals(expected, world.step());
+    }
+
+    @Test
     void findsNewContactsAfterGrowingFailingAndShrinkingTheBroadPhase() {
         var world = new PhysicsWorld2D(1, 0, 0);
         var small = new ColliderShape.Circle(0.25);
