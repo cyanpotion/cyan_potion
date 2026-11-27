@@ -13,6 +13,21 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ColliderSlide2DTest {
+    @Test
+    void slidesAlongAWallEvenWhenTheFirstImpactFractionIsAlmostZero() {
+        var circle = new ColliderShape.Circle(0.25);
+        var wall = new ColliderSlide2D.Obstacle(1, new ColliderShape.Box(0.05, 10), 0, 0);
+        double startX = -0.30000000000000027;
+
+        var motion = ColliderSlide2D.moveAndSlide(circle, startX, 0, 3 - startX, 2, List.of(wall));
+
+        assertEquals(ColliderSlide2D.Status.RESOLVED, motion.status());
+        assertEquals(-0.30, motion.x(), 1e-12);
+        assertEquals(2, motion.y(), 1e-12);
+        assertEquals(1, motion.touches().size());
+        assertEquals(-1, motion.touches().get(0).normalX());
+    }
+
     private static final double EPSILON = 1e-12;
     private static final ColliderShape.Box BOX = new ColliderShape.Box(0.5, 0.5);
     private static final ColliderShape.Circle CIRCLE = new ColliderShape.Circle(0.5);

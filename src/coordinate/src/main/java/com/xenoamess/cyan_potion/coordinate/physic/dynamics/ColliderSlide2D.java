@@ -164,11 +164,22 @@ public final class ColliderSlide2D {
             if (clearSegment(shape, start, end, obstacles)) {
                 return new Advance(end, fraction);
             }
-            // Rounding the expanded geometry and the final pose can cost several parameter ULPs.
+            // Near fraction zero, a parameter ULP may be too small to move the rounded endpoint.
+            double xRetreat = retreatForAxis(start.x(), end.x(), movement.x());
+            double yRetreat = retreatForAxis(start.y(), end.y(), movement.y());
+            retreat = Math.max(retreat, Math.max(xRetreat, yRetreat));
             fraction = Math.max(0, fraction - retreat);
             retreat *= 2;
         }
         return null;
+    }
+
+    private static double retreatForAxis(double start, double end, double movement) {
+        if (start == end) {
+            return 0;
+        }
+        double coordinateStep = Math.abs(end - Math.nextAfter(end, start));
+        return coordinateStep / Math.abs(movement);
     }
 
     private static boolean clearSegment(ColliderShape shape, Vector start, Vector end,
