@@ -155,7 +155,8 @@ public class TextBox extends AbstractControllableGameWindowComponent {
 
             for (int offset = 0; offset < text.length();) {
                 int codePoint = text.codePointAt(offset);
-                int runEnd = offset + Character.charCount(codePoint);
+                int firstEnd = offset + Character.charCount(codePoint);
+                int runEnd = firstEnd;
                 if (codePoint == '\n') {
                     lineTop += lineHeight;
                     penX.put(0, 0);
@@ -166,11 +167,12 @@ public class TextBox extends AbstractControllableGameWindowComponent {
                     continue;
                 }
 
+                int preparedPage = -1;
                 if (!Character.isWhitespace(codePoint)) {
                     float previousPenX = penX.get(0);
                     float runRight = Float.NaN;
                     if (hasTextOnLine) {
-                        font.writeGlyphQuad(codePoint, penX, penY, quad);
+                        preparedPage = font.writeGlyphQuad(codePoint, penX, penY, quad);
                         runRight = quad.x1();
                     }
                     if (wordWrap) {
@@ -189,13 +191,20 @@ public class TextBox extends AbstractControllableGameWindowComponent {
                     if (hasTextOnLine && runRight * scale > width) {
                         lineTop += lineHeight;
                         penX.put(0, 0);
-                    } else if (hasTextOnLine) {
+                        preparedPage = -1;
+                    } else if (hasTextOnLine && runEnd > firstEnd) {
                         penX.put(0, previousPenX);
+                        preparedPage = -1;
                     }
                     hasTextOnLine = true;
                 }
 
                 float baseline = lineTop + lineHeight * 0.8f;
+                if (preparedPage >= 0) {
+                    visitor.visit(preparedPage, left, baseline, scale, quad);
+                    offset = firstEnd;
+                    continue;
+                }
                 while (offset < runEnd) {
                     int character = text.codePointAt(offset);
                     offset += Character.charCount(character);

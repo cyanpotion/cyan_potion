@@ -122,6 +122,58 @@ class TextBoxLayoutTest {
     }
 
     @Test
+    void reusesFittingCodePointMeasurementsAndKeepsTheirGeometry() {
+        TextBox box = narrowTextBox();
+        box.setWidth(160);
+        try (CountingFont font = fixtureFont(box)) {
+            String text = "A\uD842\uDFB7BC";
+            box.setWordWrap(true);
+            List<Glyph> wholeFirstWord = layout(box, font, text);
+            box.setWordWrap(false);
+            font.glyphCalls = 0;
+
+            List<Glyph> codePoints = layout(box, font, text);
+
+            assertEquals(wholeFirstWord, codePoints);
+            assertTrue(codePoints.get(1).page() >= Font.PIC_NUM);
+            assertEquals(4, font.glyphCalls);
+        }
+    }
+
+    @Test
+    void reusesFittingSingleCodePointWordsAndKeepsWhitespace() {
+        TextBox box = narrowTextBox();
+        box.setWidth(160);
+        box.setWordWrap(true);
+        try (CountingFont font = fixtureFont(box)) {
+            List<Glyph> glyphs = layout(box, font, "A \uD842\uDFB7 B");
+
+            assertEquals(5, glyphs.size());
+            assertEquals(List.of(36f), glyphs.stream().map(Glyph::baseline).distinct().toList());
+            assertTrue(glyphs.get(2).page() >= Font.PIC_NUM);
+            assertTrue(glyphs.get(2).left() > glyphs.get(0).right());
+            assertEquals(5, font.glyphCalls);
+        }
+    }
+
+    @Test
+    void recomputesTheGlyphWhenItMovesToTheNextLine() {
+        TextBox box = narrowTextBox();
+        box.setWordWrap(false);
+        try (CountingFont font = fixtureFont(box)) {
+            float realWidth = font.measureText("A", 0).width() * font.getScale(20) + 1;
+            box.setWidth(realWidth * 2);
+            List<Glyph> explicit = layout(box, font, "A\n\uD842\uDFB7\nB");
+            font.glyphCalls = 0;
+
+            List<Glyph> automatic = layout(box, font, "A\uD842\uDFB7B");
+
+            assertEquals(explicit, automatic);
+            assertEquals(5, font.glyphCalls);
+        }
+    }
+
+    @Test
     void existingTextBoxUsesTheCurrentLanguageForEachLayout() {
         TextBox box = narrowTextBox();
         MultiLanguageStructure texts = box.getGameWindow().getGameManager().getDataCenter().getTextStructure();
