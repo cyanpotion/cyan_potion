@@ -94,21 +94,20 @@ public class TextureUtils {
      */
     @MainThreadOnly
     public static boolean loadAsWalkingTexture(Texture texture) {
-        if (!texture.getResourceManager().isGameThread()) {
+        ResourceManager resources = texture.getResourceManager();
+        if (!resources.isGameThread()) {
             return false;
         }
 
         ResourceInfo<Texture> resourceInfo = texture.getResourceInfo();
 
-        //noinspection unused
         final int peopleIndex = Integer.parseInt(resourceInfo.getValues()[0]);
         //noinspection unused
         final int textureIndex = Integer.parseInt(resourceInfo.getValues()[1]);
 
-
+        FileObject characterFile = resourceInfo.getFileObject();
         BufferedImage bufferedImage = null;
-
-        try (InputStream inputStream = resourceInfo.getFileObject().getContent().getInputStream()) {
+        try (InputStream inputStream = characterFile.getContent().getInputStream()) {
             bufferedImage = ImageIO.read(inputStream);
         } catch (IOException e) {
             LOGGER.error("TextureUtils.loadAsWalkingTexture(Texture texture, ResourceInfo resourceInfo) fails:{},{}",
@@ -117,53 +116,50 @@ public class TextureUtils {
         IllegalArgumentExceptionUtilsx.isAnyNullInParamsThenThrowIllegalArgumentException(bufferedImage);
         final int entireWidth = bufferedImage.getWidth();
         final int entireHeight = bufferedImage.getHeight();
-        final int singleWidth = entireWidth / 4 / 3;
-        final int singleHeight = entireHeight / 2 / 4;
+        boolean singleCharacter = isSingleCharacterSheet(characterFile.getName().getBaseName());
+        final int singleWidth = entireWidth / (singleCharacter ? 3 : 12);
+        final int singleHeight = entireHeight / (singleCharacter ? 4 : 8);
+        int characterCount = singleCharacter ? 1 : WALKING_ATLAS_CHARACTER_COUNT;
 
         final int[] pixelsRaw = bufferedImage.getRGB(0, 0, entireWidth,
                 entireHeight, null, 0, entireWidth);
 
-        int startPosX = 0;
-        int startPosY = 0;
-        int nowPosX;
-        int nowPosY;
-
-        for (int k = 0; k < 8; k++) {
-            if (k == 4) {
-                startPosX = 0;
-                startPosY = singleHeight * 4;
-            }
-
-            nowPosX = startPosX;
-            nowPosY = startPosY;
-
+        for (int character = 0; character < characterCount; character++) {
+            int startPosX = (character % 4) * singleWidth * 3;
+            int startPosY = (character / 4) * singleHeight * 4;
+            String group = Integer.toString(singleCharacter ? peopleIndex : character);
             for (int i = 0; i < 4; i++) {
-                nowPosX = startPosX;
                 for (int j = 0; j < 3; j++) {
                     final Texture nowTexture =
-                            texture.getResourceManager().fetchResource(
+                            resources.fetchResource(
                                     texture.getClass(),
                                     STRING_CHARACTER,
                                     texture.getResourceInfo().getFileString(),
-                                    Integer.toString(k),
+                                    group,
                                     Integer.toString(i * 3 + j)
                             );
                     if (!nowTexture.isInMemory()) {
                         nowTexture.bake(singleWidth, singleHeight,
-                                entireWidth, entireHeight, nowPosX, nowPosY,
+                                entireWidth, entireHeight,
+                                startPosX + j * singleWidth, startPosY + i * singleHeight,
                                 pixelsRaw);
                         if ((nowTexture.getGlTexture2DInt() == -1) == (nowTexture.isInMemory())) {
                             throw new TextureStateDisorderException(nowTexture);
                         }
                     }
-                    nowPosX += singleWidth;
                 }
-                nowPosY += singleHeight;
             }
-            startPosX += singleWidth * 3;
         }
 
         return true;
+    }
+
+    private static boolean isSingleCharacterSheet(String fileName) {
+        int marker = 0;
+        while (marker < fileName.length() && fileName.charAt(marker) == '!') {
+            marker++;
+        }
+        return marker < fileName.length() && fileName.charAt(marker) == '$';
     }
 
 

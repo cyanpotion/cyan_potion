@@ -18,6 +18,7 @@ import java.nio.ByteOrder;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -64,6 +65,74 @@ class RpgAtlasLayoutTest {
             assertNotNull(failure.getCause());
             assertTrue(manager.getResourceManager().getInMemoryResources().isEmpty());
         }
+    }
+
+    @Test
+    void usesSingleCharacterLayoutOnlyForLeadingDollarMarkers(@TempDir Path directory) {
+        assertAll(
+                () -> assertWalkingAtlas(directory.resolve("$actor.png"), true),
+                () -> assertWalkingAtlas(directory.resolve("!$object.png"), true),
+                () -> assertWalkingAtlas(directory.resolve("regular$actor.png"), false));
+    }
+
+    private static void assertWalkingAtlas(Path atlas, boolean singleCharacter) throws IOException {
+        int frameSize = 8;
+        int characterCount = singleCharacter ? 1 : 8;
+        BufferedImage image = new BufferedImage((singleCharacter ? 3 : 12) * frameSize,
+                (singleCharacter ? 4 : 8) * frameSize, BufferedImage.TYPE_INT_ARGB);
+        for (int y = 0; y < image.getHeight(); y++) {
+            for (int x = 0; x < image.getWidth(); x++) {
+                image.setRGB(x, y, ((0x40 + y) << 24) | ((x + 1) << 16) | ((y + 1) << 8) | ((x ^ y) + 1));
+            }
+        }
+        assertTrue(ImageIO.write(image, "png", atlas.toFile()));
+
+        try (var manager = new GameManager()) {
+            ResourceManager resources = manager.getResourceManager();
+            Set<String> uploadedGroups = new HashSet<>();
+            Set<Integer> byteCounts = new HashSet<>();
+            CRC32 checksum = new CRC32();
+            String atlasPath = atlas.toUri().toString();
+            for (int character = 0; character < 8; character++) {
+                String group = Integer.toString(character);
+                for (int frame = 0; frame < 12; frame++) {
+                    var info = ResourceInfo.of(Texture.class, TextureUtils.STRING_CHARACTER, atlasPath,
+                            group, Integer.toString(frame));
+                    resources.putResource(info, new CapturingTexture(resources, info, pixels -> {
+                        uploadedGroups.add(group);
+                        byteCounts.add(pixels.remaining());
+                        updateChecksum(checksum, pixels);
+                    }));
+                }
+            }
+            var requestedInfo = ResourceInfo.of(Texture.class, TextureUtils.STRING_CHARACTER, atlasPath, "6", "7");
+            Texture requested = resources.fetchResource(Texture.class, requestedInfo);
+            assertTrue(TextureUtils.loadAsWalkingTexture(new Texture(resources, requestedInfo)));
+            Set<String> expectedGroups = singleCharacter ? Set.of("6") : Set.of("0", "1", "2", "3", "4", "5", "6", "7");
+            long expectedChecksum = walkingAtlasChecksum(image, frameSize, characterCount);
+            assertAll(atlas.getFileName().toString(),
+                    () -> assertTrue(requested.isInMemory()),
+                    () -> assertEquals(characterCount * 12, resources.getInMemoryResources().size()),
+                    () -> assertEquals(Set.of(frameSize * frameSize * 4), byteCounts),
+                    () -> assertEquals(expectedGroups, uploadedGroups),
+                    () -> assertEquals(expectedChecksum, checksum.getValue()));
+        }
+    }
+
+    private static long walkingAtlasChecksum(BufferedImage image, int frameSize, int characterCount) {
+        CRC32 checksum = new CRC32();
+        for (int character = 0; character < characterCount; character++) {
+            for (int frame = 0; frame < 12; frame++) {
+                int xOrigin = ((character % 4) * 3 + frame % 3) * frameSize;
+                int yOrigin = ((character / 4) * 4 + frame / 3) * frameSize;
+                for (int y = 0; y < frameSize; y++) {
+                    for (int x = 0; x < frameSize; x++) {
+                        updateArgbChecksum(checksum, image.getRGB(xOrigin + x, yOrigin + y));
+                    }
+                }
+            }
+        }
+        return checksum.getValue();
     }
 
     @Test
@@ -210,15 +279,18 @@ class RpgAtlasLayoutTest {
             int tileY = (tile % tilesPerGroup / 8) * tileSize;
             for (int y = 0; y < tileSize; y++) {
                 for (int x = 0; x < tileSize; x++) {
-                    int argb = image.getRGB(tileX + x, tileY + y);
-                    checksum.update(argb >>> 16);
-                    checksum.update(argb >>> 8);
-                    checksum.update(argb);
-                    checksum.update(argb >>> 24);
+                    updateArgbChecksum(checksum, image.getRGB(tileX + x, tileY + y));
                 }
             }
         }
         return checksum.getValue();
+    }
+
+    private static void updateArgbChecksum(CRC32 checksum, int argb) {
+        checksum.update(argb >>> 16);
+        checksum.update(argb >>> 8);
+        checksum.update(argb);
+        checksum.update(argb >>> 24);
     }
 
     static Path writeA2Atlas(Path directory) throws IOException {
