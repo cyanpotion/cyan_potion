@@ -141,6 +141,11 @@ public class CodePluginManager {
         if (functions.isEmpty()) {
             return;
         }
+        if (functions.size() == 1) {
+            Function<GameManager, Void> function = functions.get(0);
+            function.apply(gameManager);
+            return;
+        }
         for (Function<GameManager, Void> function : new ArrayList<>(functions)) {
             function.apply(gameManager);
         }

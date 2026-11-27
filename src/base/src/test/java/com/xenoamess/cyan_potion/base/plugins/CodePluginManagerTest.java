@@ -4,10 +4,12 @@ import com.xenoamess.cyan_potion.base.GameManager;
 import com.xenoamess.cyan_potion.base.exceptions.URITypeNotDefinedException;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Function;
 
 import static com.xenoamess.cyan_potion.base.plugins.CodePluginPosition.rightBeforeGameWindowInit;
+import static com.xenoamess.cyan_potion.base.plugins.CodePluginPosition.rightBeforeUpdate;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -49,6 +51,33 @@ class CodePluginManagerTest {
 
         plugins.putCodePlugin(rightBeforeGameWindowInit, reference);
         assertEquals(List.of(CALLBACK), plugins.getCodePluginFunctions(rightBeforeGameWindowInit));
+    }
+
+    @Test
+    void replacingTheOnlyCallbackTakesEffectOnTheNextApply() {
+        try (var manager = new GameManager()) {
+            var plugins = manager.getCodePluginManager();
+            var registered = plugins.getCodePluginFunctions(rightBeforeUpdate);
+            var calls = new ArrayList<String>();
+            plugins.putCodePlugin(rightBeforeUpdate, game -> {
+                calls.add("original");
+                var current = registered.iterator();
+                current.next();
+                current.remove();
+                registered.add(later -> {
+                    calls.add("replacement");
+                    return null;
+                });
+                return null;
+            });
+
+            plugins.apply(manager, rightBeforeUpdate);
+            assertEquals(List.of("original"), calls);
+            assertEquals(1, registered.size());
+
+            plugins.apply(manager, rightBeforeUpdate);
+            assertEquals(List.of("original", "replacement"), calls);
+        }
     }
 
     private static String referenceTo(String field) {
