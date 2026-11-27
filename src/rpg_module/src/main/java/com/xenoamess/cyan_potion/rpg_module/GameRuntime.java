@@ -34,6 +34,8 @@ import lombok.Getter;
 import lombok.Setter;
 import lombok.ToString;
 
+import java.util.Objects;
+
 /**
  * <p>GameRuntime class.</p>
  *
@@ -101,10 +103,23 @@ public class GameRuntime extends RuntimeVariableStruct {
      */
     @Override
     public void loadFrom(Object object) {
-        GameRuntime gameRuntime = (GameRuntime) object;
-        this.getRuntimeIntegerVariables().clear();
-        this.getRuntimeIntegerVariables().addAll(gameRuntime.getRuntimeIntegerVariables());
-        this.getRuntimeSwitches().clear();
-        this.getRuntimeSwitches().addAll(gameRuntime.getRuntimeSwitches());
+        GameRuntime loadedRuntime = Objects.requireNonNull((GameRuntime) object, "Loaded RPG runtime is required");
+        if (loadedRuntime == this) {
+            return;
+        }
+        IntArrayList loadedVariables = Objects.requireNonNull(
+                loadedRuntime.runtimeIntegerVariables, "Loaded RPG integer variables are required");
+        BooleanArrayList loadedSwitches = Objects.requireNonNull(
+                loadedRuntime.runtimeSwitches, "Loaded RPG switches are required");
+
+        // Bulk copying these primitive lists can include unused backing capacity.
+        runtimeIntegerVariables.clear();
+        for (int index = 0; index < loadedVariables.size(); index++) {
+            runtimeIntegerVariables.addPrimitive(loadedVariables.getPrimitive(index));
+        }
+        runtimeSwitches.clear();
+        for (int index = 0; index < loadedSwitches.size(); index++) {
+            runtimeSwitches.addPrimitive(loadedSwitches.getPrimitive(index));
+        }
     }
 }
