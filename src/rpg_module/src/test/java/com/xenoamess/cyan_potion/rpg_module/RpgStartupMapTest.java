@@ -1,10 +1,12 @@
 package com.xenoamess.cyan_potion.rpg_module;
 
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.xenoamess.cyan_potion.base.DataCenter;
 import com.xenoamess.cyan_potion.base.GameManager;
 import com.xenoamess.cyan_potion.base.GameWindow;
 import com.xenoamess.cyan_potion.base.memory.ResourceManager;
 import com.xenoamess.cyan_potion.base.setting_file.GameSettings;
+import com.xenoamess.cyan_potion.rpg_module.event_unit_program_language_grammar.GrammarMap;
 import com.xenoamess.cyan_potion.rpg_module.game_map.GameMap;
 import com.xenoamess.cyan_potion.rpg_module.jsons.GameSystemJson;
 import com.xenoamess.cyan_potion.rpg_module.world.World;
@@ -232,9 +234,46 @@ class RpgStartupMapTest {
         }
     }
 
+    @Test
+    void resolvesCommentAndGoldCommandsFromTheLoadedEventPage() throws IOException {
+        copyBuiltInMapAssets();
+        Path mapFile = root.resolve("www/data/Map001.json");
+        var mapper = DataCenter.getObjectMapper();
+        var mapJson = mapper.readTree(mapFile.toFile());
+        var page = (ObjectNode) mapJson.at("/events/1/pages/0");
+        page.set("list", mapper.readTree("""
+                [{"code":108,"indent":0,"parameters":["Shop event"]},
+                 {"code":125,"indent":0,"parameters":[0,0,10]},
+                 {"code":125,"indent":0,"parameters":[1,0,3]},
+                 {"code":0,"indent":0,"parameters":[]}]
+                """));
+        mapper.writeValue(mapFile.toFile(), mapJson);
+
+        try (GameManager manager = new GameManager()) {
+            configureSettingsAndSaves(manager);
+            World world = new World(new GameWindow(manager));
+            var event = world.getGameMap().getEventUnits().get(0);
+            var loaded = event.getEventPages().get(0).getPageJson().list;
+            assertEquals(List.of(108, 125, 125, 0), loaded.stream().map(line -> line.code).toList());
+            assertEquals(List.of("Shop event"), loaded.get(0).parameters);
+            assertEquals(List.of(0, 0, 10), loaded.get(1).parameters);
+            assertEquals(List.of(1, 0, 3), loaded.get(2).parameters);
+
+            String commentName = GrammarMap.getMethodName(loaded.get(0).code);
+            String goldName = GrammarMap.getMethodName(loaded.get(1).code);
+            assertAll(
+                    () -> assertTrue("COMMENT".equals(commentName) || "COMMENT_0".equals(commentName), commentName),
+                    () -> assertTrue("CHANGE_GOLD_0".equals(goldName) || "CHANGE_GOLD_1".equals(goldName), goldName),
+                    () -> assertEquals(loaded.get(0).code, GrammarMap.getMethodNum("COMMENT_0")),
+                    () -> assertEquals(loaded.get(1).code, GrammarMap.getMethodNum("CHANGE_GOLD_0")),
+                    () -> assertEquals(loaded.get(2).code, GrammarMap.getMethodNum("CHANGE_GOLD_1")));
+        }
+    }
+
     private void copyBuiltInMapAssets() throws IOException {
         Path resources = Files.isDirectory(Path.of("resources")) ? Path.of("resources") : Path.of("../../resources");
         for (String path : List.of("www/data/System.json", "www/data/MapInfos.json", "www/data/Map001.json",
+                "www/data/Tilesets.json",
                 "www/img/tilesets/rpd_tileset_A5.png", "www/img/tilesets/rpd_tileset_B.png",
                 "www/img/characters/r2c_male_test.png")) {
             Path destination = root.resolve(path);

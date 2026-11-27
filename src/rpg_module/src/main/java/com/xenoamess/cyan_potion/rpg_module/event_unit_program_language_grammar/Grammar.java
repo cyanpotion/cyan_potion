@@ -315,16 +315,16 @@ public class Grammar {
     //Part : Party begin
 
     /**
-     * positive change
+     * Change Gold with the increase operation parameter.
      */
     @SuppressWarnings("unused")
-    public static final int G_CHANGE_GOLD_0 = 108;
+    public static final int G_CHANGE_GOLD_0 = 125;
 
     /**
-     * negative change
+     * Change Gold with the decrease operation parameter.
      */
     @SuppressWarnings("unused")
-    public static final int G_CHANGE_GOLD_1 = 125;
+    public static final int G_CHANGE_GOLD_1 = G_CHANGE_GOLD_0;
 
     /**
      * Constant <code>G_CHANGE_ITEMS=126</code>
