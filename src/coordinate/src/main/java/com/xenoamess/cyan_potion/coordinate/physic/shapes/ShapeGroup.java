@@ -29,11 +29,13 @@ import com.xenoamess.cyan_potion.coordinate.physic.ShapeRelation;
 import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import lombok.ToString;
+import org.apache.commons.lang3.tuple.ImmutablePair;
 import org.joml.Vector3f;
 
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Set;
@@ -45,6 +47,7 @@ import java.util.Set;
  * Register the group as a single shape and use {@link #tryMove(float, float)} or
  * {@link #forceMove(float, float)} to move its indexed geometry. After direct moves or
  * edits to the children, call {@link #register()} again to refresh the group's collision index.
+ * A built-in group whose enclosing rectangle exceeds the cell limit uses its members' cells.
  *
  * @author XenoAmess
  * @version 0.162.3
@@ -134,6 +137,35 @@ public class ShapeGroup extends AbstractShape {
                 group.translate(movementX, movementY, moved);
             } else {
                 child.move(movementX, movementY);
+            }
+        }
+    }
+
+    @Override
+    Set<ImmutablePair<Integer, Integer>> getBoxesForOversizedBounds() {
+        if (getClass() != ShapeGroup.class) {
+            return super.getBoxesForOversizedBounds();
+        }
+        Set<ImmutablePair<Integer, Integer>> boxes = new HashSet<>();
+        Set<AbstractShape> visited = Collections.newSetFromMap(new IdentityHashMap<>());
+        collectMemberBoxes(boxes, visited);
+        return boxes;
+    }
+
+    private void collectMemberBoxes(Set<ImmutablePair<Integer, Integer>> boxes, Set<AbstractShape> visited) {
+        for (AbstractShape child : shapes) {
+            if (!visited.add(child)) {
+                continue;
+            }
+            if (child instanceof ShapeGroup group && group.getClass() == ShapeGroup.class) {
+                group.collectMemberBoxes(boxes, visited);
+                continue;
+            }
+            for (var box : child.getBoxes()) {
+                boxes.add(box);
+                if (boxes.size() > MAX_ENUMERATED_BOXES) {
+                    throw spatialCellLimitExceeded();
+                }
             }
         }
     }

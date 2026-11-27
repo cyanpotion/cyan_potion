@@ -71,7 +71,7 @@ import static com.xenoamess.cyan_potion.coordinate.physic.ShapeRelation.RELATION
 @EqualsAndHashCode
 @ToString
 public abstract class AbstractShape implements AbstractMutableArea {
-    private static final long MAX_ENUMERATED_BOXES = 1L << 20;
+    static final long MAX_ENUMERATED_BOXES = 1L << 20;
     @JsonIgnore
     private static final transient Logger LOGGER =
             LoggerFactory.getLogger(AbstractShape.class);
@@ -313,7 +313,7 @@ public abstract class AbstractShape implements AbstractMutableArea {
         long columns = (long) maxBoxX - minBoxX + 1;
         long rows = (long) maxBoxY - minBoxY + 1;
         if (rows > MAX_ENUMERATED_BOXES / columns) {
-            throw new IllegalArgumentException("Shape covers more than " + MAX_ENUMERATED_BOXES + " spatial index cells");
+            return getBoxesForOversizedBounds();
         }
         int boxCount = (int) (columns * rows);
         int initialCapacity = (boxCount * 4 + 2) / 3; // Round up for the default 0.75 load factor.
@@ -324,6 +324,14 @@ public abstract class AbstractShape implements AbstractMutableArea {
             }
         }
         return boxes;
+    }
+
+    Set<ImmutablePair<Integer, Integer>> getBoxesForOversizedBounds() {
+        throw spatialCellLimitExceeded();
+    }
+
+    static IllegalArgumentException spatialCellLimitExceeded() {
+        return new IllegalArgumentException("Shape covers more than " + MAX_ENUMERATED_BOXES + " spatial index cells");
     }
 
     private static int boxIndex(float position) {

@@ -22,6 +22,7 @@ import static com.xenoamess.cyan_potion.coordinate.physic.ShapeRelation.RELATION
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 public class ShapeGroupTest {
@@ -142,6 +143,76 @@ public class ShapeGroupTest {
     }
 
     @Test
+    void widelySeparatedMembersRegisterMoveAndCollideInTheirOwnCells() {
+        AbstractEntityScene scene = scene();
+        var left = rectangle(-200_000, -200_000, 3);
+        var right = rectangle(200_000, 200_000, 3);
+        var fartherRight = rectangle(200_384, 200_256, 3);
+        var mover = group(left, group(left), group(right, fartherRight));
+        var gap = rectangle(64, 64, 3);
+        var obstacle = rectangle(200_128, 200_000, 3);
+        new StaticEntity(scene, 0, 0, 20, 20, 3, null, mover);
+        new StaticEntity(scene, 64, 64, 20, 20, 3, null, gap);
+        new StaticEntity(scene, 200_128, 200_000, 20, 20, 3, null, obstacle);
+
+        assertTrue(mover.register());
+        var originalCells = Set.of(left.getBoxes().iterator().next(), right.getBoxes().iterator().next(),
+                fartherRight.getBoxes().iterator().next());
+        assertEquals(originalCells, scene.getBoxToShapeMap().keySet());
+        assertTrue(scene.getBoxToShapeMap().values().stream().allMatch(shapes -> shapes.contains(mover)));
+        assertTrue(gap.register());
+        assertTrue(gap.canMove(128, 0));
+        assertTrue(obstacle.register());
+        assertTrue(mover.tryMove(0, 128));
+        assertTrue(mover.tryMove(0, -128));
+        assertFalse(obstacle.canMove(-128, 0));
+        assertFalse(mover.tryMove(128, 0));
+        assertEquals(-200_000f, left.getCenterPosX());
+
+        mover.forceMove(128, 0);
+
+        assertEquals(-199_872f, left.getCenterPosX());
+        assertTrue(originalCells.stream().noneMatch(scene.getBoxToShapeMap()::containsKey));
+        assertTrue(mover.getBoxes().stream()
+                .allMatch(cell -> scene.getBoxToShapeMap().getOrDefault(cell, Set.of()).contains(mover)));
+        assertEquals(Set.of(obstacle), scene.getShapeCollisionSet().get(mover));
+        assertEquals(Set.of(mover), scene.getShapeCollisionSet().get(obstacle));
+        mover.unregister();
+        assertEquals(Set.of(gap.getBoxes().iterator().next(), obstacle.getBoxes().iterator().next()),
+                scene.getBoxToShapeMap().keySet());
+        assertTrue(scene.getShapeCollisionSet().isEmpty());
+    }
+
+    @Test
+    void compactGroupsKeepCellsAvailableForCustomCollisionRelations() {
+        AbstractEntityScene scene = scene();
+        var group = group(rectangle(-300, 64, 3), rectangle(400, 64, 3));
+        var gap = new GroupGapRectangle();
+        new StaticEntity(scene, 0, 0, 20, 20, 3, null, group);
+        new StaticEntity(scene, 64, 64, 20, 20, 3, null, gap);
+        assertTrue(group.register());
+
+        assertFalse(gap.register());
+        assertEquals(Set.of(group), scene.getShapeCollisionSet().get(gap));
+    }
+
+    @Test
+    void oversizedMemberStillFailsWithoutDiscardingInstalledGroupCells() {
+        AbstractEntityScene scene = scene();
+        var member = rectangle(64, 64, 3);
+        var group = group(member);
+        new StaticEntity(scene, 0, 0, 20, 20, 3, null, group);
+        assertTrue(group.register());
+        var originalCells = Set.copyOf(scene.getBoxToShapeMap().keySet());
+
+        member.getSize().set(400_000, 400_000, 0);
+
+        assertThrows(IllegalArgumentException.class, group::register);
+        assertEquals(originalCells, scene.getBoxToShapeMap().keySet());
+        assertTrue(group.isRegistered());
+    }
+
+    @Test
     void compoundMovementUpdatesItsChildrenAndTheRegisteredIndex() {
         AbstractEntityScene scene = scene();
         ShapeGroup mover = group(group(rectangle(-300, 10, 3)), rectangle(100, 10, 7));
@@ -233,6 +304,16 @@ public class ShapeGroupTest {
 
         public ShapeRelation relation(TestGroup group, boolean rough) {
             return rough ? RELATION_COLLIDE : RELATION_UNDEFINED;
+        }
+    }
+
+    public static final class GroupGapRectangle extends HorizontalRectangle {
+        private GroupGapRectangle() {
+            super(null, new Vector3f(64, 64, 3), new Vector3f(20, 20, 0));
+        }
+
+        public ShapeRelation relation(ShapeGroup group, boolean rough) {
+            return RELATION_COLLIDE;
         }
     }
 }
