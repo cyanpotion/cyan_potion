@@ -122,7 +122,7 @@ public class RuntimeManager extends SubManager {
         requireNoRestoreInProgress();
         SaveManager saveManager = getGameManager().getSaveManager();
         SaveFileObject slot = saveManager.getSaveFileObject(index);
-        if (!slot.exist()) {
+        if (slot.getNowIndex() == -1) {
             throw new IllegalStateException("Cannot load unpublished save slot " + index);
         }
         load(slot);

@@ -157,13 +157,11 @@ public class SaveFileObject {
         synchronized (slotLock()) {
             try (var channel = openSlotLockForReading();
                  var access = channel == null ? null : channel.lock()) {
-                SaveFileObjectStatus status = readStatus();
-                int index = status.getNowIndex();
-                if (index == -1) {
+                Path contentPath = currentGenerationPath(readStatus());
+                if (contentPath == null) {
                     LOGGER.error("cannot load SaveFileContent : index==-1 means save file is empty : {}", getPath());
                     return new ArrayList<>();
                 }
-                Path contentPath = generationPath(index, (status.getAlternateGenerationMask() & (1 << index)) != 0);
                 SaveFileContent content;
                 try (InputStream input = Files.newInputStream(contentPath)) {
                     if (access != null) {
@@ -262,6 +260,11 @@ public class SaveFileObject {
         return directory.resolve(alternate ? index + ".alternate" : Integer.toString(index));
     }
 
+    private Path currentGenerationPath(SaveFileObjectStatus status) {
+        int index = status.getNowIndex();
+        return index == -1 ? null : generationPath(index, (status.getAlternateGenerationMask() & (1 << index)) != 0);
+    }
+
     private static void discard(Path file) {
         try {
             Files.deleteIfExists(file);
@@ -337,12 +340,20 @@ public class SaveFileObject {
     }
 
     /**
-     * Checks whether a generation has been published for this slot.
+     * Checks whether the current published generation has a readable regular file.
      *
-     * @return whether the slot has a saved generation
+     * @return whether the published file is available
      */
     public boolean exist() {
-        return getNowIndex() != -1;
+        synchronized (slotLock()) {
+            try (var channel = openSlotLockForReading();
+                 var access = channel == null ? null : channel.lock()) {
+                Path contentPath = currentGenerationPath(readStatus());
+                return contentPath != null && Files.isRegularFile(contentPath) && Files.isReadable(contentPath);
+            } catch (IOException failure) {
+                throw new IllegalStateException("Cannot check save slot " + path, failure);
+            }
+        }
     }
 
 }

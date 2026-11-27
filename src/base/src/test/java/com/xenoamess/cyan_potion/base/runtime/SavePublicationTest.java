@@ -23,6 +23,7 @@ import org.junit.jupiter.api.io.TempDir;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.HashSet;
@@ -224,6 +225,56 @@ class SavePublicationTest {
         slot.save(List.of(new Payload(7)));
         assertEquals(0, slot.getNowIndex());
         assertEquals(7, readGeneration(directory, 0));
+    }
+
+    @Test
+    void missingNumberedGenerationIsUnavailableAndCanBeRestored() throws Exception {
+        GameManager manager = manager();
+        SaveManager saves = manager.getSaveManager();
+        saves.setCurrentSaveFilePath(temp + "/");
+        saves.init();
+        SaveFileObject original = saves.getCurrentSaveFileObject();
+        SaveFileObject slot = saves.getSaveFileObject(1);
+        slot.save(List.of(new Payload(7)));
+        Path generation = temp.resolve("save-test/1/0");
+        Path backup = Files.move(generation, temp.resolve("restorable generation"));
+        RuntimeManager runtime = manager.getRuntimeManager();
+        Payload payload = new Payload(1);
+        payload.registerTo(runtime);
+
+        assertFalse(slot.exist());
+        IllegalStateException failure = assertThrows(IllegalStateException.class, () -> runtime.load(1));
+        assertInstanceOf(NoSuchFileException.class, failure.getCause());
+        assertSame(original, saves.getCurrentSaveFileObject());
+        assertEquals(1, payload.value);
+
+        Files.move(backup, generation);
+        assertTrue(slot.exist());
+        runtime.load(1);
+        assertEquals(7, payload.value);
+        assertEquals(slot.getPath(), saves.getCurrentSaveFileObject().getPath());
+    }
+
+    @Test
+    void missingAlternateGenerationIsUnavailableEvenWithANumberedFile() throws Exception {
+        Path directory = temp.resolve("missing alternate file");
+        SaveFileObject slot = open(directory);
+        slot.save(List.of(new Payload(0)));
+        Path oldNumbered = Files.copy(directory.resolve("0"), temp.resolve("old numbered generation"));
+        for (int value = 1; value <= SaveFileObject.SAVE_FILE_OBJECT_NUM; value++) {
+            slot.save(List.of(new Payload(value)));
+        }
+        Path alternate = directory.resolve("0.alternate");
+        Files.copy(oldNumbered, directory.resolve("0"));
+        Path backup = Files.move(alternate, temp.resolve("restorable alternate"));
+
+        assertFalse(slot.exist());
+        IllegalStateException failure = assertThrows(IllegalStateException.class, slot::load);
+        assertInstanceOf(NoSuchFileException.class, failure.getCause());
+
+        Files.move(backup, alternate);
+        assertTrue(slot.exist());
+        assertEquals(SaveFileObject.SAVE_FILE_OBJECT_NUM, loadValue(slot));
     }
 
     @Test
