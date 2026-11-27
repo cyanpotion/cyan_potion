@@ -161,6 +161,24 @@ class McpServerTest {
         assertFalse(Files.exists(session));
     }
 
+    @Test void interruptedCloserRemovesItsDescriptorAndKeepsInterrupt(@TempDir Path directory) throws Exception {
+        Path session = directory.resolve("session.json");
+        var closer = Executors.newSingleThreadExecutor();
+        try (AutomationBridge bridge = new AutomationBridge(targetWithValue(12), session, 0)) {
+            assertLiveValue(bridge, session, 12);
+            var interrupted = closer.submit(() -> {
+                Thread.currentThread().interrupt();
+                bridge.close();
+                return Thread.currentThread().isInterrupted();
+            });
+            boolean interruptPreserved = interrupted.get(5, TimeUnit.SECONDS);
+            assertFalse(Files.exists(session), "Interrupt must not leave a closed session published");
+            assertTrue(interruptPreserved, "Closing the bridge must preserve the interrupt flag");
+        } finally {
+            closer.shutdownNow();
+        }
+    }
+
     private static AutomationTarget targetWithValue(int value) {
         return new AutomationTarget() {
             @Override public JsonNode state() { return AutomationBridge.JSON.createObjectNode().put("value", value); }

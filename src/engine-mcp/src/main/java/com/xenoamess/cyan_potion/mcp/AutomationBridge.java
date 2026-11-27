@@ -230,17 +230,25 @@ public final class AutomationBridge implements AutoCloseable {
             }
             closed = true;
         }
+        // HTTP shutdown can consume an interrupt while waiting for its dispatcher.
+        boolean interruptedOnEntry = Thread.interrupted();
         try {
-            Runtime.getRuntime().removeShutdownHook(shutdownHook);
-        } catch (IllegalStateException | SecurityException ignored) {
-            // JVM shutdown or restricted hook access must not stop session cleanup.
+            try {
+                Runtime.getRuntime().removeShutdownHook(shutdownHook);
+            } catch (IllegalStateException | SecurityException ignored) {
+                // JVM shutdown or restricted hook access must not stop session cleanup.
+            }
+            Job job;
+            while ((job = jobs.poll()) != null) job.result.completeExceptionally(new IllegalStateException("Engine closed"));
+            server.stop(0);
+            workers.shutdownNow();
+            try {
+                session.removeIfOwned(token);
+            } catch (IOException ignored) { /* The descriptor may have been moved or damaged externally. */ }
+        } finally {
+            if (interruptedOnEntry) {
+                Thread.currentThread().interrupt();
+            }
         }
-        Job job;
-        while ((job = jobs.poll()) != null) job.result.completeExceptionally(new IllegalStateException("Engine closed"));
-        server.stop(0);
-        workers.shutdownNow();
-        try {
-            session.removeIfOwned(token);
-        } catch (IOException ignored) { /* The descriptor may have been moved or damaged externally. */ }
     }
 }
