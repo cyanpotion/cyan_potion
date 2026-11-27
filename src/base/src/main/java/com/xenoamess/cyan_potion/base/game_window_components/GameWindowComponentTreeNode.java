@@ -112,6 +112,14 @@ public class GameWindowComponentTreeNode implements Closeable {
      */
     @Override
     public void close() {
+        close(true);
+    }
+
+    void closeFromComponent() {
+        close(false);
+    }
+
+    private void close(boolean closeComponent) {
         List<GameWindowComponentTreeNode> closingChildren;
         synchronized (children) {
             if (!alive.compareAndSet(true, false)) {
@@ -129,7 +137,9 @@ public class GameWindowComponentTreeNode implements Closeable {
             }
         }
         try {
-            gameWindowComponent.close();
+            if (closeComponent) {
+                gameWindowComponent.close();
+            }
         } catch (RuntimeException | Error componentFailure) {
             failure = collectCloseFailure(failure, componentFailure);
         } finally {

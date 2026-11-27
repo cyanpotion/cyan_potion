@@ -315,7 +315,7 @@ public abstract class AbstractGameWindowComponent implements Closeable, Abstract
         }
         GameWindowComponentTreeNode gameWindowComponentTreeNodeLocal = this.getGameWindowComponentTreeNode();
         if (gameWindowComponentTreeNodeLocal != null) {
-            gameWindowComponentTreeNodeLocal.close();
+            gameWindowComponentTreeNodeLocal.closeFromComponent();
         }
     }
 

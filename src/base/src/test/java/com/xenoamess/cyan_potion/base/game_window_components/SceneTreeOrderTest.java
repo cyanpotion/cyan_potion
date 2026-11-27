@@ -150,6 +150,38 @@ class SceneTreeOrderTest {
     }
 
     @Test
+    void closingAComponentDirectlyDoesNotReenterItsOverride() {
+        var manager = new GameManager();
+        var window = new GameWindow(manager);
+        var tree = new GameWindowComponentTree(manager, new TestComponent(window));
+        List<String> calls = new ArrayList<>();
+        var component = new TestComponent(window) {
+            @Override
+            public void close() {
+                calls.add("component before");
+                super.close();
+                calls.add("component after");
+            }
+        };
+        var parent = tree.getRoot().newNode(component);
+        var child = parent.newNode(new TestComponent(window) {
+            @Override
+            public void close() {
+                calls.add("child");
+                super.close();
+            }
+        });
+
+        component.close();
+
+        assertEquals(List.of("component before", "child", "component after"), calls);
+        assertFalse(child.isAlive());
+        assertFalse(parent.isAlive());
+        assertEquals(List.of(tree.getRoot()), tree.getAllNodes());
+        assertSame(tree.getRoot(), tree.leafNodesFirst());
+    }
+
+    @Test
     void legacyModeVisitsAllSiblingsAndKeepsFollowUpOrder() {
         var manager = new GameManager();
         var window = new GameWindow(manager);
