@@ -539,24 +539,30 @@ public abstract class AbstractShape implements AbstractMutableArea {
     }
 
     /**
-     * <p>forceMove.</p>
+     * Moves the shape and refreshes its active scene registration.
      *
      * @param movementX a float.
      * @param movementY a float.
      */
     public void forceMove(float movementX, float movementY) {
-        AbstractEntityScene scene = registeredScene;
-        if (scene == null) {
-            move(movementX, movementY);
-            return;
-        }
-        synchronized (scene) {
-            AbstractShape projected = projectMovement(movementX, movementY);
-            Set<ImmutablePair<Integer, Integer>> boxes = projectedBoxes(projected);
-            Set<AbstractShape> collisions = findCollisions(scene, projected, boxes);
-            move(movementX, movementY);
-            if (registeredScene == scene) {
-                updateRegistration(scene, boxes, collisions);
+        while (true) {
+            AbstractEntityScene scene = registeredScene;
+            if (scene == null) {
+                move(movementX, movementY);
+                return;
+            }
+            synchronized (scene) {
+                if (registeredScene != scene) {
+                    continue;
+                }
+                AbstractShape projected = projectMovement(movementX, movementY);
+                Set<ImmutablePair<Integer, Integer>> boxes = projectedBoxes(projected);
+                Set<AbstractShape> collisions = findCollisions(scene, projected, boxes);
+                move(movementX, movementY);
+                if (registeredScene == scene) {
+                    updateRegistration(scene, boxes, collisions);
+                }
+                return;
             }
         }
     }

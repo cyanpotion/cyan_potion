@@ -91,6 +91,46 @@ class ConcurrentShapeRegistrationTest {
         }
     }
 
+    @Test
+    void waitingForcedMovementUpdatesTheSceneThatNowOwnsTheShape() throws Exception {
+        try (var manager = new GameManager()) {
+            var source = scene(manager);
+            var destination = scene(manager);
+            var mover = rectangle(source, 64);
+            var obstacle = rectangle(destination, 320);
+            var destinationOwner = new StaticEntity(destination, 64, 64, 24, 24, 0, null, null);
+            var movement = new FutureTask<Void>(() -> mover.forceMove(256, 0), null);
+            var worker = new Thread(movement, "transferred-shape-movement-test");
+            worker.setDaemon(true);
+
+            synchronized (source) {
+                worker.start();
+                awaitSceneMonitor(worker, source);
+                mover.getEntity().setShape(null);
+                destinationOwner.setShape(mover);
+                destinationOwner.registerShape();
+                assertTrue(source.getBoxToShapeMap().isEmpty());
+                assertTrue(mover.isRegistered());
+                assertTrue(destination.getShapeCollisionSet().isEmpty());
+            }
+
+            movement.get(5, TimeUnit.SECONDS);
+            assertAll(
+                    () -> assertEquals(320f, mover.getCenterPosX()),
+                    () -> assertEquals(obstacle.getBoxes(), destination.getBoxToShapeMap().keySet()),
+                    () -> assertTrue(destination.getBoxToShapeMap().values().stream()
+                            .allMatch(shapes -> shapes.contains(mover) && shapes.contains(obstacle))),
+                    () -> assertEquals(Set.of(obstacle), destination.getShapeCollisionSet().get(mover)),
+                    () -> assertEquals(Set.of(mover), destination.getShapeCollisionSet().get(obstacle)),
+                    () -> assertTrue(source.getBoxToShapeMap().isEmpty())
+            );
+
+            mover.unregister();
+            assertTrue(destination.getShapeCollisionSet().isEmpty());
+            assertEquals(obstacle.getBoxes(), destination.getBoxToShapeMap().keySet());
+        }
+    }
+
     private static AbstractEntityScene scene(GameManager manager) {
         return new AbstractEntityScene(new GameWindow(manager)) {
             @Override
