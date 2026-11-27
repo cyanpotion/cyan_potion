@@ -228,6 +228,52 @@ class SavePublicationTest {
     }
 
     @Test
+    void oldStatusWithoutAnIndexCannotReplaceAnExistingGeneration() throws Exception {
+        Path directory = temp.resolve("legacy status with existing generation");
+        SaveFileObject slot = open(directory);
+        slot.save(List.of(new Payload(7)));
+        Path status = directory.resolve("status");
+        String completeStatus = Files.readString(status);
+        var mapper = DataCenter.getObjectMapper();
+        var legacy = (ObjectNode) mapper.readTree(completeStatus);
+        legacy.remove("nowIndex");
+        String missingIndex = mapper.writeValueAsString(legacy);
+        Files.writeString(status, missingIndex);
+        Path generation = directory.resolve("0");
+        String generationBefore = Files.readString(generation);
+
+        assertThrows(IllegalStateException.class, () -> slot.save(List.of(new Payload(8))));
+        assertEquals(missingIndex, Files.readString(status));
+        assertEquals(generationBefore, Files.readString(generation));
+        assertTrue(Files.notExists(directory.resolve("0.alternate")));
+
+        Files.writeString(status, completeStatus);
+        slot.save(List.of(new Payload(8)));
+        assertEquals(1, slot.getNowIndex());
+        assertEquals(8, loadValue(slot));
+        assertEquals(7, readGeneration(directory, 0));
+    }
+
+    @Test
+    void explicitEmptyStatusCanRetryAnInterruptedFirstPublication() throws Exception {
+        Path directory = temp.resolve("interrupted first publication");
+        SaveFileObject slot = open(directory);
+        var mapper = DataCenter.getObjectMapper();
+        var initial = mapper.readTree(directory.resolve("status").toFile());
+        assertEquals(-1, initial.get("nowIndex").intValue());
+        Path stagedDirectory = temp.resolve("staged generation fixture");
+        open(stagedDirectory).save(List.of(new Payload(7)));
+        Files.copy(stagedDirectory.resolve("0"), directory.resolve("0"));
+
+        SaveFileObject reopened = open(directory);
+        assertFalse(reopened.exist());
+        reopened.save(List.of(new Payload(8)));
+
+        assertEquals(0, slot.getNowIndex());
+        assertEquals(8, loadValue(slot));
+    }
+
+    @Test
     void missingNumberedGenerationIsUnavailableAndCanBeRestored() throws Exception {
         GameManager manager = manager();
         SaveManager saves = manager.getSaveManager();

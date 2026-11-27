@@ -135,16 +135,20 @@ public class SaveFileObject {
     }
 
     private void initializeEmptyStatus(long now) throws IOException {
-        for (int index = 0; index < SAVE_FILE_OBJECT_NUM; index++) {
-            if (Files.exists(generationPath(index, false), LinkOption.NOFOLLOW_LINKS)
-                    || Files.exists(generationPath(index, true), LinkOption.NOFOLLOW_LINKS)) {
-                throw new IOException("Save status is missing while generation " + index + " exists");
-            }
-        }
+        requireNoGenerationFiles("Save status is missing");
         SaveFileObjectStatus status = new SaveFileObjectStatus();
         status.setVersion(gameVersion());
         status.setLastSaveTime(now);
         writeJson(statusPath, status);
+    }
+
+    private void requireNoGenerationFiles(String statusError) throws IOException {
+        for (int index = 0; index < SAVE_FILE_OBJECT_NUM; index++) {
+            if (Files.exists(generationPath(index, false), LinkOption.NOFOLLOW_LINKS)
+                    || Files.exists(generationPath(index, true), LinkOption.NOFOLLOW_LINKS)) {
+                throw new IOException(statusError + " while generation " + index + " exists");
+            }
+        }
     }
 
     /**
@@ -232,6 +236,9 @@ public class SaveFileObject {
 
     private void publish(Path staged, long saveTime, String version) throws IOException {
         SaveFileObjectStatus next = readStatus();
+        if (!next.hasGenerationIndex()) {
+            requireNoGenerationFiles("Save status has no generation index");
+        }
         int index = (next.getNowIndex() + 1) % SAVE_FILE_OBJECT_NUM;
         int bit = 1 << index;
         int alternateMask = next.getAlternateGenerationMask();

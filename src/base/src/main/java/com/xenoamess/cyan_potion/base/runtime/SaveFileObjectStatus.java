@@ -26,7 +26,13 @@ package com.xenoamess.cyan_potion.base.runtime;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonSetter;
+import lombok.AccessLevel;
 import lombok.Data;
+import lombok.EqualsAndHashCode;
+import lombok.Getter;
+import lombok.Setter;
+import lombok.ToString;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -53,6 +59,13 @@ public class SaveFileObjectStatus {
      */
     private int nowIndex = -1;
 
+    @JsonIgnore
+    @Getter(AccessLevel.NONE)
+    @Setter(AccessLevel.NONE)
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    private boolean generationIndexPresent;
+
     /** Each set bit selects the alternate filename for that generation index. */
     @JsonInclude(JsonInclude.Include.NON_DEFAULT)
     private int alternateGenerationMask;
@@ -75,8 +88,19 @@ public class SaveFileObjectStatus {
             this.lastSaveTime = saveFileObjectStatus.lastSaveTime;
             this.lastLoadTime = saveFileObjectStatus.lastLoadTime;
             this.nowIndex = saveFileObjectStatus.nowIndex;
+            this.generationIndexPresent = saveFileObjectStatus.generationIndexPresent;
             this.alternateGenerationMask = saveFileObjectStatus.alternateGenerationMask;
         }
+    }
+
+    @JsonSetter("nowIndex")
+    public void setNowIndex(int nowIndex) {
+        this.nowIndex = nowIndex;
+        generationIndexPresent = true;
+    }
+
+    boolean hasGenerationIndex() {
+        return generationIndexPresent;
     }
 
 }
