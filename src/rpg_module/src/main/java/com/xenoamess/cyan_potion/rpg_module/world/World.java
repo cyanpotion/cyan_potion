@@ -108,7 +108,6 @@ public class World extends AbstractEntityScene {
     private Player player;
 
     @Getter
-    @Setter
     private GameMap gameMap;
 
     @JsonIgnore
@@ -163,6 +162,16 @@ public class World extends AbstractEntityScene {
     }
 
     /**
+     * Activates a map and attaches its events.
+     *
+     * @param gameMap the map to load
+     * @see #loadGameMap(GameMap)
+     */
+    public void setGameMap(GameMap gameMap) {
+        this.loadGameMap(gameMap);
+    }
+
+    /**
      * <p>loadGameMap.</p>
      *
      * @param gameMap gameMap
@@ -197,7 +206,7 @@ public class World extends AbstractEntityScene {
         activeMapEvents.clear();
 
         GameMap previousMap = getGameMap();
-        this.setGameMap(gameMap);
+        this.gameMap = gameMap;
         for (EventUnit event : nextEvents) {
             event.registerShape();
             activeMapEvents.add(event);

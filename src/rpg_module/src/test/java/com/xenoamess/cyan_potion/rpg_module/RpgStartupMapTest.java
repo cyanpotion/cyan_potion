@@ -301,6 +301,51 @@ class RpgStartupMapTest {
     }
 
     @Test
+    void publicMapSetterReplacesEventsAndAppliesOwnershipChecks() throws IOException {
+        copyBuiltInMapAssets();
+        Path data = root.resolve("www/data");
+        var mapper = DataCenter.getObjectMapper();
+        var secondMapData = (ObjectNode) mapper.readTree(Files.readString(data.resolve("Map001.json")));
+        var secondEventData = (ObjectNode) secondMapData.get("events").get(1);
+        secondEventData.put("name", "EV002");
+        secondEventData.put("x", 20);
+        secondEventData.put("y", 13);
+        Files.writeString(data.resolve("Map002.json"), mapper.writeValueAsString(secondMapData));
+        Files.writeString(data.resolve("MapInfos.json"), "[null,{\"id\":1},{\"id\":2}]");
+
+        try (var manager = new GameManager(); var foreignManager = new GameManager()) {
+            configureSettingsAndSaves(manager);
+            var foreignSettings = new GameSettings(null);
+            foreignSettings.setDefaultResourcesFolderPath(root.toUri().toString());
+            foreignManager.getDataCenter().setGameSettings(foreignSettings);
+            World world = new World(new GameWindow(manager));
+            World foreign = new World(new GameWindow(foreignManager));
+            var formerEvent = world.getGameMap().getEventUnits().get(0);
+            GameMap destination = world.getRpgModuleDataCenter().getGameMaps().get(2);
+            var arrivingEvent = destination.getEventUnits().get(0);
+            var player = world.getPlayer();
+            assertFalse(player.canMove(-128, -64));
+            assertTrue(player.canMove(96, 0));
+
+            world.setGameMap(destination);
+
+            assertSame(destination, world.getGameMap());
+            assertFalse(formerEvent.getShape().isRegistered());
+            assertTrue(arrivingEvent.getShape().isRegistered());
+            assertEquals(List.of(player, arrivingEvent), world.getDynamicEntityList());
+            assertTrue(player.canMove(-128, -64));
+            assertFalse(player.canMove(96, 0));
+
+            world.setGameMap(destination);
+            assertThrows(IllegalArgumentException.class, () -> world.setGameMap(foreign.getGameMap()));
+            assertThrows(NullPointerException.class, () -> world.setGameMap(null));
+            assertSame(destination, world.getGameMap());
+            assertTrue(arrivingEvent.getShape().isRegistered());
+            assertEquals(List.of(player, arrivingEvent), world.getDynamicEntityList());
+        }
+    }
+
+    @Test
     void switchesMapsDuringAnEventUpdate() throws IOException {
         assertMapLoadDuringEventUpdate(2);
     }
