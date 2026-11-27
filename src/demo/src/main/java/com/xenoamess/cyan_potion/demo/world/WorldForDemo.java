@@ -253,7 +253,7 @@ public final class WorldForDemo extends World {
         if (menu != null && menu.isShow()) {
             player.setMovement(0, 0);
         } else {
-            super.preparePlayerMovement(player);
+            super.preparePlayerMovement(player, inputBox.isInFocusNow());
         }
     }
 

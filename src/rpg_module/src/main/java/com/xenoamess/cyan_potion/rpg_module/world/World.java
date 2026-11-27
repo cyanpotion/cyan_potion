@@ -358,20 +358,29 @@ public class World extends AbstractEntityScene {
      * @param player player
      */
     public void preparePlayerMovement(Unit player) {
+        preparePlayerMovement(player, false);
+    }
+
+    /** Samples movement while allowing a focused editor to capture keyboard input. */
+    protected void preparePlayerMovement(Unit player, boolean keyboardCaptured) {
         player.setMovement(0, 0);
         Keymap keymap = getGameManager().getKeymap();
-        if (keymap.isKeyDown(UP_KEY)) {
+        if (isMovementKeyDown(keymap, UP_KEY, keyboardCaptured)) {
             player.setMovementY(player.getMovementY() - player.getMoveSpeed().getValue());
         }
-        if (keymap.isKeyDown(LEFT_KEY)) {
+        if (isMovementKeyDown(keymap, LEFT_KEY, keyboardCaptured)) {
             player.setMovementX(player.getMovementX() - player.getMoveSpeed().getValue());
         }
-        if (keymap.isKeyDown(DOWN_KEY)) {
+        if (isMovementKeyDown(keymap, DOWN_KEY, keyboardCaptured)) {
             player.setMovementY(player.getMovementY() + player.getMoveSpeed().getValue());
         }
-        if (keymap.isKeyDown(RIGHT_KEY)) {
+        if (isMovementKeyDown(keymap, RIGHT_KEY, keyboardCaptured)) {
             player.setMovementX(player.getMovementX() + player.getMoveSpeed().getValue());
         }
+    }
+
+    private static boolean isMovementKeyDown(Keymap keymap, Key key, boolean keyboardCaptured) {
+        return keyboardCaptured ? keymap.isKeyDownExcludingRawType(key, Key.TYPE_KEY) : keymap.isKeyDown(key);
     }
 
     @SuppressWarnings("unused")

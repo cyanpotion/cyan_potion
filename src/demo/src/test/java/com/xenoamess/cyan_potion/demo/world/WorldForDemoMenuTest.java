@@ -4,6 +4,7 @@ import com.xenoamess.cyan_potion.base.GameManager;
 import com.xenoamess.cyan_potion.base.GameWindow;
 import com.xenoamess.cyan_potion.base.game_window_components.GameWindowComponentTreeNode;
 import com.xenoamess.cyan_potion.base.game_window_components.controllable_game_window_components.InputBox;
+import com.xenoamess.cyan_potion.base.io.input.gamepad.GamepadButtonEvent;
 import com.xenoamess.cyan_potion.base.io.input.keyboard.KeyboardEvent;
 import com.xenoamess.cyan_potion.base.io.input.keyboard.TextEvent;
 import com.xenoamess.cyan_potion.base.io.input.mouse.MouseButtonEvent;
@@ -24,6 +25,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Collections;
 
+import static com.xenoamess.cyan_potion.base.io.input.gamepad.JXInputGamepadData.JXINPUT_KEY_RIGHT;
+import static com.xenoamess.cyan_potion.base.io.input.gamepad.JXInputGamepadData.JXINPUT_KEY_UP;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -31,6 +34,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_D;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE;
+import static org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_RIGHT;
 import static org.lwjgl.glfw.GLFW.GLFW_MOUSE_BUTTON_LEFT;
 import static org.lwjgl.glfw.GLFW.GLFW_PRESS;
@@ -39,6 +43,70 @@ import static org.lwjgl.glfw.GLFW.GLFW_RELEASE;
 class WorldForDemoMenuTest {
     @TempDir
     Path resources;
+
+    @Test
+    void filtersKeyboardMovementWhileEditingTheFocusedTextBox() throws IOException {
+        writeMap();
+        try (var manager = new HeadlessManager()) {
+            var world = startDemo(manager);
+            manager.getKeymap().put("GLFW_KEY_D", "XENOAMESS_KEY_RIGHT");
+            manager.getKeymap().put("GLFW_KEY_LEFT", "XENOAMESS_KEY_LEFT");
+            manager.getKeymap().put("GLFW_MOUSE_BUTTON_LEFT", "XENOAMESS_MOUSE_BUTTON_LEFT");
+            manager.getKeymap().put("JXINPUT_KEY_UP", "XENOAMESS_KEY_UP");
+            manager.getKeymap().put("JXINPUT_KEY_RIGHT", "XENOAMESS_KEY_RIGHT");
+            var components = manager.getGameWindowComponentTree();
+            var player = world.getPlayer();
+            var input = world.getGameWindowComponentTreeNode().getChildren().stream()
+                    .map(GameWindowComponentTreeNode::getGameWindowComponent)
+                    .filter(InputBox.class::isInstance).map(InputBox.class::cast).findFirst().orElseThrow();
+
+            components.update();
+            assertTrue(input.isInFocusNow());
+            float initialX = player.getCenterPosX();
+
+            key(manager, GLFW_KEY_D, GLFW_PRESS);
+            new TextEvent(0, "d").apply(manager);
+            components.update();
+            assertEquals("d", input.getContentString());
+            assertEquals(1, input.getNowInsertPos());
+            assertEquals(initialX, player.getCenterPosX());
+
+            float initialY = player.getCenterPosY();
+            new GamepadButtonEvent(0, JXINPUT_KEY_UP, GLFW_PRESS, null).apply(manager);
+            components.update();
+            assertEquals(initialX, player.getCenterPosX());
+            assertTrue(player.getCenterPosY() < initialY);
+            new GamepadButtonEvent(0, JXINPUT_KEY_UP, GLFW_RELEASE, null).apply(manager);
+
+            new GamepadButtonEvent(0, JXINPUT_KEY_RIGHT, GLFW_PRESS, null).apply(manager);
+            components.update();
+            float positionAfterGamepad = player.getCenterPosX();
+            assertTrue(positionAfterGamepad > initialX);
+            new GamepadButtonEvent(0, JXINPUT_KEY_RIGHT, GLFW_RELEASE, null).apply(manager);
+            components.update();
+            assertEquals(positionAfterGamepad, player.getCenterPosX());
+            key(manager, GLFW_KEY_D, GLFW_RELEASE);
+
+            key(manager, GLFW_KEY_LEFT, GLFW_PRESS);
+            components.update();
+            assertEquals(0, input.getNowInsertPos());
+            assertEquals(positionAfterGamepad, player.getCenterPosX());
+
+            tapEscape(manager);
+            components.update();
+            assertFalse(input.isInFocusNow());
+            assertFalse(world.getMenu().isShow());
+            float positionAfterEditing = player.getCenterPosX();
+            assertTrue(positionAfterEditing < positionAfterGamepad);
+
+            mouse(manager, input, GLFW_PRESS);
+            mouse(manager, input, GLFW_RELEASE);
+            components.update();
+            assertTrue(input.isInFocusNow());
+            assertEquals(positionAfterEditing, player.getCenterPosX());
+            key(manager, GLFW_KEY_LEFT, GLFW_RELEASE);
+        }
+    }
 
     @Test
     void keepsThePlayerStillWhileTheMenuConsumesMovementKeys() throws IOException {

@@ -393,6 +393,22 @@ public class Keymap {
         return getMyKeys()[myKey.getKey()].get();
     }
 
+    /** Checks for a pressed binding of the action from an input type other than the excluded type. */
+    public synchronized boolean isKeyDownExcludingRawType(Key mappedKey, int excludedRawType) {
+        requireMappedKeyType(mappedKey);
+        List<Key> bindings = keymapReverse.get(mappedKey);
+        if (bindings == null) {
+            return false;
+        }
+        for (int i = 0; i < bindings.size(); i++) {
+            Key binding = bindings.get(i);
+            if (binding.getType() != excludedRawType && isKeyDownRaw(binding)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /**
      * <p>isKeyDownRaw.</p>
      *
