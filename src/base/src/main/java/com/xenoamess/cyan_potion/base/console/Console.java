@@ -26,9 +26,11 @@ package com.xenoamess.cyan_potion.base.console;
 
 import com.xenoamess.cyan_potion.base.DataCenter;
 
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.ByteBuffer;
 import java.nio.channels.AsynchronousSocketChannel;
+import java.nio.charset.StandardCharsets;
 import java.util.Scanner;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -85,18 +87,19 @@ public class Console implements Runnable {
     public void run() {
         try (AsynchronousSocketChannel socketChannel = AsynchronousSocketChannel.open()) {
 
-            InetSocketAddress inetSocketAddress = new InetSocketAddress("localhost", this.consolePort);
+            InetSocketAddress inetSocketAddress = new InetSocketAddress(InetAddress.getLoopbackAddress(), this.consolePort);
             socketChannel.connect(inetSocketAddress).get();
 
             Scanner scanner = new Scanner(System.in);
-            while (this.getAlive()) {
-                try {
-                    String nowLine = scanner.nextLine() + "\n";
-                    socketChannel.write(ByteBuffer.wrap((nowLine).getBytes())).get();
-                } catch (Exception e) {
-                    e.printStackTrace();
+            while (this.getAlive() && scanner.hasNextLine()) {
+                String line = scanner.nextLine() + "\n";
+                ByteBuffer data = ByteBuffer.wrap(line.getBytes(StandardCharsets.UTF_8));
+                while (data.hasRemaining()) {
+                    socketChannel.write(data).get();
                 }
             }
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
         } catch (Exception e) {
             e.printStackTrace();
         }

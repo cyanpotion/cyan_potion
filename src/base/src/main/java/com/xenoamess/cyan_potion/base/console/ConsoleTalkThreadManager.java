@@ -30,12 +30,18 @@ import com.xenoamess.cyan_potion.base.SubManager;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.ByteBuffer;
 import java.nio.channels.AsynchronousServerSocketChannel;
 import java.nio.channels.AsynchronousSocketChannel;
+import java.nio.channels.Channel;
 import java.nio.channels.CompletionHandler;
+import java.nio.charset.StandardCharsets;
+import java.util.HashSet;
+import java.util.Set;
 
 
 /**
@@ -68,7 +74,34 @@ public class ConsoleTalkThreadManager extends SubManager {
     private static final transient Logger LOGGER =
             LoggerFactory.getLogger(ConsoleTalkThreadManager.class);
 
+    private final InetSocketAddress bindAddress;
+    private final Set<AsynchronousSocketChannel> clients = new HashSet<>();
     private AsynchronousServerSocketChannel listener;
+    private final CompletionHandler<AsynchronousSocketChannel, AsynchronousServerSocketChannel> acceptHandler =
+            new CompletionHandler<>() {
+                @Override
+                public void completed(AsynchronousSocketChannel client, AsynchronousServerSocketChannel server) {
+                    synchronized (ConsoleTalkThreadManager.this) {
+                        if (listener != server) {
+                            closeChannel(client);
+                            return;
+                        }
+                        clients.add(client);
+                        server.accept(server, this);
+                    }
+                    new ClientReader(client).readNext();
+                }
+
+                @Override
+                public void failed(Throwable failure, AsynchronousServerSocketChannel server) {
+                    synchronized (ConsoleTalkThreadManager.this) {
+                        if (listener == server) {
+                            LOGGER.warn("Console could not accept a local connection", failure);
+                            close();
+                        }
+                    }
+                }
+            };
 
     /**
      * <p>Constructor for ConsoleThread.</p>
@@ -76,79 +109,98 @@ public class ConsoleTalkThreadManager extends SubManager {
      * @param gameManager gameManager
      */
     public ConsoleTalkThreadManager(GameManager gameManager) {
+        this(gameManager, gameManager.getDataCenter().getConsolePort());
+    }
+
+    ConsoleTalkThreadManager(GameManager gameManager, int port) {
         super(gameManager);
+        bindAddress = new InetSocketAddress(InetAddress.getLoopbackAddress(), port);
     }
 
     @Override
-    public void init() {
-        try {
-            this.listener =
-                    AsynchronousServerSocketChannel.open().bind(
-                            new InetSocketAddress(
-                                    this.getGameManager().getDataCenter().getConsolePort()
-                            )
-                    );
-            this.listener.accept(null, new CompletionHandler<AsynchronousSocketChannel, Void>() {
-                @Override
-                public void completed(AsynchronousSocketChannel asynchronousSocketChannel, Void att) {
-                    // Accept the next connection
-                    listener.accept(null, this);
-
-                    // Allocate a byte buffer (4K) to read from the client
-                    ByteBuffer byteBuffer = ByteBuffer.allocate(4096);
-                    StringBuilder stringBuilder = new StringBuilder();
-                    try {
-                        while (true) {
-                            // Read the next line
-                            int bytesRead = asynchronousSocketChannel.read(byteBuffer).get();
-                            if (bytesRead != -1) {
-                                break;
-                            }
-
-                            // Make the buffer ready to read
-                            byteBuffer.flip();
-
-                            // Convert the buffer into a line
-                            byte[] lineBytes = new byte[bytesRead];
-                            byteBuffer.get(lineBytes, 0, bytesRead);
-                            String nowString = new String(lineBytes);
-
-                            if (nowString.contains("\n")) {
-                                String[] res = nowString.split("\n");
-                                res[0] = stringBuilder.toString() + res[0];
-                                for (int i = 0; i < res.length - 1; i++) {
-                                    dealWithCommand(res[i]);
-                                }
-                                stringBuilder = new StringBuilder();
-                                stringBuilder.append(res[res.length - 1]);
-                            } else {
-                                stringBuilder.append(nowString);
-                            }
-
-                            // Make the buffer ready to write
-                            byteBuffer.clear();
-                        }
-                    } catch (Exception e) {
-                        LOGGER.error("fails to load commands.", e);
-                    }
-
-                    try {
-                        if (asynchronousSocketChannel.isOpen()) {
-                            asynchronousSocketChannel.close();
-                        }
-                    } catch (IOException e) {
-                        LOGGER.error("fails to close asynchronousSocketChannel.", e);
-                    }
-                }
-
-                @Override
-                public void failed(Throwable exc, Void att) {
-                    //do nothing
-                }
-            });
-        } catch (IOException e) {
-            LOGGER.error("ConsoleTalkThreadManager.init() fails,", e);
+    public synchronized void init() {
+        if (listener != null) {
+            return;
         }
+        try {
+            listener = AsynchronousServerSocketChannel.open();
+            listener.bind(bindAddress);
+            listener.accept(listener, acceptHandler);
+        } catch (IOException failure) {
+            close();
+            LOGGER.warn("Console could not listen on {}", bindAddress, failure);
+        }
+    }
+
+    synchronized InetSocketAddress localAddress() throws IOException {
+        return (InetSocketAddress) listener.getLocalAddress();
+    }
+
+    private final class ClientReader implements CompletionHandler<Integer, Void> {
+        private final AsynchronousSocketChannel client;
+        private final ByteBuffer buffer = ByteBuffer.allocate(4096);
+        private final ByteArrayOutputStream line = new ByteArrayOutputStream();
+
+        private ClientReader(AsynchronousSocketChannel client) {
+            this.client = client;
+        }
+
+        private void readNext() {
+            try {
+                client.read(buffer, null, this);
+            } catch (RuntimeException failure) {
+                failed(failure, null);
+            }
+        }
+
+        @Override
+        public void completed(Integer bytesRead, Void ignored) {
+            if (bytesRead == -1) {
+                disconnect(client);
+                return;
+            }
+            buffer.flip();
+            try {
+                while (buffer.hasRemaining()) {
+                    byte next = buffer.get();
+                    if (next == '\n') {
+                        byte[] command = line.toByteArray();
+                        line.reset();
+                        int length = command.length;
+                        if (length > 0 && command[length - 1] == '\r') {
+                            length--;
+                        }
+                        publish(client, new String(command, 0, length, StandardCharsets.UTF_8));
+                    } else {
+                        line.write(next);
+                    }
+                }
+            } catch (RuntimeException failure) {
+                failed(failure, ignored);
+                return;
+            }
+            buffer.clear();
+            readNext();
+        }
+
+        @Override
+        public void failed(Throwable failure, Void ignored) {
+            if (disconnect(client)) {
+                LOGGER.warn("Console could not read a local connection", failure);
+            }
+        }
+    }
+
+    private synchronized void publish(AsynchronousSocketChannel client, String command) {
+        if (clients.contains(client)) {
+            dealWithCommand(command);
+        }
+    }
+
+    private synchronized boolean disconnect(AsynchronousSocketChannel client) {
+        boolean wasConnected = clients.remove(client);
+        closeChannel(client);
+        return wasConnected;
     }
 
     /**
@@ -167,14 +219,24 @@ public class ConsoleTalkThreadManager extends SubManager {
     }
 
     @Override
-    public void close() {
-        if (this.listener != null) {
-            try {
-                this.listener.close();
-            } catch (IOException e) {
-                e.printStackTrace();
-            }
+    public synchronized void close() {
+        AsynchronousServerSocketChannel server = listener;
+        listener = null;
+        if (server != null) {
+            closeChannel(server);
         }
-        //do nothing
+        var connectedClients = Set.copyOf(clients);
+        clients.clear();
+        for (AsynchronousSocketChannel client : connectedClients) {
+            closeChannel(client);
+        }
+    }
+
+    private static void closeChannel(Channel channel) {
+        try {
+            channel.close();
+        } catch (IOException failure) {
+            LOGGER.warn("Console could not close a local channel", failure);
+        }
     }
 }
