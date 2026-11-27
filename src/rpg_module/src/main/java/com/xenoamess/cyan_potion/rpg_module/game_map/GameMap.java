@@ -95,9 +95,10 @@ public class GameMap {
         int id = gameMapInfoJson.getId();
         String mapName = "Map" + (id > 99 ? "" : "0") + (id > 9 ? "" : "0") + id;
         String mapUri = gameMapInfoNameToGameMapJsonURI(world, mapName);
-        LOGGER.debug("GameMapJsonURI {}", mapUri);
+        LOGGER.debug("Loading RPG map {} from {}", id, mapUri);
         GameMapJson mapJson = GameMapJson.getGameMapJson(DataCenter.getObjectMapper(), ResourceManager.resolveFile(mapUri));
         initFromGameMapJson(mapJson, mapUri);
+        LOGGER.debug("Loaded RPG map {} ({} x {})", id, mapJson.width, mapJson.height);
     }
 
     private void initFromGameMapJson(GameMapJson gameMapJson, String mapUri) {

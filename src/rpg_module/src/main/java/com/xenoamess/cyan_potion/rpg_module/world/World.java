@@ -211,15 +211,13 @@ public class World extends AbstractEntityScene {
 
         DataCenter dataCenter = getGameManager().getDataCenter();
         String systemPath = dataCenter.getGameSettings().getDefaultResourcesFolderPath() + "www/data/System.json";
+        LOGGER.debug("Loading RPG system from {}", systemPath);
         GameSystemJson system = GameSystemJson.getGameSystemJson(DataCenter.getObjectMapper(),
                 ResourceManager.resolveFile(systemPath));
         setRpgModuleDataCenter(new RpgModuleDataCenter(this));
         getRpgModuleDataCenter().setGameSystemJson(system);
-        LOGGER.debug("GameSystemJson.INIT(this.gameManager)");
         GameTileset.init(this);
-        LOGGER.debug("GameTileset.INIT(this.gameManager)");
         GameMap.init(this);
-        LOGGER.debug("GameMap.INIT(this.gameManager);");
 
         var maps = getRpgModuleDataCenter().getGameMaps();
         int startMapId = system.startMapId;
@@ -239,15 +237,8 @@ public class World extends AbstractEntityScene {
         this.changeScale(configuredScale == null ? DataCenter.SCALE : Float.parseFloat(configuredScale));
         getRpgModuleDataCenter().setGameRuntime(new GameRuntime(dataCenter));
 
-        LOGGER.debug("GameManager: {}", this.getGameWindow().getGameManager());
-        LOGGER.debug("GameSystemJson: {}", this.getRpgModuleDataCenter().getGameSystemJson());
-        LOGGER.debug("startMapId: {}", this.getRpgModuleDataCenter().getGameSystemJson().startMapId);
-        LOGGER.debug("GameMaps: {}", this.getRpgModuleDataCenter().getGameMaps());
-        LOGGER.debug("GameMaps.size: {}", this.getRpgModuleDataCenter().getGameMaps().size());
-
         this.loadGameMap(startMap);
 
-        LOGGER.debug("startX : {} , startY : {}", startX, startY);
         this.setPlayer(new Player(this,
                 startX * RpgModuleDataCenter.TILE_SIZE,
                 startY * RpgModuleDataCenter.TILE_SIZE,
@@ -265,6 +256,8 @@ public class World extends AbstractEntityScene {
         getDynamicEntityList().add(getPlayer());
 
         this.getCamera().setPos(this.getPlayer().getCenterPosX(), this.getPlayer().getCenterPosY());
+        LOGGER.debug("Started RPG map {} ({} x {}) at tile ({}, {}), map index slots: {}",
+                startMapId, mapWidth, mapHeight, startX, startY, maps.size());
     }
 
     /**
