@@ -41,6 +41,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.URISyntaxException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
@@ -112,11 +113,7 @@ public class SaveFileObject {
             synchronized (slotLock()) {
                 long now = System.currentTimeMillis();
                 if (Files.notExists(statusPath)) {
-                    SaveFileObjectStatus status = new SaveFileObjectStatus();
-                    status.setVersion(gameVersion());
-                    status.setLastSaveTime(now);
-                    status.setLastLoadTime(now);
-                    writeJson(statusPath, status);
+                    initializeEmptyStatus(now);
                 } else {
                     SaveFileObjectStatus status = readStatus();
                     status.setLastLoadTime(now);
@@ -130,6 +127,20 @@ public class SaveFileObject {
         } catch (IOException | URISyntaxException failure) {
             throw new IllegalStateException("Cannot open save slot " + path, failure);
         }
+    }
+
+    private void initializeEmptyStatus(long now) throws IOException {
+        for (int index = 0; index < SAVE_FILE_OBJECT_NUM; index++) {
+            if (Files.exists(generationPath(index, false), LinkOption.NOFOLLOW_LINKS)
+                    || Files.exists(generationPath(index, true), LinkOption.NOFOLLOW_LINKS)) {
+                throw new IOException("Save status is missing while generation " + index + " exists");
+            }
+        }
+        SaveFileObjectStatus status = new SaveFileObjectStatus();
+        status.setVersion(gameVersion());
+        status.setLastSaveTime(now);
+        status.setLastLoadTime(now);
+        writeJson(statusPath, status);
     }
 
     /**

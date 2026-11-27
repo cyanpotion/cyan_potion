@@ -179,6 +179,60 @@ class SavePublicationTest {
     }
 
     @Test
+    void missingStatusRetainsNumberedGeneration() throws Exception {
+        assertMissingStatusRetainsGeneration(false);
+    }
+
+    @Test
+    void missingStatusRetainsAlternateGeneration() throws Exception {
+        assertMissingStatusRetainsGeneration(true);
+    }
+
+    @Test
+    void newSlotCanInitializeWithAnUnpublishedTemporaryFile() throws Exception {
+        Path directory = Files.createDirectory(temp.resolve("interrupted initialization"));
+        Path temporary = directory.resolve(".cyan-potion-interrupted.tmp");
+        Files.writeString(temporary, "unfinished write");
+
+        SaveFileObject slot = open(directory);
+        assertFalse(slot.exist());
+        slot.save(List.of(new Payload(7)));
+
+        assertEquals(7, loadValue(slot));
+        assertEquals("unfinished write", Files.readString(temporary));
+    }
+
+    private void assertMissingStatusRetainsGeneration(boolean alternate) throws Exception {
+        Path directory = temp.resolve("remaining generation");
+        SaveFileObject slot = open(directory);
+        slot.save(List.of(new Payload(7)));
+        Path status = directory.resolve("status");
+        Path generation = directory.resolve("0");
+        if (alternate) {
+            var mapper = DataCenter.getObjectMapper();
+            var alternateStatus = (ObjectNode) mapper.readTree(Files.readString(status));
+            alternateStatus.put("alternateGenerationMask", 1);
+            generation = Files.move(generation, directory.resolve("0.alternate"));
+            Files.writeString(status, mapper.writeValueAsString(alternateStatus));
+        }
+        String publishedStatus = Files.readString(status);
+        assertEquals(7, loadValue(slot));
+        Files.delete(status);
+
+        assertThrows(IllegalStateException.class, () -> open(directory));
+        assertTrue(Files.notExists(status));
+        assertEquals(7, readGeneration(generation));
+
+        Files.writeString(status, publishedStatus);
+        SaveFileObject reopened = open(directory);
+        assertEquals(7, loadValue(reopened));
+        reopened.save(List.of(new Payload(8)));
+        assertEquals(1, reopened.getNowIndex());
+        assertEquals(8, loadValue(reopened));
+        assertEquals(7, readGeneration(generation));
+    }
+
+    @Test
     @EnabledOnOs(OS.WINDOWS)
     void failedPublicationPreservesAllTenGenerations() throws Exception {
         Path directory = temp.resolve("full slot");
