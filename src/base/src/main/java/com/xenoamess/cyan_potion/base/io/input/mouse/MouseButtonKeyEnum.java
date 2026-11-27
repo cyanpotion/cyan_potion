@@ -68,12 +68,12 @@ public enum MouseButtonKeyEnum {
     }
 
     /**
-     * <p>Getter for the field <code>values</code>.</p>
+     * Returns a snapshot indexed by input code.
      *
      * @return an array of {@link com.xenoamess.cyan_potion.base.io.input.mouse.MouseButtonKeyEnum} objects.
      */
     public static MouseButtonKeyEnum[] getValues() {
-        return VALUES;
+        return VALUES.clone();
     }
 
     /**
@@ -94,8 +94,8 @@ public enum MouseButtonKeyEnum {
      * @return a {@link com.xenoamess.cyan_potion.base.io.input.mouse.MouseButtonKeyEnum} object.
      */
     public static MouseButtonKeyEnum getByValue(int value) {
-        if (value >= 0 && value < getValues().length) {
-            return getValues()[value];
+        if (value >= 0 && value < VALUES.length) {
+            return VALUES[value];
         }
         return GLFW_MOUSE_BUTTON_1;
     }

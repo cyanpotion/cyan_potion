@@ -67,12 +67,12 @@ public enum JXInputGamepadKeyEnum {
     }
 
     /**
-     * <p>Getter for the field <code>values</code>.</p>
+     * Returns a snapshot indexed by input code.
      *
      * @return an array of {@link com.xenoamess.cyan_potion.base.io.input.gamepad.JXInputGamepadKeyEnum} objects.
      */
     public static JXInputGamepadKeyEnum[] getValues() {
-        return VALUES;
+        return VALUES.clone();
     }
 
     /**
@@ -93,8 +93,8 @@ public enum JXInputGamepadKeyEnum {
      * @return a {@link com.xenoamess.cyan_potion.base.io.input.gamepad.JXInputGamepadKeyEnum} object.
      */
     public static JXInputGamepadKeyEnum getByValue(int value) {
-        if (value >= 0 && value < getValues().length) {
-            return getValues()[value];
+        if (value >= 0 && value < VALUES.length) {
+            return VALUES[value];
         }
         return JXINPUT_KEY_UNKNOWN;
     }

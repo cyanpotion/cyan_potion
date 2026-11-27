@@ -86,12 +86,12 @@ public enum KeyModEnum {
     }
 
     /**
-     * <p>Getter for the field <code>values</code>.</p>
+     * Returns a snapshot indexed by input code.
      *
      * @return an array of {@link com.xenoamess.cyan_potion.base.io.input.key.KeyModEnum} objects.
      */
     public static KeyModEnum[] getValues() {
-        return VALUES;
+        return VALUES.clone();
     }
 
     /**
@@ -112,8 +112,8 @@ public enum KeyModEnum {
      * @return a {@link com.xenoamess.cyan_potion.base.io.input.key.KeyModEnum} object.
      */
     public static KeyModEnum getByValue(int value) {
-        if (value >= 0 && value < getValues().length) {
-            return getValues()[value];
+        if (value >= 0 && value < VALUES.length) {
+            return VALUES[value];
         }
         return GLFW_MOD_NORMAL;
     }

@@ -166,12 +166,12 @@ public enum KeyboardKeyEnum {
     }
 
     /**
-     * <p>Getter for the field <code>values</code>.</p>
+     * Returns a snapshot indexed by input code.
      *
      * @return an array of {@link com.xenoamess.cyan_potion.base.io.input.keyboard.KeyboardKeyEnum} objects.
      */
     public static KeyboardKeyEnum[] getValues() {
-        return VALUES;
+        return VALUES.clone();
     }
 
     /**
@@ -192,8 +192,8 @@ public enum KeyboardKeyEnum {
      * @return a {@link com.xenoamess.cyan_potion.base.io.input.keyboard.KeyboardKeyEnum} object.
      */
     public static KeyboardKeyEnum getByValue(int value) {
-        if (value >= 0 && value < getValues().length) {
-            return getValues()[value];
+        if (value >= 0 && value < VALUES.length) {
+            return VALUES[value];
         }
         return GLFW_KEY_UNKNOWN;
     }
