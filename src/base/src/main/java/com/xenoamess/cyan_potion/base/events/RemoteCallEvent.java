@@ -27,9 +27,9 @@ package com.xenoamess.cyan_potion.base.events;
 import com.xenoamess.cyan_potion.base.GameManager;
 import com.xenoamess.cyan_potion.base.game_window_components.AbstractGameWindowComponent;
 import lombok.Data;
-import lombok.EqualsAndHashCode;
 import lombok.ToString;
 
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
 
@@ -38,6 +38,7 @@ import java.util.function.Function;
  * RemoteCallEvent is a type of Event that designed "delay" a function to a gameWindowComponent.
  * When this function be solved, it invoke field function on field gameWindowComponent.
  * You can see how it works exactly in AbstractGameWindowComponent.initRemoteCallEventProcessor()
+ * Follow-up dispatch coalesces equal calls to the same component instance.
  *
  * @author XenoAmess
  * @version 0.162.3
@@ -47,7 +48,6 @@ public class RemoteCallEvent<T extends AbstractGameWindowComponent> implements E
     /**
      * the AbstractGameWindowComponent that will be invoked with this function.
      */
-    @EqualsAndHashCode.Exclude
     @ToString.Exclude
     private final T gameWindowComponent;
     /**
@@ -72,6 +72,33 @@ public class RemoteCallEvent<T extends AbstractGameWindowComponent> implements E
     @Override
     public Set<Event> apply(GameManager gameManager) {
         return gameManager.getGameWindowComponentTree().process(this);
+    }
+
+    @Override
+    public boolean equals(Object object) {
+        if (this == object) {
+            return true;
+        }
+        return object instanceof RemoteCallEvent<?> other
+                && other.canEqual(this)
+                && getGameWindowComponent() == other.getGameWindowComponent()
+                && Objects.equals(getFunction(), other.getFunction());
+    }
+
+    /**
+     * Allows subclass equality implementations to restrict comparisons.
+     *
+     * @param other the event being compared
+     * @return whether comparison with the other event is supported
+     */
+    protected boolean canEqual(Object other) {
+        return other instanceof RemoteCallEvent<?>;
+    }
+
+    @Override
+    public int hashCode() {
+        int targetHash = System.identityHashCode(getGameWindowComponent());
+        return 31 * targetHash + Objects.hashCode(getFunction());
     }
 
 }

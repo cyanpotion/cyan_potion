@@ -4,6 +4,7 @@ import com.xenoamess.cyan_potion.base.events.WindowResizeEvent;
 import com.xenoamess.cyan_potion.base.events.Event;
 import com.xenoamess.cyan_potion.base.events.EventsEvent;
 import com.xenoamess.cyan_potion.base.events.MainThreadEvent;
+import com.xenoamess.cyan_potion.base.events.RemoteCallEvent;
 import com.xenoamess.cyan_potion.base.exceptions.KeyShallBeXenoAmessKeyButItIsNotException;
 import com.xenoamess.cyan_potion.base.game_window_components.AbstractGameWindowComponent;
 import com.xenoamess.cyan_potion.base.game_window_components.controllable_game_window_components.InputBox;
@@ -41,6 +42,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.LockSupport;
+import java.util.function.Function;
 
 import static com.xenoamess.cyan_potion.base.plugins.CodePluginPosition.rightAfterLogicFrame;
 import static com.xenoamess.cyan_potion.base.plugins.CodePluginPosition.rightAfterSolveEvents;
@@ -85,6 +87,51 @@ import static org.lwjgl.glfw.GLFW.GLFW_RELEASE;
 import static org.lwjgl.glfw.GLFW.GLFW_REPEAT;
 
 class GameManagerDispatchTest {
+    @Test
+    void followUpCallsUsingOneFunctionReachEachDistinctTarget() {
+        try (var manager = new TestGameManager()) {
+            class EqualTarget extends TestComponent {
+                EqualTarget() {
+                    super(manager.getGameWindow());
+                }
+
+                @Override
+                public boolean equals(Object other) {
+                    return other instanceof EqualTarget;
+                }
+
+                @Override
+                public int hashCode() {
+                    return 0;
+                }
+            }
+
+            var first = new EqualTarget();
+            var second = new EqualTarget();
+            var root = manager.getGameWindowComponentTree().getRoot();
+            root.newNode(first);
+            root.newNode(second);
+            assertEquals(first, second);
+
+            List<EqualTarget> called = new ArrayList<>();
+            Function<EqualTarget, Event> callback = target -> {
+                called.add(target);
+                return null;
+            };
+            manager.eventListAdd(game -> Set.of(new RemoteCallEvent<>(first, callback)));
+            manager.eventListAdd(game -> Set.of(new RemoteCallEvent<>(second, callback)));
+            manager.eventListAdd(game -> Set.of(new RemoteCallEvent<>(first, callback)));
+
+            manager.solveEvents();
+            assertTrue(called.isEmpty());
+            manager.solveEvents();
+
+            assertEquals(2, called.size());
+            assertSame(first, called.get(0));
+            assertSame(second, called.get(1));
+        }
+    }
+
     @Test
     void inputDispatchWorksBeforeGameSettingsAreInstalled() {
         try (var manager = new TestGameManager(false)) {
