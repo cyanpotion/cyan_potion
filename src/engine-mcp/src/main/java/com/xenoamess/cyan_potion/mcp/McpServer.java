@@ -124,7 +124,13 @@ public final class McpServer {
                         "serverInfo", Map.of("name", "cyan-potion-engine", "version", "0.1.0"),
                         "instructions", "Inspect engine_commands and engine_status before changing state. Use game commands or ui_click/ui_key; both share the game rules. Take engine_screenshot to verify the displayed result. Failed commands must leave game state unchanged. The engine must be running; session discovery is local to this checkout."));
             }
-            if ("ping".equals(method)) return result(id, Map.of());
+            if ("ping".equals(method)) {
+                JsonNode parameters = request.path("params");
+                if (!parameters.isMissingNode() && !parameters.isObject()) {
+                    return error(id, -32602, "ping params must be an object when provided.");
+                }
+                return result(id, Map.of());
+            }
             if (!ready) return error(id, -32002, "Initialize and send notifications/initialized first");
             return switch (method) {
                 case "tools/list" -> {

@@ -265,6 +265,29 @@ class McpServerTest {
         assertTrue(unparsed.path("id").isNull());
     }
 
+    @Test void pingRejectsNonObjectParametersWithoutChangingReadiness() throws Exception {
+        var server = new McpServer(Path.of("missing-session"));
+        int id = 10;
+        for (String invalid : List.of("[]", "null", "1", "false", "\"text\"")) {
+            JsonNode response = server.process(rpc(id, "ping", AutomationBridge.JSON.readTree(invalid)));
+            assertEquals(id++, response.path("id").asInt());
+            assertEquals(-32602, response.at("/error/code").asInt(), response::toString);
+            assertFalse(response.has("result"));
+        }
+
+        JsonNode empty = AutomationBridge.JSON.createObjectNode();
+        assertEquals(empty, server.process(rpc(id++, "ping", Map.of())).path("result"));
+        assertEquals(empty, server.process(rpc(id++, "ping",
+                Map.of("_meta", Map.of("progressToken", "probe")))).path("result"));
+        assertEquals(-32002, server.process(rpc(id++, "tools/list", Map.of())).at("/error/code").asInt());
+
+        initialize(server);
+        JsonNode afterReady = server.process(rpc(id++, "ping", List.of()));
+        assertEquals(-32602, afterReady.at("/error/code").asInt());
+        assertEquals(empty, server.process(rpc(id++, "ping", Map.of())).path("result"));
+        assertEquals(5, server.process(rpc(id, "tools/list", Map.of())).at("/result/tools").size());
+    }
+
     @Test void requestIdsUseExactIntegerValues() {
         var server = new McpServer(Path.of("missing-session"));
         String ping = """
