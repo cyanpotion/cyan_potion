@@ -13,6 +13,7 @@ import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.lwjgl.glfw.GLFW.*;
@@ -25,6 +26,17 @@ class NativeSpineTextureUploadTest {
 
     @Test
     void uploadsAtlasAndReplacementPixelsWithAnUnpackBufferBound() throws IOException {
+        AssetFiles files = createAssetFiles();
+        withRenderer(renderer -> verifyUpload(renderer, files.skeleton(), files.atlas(), files.image()));
+    }
+
+    @Test
+    void restoresLiveTextureOrZeroWhenClosingSpineResources() throws IOException {
+        AssetFiles files = createAssetFiles();
+        withRenderer(renderer -> verifyDisposalBindings(renderer, files));
+    }
+
+    private AssetFiles createAssetFiles() throws IOException {
         Path image = directory.resolve("page.png");
         BufferedImage page = new BufferedImage(2, 2, BufferedImage.TYPE_INT_ARGB);
         page.setRGB(0, 0, 2, 2, new int[]{0xffff0000, 0xff00ff00, 0xff0000ff, 0xffffffff}, 0, 2);
@@ -48,7 +60,10 @@ class NativeSpineTextureUploadTest {
                   }}]
                 }
                 """);
+        return new AssetFiles(skeleton, atlas, image);
+    }
 
+    private static void withRenderer(Consumer<SpineRenderer> operation) {
         assertTrue(glfwInit());
         long handle = 0;
         try {
@@ -65,7 +80,7 @@ class NativeSpineTextureUploadTest {
             window.setWindow(handle);
             try (SpineRenderer renderer = new SpineRenderer(window)) {
                 assertEquals(GL_NO_ERROR, glGetError());
-                verifyUpload(renderer, skeleton, atlas, image);
+                operation.accept(renderer);
             }
         } finally {
             if (handle != 0) {
@@ -75,6 +90,47 @@ class NativeSpineTextureUploadTest {
             }
             glfwTerminate();
         }
+    }
+
+    private static void verifyDisposalBindings(SpineRenderer renderer, AssetFiles files) {
+        int callerTexture = glGenTextures();
+        try {
+            glActiveTexture(GL_TEXTURE0);
+            glBindTexture(GL_TEXTURE_2D, callerTexture);
+            try (SpineAsset asset = renderer.load(files.skeleton(), files.atlas(), 1, false)) {
+                assertEquals(callerTexture, glGetInteger(GL_TEXTURE_BINDING_2D));
+            }
+            assertEquals(callerTexture, glGetInteger(GL_TEXTURE_BINDING_2D), "caller texture after asset close");
+            assertEquals(GL_NO_ERROR, glGetError());
+
+            int deletedTexture;
+            try (SpineAsset asset = renderer.load(files.skeleton(), files.atlas(), 1, false)) {
+                deletedTexture = asset.loadRegion(files.image()).getTexture().getTextureObjectHandle();
+                glBindTexture(GL_TEXTURE_2D, deletedTexture);
+                glActiveTexture(GL_TEXTURE1);
+            }
+            assertEquals(GL_NO_ERROR, glGetError(), "bound texture asset close");
+            assertFalse(glIsTexture(deletedTexture));
+            assertEquals(GL_TEXTURE1, glGetInteger(GL_ACTIVE_TEXTURE));
+            glActiveTexture(GL_TEXTURE0);
+            assertEquals(0, glGetInteger(GL_TEXTURE_BINDING_2D));
+
+            try (SpineAsset asset = renderer.load(files.skeleton(), files.atlas(), 1, false)) {
+                var region = (RegionAttachment) asset.newPlayback().skeleton().findSlot("image").getAttachment();
+                int atlasTexture = region.getRegion().getTexture().getTextureObjectHandle();
+                glBindTexture(GL_TEXTURE_2D, atlasTexture);
+                renderer.close();
+                assertEquals(GL_NO_ERROR, glGetError(), "bound texture renderer close");
+                assertFalse(glIsTexture(atlasTexture));
+                assertEquals(0, glGetInteger(GL_TEXTURE_BINDING_2D));
+                assertTrue(glIsTexture(callerTexture));
+            }
+        } finally {
+            glDeleteTextures(callerTexture);
+        }
+    }
+
+    private record AssetFiles(Path skeleton, Path atlas, Path image) {
     }
 
     private void verifyUpload(SpineRenderer renderer, Path skeleton, Path atlas, Path image) {

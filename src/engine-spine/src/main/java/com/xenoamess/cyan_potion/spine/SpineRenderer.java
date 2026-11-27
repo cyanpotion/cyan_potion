@@ -112,11 +112,10 @@ public final class SpineRenderer implements AutoCloseable {
 
     void release(SpineAsset asset) {
         if (!closed) {
-            context.use(() -> {
+            context.useForDisposal(() -> {
                 if (assets.remove(asset)) {
                     asset.dispose();
                 }
-                return null;
             });
         }
     }
@@ -125,7 +124,7 @@ public final class SpineRenderer implements AutoCloseable {
     @Override
     public void close() {
         if (!closed) {
-            context.use(() -> {
+            context.useForDisposal(() -> {
                 try {
                     assets.forEach(SpineAsset::dispose);
                 } finally {
@@ -137,7 +136,6 @@ public final class SpineRenderer implements AutoCloseable {
                         context.clearManagedResources();
                     }
                 }
-                return null;
             });
         }
     }

@@ -37,6 +37,17 @@ final class SpineGlContext {
     }
 
     <T> T use(Supplier<T> operation) {
+        return use(operation, false);
+    }
+
+    void useForDisposal(Runnable operation) {
+        use(() -> {
+            operation.run();
+            return null;
+        }, true);
+    }
+
+    private <T> T use(Supplier<T> operation, boolean mayDeleteTextures) {
         if (Thread.currentThread() != owner || glfwGetCurrentContext() != context) {
             throw new IllegalStateException("Use Spine on the owning game thread with its OpenGL context current");
         }
@@ -48,7 +59,7 @@ final class SpineGlContext {
                 return operation.get();
             } finally {
                 previous.install();
-                state.restore();
+                state.restore(mayDeleteTextures);
             }
         }
     }
@@ -144,9 +155,10 @@ final class SpineGlContext {
                 glGetInteger(GL_BLEND_DST_ALPHA), glGetInteger(GL_BLEND_EQUATION_RGB), glGetInteger(GL_BLEND_EQUATION_ALPHA));
         }
 
-        void restore() {
+        void restore(boolean mayDeleteTextures) {
             glActiveTexture(GL_TEXTURE0);
-            glBindTexture(GL_TEXTURE_2D, texture);
+            boolean deleted = mayDeleteTextures && texture != 0 && !glIsTexture(texture);
+            glBindTexture(GL_TEXTURE_2D, deleted ? 0 : texture);
             glActiveTexture(activeTexture);
             glUseProgram(program);
             glBindVertexArray(vao);
