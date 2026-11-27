@@ -778,6 +778,12 @@ class GameManagerDispatchTest {
         manager.solveEvents();
         assertEquals("AB", input.getContentString());
         assertEquals(1, input.getNowInsertPos());
+
+        input.setContentString("A\uD83D\uDE80");
+        input.setNowInsertPos(3);
+        dispatchKey(manager, GLFW_KEY_BACKSPACE, GLFW_PRESS, 0);
+        assertEquals("A", input.getContentString());
+        assertInputSelection(input, -1, -1, 1);
     }
 
     @Test
