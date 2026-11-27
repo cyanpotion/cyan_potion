@@ -62,6 +62,9 @@ import static com.xenoamess.cyan_potion.coordinate.physic.ShapeRelation.RELATION
  * shape is used for calculating collide or something.
  * every entity have a shape (if you want to use collide for it)
  *
+ * Equality and hashing depend on the owning entity's identity and current geometry.
+ * Use a snapshot as a hash key when the live shape can change.
+ *
  * @author XenoAmess
  * @version 0.162.3
  */
@@ -539,10 +542,11 @@ public abstract class AbstractShape implements AbstractMutableArea {
     /**
      * {@inheritDoc}
      */
-    @SuppressWarnings("EmptyMethod")
     @Override
     public int hashCode() {
-        return super.hashCode();
+        int hash = System.identityHashCode(getEntity());
+        hash = 31 * hash + Objects.hashCode(getCenterPos());
+        return 31 * hash + Objects.hashCode(getSize());
     }
 
     /**
