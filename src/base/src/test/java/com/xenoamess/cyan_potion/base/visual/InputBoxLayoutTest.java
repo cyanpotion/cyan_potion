@@ -118,6 +118,43 @@ class InputBoxLayoutTest {
     }
 
     @Test
+    void softHyphenStaysEditableWithoutMovingTheCaretOrFollowingGlyphs() {
+        for (boolean multiLine : List.of(false, true)) {
+            input.setAllowMultiLine(multiLine);
+            String suffix = multiLine ? "\nB" : "";
+            input.setContentString("Autobahn" + suffix);
+            input.setInFocusNow(true);
+            float endBefore = logicalCaretX(8, 1);
+            float before = logicalCaretX(4, 1);
+
+            input.process(new TextEvent(0, "\u00AD"));
+            assertEquals("Auto\u00ADbahn" + suffix, input.getContentString());
+            assertSelection(5, -1, -1);
+            font.measuredGlyphs = 0;
+            assertEquals(before, logicalCaretX(5, 1));
+            assertEquals(4, font.measuredGlyphs);
+            assertEquals(endBefore, logicalCaretX(9, 1));
+            assertEquals(5, input.drawTextGivenHeightLeftTopAndGetIndex(before, 30, false, null));
+
+            input.setNowInsertPos(5);
+            navigate(GLFW_KEY_BACKSPACE);
+            assertEquals("Autobahn" + suffix, input.getContentString());
+            assertSelection(4, -1, -1);
+        }
+    }
+
+    @Test
+    void visibleHyphenStillAdvancesTheCaret() {
+        input.setContentString("Autobahn");
+        input.setInFocusNow(true);
+        float before = logicalCaretX(4, 1);
+        input.process(new TextEvent(0, "\u2010"));
+        assertEquals("Auto\u2010bahn", input.getContentString());
+        assertSelection(5, -1, -1);
+        assertTrue(logicalCaretX(5, 1) > before);
+    }
+
+    @Test
     void pressingShiftBeforeMovingTheMouseKeepsTheOriginalDragAnchor() {
         input.setContentString("A\uD842\uDFB7B");
         input.setInFocusNow(true);
