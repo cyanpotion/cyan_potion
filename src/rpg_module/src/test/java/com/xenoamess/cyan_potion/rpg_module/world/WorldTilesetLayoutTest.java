@@ -2,8 +2,12 @@ package com.xenoamess.cyan_potion.rpg_module.world;
 
 import com.xenoamess.cyan_potion.base.GameManager;
 import com.xenoamess.cyan_potion.base.GameWindow;
+import com.xenoamess.cyan_potion.base.render.Bindable;
+import com.xenoamess.cyan_potion.base.render.Model;
 import com.xenoamess.cyan_potion.base.render.Texture;
 import com.xenoamess.cyan_potion.base.setting_file.GameSettings;
+import com.xenoamess.cyan_potion.base.visual.Picture;
+import org.joml.Vector4fc;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -12,12 +16,15 @@ import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -71,6 +78,48 @@ class WorldTilesetLayoutTest {
         }
     }
 
+    @Test
+    void preservesEmptyLayerIndicesAndDrawsNonemptyLayersInOrder() throws IOException {
+        writeAtlas("six-layer-field", 8, 1);
+        try (GameManager manager = new GameManager()) {
+            List<Bindable> draws = new ArrayList<>();
+            GameWindow window = new GameWindow(manager) {
+                @Override
+                public void drawBindableRelativeCenter(Bindable bindable, float centerPosX, float centerPosY,
+                                                       float width, float height, Model model, Vector4fc colorScale,
+                                                       float rotateRadius) {
+                    if (bindable instanceof Texture) {
+                        draws.add(bindable);
+                    }
+                }
+            };
+            World world = loadWorld(window, "six-layer-field", "", "", """
+                    1536,0,0,0,0,0,
+                    0,1540,0,0,0,0,
+                    1538,1541,0,0,0,0,
+                    0,0,0,0,0,0,
+                    0,0,0,0,0,0,
+                    1542,0,0,0,0,0
+                    """);
+            var tileset = world.getGameMap().getGameTileset();
+            Texture base = tileset.getGameTilesetTextureByID(1536);
+            Texture firstOverlay = tileset.getGameTilesetTextureByID(1538);
+            Texture firstTop = tileset.getGameTilesetTextureByID(1542);
+            Texture secondLower = tileset.getGameTilesetTextureByID(1540);
+            Texture secondUpper = tileset.getGameTilesetTextureByID(1541);
+            var firstTile = world.getTile(0, 0).getBindables();
+            var secondTile = world.getTile(1, 0).getBindables();
+
+            assertNotSame(firstTile, secondTile);
+            assertEquals(Arrays.asList(base, null, firstOverlay, null, null, firstTop), firstTile);
+            assertEquals(Arrays.asList(null, secondLower, secondUpper, null, null, null), secondTile);
+
+            world.getPlayer().setPicture(new Picture());
+            world.draw();
+            assertEquals(List.of(base, firstOverlay, firstTop, secondLower, secondUpper), draws);
+        }
+    }
+
     private static void assertTile(World world, int x, int y, String type, String group, String frame) {
         Texture tile = assertInstanceOf(Texture.class, world.getTile(x, y).getBindables().get(0));
         assertEquals(type, tile.getResourceInfo().getType());
@@ -84,6 +133,10 @@ class WorldTilesetLayoutTest {
     }
 
     private World loadWorld(GameManager manager, String a5, String b, String c) throws IOException {
+        return loadWorld(new GameWindow(manager), a5, b, c, "1536,1663,0,255,256,271");
+    }
+
+    private World loadWorld(GameWindow window, String a5, String b, String c, String tileIds) throws IOException {
         Path data = Files.createDirectories(root.resolve("www/data"));
         Files.writeString(data.resolve("System.json"), """
                 {"startMapId":1,"startX":0,"startY":0}
@@ -95,13 +148,12 @@ class WorldTilesetLayoutTest {
                 [null,{"id":1,"tilesetNames":["","","","","%s","%s","%s","",""]}]
                 """.formatted(a5, b, c));
         Files.writeString(data.resolve("Map001.json"), """
-                {"width":3,"height":2,"tilesetId":1,"data":[1536,1663,0,255,256,271],"events":[null]}
-                """);
+                {"width":3,"height":2,"tilesetId":1,"data":[%s],"events":[null]}
+                """.formatted(tileIds));
 
         GameSettings settings = new GameSettings(null);
         settings.setDefaultResourcesFolderPath(root.toUri().toString());
-        manager.getDataCenter().setGameSettings(settings);
-        GameWindow window = new GameWindow(manager);
+        window.getGameManager().getDataCenter().setGameSettings(settings);
         window.setLogicWindowSize(320, 240);
         return new World(window);
     }

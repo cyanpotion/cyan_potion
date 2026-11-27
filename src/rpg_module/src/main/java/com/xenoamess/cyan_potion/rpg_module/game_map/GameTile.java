@@ -48,7 +48,7 @@ public class GameTile {
 
     @Getter
     @Setter
-    private ArrayList<Bindable> bindables = new ArrayList<>();
+    private ArrayList<Bindable> bindables;
 
     /**
      * <p>addBindable.</p>
@@ -63,9 +63,12 @@ public class GameTile {
      * <p>Constructor for GameTile.</p>
      */
     public GameTile() {
-        //do nothing
+        this.bindables = new ArrayList<>();
     }
 
+    GameTile(int layerCount) {
+        this.bindables = new ArrayList<>(layerCount);
+    }
 
     /**
      * <p>Constructor for GameTile.</p>

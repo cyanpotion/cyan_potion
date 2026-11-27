@@ -102,11 +102,12 @@ public class GameMap {
         this.setGameMapJson(gameMapJson);
 
         int tileCount = gameMapJson.width * gameMapJson.height;
+        int layerCount = gameMapJson.data.size() / tileCount;
         GameTileset tileset = getGameTileset();
         gameTiles.clear();
         gameTiles.ensureCapacity(tileCount);
         for (int i = 0; i < tileCount; i++) {
-            gameTiles.add(new GameTile());
+            gameTiles.add(new GameTile(layerCount));
         }
 
         for (int offset = 0; offset < gameMapJson.data.size(); offset += tileCount) {
