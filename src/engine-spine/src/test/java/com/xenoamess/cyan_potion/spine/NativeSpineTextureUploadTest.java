@@ -21,6 +21,7 @@ import java.nio.file.Path;
 import java.util.Collection;
 import java.util.function.Consumer;
 
+import static java.nio.file.StandardCopyOption.REPLACE_EXISTING;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.lwjgl.glfw.GLFW.*;
 import static org.lwjgl.opengl.GL30.*;
@@ -34,6 +35,43 @@ class NativeSpineTextureUploadTest {
     void uploadsAtlasAndReplacementPixelsWithAnUnpackBufferBound() throws IOException {
         AssetFiles files = createAssetFiles();
         withRenderer(renderer -> verifyUpload(renderer, files.skeleton(), files.atlas(), files.image()));
+    }
+
+    @Test
+    void rejectsReplacementImagesBeyondTheContextLimitAndCanRetry() throws IOException {
+        AssetFiles files = createAssetFiles();
+        Path replacement = directory.resolve("replacement.png");
+        withRenderer(renderer -> {
+            int limit = glGetInteger(GL_MAX_TEXTURE_SIZE);
+            int callerTexture = glGenTextures();
+            glBindTexture(GL_TEXTURE_2D, callerTexture);
+            try (SpineAsset asset = renderer.load(files.skeleton(), files.atlas(), 1, false)) {
+                for (int[] dimensions : new int[][]{{limit + 1, 1}, {1, limit + 1}}) {
+                    writeReplacementImage(replacement, dimensions[0], dimensions[1]);
+                    var failure = assertThrows(IllegalArgumentException.class, () -> asset.loadRegion(replacement),
+                        () -> "An oversized texture was published, OpenGL error " + glGetError());
+                    assertTrue(failure.getMessage().contains(replacement.toString()), failure::getMessage);
+                    assertTrue(failure.getMessage().contains(dimensions[0] + "x" + dimensions[1]), failure::getMessage);
+                    assertTrue(failure.getMessage().contains("limit of " + limit), failure::getMessage);
+                    assertEquals(GL_NO_ERROR, glGetError());
+                    assertEquals(callerTexture, glGetInteger(GL_TEXTURE_BINDING_2D));
+                }
+
+                writeReplacementImage(replacement, limit, 1);
+                var atLimit = asset.loadRegion(replacement);
+                glBindTexture(GL_TEXTURE_2D, atLimit.getTexture().getTextureObjectHandle());
+                assertEquals(limit, glGetTexLevelParameteri(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH));
+                glBindTexture(GL_TEXTURE_2D, callerTexture);
+
+                assertDoesNotThrow(() -> Files.copy(files.image(), replacement, REPLACE_EXISTING));
+                var retried = asset.loadRegion(replacement);
+                assertUploadedPixels(retried.getTexture().getTextureObjectHandle());
+                assertEquals(callerTexture, glGetInteger(GL_TEXTURE_BINDING_2D));
+                assertEquals(GL_NO_ERROR, glGetError());
+            } finally {
+                glDeleteTextures(callerTexture);
+            }
+        });
     }
 
     @Test
@@ -244,6 +282,13 @@ class NativeSpineTextureUploadTest {
     }
 
     private record AssetFiles(Path skeleton, Path atlas, Path image) {
+    }
+
+    private static void writeReplacementImage(Path path, int width, int height) {
+        var image = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
+        assertDoesNotThrow(() -> {
+            assertTrue(ImageIO.write(image, "PNG", path.toFile()));
+        });
     }
 
     private void verifyUpload(SpineRenderer renderer, Path skeleton, Path atlas, Path image) {
