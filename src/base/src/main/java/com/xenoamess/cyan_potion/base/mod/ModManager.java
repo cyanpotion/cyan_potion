@@ -33,12 +33,14 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
@@ -436,54 +438,44 @@ public class ModManager implements AutoCloseable {
 
         Set<String> visited = new HashSet<>();
         Set<String> visiting = new HashSet<>();
-        List<ModContainer> result = new ArrayList<>();
+        List<ModContainer> result = new ArrayList<>(mods.size());
+        var visits = new ArrayDeque<DependencyVisit>();
 
         for (ModContainer mod : mods) {
-            if (!visited.contains(mod.getId())) {
-                visitMod(mod, modMap, visited, visiting, result);
+            if (visited.contains(mod.getId())) {
+                continue;
+            }
+            visiting.add(mod.getId());
+            visits.push(new DependencyVisit(mod));
+            while (!visits.isEmpty()) {
+                var visit = visits.peek();
+                if (!visit.dependencies().hasNext()) {
+                    visits.pop();
+                    visiting.remove(visit.mod().getId());
+                    visited.add(visit.mod().getId());
+                    result.add(visit.mod());
+                    continue;
+                }
+
+                String dependencyId = parseDependencyId(visit.dependencies().next());
+                ModContainer dependency = modMap.get(dependencyId);
+                if (dependency == null || visited.contains(dependencyId)) {
+                    continue;
+                }
+                if (!visiting.add(dependencyId)) {
+                    throw new ModLoadException("Circular dependency detected involving mod: " + dependencyId);
+                }
+                visits.push(new DependencyVisit(dependency));
             }
         }
 
         return result;
     }
 
-    /**
-     * Visits a mod during topological sort.
-     *
-     * @param mod the current mod
-     * @param modMap map of all mods
-     * @param visited set of visited mod IDs
-     * @param visiting set of currently visiting mod IDs (for cycle detection)
-     * @param result the result list
-     * @throws ModLoadException if circular dependency detected
-     */
-    private void visitMod(ModContainer mod, Map<String, ModContainer> modMap,
-                         Set<String> visited, Set<String> visiting,
-                         List<ModContainer> result) throws ModLoadException {
-        String modId = mod.getId();
-
-        if (visiting.contains(modId)) {
-            throw new ModLoadException("Circular dependency detected involving mod: " + modId);
+    private record DependencyVisit(ModContainer mod, Iterator<String> dependencies) {
+        private DependencyVisit(ModContainer mod) {
+            this(mod, mod.getMetadata().getDependencies().iterator());
         }
-
-        if (visited.contains(modId)) {
-            return;
-        }
-
-        visiting.add(modId);
-
-        // Visit dependencies first
-        for (String dependency : mod.getMetadata().getDependencies()) {
-            String depId = parseDependencyId(dependency);
-            ModContainer depMod = modMap.get(depId);
-            if (depMod != null) {
-                visitMod(depMod, modMap, visited, visiting, result);
-            }
-        }
-
-        visiting.remove(modId);
-        visited.add(modId);
-        result.add(mod);
     }
 
     /**
