@@ -371,11 +371,18 @@ public class ModManager implements AutoCloseable {
      *
      * @param mods the mods to order
      * @return sorted list of mods
-     * @throws ModLoadException if there's a circular dependency
+     * @throws ModLoadException if mod IDs are duplicated or dependencies form a cycle
      */
     public List<ModContainer> resolveLoadOrder(List<ModContainer> mods) throws ModLoadException {
-        Map<String, ModContainer> modMap = mods.stream()
-                .collect(Collectors.toMap(ModContainer::getId, m -> m));
+        Map<String, ModContainer> modMap = new HashMap<>();
+        for (ModContainer mod : mods) {
+            String id = mod.getId();
+            ModContainer previous = modMap.putIfAbsent(id, mod);
+            if (previous != null) {
+                throw new ModLoadException("Duplicate mod ID " + id + " in " + previous.getModDirectory()
+                        + " and " + mod.getModDirectory());
+            }
+        }
 
         Set<String> visited = new HashSet<>();
         Set<String> visiting = new HashSet<>();
