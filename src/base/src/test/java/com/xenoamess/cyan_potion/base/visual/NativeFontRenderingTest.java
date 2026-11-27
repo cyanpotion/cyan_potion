@@ -27,6 +27,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_DOWN;
+import static org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_UP;
 import static org.lwjgl.glfw.GLFW.GLFW_MOUSE_BUTTON_LEFT;
 import static org.lwjgl.glfw.GLFW.GLFW_PRESS;
@@ -150,6 +151,56 @@ class NativeFontRenderingTest {
         } finally {
             Font.setCurrentFont(previous);
         }
+    }
+
+    @Test
+    void inputCaretRendersOnlyBetweenMouseFocusAndEscape() {
+        GameManager manager = createManager();
+        GameWindow window = manager.getGameWindow();
+        var sceneTree = manager.getGameWindowComponentTree();
+        sceneTree.init();
+        manager.getKeymap().put("GLFW_MOUSE_BUTTON_LEFT", "XENOAMESS_MOUSE_BUTTON_LEFT");
+        Font previous = Font.getCurrentFont();
+        try (window) {
+            window.init();
+            window.showWindow();
+            window.focusWindow();
+            window.pollEvents();
+            try (Font font = DrawTextStructTest.fixtureFont(manager)) {
+                Font.setCurrentFont(font);
+                InputBox input = new InputBox(window);
+                input.init(40, 24, 180, 80);
+                input.setCharHeight(30);
+                input.setCursorShineTime(0);
+                input.setCursorColor(1, 0, 0, 1);
+                sceneTree.getRoot().newNode(input);
+
+                assertFalse(input.isInFocusNow());
+                int[] initial = drawInput(window, input, "Edit");
+                mouse(window, 100, 45, GLFW_PRESS);
+                sceneTree.update();
+                mouse(window, 100, 45, GLFW_RELEASE);
+                assertTrue(input.isInFocusNow());
+                int[] focused = drawInput(window, input, "Edit");
+
+                key(window, GLFW_KEY_ESCAPE);
+                sceneTree.update();
+                assertFalse(input.isInFocusNow());
+                int[] blurred = drawInput(window, input, "Edit");
+
+                assertTrue(Arrays.stream(initial).anyMatch(pixel -> (pixel & 0xff) > 64),
+                        "unfocused text remains visible");
+                assertFalse(hasRedCaret(initial), "unfocused input has no caret");
+                assertTrue(hasRedCaret(focused), "focused input shows the caret");
+                assertArrayEquals(initial, blurred, "Escape hides the caret while preserving the text");
+            }
+        } finally {
+            Font.setCurrentFont(previous);
+        }
+    }
+
+    private static boolean hasRedCaret(int[] pixels) {
+        return Arrays.stream(pixels).anyMatch(pixel -> (pixel & 0xffffff) == 0xff0000);
     }
 
     @Test

@@ -543,8 +543,9 @@ public class InputBox extends AbstractControllableGameWindowComponent {
 
         int hitLine = Float.isNaN(distPosX) || Float.isNaN(distPosY) ? -1
                 : Math.max(0, (int) Math.floor((distPosY - top) / rowHeight));
-        boolean needCaret = ifDraw || insertPos != null;
-        if (hitLine < 0 && !needCaret) {
+        boolean drawCaret = ifDraw && isInFocusNow();
+        boolean needCaret = drawCaret || insertPos != null;
+        if (!ifDraw && hitLine < 0 && !needCaret) {
             return 0;
         }
 
@@ -635,7 +636,7 @@ public class InputBox extends AbstractControllableGameWindowComponent {
         if (insertPos != null) {
             insertPos.set(caretX, caretTop + rowHeight / 2);
         }
-        if (ifDraw && (cursorShineTime <= 0
+        if (drawCaret && (cursorShineTime <= 0
                 || ((getGameManager().getCurrentTimeMillis() - slashStartTime) / cursorShineTime) % 2 == 0)) {
             glDisable(GL_TEXTURE_2D);
             glColor4f(cursorColor.x(), cursorColor.y(), cursorColor.z(), cursorColor.w());
