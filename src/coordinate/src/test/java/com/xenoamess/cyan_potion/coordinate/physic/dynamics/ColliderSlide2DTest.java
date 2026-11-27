@@ -324,6 +324,28 @@ class ColliderSlide2DTest {
     }
 
     @Test
+    void usesTheRoundedFreeEndpointAndRejectsAnUnrepresentableEndpoint() {
+        var obstacle = new Obstacle(7, BOX, 0, 0);
+        double startX = 0x1p53;
+        Motion rounded = ColliderSlide2D.moveAndSlide(BOX, startX, -0.0, 0.5, -0.0, List.of(obstacle));
+        assertEquals(new Motion(startX, -0.0, 0, 0, Status.RESOLVED, List.of()), rounded);
+
+        var failure = assertThrows(ArithmeticException.class,
+                () -> ColliderSlide2D.moveAndSlide(BOX, Double.MAX_VALUE, 0, Double.MAX_VALUE, 0, List.of()));
+        assertEquals("Motion endpoint exceeds the available numeric range", failure.getMessage());
+    }
+
+    @Test
+    void retreatsWhenTheRoundedAppliedDisplacementWouldOverflow() {
+        // The full endpoint is finite, but subtracting the start rounds the applied move to infinity.
+        double startX = -0x1.8p971;
+        Motion motion = ColliderSlide2D.moveAndSlide(BOX, startX, 0, Double.MAX_VALUE, 0, List.of());
+
+        assertEquals(new Motion(0x1.ffffffffffffcp1023, 0, 0x1.ffffffffffffep1023, 0,
+                Status.ITERATION_LIMIT, List.of()), motion);
+    }
+
+    @Test
     void rejectsDuplicateObstacleIdsAndMakesTouchesImmutable() {
         Obstacle target = new Obstacle(4, BOX, 2, 0);
         assertThrows(IllegalArgumentException.class,

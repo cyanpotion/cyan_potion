@@ -100,43 +100,71 @@ public final class ColliderSlide2D {
     // Internal callers validate and order the stationary obstacle snapshot when it changes.
     static Motion moveAndSlideOrdered(ColliderShape shape, double x, double y, double dx, double dy,
                                       List<Obstacle> ordered) {
-        Vector start = new Vector(x, y);
-        Vector position = start;
-        Vector remaining = new Vector(dx, dy);
-        Map<Long, Touch> touches = null;
-        List<Impact> initial = casts(shape, start, ZERO, ordered);
+        List<Impact> initial = casts(shape, x, y, 0, 0, ordered);
         if (!initial.isEmpty()) {
-            return motion(start, position, Status.INITIAL_OVERLAP, recordTouches(touches, initial));
+            return motion(x, y, x, y, Status.INITIAL_OVERLAP, recordTouches(null, initial));
+        }
+        if (isZero(dx, dy)) {
+            return motion(x, y, x, y, Status.RESOLVED, null);
         }
 
-        for (int i = 0; i < MAX_IMPACTS && !remaining.isZero(); i++) {
-            List<Impact> impacts = casts(shape, position, remaining, ordered);
-            double fraction = earliestFraction(impacts);
-            Advance advance = advanceSafely(shape, position, remaining, fraction, ordered);
-            if (advance == null) {
-                return motion(start, position, Status.ITERATION_LIMIT, touches);
+        List<Impact> impacts = casts(shape, x, y, dx, dy, ordered);
+        if (!impacts.isEmpty()) {
+            return slideWithImpacts(shape, x, y, dx, dy, ordered, impacts);
+        }
+
+        // Verify the rounded endpoint even when the requested movement reports no impact.
+        double advance = advanceSafely(shape, x, y, dx, dy, 1, ordered);
+        if (Double.isNaN(advance)) {
+            return motion(x, y, x, y, Status.ITERATION_LIMIT, null);
+        }
+        Status status = advance == 1 ? Status.RESOLVED : Status.ITERATION_LIMIT;
+        return motion(x, y, Math.fma(dx, advance, x), Math.fma(dy, advance, y), status, null);
+    }
+
+    private static Motion slideWithImpacts(ColliderShape shape, double x, double y, double dx, double dy,
+                                           List<Obstacle> ordered, List<Impact> impacts) {
+        double positionX = x;
+        double positionY = y;
+        double movementX = dx;
+        double movementY = dy;
+        Map<Long, Touch> touches = null;
+        for (int i = 0; i < MAX_IMPACTS && !isZero(movementX, movementY); i++) {
+            if (i > 0) {
+                impacts = casts(shape, positionX, positionY, movementX, movementY, ordered);
             }
-            position = advance.position();
+            double fraction = earliestFraction(impacts);
+            double advance = advanceSafely(shape, positionX, positionY, movementX, movementY, fraction, ordered);
+            if (Double.isNaN(advance)) {
+                return motion(x, y, positionX, positionY, Status.ITERATION_LIMIT, touches);
+            }
+            // Rebuild the verified endpoint with the same operands.
+            positionX = Math.fma(movementX, advance, positionX);
+            positionY = Math.fma(movementY, advance, positionY);
             if (impacts.isEmpty()) {
-                Status status = advance.fraction() == 1 ? Status.RESOLVED : Status.ITERATION_LIMIT;
-                return motion(start, position, status, touches);
+                Status status = advance == 1 ? Status.RESOLVED : Status.ITERATION_LIMIT;
+                return motion(x, y, positionX, positionY, status, touches);
             }
             impacts.removeIf(impact -> !tied(fraction, impact.hit().fraction()));
             touches = recordTouches(touches, impacts);
-            remaining = remaining.times(1 - fraction);
-            if (!remaining.isZero()) {
-                remaining = slide(shape, position, remaining, impacts);
+            double remaining = 1 - fraction;
+            movementX *= remaining;
+            movementY *= remaining;
+            if (!isZero(movementX, movementY)) {
+                Vector sliding = slide(shape, positionX, positionY, new Vector(movementX, movementY), impacts);
+                movementX = sliding.x();
+                movementY = sliding.y();
             }
         }
-        Status status = remaining.isZero() ? Status.RESOLVED : Status.ITERATION_LIMIT;
-        return motion(start, position, status, touches);
+        Status status = isZero(movementX, movementY) ? Status.RESOLVED : Status.ITERATION_LIMIT;
+        return motion(x, y, positionX, positionY, status, touches);
     }
 
-    private static List<Impact> casts(ColliderShape shape, Vector start, Vector movement,
+    private static List<Impact> casts(ColliderShape shape, double x, double y, double dx, double dy,
                                       List<Obstacle> obstacles) {
         List<Impact> impacts = new ArrayList<>();
         for (Obstacle obstacle : obstacles) {
-            ColliderCast2D.Hit hit = cast(shape, start, movement, obstacle);
+            ColliderCast2D.Hit hit = cast(shape, x, y, dx, dy, obstacle);
             if (hit != null) {
                 impacts.add(new Impact(obstacle, hit));
             }
@@ -152,33 +180,32 @@ public final class ColliderSlide2D {
         return fraction;
     }
 
-    private static ColliderCast2D.Hit cast(ColliderShape shape, Vector start, Vector movement,
+    private static ColliderCast2D.Hit cast(ColliderShape shape, double x, double y, double dx, double dy,
                                            Obstacle obstacle) {
-        return ColliderCast2D.cast(shape, start.x(), start.y(), movement.x(), movement.y(),
+        return ColliderCast2D.cast(shape, x, y, dx, dy,
                 obstacle.shape(), obstacle.x(), obstacle.y(), 0, 0).orElse(null);
     }
 
-    private static Advance advanceSafely(ColliderShape shape, Vector start, Vector movement,
-                                         double fraction, List<Obstacle> obstacles) {
+    private static double advanceSafely(ColliderShape shape, double x, double y, double dx, double dy,
+                                        double fraction, List<Obstacle> obstacles) {
         double retreat = Math.ulp(fraction);
         for (int attempt = 0; attempt < MAX_ROUNDING_ATTEMPTS; attempt++) {
-            Vector end = new Vector(
-                    Math.fma(movement.x(), fraction, start.x()),
-                    Math.fma(movement.y(), fraction, start.y()));
-            if (!Double.isFinite(end.x()) || !Double.isFinite(end.y())) {
+            double endX = Math.fma(dx, fraction, x);
+            double endY = Math.fma(dy, fraction, y);
+            if (!Double.isFinite(endX) || !Double.isFinite(endY)) {
                 throw new ArithmeticException("Motion endpoint exceeds the available numeric range");
             }
-            if (clearSegment(shape, start, end, obstacles)) {
-                return new Advance(end, fraction);
+            if (clearSegment(shape, x, y, endX, endY, obstacles)) {
+                return fraction;
             }
             // Near fraction zero, a parameter ULP may be too small to move the rounded endpoint.
-            double xRetreat = retreatForAxis(start.x(), end.x(), movement.x());
-            double yRetreat = retreatForAxis(start.y(), end.y(), movement.y());
+            double xRetreat = retreatForAxis(x, endX, dx);
+            double yRetreat = retreatForAxis(y, endY, dy);
             retreat = Math.max(retreat, Math.max(xRetreat, yRetreat));
             fraction = Math.max(0, fraction - retreat);
             retreat *= 2;
         }
-        return null;
+        return Double.NaN;
     }
 
     private static double retreatForAxis(double start, double end, double movement) {
@@ -189,22 +216,23 @@ public final class ColliderSlide2D {
         return coordinateStep / Math.abs(movement);
     }
 
-    private static boolean clearSegment(ColliderShape shape, Vector start, Vector end,
+    private static boolean clearSegment(ColliderShape shape, double x, double y, double endX, double endY,
                                         List<Obstacle> obstacles) {
-        Vector actual = new Vector(end.x() - start.x(), end.y() - start.y());
-        if (!Double.isFinite(actual.x()) || !Double.isFinite(actual.y())) {
+        double dx = endX - x;
+        double dy = endY - y;
+        if (!Double.isFinite(dx) || !Double.isFinite(dy)) {
             return false;
         }
-        if (actual.isZero()) {
+        if (isZero(dx, dy)) {
             return true;
         }
         for (Obstacle obstacle : obstacles) {
-            CollisionGeometry.Contact endpoint = CollisionGeometry.between(shape, end.x(), end.y(),
+            CollisionGeometry.Contact endpoint = CollisionGeometry.between(shape, endX, endY,
                     obstacle.shape(), obstacle.x(), obstacle.y());
             if (endpoint != null && endpoint.depth() > 0) {
                 return false;
             }
-            ColliderCast2D.Hit hit = cast(shape, start, actual, obstacle);
+            ColliderCast2D.Hit hit = cast(shape, x, y, dx, dy, obstacle);
             // Entry and exit can round to the same fraction near a thin obstacle.
             // Confirm that a hit at a rounded endpoint is still on the entry side.
             if (hit != null && (hit.fraction() != 1 || endpoint == null
@@ -215,8 +243,12 @@ public final class ColliderSlide2D {
         return true;
     }
 
-    private static Vector slide(ColliderShape shape, Vector position, Vector remaining, List<Impact> impacts) {
-        if (clearsImpacts(shape, position, remaining, impacts)) {
+    private static boolean isZero(double x, double y) {
+        return x == 0 && y == 0;
+    }
+
+    private static Vector slide(ColliderShape shape, double x, double y, Vector remaining, List<Impact> impacts) {
+        if (clearsImpacts(shape, x, y, remaining, impacts)) {
             return remaining;
         }
         double scale = Math.max(Math.abs(remaining.x()), Math.abs(remaining.y()));
@@ -239,7 +271,7 @@ public final class ColliderSlide2D {
                 continue;
             }
             double distance = Math.hypot(candidate.x() / scale - scaled.x(), candidate.y() / scale - scaled.y());
-            if (distance < bestDistance && clearsImpacts(shape, position, candidate, impacts)) {
+            if (distance < bestDistance && clearsImpacts(shape, x, y, candidate, impacts)) {
                 best = candidate;
                 bestDistance = distance;
             }
@@ -264,9 +296,9 @@ public final class ColliderSlide2D {
         return new Vector(x, y);
     }
 
-    private static boolean clearsImpacts(ColliderShape shape, Vector position, Vector movement, List<Impact> impacts) {
+    private static boolean clearsImpacts(ColliderShape shape, double x, double y, Vector movement, List<Impact> impacts) {
         for (Impact impact : impacts) {
-            ColliderCast2D.Hit hit = cast(shape, position, movement, impact.obstacle());
+            ColliderCast2D.Hit hit = cast(shape, x, y, movement.x(), movement.y(), impact.obstacle());
             if (hit != null && hit.fraction() < 1) {
                 return false;
             }
@@ -290,14 +322,15 @@ public final class ColliderSlide2D {
         return touches;
     }
 
-    private static Motion motion(Vector start, Vector end, Status status, Map<Long, Touch> touches) {
-        double dx = end.x() - start.x();
-        double dy = end.y() - start.y();
+    private static Motion motion(double x, double y, double endX, double endY,
+                                 Status status, Map<Long, Touch> touches) {
+        double dx = endX - x;
+        double dy = endY - y;
         if (!Double.isFinite(dx) || !Double.isFinite(dy)) {
             throw new ArithmeticException("Applied displacement exceeds the available numeric range");
         }
         List<Touch> recorded = touches == null ? List.of() : List.copyOf(touches.values());
-        return new Motion(end.x(), end.y(), dx, dy, status, recorded);
+        return new Motion(endX, endY, dx, dy, status, recorded);
     }
 
     private static void requireFinite(double x, double y, String name) {
@@ -307,18 +340,8 @@ public final class ColliderSlide2D {
     }
 
     private record Vector(double x, double y) {
-        Vector times(double factor) {
-            return new Vector(x * factor, y * factor);
-        }
-
-        boolean isZero() {
-            return x == 0 && y == 0;
-        }
     }
 
     private record Impact(Obstacle obstacle, ColliderCast2D.Hit hit) {
-    }
-
-    private record Advance(Vector position, double fraction) {
     }
 }
