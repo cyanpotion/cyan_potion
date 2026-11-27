@@ -104,6 +104,9 @@ public class Model implements Closeable {
     @Setter(AccessLevel.PRIVATE)
     private int indexObject = INITIALIZED_VALUE;
     private int vertexArray;
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    private volatile ModelContext ownerContext;
 
     /**
      * <p>Constructor for Model.</p>
@@ -131,9 +134,11 @@ public class Model implements Closeable {
      * @param texCoords an array of {@code float} values.
      * @param indices   an array of {@code int} values.
      * @throws IllegalArgumentException if an index cannot address both a complete position and texture coordinate
+     * @throws IllegalStateException if this initialized model belongs to another OpenGL context
      */
-    public void init(float[] vertices, float[] texCoords, int[] indices) {
-        if (getDrawCount() != INITIALIZED_VALUE) {
+    public synchronized void init(float[] vertices, float[] texCoords, int[] indices) {
+        if (ownerContext != null) {
+            requireOwnerContext();
             return;
         }
         Objects.requireNonNull(vertices, "vertices");
@@ -146,7 +151,9 @@ public class Model implements Closeable {
             }
         }
 
-        var capabilities = GL.getCapabilities();
+        GLCapabilities capabilities = GL.getCapabilities();
+        long context = glfwGetCurrentContext();
+        ModelContext owner = new ModelContext(context, context == 0L ? capabilities : null);
         boolean supportsVertexArrays = capabilities.OpenGL30 || capabilities.GL_ARB_vertex_array_object;
         int previousArrayBuffer = glGetInteger(GL_ARRAY_BUFFER_BINDING);
         int previousVertexArray = supportsVertexArrays ? glGetInteger(GL_VERTEX_ARRAY_BINDING) : 0;
@@ -191,16 +198,24 @@ public class Model implements Closeable {
         setIndexObject(buffers[2]);
         vertexArray = array;
         setDrawCount(indices.length);
+        ownerContext = owner;
     }
 
     /**
-     * {@inheritDoc}
+     * Releases this model while its owning OpenGL context is current.
+     *
+     * @throws IllegalStateException if this initialized model belongs to another OpenGL context
      */
     @Override
-    public void close() {
-        if (getDrawCount() == INITIALIZED_VALUE) {
+    public synchronized void close() {
+        if (ownerContext == null) {
             return;
         }
+        requireOwnerContext();
+        closeInContext();
+    }
+
+    private void closeInContext() {
         if (vertexArray != 0) {
             glDeleteVertexArrays(vertexArray);
             vertexArray = 0;
@@ -210,12 +225,32 @@ public class Model implements Closeable {
         setVertexObject(INITIALIZED_VALUE);
         setTextureCoordObject(INITIALIZED_VALUE);
         setIndexObject(INITIALIZED_VALUE);
+        ownerContext = null;
     }
 
     /**
-     * <p>render.</p>
+     * Renders this model in its owning OpenGL context.
+     *
+     * @throws IllegalStateException if the model is uninitialized or belongs to another OpenGL context
      */
     public void render() {
+        requireOwnerContext();
+        renderInContext();
+    }
+
+    private void requireOwnerContext() {
+        ModelContext owner = ownerContext;
+        if (owner == null) {
+            throw new IllegalStateException("The 2D model has not been initialized");
+        }
+        GLCapabilities capabilities = GL.getCapabilities();
+        long context = glfwGetCurrentContext();
+        if (owner.context() != context || (context == 0L && owner.capabilities() != capabilities)) {
+            throw new IllegalStateException("The 2D model's owning OpenGL context must be current");
+        }
+    }
+
+    private void renderInContext() {
         if (vertexArray != 0) {
             int previous = glGetInteger(GL_VERTEX_ARRAY_BINDING);
             glBindVertexArray(vertexArray);
@@ -277,6 +312,9 @@ public class Model implements Closeable {
         return COMMON_INDICES_INT_ARRAY.clone();
     }
 
+    private record ModelContext(long context, GLCapabilities capabilities) {
+    }
+
     private static final class CommonModel extends Model {
         private final ArrayList<ContextModel> models = new ArrayList<>(1);
 
@@ -300,14 +338,14 @@ public class Model implements Closeable {
             if (entry == null) {
                 throw new IllegalStateException("The common model has not been initialized in the current OpenGL context");
             }
-            entry.model().render();
+            entry.model().renderInContext();
         }
 
         @Override
         public synchronized void close() {
             ContextModel entry = current();
             if (entry != null) {
-                entry.model().close();
+                entry.model().closeInContext();
                 models.remove(entry);
             }
         }

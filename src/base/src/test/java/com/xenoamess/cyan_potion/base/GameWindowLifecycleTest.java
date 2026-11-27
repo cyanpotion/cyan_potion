@@ -296,6 +296,42 @@ class GameWindowLifecycleTest {
         assertEquals(Model.INITIALIZED_VALUE, Model.COMMON_MODEL.getDrawCount());
     }
 
+    @Test
+    void rejectsForeignContextOperationsOnACustomModel() {
+        assertTrue(glfwInit());
+        try (GameWindow first = createWindow(); GameWindow second = createWindow()) {
+            first.init();
+            float[] positions = Model.getCommonVerticesFloatArray();
+            float[] coordinates = Model.getCommonTextureFloatArray();
+            int[] indices = Model.getCommonIndicesIntArray();
+            try (Model firstModel = new Model(positions, coordinates, indices)) {
+                int firstBuffer = firstModel.getVertexObject();
+                assertDrawsRedPixel(first, firstModel);
+                second.init();
+                try (Model secondModel = new Model(positions, coordinates, indices)) {
+                    int secondBuffer = secondModel.getVertexObject();
+                    assertTrue(GL15.glIsBuffer(secondBuffer));
+                    assertAll(
+                            () -> assertThrows(IllegalStateException.class, firstModel::close),
+                            () -> assertEquals(firstBuffer, firstModel.getVertexObject(), "first model's original buffer"),
+                            () -> assertTrue(GL15.glIsBuffer(secondBuffer), "second context's live vertex buffer"));
+                    assertThrows(IllegalStateException.class, firstModel::render);
+                    assertThrows(IllegalStateException.class, () -> firstModel.init(positions, coordinates, indices));
+                    assertDrawsRedPixel(second, secondModel);
+                } finally {
+                    second.close();
+                }
+                assertEquals(first.getWindow(), glfwGetCurrentContext());
+                GL.createCapabilities();
+                assertDrawsRedPixel(first, firstModel);
+            }
+        } finally {
+            glfwMakeContextCurrent(0L);
+            GL.setCapabilities(null);
+            glfwTerminate();
+        }
+    }
+
     private static void assertVertexArray(int vao, int vertexBuffer, int indexBuffer) {
         assertEquals(vao, glGetInteger(GL30.GL_VERTEX_ARRAY_BINDING));
         assertEquals(vertexBuffer, glGetInteger(GL15.GL_ARRAY_BUFFER_BINDING));
