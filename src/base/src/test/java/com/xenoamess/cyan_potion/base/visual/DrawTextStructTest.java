@@ -3,6 +3,10 @@ package com.xenoamess.cyan_potion.base.visual;
 import com.xenoamess.cyan_potion.base.GameManager;
 import com.xenoamess.cyan_potion.base.GameWindow;
 import com.xenoamess.cyan_potion.base.memory.ResourceInfo;
+import org.apache.commons.vfs2.FileContent;
+import org.apache.commons.vfs2.FileObject;
+import org.apache.commons.vfs2.FileSystemException;
+import org.apache.commons.vfs2.impl.DecoratedFileObject;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -13,6 +17,7 @@ import org.lwjgl.system.MemoryStack;
 
 import java.io.IOException;
 import java.io.RandomAccessFile;
+import java.lang.reflect.Proxy;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -621,6 +626,50 @@ class DrawTextStructTest {
             assertEquals(actual, atlas.measureText(text, 0));
             assertTrue(atlas.getMemorySize() > bmpMemory);
         }
+    }
+
+    @Test
+    void loadsTheSameFontWithInaccurateOrUnavailableFileSizes() throws IOException {
+        FileObject source = font.getResourceInfo().getFileObject();
+        long actualSize = source.getContent().getSize();
+        String text = "H\uD842\uDFB7H";
+        Font.TextMetrics expected = font.measureText(text, 0);
+
+        GameManager localManager = new GameManager();
+        try (Font atlas = fixtureFont(localManager)) {
+            assertTrue(atlas.loadBitmap(source));
+            assertEquals(expected, atlas.measureText(text, 0));
+            long expectedMemory = atlas.getMemorySize();
+
+            for (long hint : new long[]{1024, actualSize + 32768, -1}) {
+                assertTrue(atlas.loadBitmap(withReportedSize(source, hint)));
+                assertEquals(expected, atlas.measureText(text, 0));
+                assertEquals(expectedMemory, atlas.getMemorySize());
+            }
+        }
+    }
+
+    private static FileObject withReportedSize(FileObject source, long hint) throws FileSystemException {
+        FileContent actualContent = source.getContent();
+        FileContent reportedContent = (FileContent) Proxy.newProxyInstance(FileContent.class.getClassLoader(),
+                new Class<?>[]{FileContent.class}, (proxy, method, arguments) -> {
+                    return switch (method.getName()) {
+                        case "getSize" -> {
+                            if (hint < 0) {
+                                throw new FileSystemException("Size unavailable");
+                            }
+                            yield hint;
+                        }
+                        case "getInputStream" -> actualContent.getInputStream();
+                        default -> throw new UnsupportedOperationException(method.getName());
+                    };
+                });
+        return new DecoratedFileObject(source) {
+            @Override
+            public FileContent getContent() {
+                return reportedContent;
+            }
+        };
     }
 
     @Test

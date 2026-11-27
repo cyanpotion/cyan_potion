@@ -40,7 +40,9 @@ import lombok.Getter;
 import lombok.Setter;
 import lombok.Synchronized;
 import lombok.ToString;
+import org.apache.commons.vfs2.FileContent;
 import org.apache.commons.vfs2.FileObject;
+import org.apache.commons.vfs2.FileSystemException;
 import org.joml.Vector4fc;
 import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL;
@@ -57,6 +59,7 @@ import org.slf4j.LoggerFactory;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -273,6 +276,8 @@ public class Font extends NormalResource {
         }
     }
 
+    private static final int FONT_READ_BLOCK_SIZE = 8192;
+    private static final int MAX_INITIAL_FONT_BUFFER_SIZE = 32 * 1024 * 1024;
     private static final int SUPPLEMENTARY_PAGE_GLYPHS = 128;
     private static final int SUPPLEMENTARY_PAGE_SIZE = 512;
     private static final long SUPPLEMENTARY_RETRY_DELAY_NANOS = TimeUnit.SECONDS.toNanos(1);
@@ -482,15 +487,51 @@ public class Font extends NormalResource {
         if (fileObject == null) {
             throw new IOException("Missing font file");
         }
-        byte[] font;
-        try (InputStream input = fileObject.getContent().getInputStream()) {
-            font = input.readAllBytes();
+        FileContent content = fileObject.getContent();
+        ByteBuffer font = MemoryUtil.memAlloc(initialFontBufferSize(content));
+        boolean complete = false;
+        try {
+            try (InputStream input = content.getInputStream()) {
+                byte[] block = new byte[FONT_READ_BLOCK_SIZE];
+                int read;
+                while ((read = input.read(block)) != -1) {
+                    if (read > font.remaining()) {
+                        long needed = (long) font.position() + read;
+                        if (needed > Integer.MAX_VALUE) {
+                            throw new IOException("Font exceeds the maximum buffer size");
+                        }
+                        long grown = Math.max(needed, 2L * font.capacity());
+                        font = MemoryUtil.memRealloc(font, (int) Math.min(grown, Integer.MAX_VALUE));
+                    }
+                    font.put(block, 0, read);
+                }
+            }
+            font.flip();
+            if (!hasFontDirectory(font.duplicate().order(ByteOrder.BIG_ENDIAN))) {
+                throw new IOException("Missing or incomplete OpenType font directory");
+            }
+            if (font.remaining() != font.capacity()) {
+                font = MemoryUtil.memRealloc(font, font.remaining());
+            }
+            complete = true;
+            return font;
+        } finally {
+            if (!complete) {
+                MemoryUtil.memFree(font);
+            }
         }
-        if (!hasFontDirectory(ByteBuffer.wrap(font))) {
-            throw new IOException("Missing or incomplete OpenType font directory");
+    }
+
+    private static int initialFontBufferSize(FileContent content) {
+        try {
+            long size = content.getSize();
+            if (size > 0 && size <= MAX_INITIAL_FONT_BUFFER_SIZE) {
+                return (int) size;
+            }
+        } catch (FileSystemException unavailable) {
+            // Some providers can open a stream without reporting its size.
         }
-        ByteBuffer result = MemoryUtil.memAlloc(font.length);
-        return result.put(font).flip();
+        return FONT_READ_BLOCK_SIZE;
     }
 
     // STB reads font tables through a native pointer. Check the first face's directory before handing it over.
