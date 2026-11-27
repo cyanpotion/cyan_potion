@@ -139,7 +139,7 @@ final class PhysicsDemoSession implements AutomationTarget {
     private void step(JsonNode arguments) {
         JsonNode ticks = arguments.path("ticks");
         int count = ticks.intValue();
-        if (arguments.size() != 1 || !ticks.isIntegralNumber() || !ticks.canConvertToInt()
+        if (arguments.size() != 1 || !ticks.canConvertToExactIntegral() || !ticks.canConvertToInt()
                 || count < 1 || count > MAX_TICKS) {
             throw new IllegalArgumentException("step expects an integer ticks from 1 to " + MAX_TICKS);
         }

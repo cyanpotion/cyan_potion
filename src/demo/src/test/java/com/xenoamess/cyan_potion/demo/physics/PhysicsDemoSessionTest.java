@@ -2,10 +2,23 @@ package com.xenoamess.cyan_potion.demo.physics;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.xenoamess.cyan_potion.mcp.AutomationBridge;
+import com.xenoamess.cyan_potion.mcp.McpServer;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
+import java.io.BufferedReader;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.PrintWriter;
+import java.io.StringReader;
+import java.io.StringWriter;
+import java.nio.file.Path;
 import java.util.List;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 import static com.xenoamess.cyan_potion.mcp.AutomationBridge.JSON;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -129,6 +142,80 @@ class PhysicsDemoSessionTest {
         assertNotSame(movingRope, session.ropeNodes());
         assertEquals(ball(falling).path("y").doubleValue(), movingBodies.get(0).y());
         assertEquals(falling.at("/rope/nodes/8/y").doubleValue(), movingRope.get(8).y());
+    }
+
+    @Test
+    void stdioStepAcceptsExactIntegerTicksInDecimalAndExponentForms(@TempDir Path directory) throws Exception {
+        var framebuffer = new BufferedImage(2, 1, BufferedImage.TYPE_INT_ARGB);
+        framebuffer.setRGB(1, 0, 0xff3366cc);
+        var physics = new PhysicsDemoSession(() -> framebuffer);
+        Path sessionFile = directory.resolve("physics-session.json");
+        var owner = Executors.newSingleThreadScheduledExecutor();
+        try (var bridge = new AutomationBridge(physics, sessionFile, 0)) {
+            owner.scheduleAtFixedRate(bridge::drain, 0, 5, TimeUnit.MILLISECONDS);
+            var output = new StringWriter();
+            new McpServer(sessionFile).run(new BufferedReader(new StringReader("""
+                    {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}
+                    {"jsonrpc":"2.0","method":"notifications/initialized"}
+                    {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"engine_commands"}}
+                    {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"engine_status"}}
+                    {"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"engine_command","arguments":{"name":"step","arguments":{"ticks":20.0}}}}
+                    {"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"engine_command","arguments":{"name":"step","arguments":{"ticks":1e2}}}}
+                    {"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"engine_command","arguments":{"name":"step","arguments":{"ticks":2.00000000000000000001}}}}
+                    {"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"engine_command","arguments":{"name":"step","arguments":{"ticks":241.0}}}}
+                    {"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"engine_command","arguments":{"name":"step","arguments":{"ticks":0.0}}}}
+                    {"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"engine_command","arguments":{"name":"step","arguments":{"ticks":4.294967297e9}}}}
+                    {"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"engine_status"}}
+                    {"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"engine_events"}}
+                    {"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"engine_screenshot"}}
+                    """)), new PrintWriter(output));
+            List<JsonNode> replies = JSON.readerForListOf(JsonNode.class).readValue(
+                    "[" + String.join(",", output.toString().lines().toList()) + "]");
+            assertEquals(12, replies.size());
+
+            JsonNode discovered = mcpData(replies.get(1)).get(0);
+            assertEquals("step", discovered.path("name").asText());
+            assertEquals("integer", discovered.at("/inputSchema/properties/ticks/type").asText());
+
+            JsonNode initial = mcpData(replies.get(2));
+            JsonNode falling = mcpData(replies.get(3));
+            assertEquals(0, initial.path("tick").asInt(-1));
+            assertEquals(20, falling.path("tick").asInt(-1));
+            assertTrue(ball(falling).path("y").asDouble() > ball(initial).path("y").asDouble());
+            assertTrue(falling.at("/rope/nodes/8/y").asDouble() > initial.at("/rope/nodes/8/y").asDouble());
+
+            JsonNode resting = mcpData(replies.get(4));
+            assertEquals(120, resting.path("tick").asInt(-1));
+            assertEquals(3, resting.path("contacts").size());
+            assertContact(resting.at("/contacts/0"), 42, "BEGIN", 2, true);
+            assertContact(resting.at("/contacts/1"), 53, "END", 2, true);
+            assertContact(resting.at("/contacts/2"), 62, "BEGIN", 3, false);
+            for (JsonNode invalid : replies.subList(5, 9)) {
+                assertTrue(invalid.at("/result/isError").asBoolean(), invalid::toString);
+            }
+            assertEquals(resting, mcpData(replies.get(9)));
+
+            JsonNode events = mcpData(replies.get(10));
+            assertEquals(2, events.size());
+            assertEquals("step", events.at("/0/command").asText());
+            assertEquals("step", events.at("/1/command").asText());
+            assertEquals(20, events.at("/0/result/tick").asInt(-1));
+            assertEquals(120, events.at("/1/result/tick").asInt(-1));
+
+            JsonNode image = replies.get(11).at("/result/content/0");
+            assertEquals("image/png", image.path("mimeType").asText());
+            var screenshot = ImageIO.read(new ByteArrayInputStream(image.path("data").binaryValue()));
+            assertEquals(2, screenshot.getWidth());
+            assertEquals(1, screenshot.getHeight());
+            assertEquals(framebuffer.getRGB(1, 0), screenshot.getRGB(1, 0));
+        } finally {
+            owner.shutdownNow();
+        }
+    }
+
+    private static JsonNode mcpData(JsonNode response) {
+        assertFalse(response.at("/result/isError").asBoolean(true), response::toString);
+        return response.at("/result/structuredContent/data");
     }
 
     private static ObjectNode ticks(int ticks) {
