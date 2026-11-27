@@ -55,6 +55,7 @@ import lombok.ToString;
 import org.apache.commons.io.output.WriterOutputStream;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.vfs2.FileObject;
+import org.lwjgl.system.Platform;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -140,21 +141,10 @@ public class SteamManager extends SubManager {
     }
 
     /**
-     * Load runWithSteam from CommonSettings.
-     * if runWithSteam == true,
-     * -- try load steamAPI.
-     * -- if succeed
-     * ---- then start game, and set RunWithSteam be true.
-     * -- else
-     * ---- if DataCenter.ALLOW_RUN_WITHOUT_STEAM is true
-     * ------ then still start the game but RunWithSteam will be false.
-     * ---- else
-     * ------ exit 1
-     * else,
-     * -- if DataCenter.ALLOW_RUN_WITHOUT_STEAM is true,
-     * ---- then still start the game but RunWithSteam will be false.
-     * -- else
-     * ---- exit 1
+     * Loads the Steam native libraries and initializes Steam when the game requests it.
+     * A failed load or initialization follows the game's offline policy.
+     *
+     * @see DataCenter#ALLOW_RUN_WITHOUT_STEAM
      */
     @Override
     public void init() {
@@ -162,17 +152,9 @@ public class SteamManager extends SubManager {
             this.renewSteam_appid();
             try {
                 LOGGER.debug("[steam]Load native libraries ...");
-                SteamAPI.loadLibraries(new SteamLibraryLoader() {
-                    public boolean load(String libraryName) {
-                        try {
-                            System.loadLibrary(libraryName);
-                            return true;
-                        } catch (UnsatisfiedLinkError e) {
-                            LOGGER.warn("[steam]Failed to load library: " + libraryName, e);
-                            return false;
-                        }
-                    }
-                });
+                if (!loadNativeLibraries()) {
+                    throw new SteamException("Required Steam native libraries are unavailable");
+                }
                 nativeInitialized = SteamAPI.init();
                 if (!nativeInitialized) {
                     try (StringWriter stringWriter = new StringWriter();
@@ -232,7 +214,7 @@ public class SteamManager extends SubManager {
             } catch (SteamException e) {
                 // Error extracting or loading native libraries
                 this.getGameManager().getDataCenter().getGameSettings().setRunWithSteam(false);
-                LOGGER.warn("[steam]SteamAPI.init() fails", e);
+                LOGGER.warn("[steam]Steam initialization failed", e);
                 shutIfNotAllowRunWithoutSteam();
             }
         } else {
@@ -250,6 +232,31 @@ public class SteamManager extends SubManager {
         }
     }
 
+    private static boolean loadNativeLibraries() {
+        boolean windowsX64 = Platform.get() == Platform.WINDOWS
+                && Platform.getArchitecture() == Platform.Architecture.X64;
+        return SteamAPI.loadLibraries(new SteamLibraryLoader() {
+            @Override
+            public boolean loadLibrary(String libraryName) {
+                boolean loaded = (windowsX64 && tryLoadLibrary(libraryName + "64")) || tryLoadLibrary(libraryName);
+                if (!loaded) {
+                    LOGGER.warn("[steam]Could not load required native library {}", libraryName);
+                }
+                return loaded;
+            }
+        });
+    }
+
+    private static boolean tryLoadLibrary(String libraryName) {
+        try {
+            System.loadLibrary(libraryName);
+            return true;
+        } catch (UnsatisfiedLinkError failure) {
+            LOGGER.debug("[steam]Could not load native library {}", libraryName, failure);
+            return false;
+        }
+    }
+
     private static void shutIfNotAllowRunWithoutSteam() {
         if (DataCenter.ALLOW_RUN_WITHOUT_STEAM) {
             LOGGER.warn("[steam]Steam load failed but somehow we cannot prevent " +
@@ -261,9 +268,7 @@ public class SteamManager extends SubManager {
     }
 
     /**
-     * renew steam_appid.txt
-     * notice that this function shall only be invoked when runWithSteam=true
-     * (runWithSteam is false by default)
+     * Reads or writes {@code steam_appid.txt} when the configuration requests Steam.
      */
     protected void renewSteam_appid() {
         String steam_appid = this.getGameManager().getDataCenter().getGameSettings().getSteam_appid();
