@@ -660,6 +660,45 @@ class GameManagerDispatchTest {
     }
 
     @Test
+    void rejectedTypingKeepsTheSelectionUntilValidTypingOrDeletion() {
+        TestGameManager manager = new TestGameManager();
+        InputBox input = new InputBox(manager.getGameWindow());
+        input.getAllowCharSet().addAll(List.of('1', '2', '3'));
+        input.setContentString("12");
+        input.setInFocusNow(true);
+        input.setNowSelectStartPos(1);
+        input.setNowSelectEndPos(2);
+        input.setNowInsertPos(2);
+        manager.getGameWindowComponentTree().getRoot().newNode(input);
+
+        manager.poll = () -> manager.getCallbackManager().getCharCallback().invoke(0, 'x');
+        manager.solveEvents();
+        assertEquals("12", input.getContentString());
+        assertInputSelection(input, 1, 2, 2);
+
+        manager.poll = () -> manager.getCallbackManager().getCharCallback().invoke(0, '3');
+        manager.solveEvents();
+        assertEquals("13", input.getContentString());
+        assertInputSelection(input, -1, -1, 2);
+
+        input.setNowSelectStartPos(1);
+        input.setNowSelectEndPos(2);
+        dispatchKey(manager, GLFW_KEY_DELETE, GLFW_PRESS, 0);
+        assertEquals("1", input.getContentString());
+        assertInputSelection(input, -1, -1, 1);
+
+        input.setContentString("12");
+        input.getDisallowCharSet().add('1');
+        input.setNowSelectStartPos(1);
+        input.setNowSelectEndPos(2);
+        input.setNowInsertPos(2);
+        manager.poll = () -> manager.getCallbackManager().getCharCallback().invoke(0, '3');
+        manager.solveEvents();
+        assertEquals("3", input.getContentString());
+        assertInputSelection(input, -1, -1, 1);
+    }
+
+    @Test
     void filteredSelectionReplacementKeepsTheCaretAfterTheRetainedCodePoint() {
         TestGameManager manager = new TestGameManager();
         InputBox input = new InputBox(manager.getGameWindow());

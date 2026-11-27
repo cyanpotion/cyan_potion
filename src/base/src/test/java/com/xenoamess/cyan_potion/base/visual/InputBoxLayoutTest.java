@@ -239,6 +239,24 @@ class InputBoxLayoutTest {
     }
 
     @Test
+    void singleLineInsertionOfOnlyLineBreaksKeepsTheSelectedCodePoint() {
+        input.setAllowMultiLine(false);
+        input.setContentString("A\uD842\uDFB7B");
+        input.setNowSelectStartPos(3);
+        input.setNowSelectEndPos(1);
+        input.setNowInsertPos(3);
+
+        input.insertString("\r\n\r");
+
+        assertEquals("A\uD842\uDFB7B", input.getContentString());
+        assertSelection(3, 3, 1);
+
+        input.insertString("\r\nx\r");
+        assertEquals("AxB", input.getContentString());
+        assertSelection(2, -1, -1);
+    }
+
+    @Test
     void multilineTextEventsNormalizeLineEndingsAndKeepTheCaretBeforeTheSuffix() {
         input.setContentString("AB");
         input.setNowInsertPos(1);

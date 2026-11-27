@@ -538,13 +538,16 @@ public class InputBox extends AbstractControllableGameWindowComponent {
         }
         int start = Math.min(getNowSelectStartPos(), getNowSelectEndPos());
         int end = Math.max(getNowSelectStartPos(), getNowSelectEndPos());
-        clearSelection();
-        replaceRange(start, end, insertString);
+        if (replaceRange(start, end, insertString)) {
+            clearSelection();
+        }
     }
 
-    private void replaceRange(int start, int end, String replacement) {
+    private boolean replaceRange(int start, int end, String replacement) {
         String text = getContentString();
-        setContentString(text.substring(0, start) + replacement + text.substring(end), start + replacement.length());
+        int requiredStart = start != end && !replacement.isEmpty() ? start : -1;
+        return setContentString(text.substring(0, start) + replacement + text.substring(end),
+                start + replacement.length(), requiredStart);
     }
 
 
@@ -694,15 +697,17 @@ public class InputBox extends AbstractControllableGameWindowComponent {
      * @param contentString contentString
      */
     public void setContentString(String contentString) {
-        setContentString(contentString, -1);
+        setContentString(contentString, -1, -1);
     }
 
-    // A negative caret keeps the existing cursor, clamped after setting the text.
-    private void setContentString(String text, int caret) {
+    // A negative caret keeps the existing cursor. A nonnegative requiredStart marks the start of a
+    // replacement that must retain some of the text up to caret before it can remove the old selection.
+    private boolean setContentString(String text, int caret, int requiredStart) {
         boolean multiLine = isAllowMultiLine();
         if (text.indexOf('\r') >= 0 || (!multiLine && text.indexOf('\n') >= 0)) {
             StringBuilder normalized = new StringBuilder(text.length());
             int removedBeforeCaret = 0;
+            int removedBeforeStart = 0;
             for (int i = 0; i < text.length(); i++) {
                 char unit = text.charAt(i);
                 if (unit == '\r' && multiLine && (i + 1 == text.length() || text.charAt(i + 1) != '\n')) {
@@ -711,12 +716,16 @@ public class InputBox extends AbstractControllableGameWindowComponent {
                     if (i < caret) {
                         removedBeforeCaret++;
                     }
+                    if (i < requiredStart) {
+                        removedBeforeStart++;
+                    }
                 } else {
                     normalized.append(unit);
                 }
             }
             text = normalized.toString();
             caret -= removedBeforeCaret;
+            requiredStart -= removedBeforeStart;
         }
 
         int end = contentLengthEnd(text);
@@ -728,6 +737,7 @@ public class InputBox extends AbstractControllableGameWindowComponent {
         if (filterAllowed || filterDisallowed) {
             StringBuilder filtered = new StringBuilder(end);
             int filteredCaret = caret;
+            int filteredStart = requiredStart;
             for (int i = 0; i < end;) {
                 int next = i + Character.charCount(text.codePointAt(i));
                 boolean keep = true;
@@ -740,17 +750,26 @@ public class InputBox extends AbstractControllableGameWindowComponent {
                 }
                 if (keep) {
                     filtered.append(text, i, next);
-                } else if (i < caret) {
-                    filteredCaret -= Math.min(caret, next) - i;
+                } else {
+                    if (i < caret) {
+                        filteredCaret -= Math.min(caret, next) - i;
+                    }
+                    if (i < requiredStart) {
+                        filteredStart -= Math.min(requiredStart, next) - i;
+                    }
                 }
                 i = next;
             }
             text = filtered.toString();
             caret = filteredCaret;
+            requiredStart = filteredStart;
         } else {
             text = text.substring(0, end);
         }
 
+        if (requiredStart >= 0 && caret <= requiredStart) {
+            return false;
+        }
         this.contentString = text;
         preferredVerticalColumn = Float.NaN;
         if (caret >= 0) {
@@ -758,6 +777,7 @@ public class InputBox extends AbstractControllableGameWindowComponent {
         }
         limitNowInsertPos();
         limitSelection();
+        return true;
     }
 
     private int contentLengthEnd(String text) {
