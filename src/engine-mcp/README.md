@@ -18,7 +18,7 @@
 
 本地桥只监听 `127.0.0.1`，每次启动生成随机令牌，写入目标游戏的 `target/automation-session.json`。会话文件不应进入 Git。请求须使用该令牌；不接收浏览器 Origin。队列有数量上限，请求超时后尚未执行的任务会取消。
 
-场景关闭时调用 `AutomationBridge.close()` 停止会话。桥接本身在 JVM 退出时也会关闭接口并清理仍属于本次会话的文件。
+场景关闭时调用 `AutomationBridge.close()` 停止会话。桥接也会在 JVM 退出时关闭接口。描述符在所在目录原子发布。该目录的 `.cyan-potion-sessions.lock` 在多个桥接进程间协调发布和清理，只删除令牌仍属于本次会话的描述符。
 
 ## 维护要求
 

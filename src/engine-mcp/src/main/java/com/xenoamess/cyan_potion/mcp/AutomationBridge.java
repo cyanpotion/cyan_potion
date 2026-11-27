@@ -9,7 +9,6 @@ import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.SecureRandom;
 import java.time.Instant;
@@ -31,7 +30,7 @@ public final class AutomationBridge implements AutoCloseable {
     private final ArrayBlockingQueue<Job> jobs = new ArrayBlockingQueue<>(128);
     private final ArrayDeque<ObjectNode> events = new ArrayDeque<>();
     private final String token;
-    private final Path sessionFile;
+    private final SessionDescriptor session;
     private long sequence;
     private boolean closed;
 
@@ -44,8 +43,7 @@ public final class AutomationBridge implements AutoCloseable {
 
     public AutomationBridge(AutomationTarget target, Path sessionFile, int port) throws IOException {
         this.target = target;
-        this.sessionFile = sessionFile.toAbsolutePath().normalize();
-        Files.createDirectories(this.sessionFile.getParent());
+        session = new SessionDescriptor(sessionFile);
         byte[] random = new byte[32];
         new SecureRandom().nextBytes(random);
         token = Base64.getUrlEncoder().withoutPadding().encodeToString(random);
@@ -60,7 +58,7 @@ public final class AutomationBridge implements AutoCloseable {
             server.setExecutor(workers);
             server.createContext("/automation", this::handle);
             server.start();
-            JSON.writeValue(this.sessionFile.toFile(), Map.of("url", "http://127.0.0.1:"
+            session.publish(Map.of("url", "http://127.0.0.1:"
                     + server.getAddress().getPort() + "/automation", "token", token,
                     "pid", ProcessHandle.current().pid(), "startedAt", Instant.now().toString()));
             Runtime.getRuntime().addShutdownHook(shutdownHook);
@@ -206,7 +204,7 @@ public final class AutomationBridge implements AutoCloseable {
         server.stop(0);
         workers.shutdownNow();
         try {
-            if (Files.exists(sessionFile) && JSON.readTree(sessionFile.toFile()).path("token").asText().equals(token)) Files.delete(sessionFile);
-        } catch (IOException ignored) { /* A newer session may already own the file. */ }
+            session.removeIfOwned(token);
+        } catch (IOException ignored) { /* The descriptor may have been moved or damaged externally. */ }
     }
 }

@@ -1,12 +1,16 @@
 package com.xenoamess.cyan_potion.mcp;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.sun.nio.file.ExtendedOpenOption;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.math.BigDecimal;
+import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
@@ -16,6 +20,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.imageio.ImageIO;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -60,15 +66,67 @@ class McpServerTest {
         }
     }
 
+    @Test
+    @EnabledOnOs(OS.WINDOWS)
+    void failedDescriptorReplacementPreservesTheLiveSession(@TempDir Path directory) throws Exception {
+        Path session = directory.resolve("session.json");
+        try (AutomationBridge live = new AutomationBridge(targetWithValue(12), session, 0)) {
+            String original = Files.readString(session);
+            try (FileChannel ignored = FileChannel.open(session, StandardOpenOption.READ,
+                    ExtendedOpenOption.NOSHARE_DELETE)) {
+                assertThrows(IOException.class, () -> {
+                    try (AutomationBridge unexpected = new AutomationBridge(targetWithValue(34), session, 0)) {
+                        // Close a bridge even when an incorrect implementation allows the replacement.
+                    }
+                });
+                assertEquals(original, Files.readString(session));
+            }
+            assertLiveValue(live, session, 12);
+        }
+        assertFalse(Files.exists(session));
+        try (var remaining = Files.list(directory)) {
+            assertTrue(remaining.noneMatch(file -> file.getFileName().toString().endsWith(".tmp")));
+        }
+    }
+
+    @Test void olderBridgeCloseKeepsReplacementDiscoverable(@TempDir Path directory) throws Exception {
+        Path session = directory.resolve("session.json");
+        try (AutomationBridge original = new AutomationBridge(targetWithValue(12), session, 0);
+             AutomationBridge replacement = new AutomationBridge(targetWithValue(34),
+                     directory.resolve(".").resolve(session.getFileName()), 0)) {
+            original.close();
+            assertLiveValue(replacement, session, 34);
+        }
+        assertFalse(Files.exists(session));
+    }
+
+    private static AutomationTarget targetWithValue(int value) {
+        return new AutomationTarget() {
+            @Override public JsonNode state() { return AutomationBridge.JSON.createObjectNode().put("value", value); }
+            @Override public List<Command> commands() { return List.of(); }
+            @Override public JsonNode execute(String name, JsonNode arguments) { throw new IllegalArgumentException(name); }
+            @Override public byte[] screenshot() { return new byte[0]; }
+        };
+    }
+
+    private static void assertLiveValue(AutomationBridge bridge, Path session, int value) throws Exception {
+        var owner = Executors.newSingleThreadScheduledExecutor();
+        try {
+            owner.scheduleAtFixedRate(bridge::drain, 0, 5, TimeUnit.MILLISECONDS);
+            McpServer server = new McpServer(session);
+            initialize(server);
+            JsonNode result = server.process(rpc(2, "tools/call", Map.of("name", "engine_status"))).path("result");
+            assertFalse(result.path("isError").asBoolean(), result::toString);
+            assertEquals(value, result.path("structuredContent").path("data").path("value").asInt());
+        } finally {
+            owner.shutdownNow();
+        }
+    }
+
     public static final class BridgeExitProbe {
         public static void main(String[] args) throws Exception {
             Path session = Path.of(args[0]);
-            new AutomationBridge(new AutomationTarget() {
-                @Override public JsonNode state() { return AutomationBridge.JSON.createObjectNode(); }
-                @Override public List<Command> commands() { return List.of(); }
-                @Override public JsonNode execute(String name, JsonNode arguments) { throw new IllegalArgumentException(name); }
-                @Override public byte[] screenshot() { return new byte[0]; }
-            }, session, 0);
+            new AutomationBridge(targetWithValue(0), session, 0);
             if (!Files.isRegularFile(session)) {
                 throw new IllegalStateException("The bridge did not publish a session");
             }
@@ -93,8 +151,7 @@ class McpServerTest {
                 Map.of("after", cursor)))).path("result");
     }
 
-    @Test void commandsTravelThroughLoopbackAndOwnerQueue() throws Exception {
-        Path directory = Files.createTempDirectory("engine-mcp-test");
+    @Test void commandsTravelThroughLoopbackAndOwnerQueue(@TempDir Path directory) throws Exception {
         Path session = directory.resolve("session.json");
         AutomationTarget target = new AutomationTarget() {
             private int value;
@@ -140,7 +197,7 @@ class McpServerTest {
             bridge.close();
             assertFalse(Files.exists(session));
             assertDoesNotThrow(bridge::close);
-        } finally { owner.shutdownNow(); Files.deleteIfExists(session); Files.deleteIfExists(directory); }
+        } finally { owner.shutdownNow(); }
     }
 
     @Test void commandRunsWhileAnEarlierScreenshotIsEncoding(@TempDir Path directory) throws Exception {
