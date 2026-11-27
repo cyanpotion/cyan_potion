@@ -77,13 +77,6 @@ public class SingleContentPanel extends Panel {
     @SuppressWarnings("unused")
     @Override
     public boolean addContent(AbstractGameWindowComponent gameWindowComponent) {
-        var contents = getContents();
-        synchronized (contents) {
-            if (!canAddContent(gameWindowComponent)) {
-                return false;
-            }
-            clearContents();
-            return contents.isEmpty() && super.addContent(gameWindowComponent);
-        }
+        return addContent(gameWindowComponent, true);
     }
 }

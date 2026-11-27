@@ -2,12 +2,15 @@ package com.xenoamess.cyan_potion.base.game_window_components.controllable_game_
 
 import com.xenoamess.cyan_potion.base.GameManager;
 import com.xenoamess.cyan_potion.base.GameWindow;
+import com.xenoamess.cyan_potion.base.game_window_components.AbstractGameWindowComponent;
 import com.xenoamess.cyan_potion.base.game_window_components.GameWindowComponentTree;
 import com.xenoamess.cyan_potion.base.game_window_components.GameWindowComponentTreeNode;
 import com.xenoamess.cyan_potion.base.io.input.mouse.MouseButtonEvent;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
@@ -165,6 +168,161 @@ class PanelAdmissionTest {
             assertTrue(panel.update());
             assertEquals(List.of(button), panel.getContents());
             assertSame(deferredTree, button.getGameWindowComponentTreeNode().getGameWindowComponentTree());
+        }
+    }
+
+    @Test
+    void anUnattachedPanelCannotBeAddedToItsOwnContentsThroughAnotherPanel() {
+        try (var manager = new GameManager()) {
+            var window = setupWindow(manager);
+            try (var tree = new GameWindowComponentTree(manager, new Panel(window))) {
+                var outer = new Panel(window);
+                var inner = new SingleContentPanel(window);
+                assertNull(outer.getGameWindowComponentTreeNode());
+                assertNull(inner.getGameWindowComponentTreeNode());
+
+                var leaf = new DrawingProbe(window);
+                assertTrue(inner.addContent(leaf));
+                assertTrue(outer.addContent(inner));
+                var innerNode = inner.getGameWindowComponentTreeNode();
+
+                boolean accepted = inner.addContent(outer);
+                assertAll(
+                        () -> assertFalse(accepted, "an unattached ancestor cannot replace an inner panel's content"),
+                        () -> assertTrue(leaf.getGameWindowComponentTreeNode().isAlive()),
+                        () -> assertNull(outer.getGameWindowComponentTreeNode()));
+                assertSame(leaf, inner.getContents().get(0));
+                assertSame(inner, outer.getContents().get(0));
+                assertSame(innerNode, inner.getGameWindowComponentTreeNode());
+
+                outer.addToGameWindowComponentTree(tree.getRoot());
+                tree.update();
+                tree.draw();
+                assertEquals(1, leaf.updates);
+                assertEquals(1, leaf.draws);
+
+                assertTrue(outer.removeContent(inner));
+                assertFalse(innerNode.isAlive());
+                var replacement = new Panel(window);
+                var replacementLeaf = new DrawingProbe(window);
+                assertTrue(replacement.addContent(replacementLeaf));
+                assertTrue(outer.addContent(replacement));
+                tree.update();
+                tree.draw();
+                assertEquals(1, replacementLeaf.updates);
+                assertEquals(1, replacementLeaf.draws);
+            }
+        }
+    }
+
+    @Test
+    void deferredBindingAlsoRecordsWhichPanelContainsTheChild() {
+        try (var manager = new GameManager() {
+            private final GameWindow window = new GameWindow(this);
+
+            @Override
+            public GameWindow getGameWindow() {
+                return window;
+            }
+        }; var deferredTree = new GameWindowComponentTree(manager); var outer = new Panel(manager.getGameWindow()) {
+            @Override
+            protected GameWindowComponentTree getSubGameWindowComponentTree() {
+                return deferredTree;
+            }
+        }) {
+            var inner = new Panel(manager.getGameWindow());
+            assertTrue(outer.addContent(inner));
+            assertNull(inner.getGameWindowComponentTreeNode());
+            assertFalse(inner.addContent(outer));
+            assertSame(inner, outer.getContents().get(0));
+
+            deferredTree.init();
+            assertTrue(outer.update());
+            assertSame(inner, deferredTree.getRoot().getChildren().get(0).getGameWindowComponent());
+            assertTrue(inner.getContents().isEmpty());
+        }
+    }
+
+    @Test
+    void failedPanelAttachmentCanBeRetriedWithAnotherParent() {
+        try (var manager = new GameManager()) {
+            var window = setupWindow(manager);
+            try (var first = new Panel(window); var second = new Panel(window)) {
+                var failure = new IllegalStateException("attachment failed");
+                var child = new Panel(window) {
+                    private boolean firstAttempt = true;
+
+                    @Override
+                    public void addToGameWindowComponentTree(GameWindowComponentTreeNode parent) {
+                        if (firstAttempt) {
+                            firstAttempt = false;
+                            throw failure;
+                        }
+                        super.addToGameWindowComponentTree(parent);
+                    }
+                };
+
+                assertSame(failure, assertThrows(IllegalStateException.class, () -> first.addContent(child)));
+                assertTrue(first.getContents().isEmpty());
+                assertNull(child.getGameWindowComponentTreeNode());
+                assertTrue(second.addContent(child));
+                assertSame(child, second.getContents().get(0));
+            }
+        }
+    }
+
+    @Test
+    void simultaneousReciprocalAddsAcceptExactlyOneParent() throws Exception {
+        try (var manager = new GameManager()) {
+            var window = setupWindow(manager);
+            var first = new Panel(window);
+            var second = new Panel(window);
+            var ready = new CyclicBarrier(2);
+            var workers = manager.getScheduledExecutorService();
+            var firstAttempt = workers.submit(() -> {
+                ready.await(5, TimeUnit.SECONDS);
+                return first.addContent(second);
+            });
+            var secondAttempt = workers.submit(() -> {
+                ready.await(5, TimeUnit.SECONDS);
+                return second.addContent(first);
+            });
+
+            boolean firstAccepted = firstAttempt.get(5, TimeUnit.SECONDS);
+            boolean secondAccepted = secondAttempt.get(5, TimeUnit.SECONDS);
+            assertTrue(firstAccepted ^ secondAccepted);
+            var parent = firstAccepted ? first : second;
+            var child = firstAccepted ? second : first;
+            try (parent) {
+                assertSame(child, parent.getContents().get(0));
+                assertTrue(child.getContents().isEmpty());
+                assertTrue(parent.update());
+            }
+        }
+    }
+
+    private static final class DrawingProbe extends AbstractGameWindowComponent {
+        private int updates;
+        private int draws;
+
+        private DrawingProbe(GameWindow window) {
+            super(window);
+        }
+
+        @Override
+        protected void initProcessors() {
+        }
+
+        @Override
+        public boolean update() {
+            updates++;
+            return true;
+        }
+
+        @Override
+        public boolean draw() {
+            draws++;
+            return true;
         }
     }
 

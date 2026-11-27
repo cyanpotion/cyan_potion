@@ -61,6 +61,12 @@ import java.util.Vector;
 @ToString
 public class Panel extends AbstractControllableGameWindowComponent {
 
+    private static final Object PANEL_CONTAINMENT_LOCK = new Object();
+
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    private Panel containingPanel;
+
     @Getter
     private final List<AbstractGameWindowComponent> contents = new Vector<>();
 
@@ -77,19 +83,25 @@ public class Panel extends AbstractControllableGameWindowComponent {
 
     @Getter(AccessLevel.PROTECTED)
     private final GameWindowComponentTree subGameWindowComponentTree =
-            new GameWindowComponentTree(
-                    this.getGameManager(),
-                    new AbstractGameWindowComponent(this.getGameWindow()) {
-                        @Override
-                        protected void initProcessors() {
-                            //do nothing
-                        }
+            new GameWindowComponentTree(getGameManager(), new PanelRoot(this));
 
-                        @Override
-                        protected AbstractGameWindowComponent getCoordinateSystemModeParent() {
-                            return Panel.this;
-                        }
-                    });
+    private static final class PanelRoot extends AbstractGameWindowComponent {
+        private final Panel panel;
+
+        private PanelRoot(Panel panel) {
+            super(panel.getGameWindow());
+            this.panel = panel;
+        }
+
+        @Override
+        protected void initProcessors() {
+        }
+
+        @Override
+        protected AbstractGameWindowComponent getCoordinateSystemModeParent() {
+            return panel;
+        }
+    }
 
     /**
      * UpdaterBuilder for
@@ -154,27 +166,52 @@ public class Panel extends AbstractControllableGameWindowComponent {
      * @return whether the component was accepted
      */
     public boolean addContent(AbstractGameWindowComponent gameWindowComponent) {
+        return addContent(gameWindowComponent, false);
+    }
+
+    final boolean addContent(AbstractGameWindowComponent gameWindowComponent, boolean replaceExisting) {
         synchronized (contents) {
             if (!canAddContent(gameWindowComponent)) {
                 return false;
             }
-            var subtree = getSubGameWindowComponentTree();
-            var root = subtree.getRoot();
-            if (root == null) {
-                addedContentBeforeRoot = true;
-                return contents.add(gameWindowComponent);
+            Panel panel = gameWindowComponent instanceof Panel candidate ? candidate : null;
+            if (panel != null && !reservePanelContent(panel)) {
+                return false;
             }
-            boolean attached;
+
+            boolean registered = false;
             try {
-                gameWindowComponent.addToGameWindowComponentTree(root);
+                if (replaceExisting) {
+                    clearContents();
+                    if (!contents.isEmpty() || !canAddContent(gameWindowComponent)) {
+                        return false;
+                    }
+                }
+
+                var subtree = getSubGameWindowComponentTree();
+                var root = subtree.getRoot();
+                if (root == null) {
+                    addedContentBeforeRoot = true;
+                    registered = contents.add(gameWindowComponent);
+                    return registered;
+                }
+
+                try {
+                    gameWindowComponent.addToGameWindowComponentTree(root);
+                } finally {
+                    var node = gameWindowComponent.getGameWindowComponentTreeNode();
+                    registered = node != null && node.getGameWindowComponentTree() == subtree && node.isAlive();
+                    if (registered) {
+                        contents.add(gameWindowComponent);
+                    }
+                }
+                return registered;
             } finally {
-                var node = gameWindowComponent.getGameWindowComponentTreeNode();
-                attached = node != null && node.getGameWindowComponentTree() == subtree && node.isAlive();
-                if (attached) {
-                    contents.add(gameWindowComponent);
+                // Cleanup callbacks can have registered the requested panel themselves.
+                if (!registered && panel != null && !containsContent(panel)) {
+                    releasePanelContent(panel);
                 }
             }
-            return attached;
         }
     }
 
@@ -187,14 +224,53 @@ public class Panel extends AbstractControllableGameWindowComponent {
                 || gameWindowComponent.getGameWindowComponentTreeNode() != null) {
             return false;
         }
-        if (addedContentBeforeRoot) {
-            for (var member : contents) {
-                if (member == gameWindowComponent) {
+        return !addedContentBeforeRoot || !containsContent(gameWindowComponent);
+    }
+
+    private boolean containsContent(AbstractGameWindowComponent component) {
+        for (var member : contents) {
+            if (member == component) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean reservePanelContent(Panel panel) {
+        synchronized (PANEL_CONTAINMENT_LOCK) {
+            if (panel.containingPanel != null) {
+                return panel.containingPanel == this;
+            }
+            for (AbstractGameWindowComponent ancestor = this; ancestor != null; ancestor = containmentParent(ancestor)) {
+                if (ancestor == panel) {
                     return false;
                 }
             }
+            panel.containingPanel = this;
+            return true;
         }
-        return true;
+    }
+
+    private static AbstractGameWindowComponent containmentParent(AbstractGameWindowComponent component) {
+        if (component instanceof Panel panel && panel.containingPanel != null) {
+            return panel.containingPanel;
+        }
+        if (component instanceof PanelRoot root) {
+            return root.panel;
+        }
+        var node = component.getGameWindowComponentTreeNode();
+        var parent = node == null ? null : node.getParent();
+        return parent == null ? null : parent.getGameWindowComponent();
+    }
+
+    private void releasePanelContent(AbstractGameWindowComponent component) {
+        if (component instanceof Panel panel) {
+            synchronized (PANEL_CONTAINMENT_LOCK) {
+                if (panel.containingPanel == this) {
+                    panel.containingPanel = null;
+                }
+            }
+        }
     }
 
     /**
@@ -239,13 +315,17 @@ public class Panel extends AbstractControllableGameWindowComponent {
 
     private AbstractGameWindowComponent removeAndCloseContent(int index) {
         var content = contents.remove(index);
-        var node = content.getGameWindowComponentTreeNode();
-        if (node != null && node.getGameWindowComponentTree() == getSubGameWindowComponentTree()) {
-            node.close();
-        } else {
-            content.close();
+        try {
+            var node = content.getGameWindowComponentTreeNode();
+            if (node != null && node.getGameWindowComponentTree() == getSubGameWindowComponentTree()) {
+                node.close();
+            } else {
+                content.close();
+            }
+            return content;
+        } finally {
+            releasePanelContent(content);
         }
-        return content;
     }
 
     /**
@@ -315,6 +395,7 @@ public class Panel extends AbstractControllableGameWindowComponent {
             if (member == null || !scheduled.add(member)) {
                 continue;
             }
+            releasePanelContent(member);
             var node = member.getGameWindowComponentTreeNode();
             if (node != null && !node.isAlive()) {
                 continue;
