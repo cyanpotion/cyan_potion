@@ -3,6 +3,7 @@ package com.xenoamess.cyan_potion.base.memory;
 import com.xenoamess.cyan_potion.base.GameManager;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -86,10 +87,67 @@ class ResourceLifecycleTest {
         hot.close();
     }
 
+    @Test
+    void attemptsEveryResourceOnceAndRetainsFailedResidencyForRetry() {
+        var game = new GameManager();
+        var manager = game.getResourceManager();
+        var cached = new TestResource(game, 32, () -> true);
+        var detached = new TestResource(game, 32, () -> true);
+        var healthy = new TestResource(game, 32, () -> true);
+        var primary = new IllegalStateException("cached release failed");
+        var secondary = new AssertionError("detached release failed");
+        cached.onRelease = () -> { throw primary; };
+        detached.onRelease = () -> { throw secondary; };
+        healthy.onRelease = () -> assertFalse(Thread.holdsLock(manager));
+        manager.putResource(ResourceInfo.of(TestResource.class, "test", "cached"), cached);
+        manager.putResource(ResourceInfo.of(TestResource.class, "test", "alias"), cached);
+        assertTrue(cached.load());
+        assertTrue(detached.load());
+        assertTrue(healthy.load());
+        assertEquals(cached, healthy);
+
+        assertSame(primary, assertThrows(IllegalStateException.class, manager::close));
+        assertEquals(List.of(secondary), List.of(primary.getSuppressed()));
+        assertEquals(1, cached.closeCount.get());
+        assertEquals(1, detached.closeCount.get());
+        assertEquals(1, healthy.closeCount.get());
+        assertTrue(cached.isInMemory());
+        assertTrue(detached.isInMemory());
+        assertFalse(healthy.isInMemory());
+        assertEquals(64L, manager.getTotalMemorySize());
+        assertEquals(2, manager.getInMemoryResources().size());
+
+        cached.onRelease = () -> { };
+        detached.onRelease = () -> { };
+        manager.close();
+        assertEquals(2, cached.closeCount.get());
+        assertEquals(2, detached.closeCount.get());
+        assertEquals(1, healthy.closeCount.get());
+        assertEquals(0L, manager.getTotalMemorySize());
+        assertTrue(manager.getInMemoryResources().isEmpty());
+    }
+
+    @Test
+    void closesUnloadedCacheAliasesAsOneInstance() {
+        var game = new GameManager();
+        var manager = game.getResourceManager();
+        var unopened = new TestResource(game, 16, () -> true);
+        manager.putResource(ResourceInfo.of(TestResource.class, "test", "first"), unopened);
+        manager.putResource(ResourceInfo.of(TestResource.class, "test", "second"), unopened);
+
+        manager.close();
+
+        assertEquals(1, unopened.closeCount.get());
+        assertEquals(0, unopened.loadCount.get());
+        assertEquals(0L, manager.getTotalMemorySize());
+    }
+
     private static final class TestResource extends NormalResource {
         private final long size;
         private final BooleanSupplier loader;
         private final AtomicInteger loadCount = new AtomicInteger();
+        private final AtomicInteger closeCount = new AtomicInteger();
+        private Runnable onRelease = () -> { };
 
         TestResource(GameManager game, long size, BooleanSupplier loader) {
             super(game.getResourceManager(), ResourceInfo.of(TestResource.class, "test", "unused"));
@@ -105,7 +163,14 @@ class ResourceLifecycleTest {
         }
 
         @Override
+        public synchronized void close() {
+            closeCount.incrementAndGet();
+            super.close();
+        }
+
+        @Override
         protected void forceClose() {
+            onRelease.run();
             setMemorySize(0);
         }
     }

@@ -45,9 +45,12 @@ import java.io.InputStream;
 import java.lang.reflect.InvocationTargetException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -489,10 +492,42 @@ public class ResourceManager extends SubManager {
      */
     @Override
     public void close() {
-        closeMap(defaultResourcesURIMap);
-        for (AbstractResource resource : getInMemoryResources()) {
-            resource.close();
+        Throwable failure = null;
+        for (AbstractResource resource : snapshotResourcesForClose()) {
+            try {
+                resource.close();
+            } catch (RuntimeException | Error closeFailure) {
+                if (failure == null) {
+                    failure = closeFailure;
+                } else if (failure != closeFailure) {
+                    failure.addSuppressed(closeFailure);
+                }
+            }
         }
+        if (failure instanceof RuntimeException runtimeFailure) {
+            throw runtimeFailure;
+        }
+        if (failure instanceof Error error) {
+            throw error;
+        }
+    }
+
+    private synchronized List<AbstractResource> snapshotResourcesForClose() {
+        Set<AbstractResource> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+        List<AbstractResource> snapshot = new ArrayList<>();
+        for (var cache : defaultResourcesURIMap.values()) {
+            for (AbstractResource resource : cache.values()) {
+                if (seen.add(resource)) {
+                    snapshot.add(resource);
+                }
+            }
+        }
+        for (AbstractResource resource : residentSizes.keySet()) {
+            if (seen.add(resource)) {
+                snapshot.add(resource);
+            }
+        }
+        return snapshot;
     }
 
     /**
