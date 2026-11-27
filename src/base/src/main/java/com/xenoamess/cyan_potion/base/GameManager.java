@@ -29,6 +29,7 @@ import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.xenoamess.commons.as_final_field.AsFinalField;
 import com.xenoamess.cyan_potion.base.audio.AudioManager;
 import com.xenoamess.cyan_potion.base.console.ConsoleTalkThreadManager;
+import com.xenoamess.cyan_potion.base.events.EmptyEvent;
 import com.xenoamess.cyan_potion.base.events.Event;
 import com.xenoamess.cyan_potion.base.events.MainThreadEvent;
 import com.xenoamess.cyan_potion.base.game_window_components.AbstractGameWindowComponent;
@@ -904,7 +905,7 @@ public class GameManager implements Closeable {
     /**
      * Polls native input and dispatches one batch on the game thread. Consecutive character
      * events produce a text event before the next ordinary event. Events posted by handlers
-     * stay in the queue for the next batch. Null follow-ups are ignored.
+     * stay in the queue for the next batch. Empty character markers and null follow-ups are ignored.
      * Once closing begins, pending dispatch work is discarded.
      */
     public void solveEvents() {
@@ -930,6 +931,9 @@ public class GameManager implements Closeable {
                     continue;
                 }
                 if (event instanceof CharEvent character) {
+                    if (character instanceof EmptyEvent) {
+                        continue;
+                    }
                     if (charEvents == null) {
                         charEvents = new ArrayList<>();
                     }

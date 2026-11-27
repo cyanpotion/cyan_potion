@@ -495,6 +495,48 @@ class GameManagerDispatchTest {
     }
 
     @Test
+    void emptyCharacterMarkersDoNotProduceTextOrSplitCharacterRuns() {
+        try (var manager = new TestGameManager()) {
+            List<String> calls = new ArrayList<>();
+            var component = new TestComponent(manager.getGameWindow());
+            component.registerProcessor(CharEvent.class, event -> {
+                calls.add("char " + event.getCodepoint());
+                return null;
+            });
+            component.registerProcessor(TextEvent.class, event -> {
+                calls.add("text " + event.getContentString());
+                return null;
+            });
+            manager.getGameWindowComponentTree().getRoot().newNode(component);
+            var first = new CharEvent(0, 'a');
+            var rocket = new CharEvent(0, 0x1f680);
+            var explicitZero = new CharEvent(0, 0);
+            manager.eventListAdd(CharEvent.EMPTY);
+            manager.eventListAdd(event(calls, "before"));
+            manager.eventListAdd(first);
+            manager.eventListAdd(CharEvent.EMPTY);
+            manager.eventListAdd(rocket);
+            manager.eventListAdd(explicitZero);
+            manager.eventListAdd(event(calls, "after"));
+            manager.eventListAdd(CharEvent.EMPTY);
+            manager.eventListAdd((MainThreadEvent) ignored -> {
+                calls.add("main-thread");
+                return Set.of();
+            });
+
+            manager.solveEvents();
+
+            String text = "a\ud83d\ude80\0";
+            assertAll(
+                    () -> assertEquals(List.of("before", "char 97", "char 128640", "char 0",
+                            "text " + text, "after", "main-thread"), calls),
+                    () -> assertEquals(text, new TextEvent(0,
+                            List.of(CharEvent.EMPTY, first, CharEvent.EMPTY, rocket, explicitZero)).getContentString()),
+                    () -> assertEquals("", TextEvent.getStringFromCharEvents(List.of(CharEvent.EMPTY))));
+        }
+    }
+
+    @Test
     void sendsTextToFocusedInputBoxBeforeBackspace() {
         TestGameManager manager = new TestGameManager();
         InputBox inputBox = new InputBox(manager.getGameWindow());
