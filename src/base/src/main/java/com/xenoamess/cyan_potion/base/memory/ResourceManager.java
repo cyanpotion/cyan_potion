@@ -224,6 +224,10 @@ public class ResourceManager extends SubManager {
     @ToString.Exclude
     private final Map<NormalResource, Long> residentSizes = new IdentityHashMap<>();
 
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    private final Map<Runnable, NormalResource> resourcesWithPreloads = new IdentityHashMap<>();
+
     @Getter
     private final ConcurrentHashMap<Class<? extends AbstractResource>, ConcurrentHashMap<ResourceInfo<?
             extends AbstractResource>, ? extends AbstractResource>> defaultResourcesURIMap = new ConcurrentHashMap<>();
@@ -589,7 +593,20 @@ public class ResourceManager extends SubManager {
                 snapshot.add(resource);
             }
         }
+        for (AbstractResource resource : resourcesWithPreloads.values()) {
+            if (seen.add(resource)) {
+                snapshot.add(resource);
+            }
+        }
         return snapshot;
+    }
+
+    synchronized void trackPreload(Runnable task, NormalResource resource) {
+        resourcesWithPreloads.put(task, resource);
+    }
+
+    synchronized void finishPreload(Runnable task) {
+        resourcesWithPreloads.remove(task);
     }
 
     /**

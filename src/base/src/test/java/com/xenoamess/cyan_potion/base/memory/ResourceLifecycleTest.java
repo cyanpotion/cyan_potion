@@ -9,6 +9,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -90,6 +91,105 @@ class ResourceLifecycleTest {
             } finally {
                 release.countDown();
             }
+        }
+    }
+
+    @Test
+    void closesQueuedFontPreloadsEvenWhenTheirCacheEntryWasReplaced() throws Exception {
+        try (var game = new GameManager()) {
+            Font.PUT_FONT_LOADER_TTF_FILE.apply(game);
+            var manager = game.getResourceManager();
+            var workers = (ScheduledThreadPoolExecutor) game.getScheduledExecutorService();
+            workers.setCorePoolSize(1);
+            var started = new CountDownLatch(1);
+            var release = new CountDownLatch(1);
+            var occupied = workers.submit(() -> {
+                started.countDown();
+                return release.await(10, TimeUnit.SECONDS);
+            });
+            try {
+                assertTrue(started.await(5, TimeUnit.SECONDS));
+                var descriptor = ResourceInfo.of(Font.class, Font.STRING_TTF_FILE, sourceHanSansUri());
+                Font original = manager.fetchResource(descriptor);
+                assertTrue(original.startLoad());
+                Font replacement = new Font(manager, descriptor);
+                manager.putResource(descriptor, replacement);
+                assertTrue(replacement.startLoad());
+                assertEquals(2, workers.getQueue().size());
+
+                manager.close();
+                int queuedAfterClose = workers.getQueue().size();
+                release.countDown();
+                assertTrue(occupied.get(5, TimeUnit.SECONDS));
+                workers.submit(() -> { }).get(10, TimeUnit.SECONDS);
+
+                assertAll(
+                        () -> assertEquals(0, queuedAfterClose),
+                        () -> assertFalse(original.isInMemory()),
+                        () -> assertFalse(replacement.isInMemory()),
+                        () -> assertEquals(0, original.getMemorySize()),
+                        () -> assertEquals(0, manager.getTotalMemorySize()),
+                        () -> assertSame(replacement, manager.fetchResource(descriptor)));
+            } finally {
+                release.countDown();
+            }
+        }
+    }
+
+    @Test
+    void closingWaitsForAnUncachedPreloadThatHasStarted() throws Exception {
+        try (var game = new GameManager()) {
+            var manager = game.getResourceManager();
+            var started = new CountDownLatch(1);
+            var release = new CountDownLatch(1);
+            var closing = new CountDownLatch(1);
+            var resource = new TestResource(game, 32, () -> {
+                started.countDown();
+                try {
+                    return release.await(10, TimeUnit.SECONDS);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    return false;
+                }
+            });
+            assertTrue(resource.startLoad());
+            assertTrue(started.await(5, TimeUnit.SECONDS));
+            var close = CompletableFuture.runAsync(() -> {
+                closing.countDown();
+                manager.close();
+            });
+            try {
+                assertTrue(closing.await(5, TimeUnit.SECONDS));
+                assertThrows(TimeoutException.class, () -> close.get(100, TimeUnit.MILLISECONDS));
+            } finally {
+                release.countDown();
+                close.get(5, TimeUnit.SECONDS);
+            }
+            assertEquals(1, resource.loadCount.get());
+            assertEquals(1, resource.closeCount.get());
+            assertFalse(resource.isInMemory());
+            assertEquals(0, manager.getTotalMemorySize());
+        }
+    }
+
+    @Test
+    void completedOrRejectedPreloadFailuresAreRemovedFromTheCloseSnapshot() throws Exception {
+        try (var game = new GameManager()) {
+            var manager = game.getResourceManager();
+            var workers = (ScheduledThreadPoolExecutor) game.getScheduledExecutorService();
+            workers.setCorePoolSize(1);
+            var failed = new TestResource(game, 32, () -> false);
+            assertTrue(failed.startLoad());
+            workers.submit(() -> { }).get(5, TimeUnit.SECONDS);
+            assertEquals(1, failed.loadCount.get());
+            workers.shutdown();
+            var rejected = new TestResource(game, 32, () -> true);
+            assertThrows(RejectedExecutionException.class, rejected::startLoad);
+
+            manager.close();
+            assertEquals(0, failed.closeCount.get());
+            assertEquals(0, rejected.closeCount.get());
+            assertEquals(0, manager.getTotalMemorySize());
         }
     }
 

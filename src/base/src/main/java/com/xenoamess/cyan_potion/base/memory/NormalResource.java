@@ -90,6 +90,8 @@ public abstract class NormalResource implements AbstractResource {
                     loadByLoadTaskOrSelf();
                 } catch (RuntimeException failure) {
                     LOGGER.warn("Preload failed for {}", resourceInfo, failure);
+                } finally {
+                    resourceManager.finishPreload(this);
                 }
             }
         }
@@ -136,9 +138,11 @@ public abstract class NormalResource implements AbstractResource {
         Preload preload = new Preload();
         pendingLoad = preload;
         try {
+            resourceManager.trackPreload(preload, this);
             preload.future = gameManager.getScheduledExecutorService().submit(preload);
-        } catch (RuntimeException failure) {
+        } catch (RuntimeException | Error failure) {
             pendingLoad = null;
+            resourceManager.finishPreload(preload);
             throw failure;
         }
         return true;
@@ -153,15 +157,26 @@ public abstract class NormalResource implements AbstractResource {
     @Override
     @SuppressWarnings("UnusedReturnValue")
     public synchronized boolean load() {
-        cancelPendingLoad();
-        return loadByLoadTaskOrSelf();
+        Preload preload = cancelPendingLoad();
+        try {
+            return loadByLoadTaskOrSelf();
+        } finally {
+            finishPreload(preload);
+        }
     }
 
-    private void cancelPendingLoad() {
+    private Preload cancelPendingLoad() {
         Preload preload = pendingLoad;
         pendingLoad = null;
         if (preload != null) {
             preload.future.cancel(false);
+        }
+        return preload;
+    }
+
+    private void finishPreload(Preload preload) {
+        if (preload != null) {
+            resourceManager.finishPreload(preload);
         }
     }
 
@@ -204,7 +219,7 @@ public abstract class NormalResource implements AbstractResource {
      */
     @Override
     public synchronized void close() {
-        cancelPendingLoad();
+        finishPreload(cancelPendingLoad());
         if (!this.isInMemory()) {
             return;
         }
