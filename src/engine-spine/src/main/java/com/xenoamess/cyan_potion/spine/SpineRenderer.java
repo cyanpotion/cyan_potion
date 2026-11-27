@@ -46,7 +46,7 @@ public final class SpineRenderer implements AutoCloseable {
      * @return an asset that can be shared by independent playback instances
      */
     public SpineAsset load(Path skeletonPath, Path atlasPath, float scale, boolean premultipliedAlpha) {
-        return use(() -> {
+        return use(() -> SpineGlContext.withTextureUpload(() -> {
             var atlasFile = new FileHandle(atlasPath.toFile());
             var atlasData = new TextureAtlas.TextureAtlasData(atlasFile, atlasFile.parent(), false);
             TextureAtlas atlas = new TextureAtlas();
@@ -60,7 +60,7 @@ public final class SpineRenderer implements AutoCloseable {
                 atlas.dispose();
                 throw failure;
             }
-        });
+        }));
     }
 
     /**
@@ -97,7 +97,11 @@ public final class SpineRenderer implements AutoCloseable {
         return context.use(operation);
     }
 
-    <T> T withAsset(SpineAsset asset, Supplier<T> operation) {
+    <T> T uploadForAsset(SpineAsset asset, Supplier<T> operation) {
+        return withAsset(asset, () -> SpineGlContext.withTextureUpload(operation));
+    }
+
+    private <T> T withAsset(SpineAsset asset, Supplier<T> operation) {
         return use(() -> {
             if (!assets.contains(asset)) {
                 throw new IllegalStateException("The Spine asset is closed or belongs to a different renderer");

@@ -42,7 +42,7 @@ public final class SpineAsset implements AutoCloseable {
      * @return a texture region, released when this asset closes
      */
     public TextureRegion loadRegion(Path path) {
-        return owner.withAsset(this, () -> {
+        return owner.uploadForAsset(this, () -> {
             Texture texture = new Texture(new FileHandle(path.toFile()));
             additionalTextures.add(texture);
             texture.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);

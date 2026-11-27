@@ -1,0 +1,144 @@
+package com.xenoamess.cyan_potion.spine;
+
+import com.esotericsoftware.spine.attachments.RegionAttachment;
+import com.xenoamess.cyan_potion.base.GameWindow;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.junit.jupiter.api.io.TempDir;
+import org.lwjgl.opengl.GL;
+import org.lwjgl.system.MemoryStack;
+
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.lwjgl.glfw.GLFW.*;
+import static org.lwjgl.opengl.GL30.*;
+
+@EnabledIfEnvironmentVariable(named = "CYAN_POTION_NATIVE_TESTS", matches = "true")
+class NativeSpineTextureUploadTest {
+    @TempDir
+    Path directory;
+
+    @Test
+    void uploadsAtlasAndReplacementPixelsWithAnUnpackBufferBound() throws IOException {
+        Path image = directory.resolve("page.png");
+        BufferedImage page = new BufferedImage(2, 2, BufferedImage.TYPE_INT_ARGB);
+        page.setRGB(0, 0, 2, 2, new int[]{0xffff0000, 0xff00ff00, 0xff0000ff, 0xffffffff}, 0, 2);
+        assertTrue(ImageIO.write(page, "PNG", image.toFile()));
+        Path atlas = Files.writeString(directory.resolve("pose.atlas"), """
+                page.png
+                size: 2, 2
+                format: RGBA8888
+                filter: Nearest, Nearest
+                repeat: none
+                pixel
+                  bounds: 0, 0, 2, 2
+                """);
+        Path skeleton = Files.writeString(directory.resolve("pose.json"), """
+                {
+                  "skeleton": {"spine": "4.2.43"},
+                  "bones": [{"name": "root"}],
+                  "slots": [{"name": "image", "bone": "root", "attachment": "pixel"}],
+                  "skins": [{"name": "default", "attachments": {
+                    "image": {"pixel": {"width": 2, "height": 2}}
+                  }}]
+                }
+                """);
+
+        assertTrue(glfwInit());
+        long handle = 0;
+        try {
+            glfwDefaultWindowHints();
+            glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
+            glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
+            glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
+            handle = glfwCreateWindow(64, 64, "Spine texture upload test", 0, 0);
+            assertNotEquals(0, handle);
+            glfwMakeContextCurrent(handle);
+            GL.createCapabilities();
+
+            GameWindow window = new GameWindow(null);
+            window.setWindow(handle);
+            try (SpineRenderer renderer = new SpineRenderer(window)) {
+                assertEquals(GL_NO_ERROR, glGetError());
+                verifyUpload(renderer, skeleton, atlas, image);
+            }
+        } finally {
+            if (handle != 0) {
+                glfwMakeContextCurrent(0);
+                GL.setCapabilities(null);
+                glfwDestroyWindow(handle);
+            }
+            glfwTerminate();
+        }
+    }
+
+    private void verifyUpload(SpineRenderer renderer, Path skeleton, Path atlas, Path image) {
+        int unpackBuffer = glGenBuffers();
+        try {
+            glBindBuffer(GL_PIXEL_UNPACK_BUFFER, unpackBuffer);
+            glBufferData(GL_PIXEL_UNPACK_BUFFER, 256L, GL_STATIC_DRAW);
+            glPixelStorei(GL_UNPACK_ALIGNMENT, 8);
+            glPixelStorei(GL_UNPACK_ROW_LENGTH, 13);
+            glPixelStorei(GL_UNPACK_SKIP_ROWS, 1);
+            glPixelStorei(GL_UNPACK_SKIP_PIXELS, 2);
+            glPixelStorei(GL_UNPACK_SWAP_BYTES, GL_TRUE);
+
+            int atlasTexture;
+            int replacementTexture;
+            try (SpineAsset asset = renderer.load(skeleton, atlas, 1, false)) {
+                assertEquals(GL_NO_ERROR, glGetError(), "atlas upload");
+                var region = (RegionAttachment) asset.newPlayback().skeleton().findSlot("image").getAttachment();
+                atlasTexture = region.getRegion().getTexture().getTextureObjectHandle();
+                assertUploadedPixels(atlasTexture);
+                assertUnpackState(unpackBuffer);
+
+                replacementTexture = asset.loadRegion(image).getTexture().getTextureObjectHandle();
+                assertEquals(GL_NO_ERROR, glGetError(), "replacement upload");
+                assertUploadedPixels(replacementTexture);
+                assertUnpackState(unpackBuffer);
+            }
+            assertFalse(glIsTexture(atlasTexture));
+            assertFalse(glIsTexture(replacementTexture));
+            assertEquals(GL_NO_ERROR, glGetError(), "asset close");
+
+            assertThrows(RuntimeException.class,
+                    () -> renderer.load(directory.resolve("missing.json"), atlas, 1, false));
+            assertUnpackState(unpackBuffer);
+            assertEquals(GL_NO_ERROR, glGetError(), "failed skeleton load");
+        } finally {
+            glDeleteBuffers(unpackBuffer);
+        }
+    }
+
+    private static void assertUploadedPixels(int texture) {
+        int previousTexture = glGetInteger(GL_TEXTURE_BINDING_2D);
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            var pixels = stack.malloc(16);
+            glBindTexture(GL_TEXTURE_2D, texture);
+            glGetTexImage(GL_TEXTURE_2D, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+            assertEquals(GL_NO_ERROR, glGetError());
+            int[] channels = new int[16];
+            for (int i = 0; i < channels.length; i++) {
+                channels[i] = Byte.toUnsignedInt(pixels.get(i));
+            }
+            assertArrayEquals(new int[]{255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255},
+                    channels);
+        } finally {
+            glBindTexture(GL_TEXTURE_2D, previousTexture);
+        }
+    }
+
+    private static void assertUnpackState(int unpackBuffer) {
+        assertEquals(unpackBuffer, glGetInteger(GL_PIXEL_UNPACK_BUFFER_BINDING));
+        assertEquals(8, glGetInteger(GL_UNPACK_ALIGNMENT));
+        assertEquals(13, glGetInteger(GL_UNPACK_ROW_LENGTH));
+        assertEquals(1, glGetInteger(GL_UNPACK_SKIP_ROWS));
+        assertEquals(2, glGetInteger(GL_UNPACK_SKIP_PIXELS));
+        assertEquals(GL_TRUE, glGetInteger(GL_UNPACK_SWAP_BYTES));
+    }
+}

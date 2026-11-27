@@ -53,6 +53,21 @@ final class SpineGlContext {
         }
     }
 
+    static <T> T withTextureUpload(Supplier<T> operation) {
+        UnpackState state = UnpackState.capture();
+        try {
+            glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+            glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+            glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+            glPixelStorei(GL_UNPACK_SKIP_ROWS, 0);
+            glPixelStorei(GL_UNPACK_SKIP_PIXELS, 0);
+            glPixelStorei(GL_UNPACK_SWAP_BYTES, GL_FALSE);
+            return operation.get();
+        } finally {
+            state.restore();
+        }
+    }
+
     void clearManagedResources() {
         Mesh.clearAllMeshes(bindings.app());
         Texture.clearAllTextures(bindings.app());
@@ -99,7 +114,24 @@ final class SpineGlContext {
         }
     }
 
-    private record GlState(int activeTexture, int texture, int program, int vao, int arrayBuffer, int unpackAlignment,
+    private record UnpackState(int buffer, int alignment, int rowLength, int skipRows, int skipPixels, int swapBytes) {
+        static UnpackState capture() {
+            return new UnpackState(glGetInteger(GL_PIXEL_UNPACK_BUFFER_BINDING), glGetInteger(GL_UNPACK_ALIGNMENT),
+                glGetInteger(GL_UNPACK_ROW_LENGTH), glGetInteger(GL_UNPACK_SKIP_ROWS),
+                glGetInteger(GL_UNPACK_SKIP_PIXELS), glGetInteger(GL_UNPACK_SWAP_BYTES));
+        }
+
+        void restore() {
+            glBindBuffer(GL_PIXEL_UNPACK_BUFFER, buffer);
+            glPixelStorei(GL_UNPACK_ALIGNMENT, alignment);
+            glPixelStorei(GL_UNPACK_ROW_LENGTH, rowLength);
+            glPixelStorei(GL_UNPACK_SKIP_ROWS, skipRows);
+            glPixelStorei(GL_UNPACK_SKIP_PIXELS, skipPixels);
+            glPixelStorei(GL_UNPACK_SWAP_BYTES, swapBytes);
+        }
+    }
+
+    private record GlState(int activeTexture, int texture, int program, int vao, int arrayBuffer,
                            boolean blending, boolean depthMask, int srcRgb, int dstRgb, int srcAlpha, int dstAlpha,
                            int equationRgb, int equationAlpha) {
         static GlState capture() {
@@ -107,7 +139,7 @@ final class SpineGlContext {
             glActiveTexture(GL_TEXTURE0);
             return new GlState(activeTexture, glGetInteger(GL_TEXTURE_BINDING_2D), glGetInteger(GL_CURRENT_PROGRAM),
                 glGetInteger(GL_VERTEX_ARRAY_BINDING), glGetInteger(GL_ARRAY_BUFFER_BINDING),
-                glGetInteger(GL_UNPACK_ALIGNMENT), glIsEnabled(GL_BLEND), glGetBoolean(GL_DEPTH_WRITEMASK),
+                glIsEnabled(GL_BLEND), glGetBoolean(GL_DEPTH_WRITEMASK),
                 glGetInteger(GL_BLEND_SRC_RGB), glGetInteger(GL_BLEND_DST_RGB), glGetInteger(GL_BLEND_SRC_ALPHA),
                 glGetInteger(GL_BLEND_DST_ALPHA), glGetInteger(GL_BLEND_EQUATION_RGB), glGetInteger(GL_BLEND_EQUATION_ALPHA));
         }
@@ -119,7 +151,6 @@ final class SpineGlContext {
             glUseProgram(program);
             glBindVertexArray(vao);
             glBindBuffer(GL_ARRAY_BUFFER, arrayBuffer);
-            glPixelStorei(GL_UNPACK_ALIGNMENT, unpackAlignment);
             glDepthMask(depthMask);
             glBlendFuncSeparate(srcRgb, dstRgb, srcAlpha, dstAlpha);
             glBlendEquationSeparate(equationRgb, equationAlpha);
