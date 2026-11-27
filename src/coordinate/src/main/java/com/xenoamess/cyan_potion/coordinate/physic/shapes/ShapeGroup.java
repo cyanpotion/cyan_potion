@@ -29,6 +29,7 @@ import com.xenoamess.cyan_potion.coordinate.physic.ShapeRelation;
 import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import lombok.ToString;
+import org.apache.commons.lang3.NotImplementedException;
 import org.apache.commons.lang3.tuple.ImmutablePair;
 import org.joml.Vector3f;
 
@@ -57,7 +58,7 @@ import java.util.Set;
 public class ShapeGroup extends AbstractShape {
 
     @Getter
-    private final List<AbstractShape> shapes = new ArrayList<>();
+    private final List<AbstractShape> shapes;
 
     /**
      * <p>Constructor for ShapeGroup.</p>
@@ -71,19 +72,48 @@ public class ShapeGroup extends AbstractShape {
     public ShapeGroup(AbstractEntity entity, Vector3f centerPos,
                       Vector3f size, Collection<? extends AbstractShape> shapes) {
         super(entity, centerPos, size);
-        this.shapes.addAll(shapes);
+        this.shapes = new ArrayList<>(shapes);
     }
 
     /**
-     * <p>Constructor for ShapeGroup.</p>
+     * Copies the children and preserves shared instances between built-in group branches.
      *
      * @param shapeGroup shapeGroup
      */
     @SuppressWarnings("unused")
     public ShapeGroup(ShapeGroup shapeGroup) {
+        this(shapeGroup, null);
+    }
+
+    private ShapeGroup(ShapeGroup shapeGroup, IdentityHashMap<AbstractShape, AbstractShape> copiesBySource) {
         super(shapeGroup);
+        int memberCount = shapeGroup.shapes.size();
+        shapes = new ArrayList<>(memberCount);
+        if (copiesBySource == null) {
+            if (memberCount < 2) {
+                for (AbstractShape child : shapeGroup.shapes) {
+                    shapes.add(child.copy());
+                }
+                return;
+            }
+            copiesBySource = new IdentityHashMap<>(memberCount + 1);
+        }
+        copiesBySource.put(shapeGroup, this);
         for (AbstractShape child : shapeGroup.shapes) {
-            shapes.add(child.copy());
+            AbstractShape copy = copiesBySource.get(child);
+            if (copy == null) {
+                if (child.getClass() == ShapeGroup.class) {
+                    try {
+                        copy = new ShapeGroup((ShapeGroup) child, copiesBySource);
+                    } catch (RuntimeException | Error failure) {
+                        throw new NotImplementedException("Cannot copy a nested shape group", failure);
+                    }
+                } else {
+                    copy = child.copy();
+                    copiesBySource.put(child, copy);
+                }
+            }
+            shapes.add(copy);
         }
     }
 
