@@ -186,11 +186,20 @@ public class WalkingAnimation4Dirs extends Animation {
 
     @Override
     public AbstractPictureInterface getFrame(int index) {
+        List<AbstractPictureInterface> list = framesForFacing();
+        if (list == null && this.faceDirFrameMap.isEmpty()) {
+            this.load();
+            list = framesForFacing();
+        }
+        return list.get(list.size() == 3 ? textureIndexForStep(index) : index);
+    }
+
+    private List<AbstractPictureInterface> framesForFacing() {
         List<AbstractPictureInterface> list = getFaceDirFrameMap().get(getUnit().getFaceDir());
         if (list == null || list.isEmpty()) {
             list = getFaceDirFrameMap().get(this.getDrawFaceDir());
         }
-        return list.get(list.size() == 3 ? textureIndexForStep(index) : index);
+        return list;
     }
 
     @Override

@@ -18,6 +18,7 @@ import com.xenoamess.cyan_potion.rpg_module.event_unit_program_language_grammar.
 import com.xenoamess.cyan_potion.rpg_module.game_map.GameMap;
 import com.xenoamess.cyan_potion.rpg_module.jsons.GameSystemJson;
 import com.xenoamess.cyan_potion.rpg_module.render.TextureUtils;
+import com.xenoamess.cyan_potion.rpg_module.render.WalkingAnimation4Dirs;
 import com.xenoamess.cyan_potion.rpg_module.render.WalkingAnimation4DirsResource;
 import com.xenoamess.cyan_potion.rpg_module.units.Unit;
 import com.xenoamess.cyan_potion.rpg_module.world.World;
@@ -41,6 +42,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -543,6 +545,34 @@ class RpgStartupMapTest {
                     event.getCenterPosY() - player.getCenterPosY()));
             assertFalse(player.canMove(withoutPage.getCenterPosX() - player.getCenterPosX(),
                     withoutPage.getCenterPosY() - player.getCenterPosY()));
+        }
+    }
+
+    @Test
+    void readsWalkingFramesBeforeDrawingAndAfterClosingTheAnimation() throws IOException {
+        copyBuiltInMapAssets();
+        try (GameManager manager = new GameManager()) {
+            configureSettingsAndSaves(manager);
+            WalkingAnimation4DirsResource.PUT_WALKING_ANIMATION_4_DIRS_RESOURCE_LOADERS.apply(manager);
+            World world = new World(new GameWindow(manager));
+            var animation = assertInstanceOf(WalkingAnimation4Dirs.class, world.getPlayer().getPicture());
+            assertEquals(4, animation.getFrameNum());
+            assertTrue(animation.getFaceDirFrameMap().isEmpty());
+
+            Picture first = assertInstanceOf(Picture.class, animation.getFrame(0));
+            Texture firstTexture = assertInstanceOf(Texture.class, first.getBindable());
+            assertArrayEquals(new String[]{"0", "0"}, firstTexture.getResourceInfo().getValues());
+            assertTextureFile(root.resolve("www/img/characters/r2c_male_test.png"), firstTexture);
+            Picture middle = assertInstanceOf(Picture.class, animation.getFrame(3));
+            assertSame(middle, animation.getFrame(1));
+            assertSame(middle, animation.getCurrentPicture(manager));
+
+            animation.close();
+            assertTrue(animation.getFaceDirFrameMap().isEmpty());
+            var reloaded = assertInstanceOf(Picture.class, animation.getFrame(3));
+            assertNotSame(middle, reloaded);
+            assertSame(middle.getBindable(), reloaded.getBindable());
+            assertSame(reloaded, animation.getCurrentPicture(manager));
         }
     }
 
