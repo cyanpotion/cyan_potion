@@ -29,7 +29,6 @@ import com.xenoamess.cyan_potion.base.GameManager;
 import com.xenoamess.cyan_potion.base.GameWindow;
 import com.xenoamess.cyan_potion.base.SubManager;
 import com.xenoamess.cyan_potion.base.events.Event;
-import com.xenoamess.cyan_potion.base.events.WindowResizeEvent;
 import com.xenoamess.cyan_potion.base.io.input.key.Keymap;
 import com.xenoamess.cyan_potion.base.io.input.keyboard.KeyboardEvent;
 import lombok.EqualsAndHashCode;
@@ -98,12 +97,6 @@ public class GameWindowComponentTree extends SubManager {
                                         default:
                                             return null;
                                     }
-                                });
-                        this.registerProcessor(WindowResizeEvent.class,
-                                (WindowResizeEvent windowResizeEvent) -> {
-                                    this.getGameWindow().setRealWindowSize(windowResizeEvent.getWidth(),
-                                            windowResizeEvent.getHeight());
-                                    return null;
                                 });
                     }
 

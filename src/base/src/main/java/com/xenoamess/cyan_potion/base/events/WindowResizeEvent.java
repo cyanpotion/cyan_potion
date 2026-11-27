@@ -33,8 +33,7 @@ import org.slf4j.LoggerFactory;
 import java.util.Set;
 
 /**
- * The event to describe a windows resize action.
- * Not implemented yet.
+ * A queued notification from the window size callback. The event carries the size at the time of the callback.
  *
  * @author XenoAmess
  * @version 0.162.3

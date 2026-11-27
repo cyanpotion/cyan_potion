@@ -1,5 +1,6 @@
 package com.xenoamess.cyan_potion.base;
 
+import com.xenoamess.cyan_potion.base.events.WindowResizeEvent;
 import com.xenoamess.cyan_potion.base.events.Event;
 import com.xenoamess.cyan_potion.base.events.MainThreadEvent;
 import com.xenoamess.cyan_potion.base.game_window_components.AbstractGameWindowComponent;
@@ -182,6 +183,32 @@ class GameManagerDispatchTest {
         manager.solveEvents();
 
         assertEquals(List.of(owner), calls);
+    }
+
+    @Test
+    void queuedResizeNotificationsDoNotRestoreOlderWindowDimensions() {
+        TestGameManager manager = new TestGameManager();
+        GameWindow window = manager.getGameWindow();
+        List<Integer> notifications = new ArrayList<>();
+        TestComponent component = new TestComponent(window);
+        component.registerProcessor(WindowResizeEvent.class, event -> {
+            notifications.add(event.getWidth());
+            assertEquals(960, window.getRealWindowWidth());
+            assertEquals(540, window.getRealWindowHeight());
+            return event.getWidth() == 960 ? null : event;
+        });
+        manager.getGameWindowComponentTree().getRoot().newNode(component);
+        manager.poll = () -> {
+            var callback = manager.getCallbackManager().wrapWindowSizeCallback();
+            callback.invoke(0, 800, 600);
+            callback.invoke(0, 960, 540);
+        };
+
+        manager.solveEvents();
+
+        assertEquals(List.of(800, 960), notifications);
+        assertEquals(960, window.getRealWindowWidth());
+        assertEquals(540, window.getRealWindowHeight());
     }
 
     @Test
