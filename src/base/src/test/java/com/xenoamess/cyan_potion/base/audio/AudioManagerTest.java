@@ -1492,7 +1492,11 @@ public class AudioManagerTest {
             var ownerVelocity = new Vector3f(16, 17, 18);
             ownerAudio.setListenerPosition(ownerPosition);
             ownerAudio.setListenerVelocity(ownerVelocity);
+            var projectedPosition = ownerAudio.getListenerPosition().add(100, 0, 0);
+            var projectedVelocity = ownerAudio.getListenerVelocity().add(0, 100, 0);
             assertAll(
+                    () -> assertEquals(new Vector3f(113, 14, 15), projectedPosition),
+                    () -> assertEquals(new Vector3f(16, 117, 18), projectedVelocity),
                     () -> assertEquals(callerContext, ALC10.alcGetCurrentContext()),
                     () -> assertEquals(threadLocal ? callerContext : 0L, EXTThreadLocalContext.alcGetThreadContext()),
                     () -> assertSame(callerDeviceCapabilities, ALC.getCapabilities()),

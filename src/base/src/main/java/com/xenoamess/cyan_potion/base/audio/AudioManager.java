@@ -120,14 +120,12 @@ public class AudioManager extends SubManager {
     /**
      * Position of the listener.
      */
-    @Getter
     private Vector3f listenerPosition = null;
 
 
     /**
      * Velocity of the listener.
      */
-    @Getter
     private Vector3f listenerVelocity = null;
 
     /**
@@ -665,6 +663,18 @@ public class AudioManager extends SubManager {
                 }
             }
         });
+    }
+
+    /** @return a copy of the configured listener position, or null if unset */
+    public Vector3f getListenerPosition() {
+        Vector3f position = listenerPosition;
+        return position == null ? null : new Vector3f(position);
+    }
+
+    /** @return a copy of the configured listener velocity, or null if unset */
+    public Vector3f getListenerVelocity() {
+        Vector3f velocity = listenerVelocity;
+        return velocity == null ? null : new Vector3f(velocity);
     }
 
     /**
