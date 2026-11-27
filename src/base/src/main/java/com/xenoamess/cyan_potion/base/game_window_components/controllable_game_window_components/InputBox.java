@@ -124,6 +124,10 @@ public class InputBox extends AbstractControllableGameWindowComponent {
 
     private boolean mouseSelecting;
 
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    private volatile boolean focusLossRequested;
+
     @Getter
     @Setter
     private float charHeight = 20.0f;
@@ -236,7 +240,7 @@ public class InputBox extends AbstractControllableGameWindowComponent {
                         this,
                         (KeyboardEvent keyboardEvent) -> {
                             synchronized (InputBox.this) {
-                                if (!this.isInFocusNow()) {
+                                if (!acceptsKeyboardInput()) {
                                     return keyboardEvent;
                                 }
                                 this.slashStartTime = getGameManager().getCurrentTimeMillis();
@@ -334,7 +338,7 @@ public class InputBox extends AbstractControllableGameWindowComponent {
                         this,
                         (TextEvent textEvent) -> {
                             synchronized (InputBox.this) {
-                                if (!this.isInFocusNow()) {
+                                if (!acceptsKeyboardInput()) {
                                     return textEvent;
                                 }
                                 this.insertString(textEvent.getContentString());
@@ -359,14 +363,21 @@ public class InputBox extends AbstractControllableGameWindowComponent {
             mouseSelecting = false;
         }
         super.setInFocusNow(inFocusNow);
+        focusLossRequested = false;
     }
 
     @Override
     public void setWillStillInFocus(boolean willStillInFocus) {
+        focusLossRequested = !willStillInFocus;
         if (!willStillInFocus) {
             mouseSelecting = false;
         }
         super.setWillStillInFocus(willStillInFocus);
+    }
+
+    private boolean acceptsKeyboardInput() {
+        // The component tree delivers focus callbacks on update, after the input batch.
+        return isInFocusNow() && !focusLossRequested;
     }
 
     /**

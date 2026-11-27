@@ -53,6 +53,7 @@ import static org.lwjgl.glfw.GLFW.GLFW_KEY_DELETE;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_DOWN;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_END;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_ENTER;
+import static org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_HOME;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_KP_ENTER;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT;
@@ -624,6 +625,74 @@ class GameManagerDispatchTest {
         });
         manager.getGameWindowComponentTree().getRoot().newNode(behind);
         return actions;
+    }
+
+    @Test
+    void escapeStopsInputBoxEditsForTheRestOfTheInputBatch() {
+        verifyInputBoxStopsEditingAfterFocusLoss(false);
+    }
+
+    @Test
+    void clickingOutsideStopsInputBoxEditsForTheRestOfTheInputBatch() {
+        verifyInputBoxStopsEditingAfterFocusLoss(true);
+    }
+
+    private static void verifyInputBoxStopsEditingAfterFocusLoss(boolean clickOutside) {
+        try (TestGameManager manager = new TestGameManager()) {
+            InputBox input = attachMouseSelectionInput(manager);
+            input.setContentString("AB");
+            input.setNowSelectStartPos(0);
+            input.setNowSelectEndPos(1);
+            input.setNowInsertPos(1);
+            input.gainFocus();
+            input.setInFocusNow(true);
+            AtomicInteger focusLosses = new AtomicInteger();
+            input.registerOnLoseFocusCallback(event -> {
+                focusLosses.incrementAndGet();
+                return null;
+            });
+
+            List<String> routed = new ArrayList<>();
+            TestComponent behind = new TestComponent(manager.getGameWindow());
+            behind.registerProcessor(TextEvent.class, event -> {
+                routed.add(event.getContentString());
+                return null;
+            });
+            behind.registerProcessor(KeyboardEvent.class, event -> {
+                routed.add("key " + event.getKeyRaw().getKey());
+                return null;
+            });
+            manager.getGameWindowComponentTree().getRoot().newNode(behind);
+            manager.getGameWindow().setMousePosX(150);
+            manager.getGameWindow().setMousePosY(30);
+            manager.poll = () -> {
+                if (clickOutside) {
+                    manager.getCallbackManager().getMouseButtonCallback().invoke(0, GLFW_MOUSE_BUTTON_LEFT, GLFW_PRESS, 0);
+                } else {
+                    manager.getCallbackManager().getKeyCallback().invoke(0, GLFW_KEY_ESCAPE, 0, GLFW_PRESS, 0);
+                }
+                manager.getCallbackManager().getCharCallback().invoke(0, 'x');
+                manager.getCallbackManager().getKeyCallback().invoke(0, GLFW_KEY_DELETE, 0, GLFW_PRESS, 0);
+            };
+            manager.solveEvents();
+
+            assertEquals("AB", input.getContentString());
+            assertInputSelection(input, 0, 1, 1);
+            assertEquals(List.of("x", "key " + GLFW_KEY_DELETE), routed);
+            assertEquals(0, focusLosses.get());
+            manager.getGameWindowComponentTree().update();
+            assertFalse(input.isInFocusNow());
+            assertEquals(1, focusLosses.get());
+
+            input.gainFocus();
+            manager.getGameWindowComponentTree().update();
+            manager.poll = () -> manager.getCallbackManager().getCharCallback().invoke(0, 'y');
+            manager.solveEvents();
+            assertEquals("yB", input.getContentString());
+            assertInputSelection(input, -1, -1, 1);
+            assertEquals(List.of("x", "key " + GLFW_KEY_DELETE), routed);
+            assertEquals(1, focusLosses.get());
+        }
     }
 
     @Test
