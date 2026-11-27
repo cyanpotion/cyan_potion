@@ -20,7 +20,7 @@ import java.util.Map;
 /** MCP stdio transport pinned to the 2025-11-25 handshake protocol. */
 public final class McpServer {
     private static final ObjectReader REQUESTS = AutomationBridge.JSON.reader()
-            .with(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS);
+            .with(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS, DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
 
     private final Path sessionFile;
     private final HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();

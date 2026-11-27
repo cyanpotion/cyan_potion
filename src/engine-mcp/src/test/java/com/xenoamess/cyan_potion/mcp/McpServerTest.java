@@ -3,9 +3,13 @@ package com.xenoamess.cyan_potion.mcp;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.sun.nio.file.ExtendedOpenOption;
 import java.awt.image.BufferedImage;
+import java.io.BufferedReader;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.PrintWriter;
+import java.io.StringReader;
+import java.io.StringWriter;
 import java.math.BigDecimal;
 import java.nio.channels.FileChannel;
 import java.nio.file.Files;
@@ -43,6 +47,34 @@ class McpServerTest {
         assertEquals(-32602, server.process(rpc(3, "tools/call", Map.of("name", "missing"))).path("error").path("code").asInt());
         assertTrue(server.process(rpc(4, "tools/call", Map.of("name", "engine_status"))).path("result").path("isError").asBoolean());
         assertNull(server.process("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/cancelled\"}"));
+    }
+
+    @Test void stdioRequiresOneCompleteMessagePerLine() throws Exception {
+        var server = new McpServer(Path.of("missing-session"));
+        String initialize = rpc(1, "initialize", Map.of("protocolVersion", "2025-11-25"));
+        String initialized = "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}";
+        String toolsWithStringId = "{\"jsonrpc\":\"2.0\",\"id\":\"tools\",\"method\":\"tools/list\"}";
+        String input = String.join("\n", initialize + " {}", initialize + " trailing", initialize,
+                initialized + " {}", rpc(2, "tools/list", Map.of()), initialized, toolsWithStringId + " \t");
+        var output = new StringWriter();
+
+        server.run(new BufferedReader(new StringReader(input)), new PrintWriter(output));
+
+        List<String> lines = output.toString().lines().toList();
+        for (int index : List.of(0, 1, 3)) {
+            JsonNode parseError = AutomationBridge.JSON.readTree(lines.get(index));
+            assertEquals(-32700, parseError.path("error").path("code").asInt());
+            assertTrue(parseError.path("id").isNull());
+        }
+        assertEquals(6, lines.size(), "The valid notification must receive no response");
+        JsonNode handshake = AutomationBridge.JSON.readTree(lines.get(2));
+        assertEquals(1, handshake.path("id").asInt());
+        assertEquals("2025-11-25", handshake.path("result").path("protocolVersion").asText());
+        JsonNode beforeNotification = AutomationBridge.JSON.readTree(lines.get(4));
+        assertEquals(-32002, beforeNotification.path("error").path("code").asInt());
+        JsonNode afterNotification = AutomationBridge.JSON.readTree(lines.get(5));
+        assertEquals("tools", afterNotification.path("id").asText());
+        assertEquals(5, afterNotification.path("result").path("tools").size());
     }
 
     @Test void theBridgeRemovesItsSessionWhenTheJvmExits(@TempDir Path directory) throws Exception {
