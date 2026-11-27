@@ -91,20 +91,42 @@ public class WaveData extends NormalResource {
     private int sampleRate = -1;
 
     /**
-     * Creates a new WaveData
+     * Uploads audio and publishes the new buffer once it can replace the old one.
      *
      * @param data       actual wave data
      * @param format     format of wave data
      * @param sampleRate sample rate of data
      */
     @MainThreadOnly
-    public void bake(Buffer data, int format, int sampleRate) {
-        this.setFormat(format);
-        this.setSampleRate(sampleRate);
-        generate(data);
+    public synchronized void bake(Buffer data, int format, int sampleRate) {
+        requireNoOpenAlError("Check OpenAL before audio upload");
+        int buffer = alGenBuffers();
+        boolean published = false;
+        try {
+            requireNoOpenAlError("Allocate audio buffer");
+            if (buffer == 0) {
+                throw new IllegalStateException("OpenAL returned no buffer for " + getResourceInfo());
+            }
+            alBufferData(buffer, format, data, sampleRate);
+            requireNoOpenAlError("Upload audio buffer");
+            int bytes = AL10.alGetBufferi(buffer, AL10.AL_SIZE);
+            requireNoOpenAlError("Read audio buffer size");
+            if (getAlBufferInt() != -1) {
+                alDeleteBuffers(getAlBufferInt());
+                requireNoOpenAlError("Delete previous audio buffer");
+            }
 
-        this.setMemorySize(data.capacity());
-        this.getResourceManager().load(this);
+            setAlBufferInt(buffer);
+            setFormat(format);
+            setSampleRate(sampleRate);
+            setMemorySize(bytes);
+            getResourceManager().load(this);
+            published = true;
+        } finally {
+            if (!published && buffer != 0) {
+                alDeleteBuffers(buffer);
+            }
+        }
     }
 
     /**
@@ -163,11 +185,12 @@ public class WaveData extends NormalResource {
         }
     }
 
-    @MainThreadOnly
-    private void generate(Buffer data) {
-        this.setAlBufferInt(alGenBuffers());
-        alBufferData(this.getAlBufferInt(), this.getFormat(),
-                data, this.getSampleRate());
+    private void requireNoOpenAlError(String operation) {
+        int error = AL10.alGetError();
+        if (error != AL10.AL_NO_ERROR) {
+            throw new IllegalStateException(operation + " failed for " + getResourceInfo()
+                    + " with OpenAL error 0x" + Integer.toHexString(error));
+        }
     }
 
     /**
@@ -246,16 +269,15 @@ public class WaveData extends NormalResource {
             LOGGER.error("Cannot read audio file {}", resourceInfo, failure);
             return false;
         }
-        if (slickWaveData != null) {
-            this.bake(slickWaveData.data, slickWaveData.format, slickWaveData.sampleRate);
-            return true;
-        }
-
         try {
-            this.readVorbis(resourceFileObject);
+            if (slickWaveData != null) {
+                this.bake(slickWaveData.data, slickWaveData.format, slickWaveData.sampleRate);
+            } else {
+                this.readVorbis(resourceFileObject);
+            }
             return true;
-        } catch (FailedToOpenOggVorbisFileException | IllegalArgumentException failure) {
-            LOGGER.error("Cannot decode audio file {}", resourceInfo, failure);
+        } catch (FailedToOpenOggVorbisFileException | IllegalArgumentException | IllegalStateException failure) {
+            LOGGER.error("Cannot load audio file {}", resourceInfo, failure);
             return false;
         }
     }
@@ -266,7 +288,9 @@ public class WaveData extends NormalResource {
     @Override
     public void forceClose() {
         if (this.getAlBufferInt() != -1) {
+            requireNoOpenAlError("Check OpenAL before audio buffer deletion");
             alDeleteBuffers(this.getAlBufferInt());
+            requireNoOpenAlError("Delete audio buffer");
             this.setAlBufferInt(-1);
         }
         this.setMemorySize(0);

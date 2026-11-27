@@ -113,6 +113,102 @@ public class AudioManagerTest {
     @Test
     @EnabledIfEnvironmentVariable(named = "CYAN_POTION_NATIVE_AUDIO_TESTS", matches = "true")
     void recyclesSourcesAndDetachesTheirBuffers(@TempDir Path directory) throws IOException {
+        withLoopback(stack -> {
+            checkSourceRecycling(directory, stack);
+            checkInvalidFileCanBeRetried(directory);
+        });
+    }
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "CYAN_POTION_NATIVE_AUDIO_TESTS", matches = "true")
+    void doesNotPublishAnInvalidNativeUpload(@TempDir Path directory) throws IOException {
+        withLoopback(stack -> {
+            try (var game = new GameManager()) {
+                var wave = lookupWave(game, directory);
+                assertThrows(IllegalStateException.class,
+                        () -> wave.bake(stack.bytes((byte) 1), AL10.AL_FORMAT_MONO16, 48000));
+                assertEquals(-1, wave.getAlBufferInt());
+                assertFalse(wave.isInMemory());
+                assertEquals(0L, game.getResourceManager().getTotalMemorySize());
+                assertEquals(AL10.AL_NO_ERROR, AL10.alGetError());
+
+                wave.bake(stack.shorts((short) 1), AL10.AL_FORMAT_MONO16, 48000);
+                assertTrue(AL10.alIsBuffer(wave.getAlBufferInt()));
+                assertEquals(2L, game.getResourceManager().getTotalMemorySize());
+            }
+        });
+    }
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "CYAN_POTION_NATIVE_AUDIO_TESTS", matches = "true")
+    void accountsForTheUploadedSliceAndReplacesAnUnboundBuffer(@TempDir Path directory) throws IOException {
+        withLoopback(stack -> {
+            try (var game = new GameManager()) {
+                var wave = lookupWave(game, directory);
+                var pcm = stack.shorts((short) 0, (short) 1, (short) 2, (short) 3, (short) 4);
+                pcm.position(1).limit(4);
+                wave.bake(pcm, AL10.AL_FORMAT_MONO16, 48000);
+                int old = wave.getAlBufferInt();
+                int uploadedSize = AL10.alGetBufferi(old, AL10.AL_SIZE);
+                long trackedSize = game.getResourceManager().getTotalMemorySize();
+                wave.bake(stack.shorts((short) 1, (short) 2), AL10.AL_FORMAT_MONO16, 44100);
+
+                assertAll(
+                        () -> assertEquals(6, uploadedSize),
+                        () -> assertEquals(6L, trackedSize),
+                        () -> assertFalse(AL10.alIsBuffer(old)),
+                        () -> assertTrue(AL10.alIsBuffer(wave.getAlBufferInt())),
+                        () -> assertEquals(44100, wave.getSampleRate()),
+                        () -> assertEquals(4L, game.getResourceManager().getTotalMemorySize()),
+                        () -> assertEquals(AL10.AL_NO_ERROR, AL10.alGetError()));
+            }
+        });
+    }
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "CYAN_POTION_NATIVE_AUDIO_TESTS", matches = "true")
+    void preservesAnAttachedBufferWhenReplacementOrCloseFails(@TempDir Path directory) throws IOException {
+        withLoopback(stack -> {
+            try (var game = new GameManager(); var source = new Source()) {
+                var wave = lookupWave(game, directory);
+                wave.bake(stack.shorts((short) 1, (short) 2), AL10.AL_FORMAT_MONO16, 48000);
+                int old = wave.getAlBufferInt();
+                source.setLooping(true);
+                source.play(wave);
+
+                assertThrows(IllegalStateException.class,
+                        () -> wave.bake(stack.shorts((short) 3), AL10.AL_FORMAT_MONO16, 44100));
+                assertThrows(IllegalStateException.class, wave::close);
+                assertEquals(old, wave.getAlBufferInt());
+                assertEquals(old, AL10.alGetSourcei(source.getAlSourceInt(), AL10.AL_BUFFER));
+                assertTrue(source.isPlaying());
+                assertTrue(wave.isInMemory());
+                assertEquals(48000, wave.getSampleRate());
+                assertEquals(4L, game.getResourceManager().getTotalMemorySize());
+                assertEquals(AL10.AL_NO_ERROR, AL10.alGetError());
+
+                source.detachWaveData();
+                wave.bake(stack.shorts((short) 3), AL10.AL_FORMAT_MONO16, 44100);
+                assertFalse(AL10.alIsBuffer(old));
+                wave.close();
+                assertFalse(wave.isInMemory());
+                assertEquals(0L, game.getResourceManager().getTotalMemorySize());
+                assertEquals(AL10.AL_NO_ERROR, AL10.alGetError());
+            }
+        });
+    }
+
+    private static WaveData lookupWave(GameManager game, Path directory) {
+        return game.getResourceManager().fetchResource(WaveData.class, WaveData.STRING_MUSIC,
+                directory.resolve("buffer.wav").toUri().toString());
+    }
+
+    @FunctionalInterface
+    private interface LoopbackTest {
+        void run(MemoryStack stack) throws IOException;
+    }
+
+    private static void withLoopback(LoopbackTest test) throws IOException {
         long device = SOFTLoopback.alcLoopbackOpenDeviceSOFT((ByteBuffer) null);
         assertNotEquals(0L, device);
         try (MemoryStack stack = MemoryStack.stackPush()) {
@@ -125,8 +221,7 @@ public class AudioManagerTest {
             try {
                 assertTrue(ALC10.alcMakeContextCurrent(context));
                 AL.createCapabilities(deviceCapabilities);
-                checkSourceRecycling(directory, stack);
-                checkInvalidFileCanBeRetried(directory);
+                test.run(stack);
             } finally {
                 ALC10.alcMakeContextCurrent(0L);
                 AL.setCurrentProcess(null);
