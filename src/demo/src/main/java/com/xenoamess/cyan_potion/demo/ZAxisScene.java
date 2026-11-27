@@ -158,11 +158,14 @@ public final class ZAxisScene extends AbstractGameWindowComponent implements Aut
         return state();
     }
 
-    private static int coordinate(JsonNode value, int limit) {
-        if (!value.isIntegralNumber() || !value.canConvertToInt() || value.intValue() < 0 || value.intValue() >= limit) {
-            throw new IllegalArgumentException("ui_click coordinates must be integers inside the logical window");
+    static int coordinate(JsonNode value, int limit) {
+        if (value.canConvertToInt() && value.canConvertToExactIntegral()) {
+            int coordinate = value.intValue();
+            if (coordinate >= 0 && coordinate < limit) {
+                return coordinate;
+            }
         }
-        return value.intValue();
+        throw new IllegalArgumentException("ui_click coordinates must be integers inside the logical window");
     }
 
     @Override
