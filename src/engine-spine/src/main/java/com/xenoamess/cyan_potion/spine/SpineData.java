@@ -4,6 +4,7 @@ import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.graphics.g2d.TextureAtlas;
 import com.badlogic.gdx.utils.DataInput;
 import com.badlogic.gdx.utils.JsonReader;
+import com.badlogic.gdx.utils.SerializationException;
 import com.esotericsoftware.spine.SkeletonBinary;
 import com.esotericsoftware.spine.SkeletonData;
 import com.esotericsoftware.spine.SkeletonJson;
@@ -20,25 +21,34 @@ final class SpineData {
             throw new IllegalArgumentException("Spine import scale must be positive and finite");
         }
         String name = file.name().toLowerCase(Locale.ROOT);
-        if (name.endsWith(".json")) {
-            var root = new JsonReader().parse(file);
-            var header = root.get("skeleton");
-            requireVersion(header == null ? null : header.getString("spine", null), file);
+        try {
+            if (name.endsWith(".json")) {
+                var root = new JsonReader().parse(file);
+                var header = root.get("skeleton");
+                requireVersion(header == null ? null : header.getString("spine", null), file);
 
-            var reader = new SkeletonJson(atlas);
-            reader.setScale(scale);
-            SkeletonData data = reader.readSkeletonData(root);
-            data.setName(file.nameWithoutExtension());
-            return data;
-        }
-        if (name.endsWith(".skel") || name.endsWith(".skel.bytes")) {
-            requireVersion(readBinaryVersion(file), file);
+                var reader = new SkeletonJson(atlas);
+                reader.setScale(scale);
+                SkeletonData data = reader.readSkeletonData(root);
+                data.setName(file.nameWithoutExtension());
+                return data;
+            }
+            if (name.endsWith(".skel") || name.endsWith(".skel.bytes")) {
+                requireVersion(readBinaryVersion(file), file);
 
-            var reader = new SkeletonBinary(atlas);
-            reader.setScale(scale);
-            SkeletonData data = reader.readSkeletonData(file);
-            requireVersion(data.getVersion(), file);
-            return data;
+                var reader = new SkeletonBinary(atlas);
+                reader.setScale(scale);
+                SkeletonData data = reader.readSkeletonData(file);
+                requireVersion(data.getVersion(), file);
+                return data;
+            }
+        } catch (SerializationException failure) {
+            String source = file.path();
+            String details = failure.getMessage();
+            if (details == null || !details.contains(source)) {
+                failure.addTrace("Spine export " + source);
+            }
+            throw failure;
         }
         throw new IllegalArgumentException("Expected a Spine .skel or .json export: " + file);
     }

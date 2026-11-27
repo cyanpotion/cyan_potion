@@ -3,15 +3,18 @@ package com.xenoamess.cyan_potion.spine;
 import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.graphics.g2d.TextureAtlas;
 import com.badlogic.gdx.utils.DataOutput;
+import com.badlogic.gdx.utils.SerializationException;
 import com.esotericsoftware.spine.SkeletonData;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.io.EOFException;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -22,16 +25,7 @@ class SpineDataTest {
     @Test
     void reportsAnIncompatibleJsonVersionBeforeResolvingAttachments() throws IOException {
         Path export = directory.resolve("unsupported.json");
-        Files.writeString(export, """
-            {
-              "skeleton": {"spine": "4.3.26"},
-              "bones": [{"name": "root"}],
-              "slots": [{"name": "face", "bone": "root", "attachment": "head"}],
-              "skins": [{"name": "default", "attachments": {"face": {"head": {
-                "path": "head", "width": 8, "height": 8
-              }}}}]
-            }
-            """);
+        writeJsonWithMissingRegion(export, "4.3.26");
 
         assertVersionFailure(export, "4.3.26");
     }
@@ -44,6 +38,29 @@ class SpineDataTest {
         }
 
         assertVersionFailure(export, "4.1.24");
+    }
+
+    @Test
+    void reportsTheJsonPathAlongsideTheMissingAtlasRegion() throws IOException {
+        Path export = directory.resolve("character-with-no-atlas-region.json");
+        writeJsonWithMissingRegion(export, "4.2.43");
+
+        var failure = assertThrows(SerializationException.class, () -> read(export));
+        var cause = assertInstanceOf(RuntimeException.class, failure.getCause());
+        assertTrue(cause.getMessage().contains("Region not found in atlas"), cause::getMessage);
+        assertSourcePath(failure, export);
+    }
+
+    @Test
+    void reportsTheBinaryPathAlongsideATruncatedBody() throws IOException {
+        Path export = directory.resolve("incomplete-character.skel");
+        try (var output = new DataOutput(Files.newOutputStream(export))) {
+            writeBinaryHeader(output, "4.2.43");
+        }
+
+        var failure = assertThrows(SerializationException.class, () -> read(export));
+        assertInstanceOf(EOFException.class, failure.getCause());
+        assertSourcePath(failure, export);
     }
 
     @Test
@@ -79,6 +96,24 @@ class SpineDataTest {
     private static void writeBinaryHeader(DataOutput output, String version) throws IOException {
         output.writeLong(0); // No hash.
         output.writeString(version);
+    }
+
+    private static void writeJsonWithMissingRegion(Path export, String version) throws IOException {
+        Files.writeString(export, """
+            {
+              "skeleton": {"spine": "%s"},
+              "bones": [{"name": "root"}],
+              "slots": [{"name": "face", "bone": "root", "attachment": "head"}],
+              "skins": [{"name": "default", "attachments": {"face": {"head": {
+                "path": "head", "width": 8, "height": 8
+              }}}}]
+            }
+            """.formatted(version));
+    }
+
+    private static void assertSourcePath(SerializationException failure, Path export) {
+        String source = new FileHandle(export.toFile()).path();
+        assertTrue(failure.getMessage().contains(source), failure::getMessage);
     }
 
     private static void assertVersionFailure(Path export, String version) {
