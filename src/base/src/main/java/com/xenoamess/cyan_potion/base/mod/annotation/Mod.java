@@ -33,21 +33,33 @@ import java.lang.annotation.Target;
  * Annotation for marking Groovy classes as Mod entry points.
  * <p>
  * This annotation should be applied to the main class of a Groovy mod.
- * The annotated class will be instantiated and managed by the mod system.
- * <p>
- * Example usage in Groovy:
- * <pre>
- * &#64;Mod(id = "mymod", version = "1.0.0", name = "My Mod")
+ * The mod system discovers the mod through its {@code mod.json} manifest.
+ *
+ * <p>Save the entry point as {@code MyMod.groovy} in the mod directory.</p>
+ * <pre>{@code
+ * import com.xenoamess.cyan_potion.base.mod.annotation.Mod
+ *
+ * @Mod(id = "mymod", version = "1.0.0", name = "My Mod")
  * class MyMod {
  *     void init() {
- *         // Called when mod is enabled
+ *         println "My Mod enabled"
  *     }
- *     
+ *
  *     void cleanup() {
- *         // Called when mod is disabled
+ *         println "My Mod disabled"
  *     }
  * }
- * </pre>
+ * }</pre>
+ *
+ * <p>Save the manifest as {@code mod.json} beside the script.</p>
+ * <pre>{@code
+ * {
+ *   "id": "mymod",
+ *   "name": "My Mod",
+ *   "version": "1.0.0",
+ *   "entryPoint": "MyMod"
+ * }
+ * }</pre>
  *
  * @author XenoAmess
  * @version 0.167.3-SNAPSHOT
