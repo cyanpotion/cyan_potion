@@ -24,6 +24,8 @@
 
 package com.xenoamess.cyan_potion.rpg_module.jsons;
 
+import com.fasterxml.jackson.annotation.JsonSetter;
+import com.fasterxml.jackson.annotation.Nulls;
 import com.xenoamess.cyan_potion.base.memory.ResourceManager;
 import com.xenoamess.cyan_potion.base.render.Bindable;
 import com.xenoamess.cyan_potion.base.render.Texture;
@@ -43,8 +45,10 @@ import static com.xenoamess.cyan_potion.rpg_module.render.TextureUtils.STRING_CH
 public class ImageJson implements Serializable {
     public int tileId;
     public String characterName;
-    public int direction;
-    public int pattern;
+    @JsonSetter(nulls = Nulls.SKIP)
+    public int direction = 2;
+    @JsonSetter(nulls = Nulls.SKIP)
+    public int pattern = 1;
     public int characterIndex;
 
     /**

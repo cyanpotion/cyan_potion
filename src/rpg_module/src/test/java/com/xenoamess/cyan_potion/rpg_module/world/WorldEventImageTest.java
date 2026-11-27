@@ -62,9 +62,7 @@ class WorldEventImageTest {
                 {"id":3,"x":4,"y":0,"pages":[{"image":{"characterName":"r2c_male_test",
                  "characterIndex":0,"direction":6,"pattern":1}}]}
                 """);
-        Path resources = Files.isDirectory(Path.of("resources")) ? Path.of("resources") : Path.of("../../resources");
-        Path characters = Files.createDirectories(root.resolve("www/img/characters"));
-        Files.copy(resources.resolve("www/img/characters/r2c_male_test.png"), characters.resolve("r2c_male_test.png"));
+        copyTestCharacterImage();
         try (GameManager manager = new GameManager()) {
             World world = loadWorld(manager);
             var events = world.getGameMap().getEventUnits();
@@ -76,6 +74,30 @@ class WorldEventImageTest {
             assertTrue(tile.getResourceInfo().getFileObject().exists());
             assertEquals("0", tile.getResourceInfo().getValues()[0]);
             assertEquals("7", tile.getResourceInfo().getValues()[1]);
+        }
+    }
+
+    @Test
+    void namedImagesDefaultTheirMissingDirectionAndPatternIndependently() throws IOException {
+        writeMap("""
+                {"id":1,"x":1,"y":1,"pages":[{"image":{"characterName":"r2c_male_test"}}]},
+                {"id":2,"x":2,"y":1,"pages":[{"image":{"characterName":"r2c_male_test","direction":8}}]},
+                {"id":3,"x":3,"y":1,"pages":[{"image":{"characterName":"r2c_male_test","pattern":0}}]},
+                {"id":4,"x":4,"y":1,"pages":[{"image":{"characterName":"r2c_male_test","direction":null,"pattern":null}}]},
+                {"id":5,"x":5,"y":1,"pages":[{"image":{"characterName":"r2c_male_test","direction":8,"pattern":0}}]}
+                """);
+        copyTestCharacterImage();
+
+        try (GameManager manager = new GameManager()) {
+            List<Texture> draws = new ArrayList<>();
+            World world = loadWorld(recordingWindow(manager, draws));
+            world.getPlayer().setPicture(new Picture());
+
+            world.draw();
+
+            assertEquals(List.of("1", "10", "0", "1", "9"),
+                    draws.stream().map(texture -> texture.getResourceInfo().getValues()[1]).toList());
+            assertSame(draws.get(0), draws.get(3));
         }
     }
 
@@ -100,18 +122,8 @@ class WorldEventImageTest {
         writeTileset("second", 0xff6040c0);
 
         try (GameManager manager = new GameManager()) {
-            List<Bindable> draws = new ArrayList<>();
-            GameWindow window = new GameWindow(manager) {
-                @Override
-                public void drawBindableRelativeCenter(Bindable bindable, float centerPosX, float centerPosY,
-                                                      float width, float height, Model model, Vector4fc colorScale,
-                                                      float rotateRadius) {
-                    if (bindable instanceof Texture) {
-                        draws.add(bindable);
-                    }
-                }
-            };
-            World world = loadWorld(window);
+            List<Texture> draws = new ArrayList<>();
+            World world = loadWorld(recordingWindow(manager, draws));
             world.getPlayer().setPicture(new Picture());
             Texture firstTile = world.getGameMap().getGameTileset().getGameTilesetTextureByID(1);
             var secondMap = world.getRpgModuleDataCenter().getGameMaps().get(2);
@@ -138,6 +150,25 @@ class WorldEventImageTest {
 
     private static Picture picture(EventUnit event) {
         return assertInstanceOf(Picture.class, event.getPicture());
+    }
+
+    private static GameWindow recordingWindow(GameManager manager, List<Texture> draws) {
+        return new GameWindow(manager) {
+            @Override
+            public void drawBindableRelativeCenter(Bindable bindable, float centerPosX, float centerPosY,
+                                                   float width, float height, Model model, Vector4fc colorScale,
+                                                   float rotateRadius) {
+                if (bindable instanceof Texture texture) {
+                    draws.add(texture);
+                }
+            }
+        };
+    }
+
+    private void copyTestCharacterImage() throws IOException {
+        Path resources = Files.isDirectory(Path.of("resources")) ? Path.of("resources") : Path.of("../../resources");
+        Path characters = Files.createDirectories(root.resolve("www/img/characters"));
+        Files.copy(resources.resolve("www/img/characters/r2c_male_test.png"), characters.resolve("r2c_male_test.png"));
     }
 
     private World loadWorld(GameManager manager) {
