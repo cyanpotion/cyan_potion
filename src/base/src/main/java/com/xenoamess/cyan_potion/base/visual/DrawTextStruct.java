@@ -342,8 +342,11 @@ public class DrawTextStruct {
      * Resolves dimensions, scales, and positions without drawing.
      */
     public void bake() {
-        if ((inferredValues & INFERRED_SIZE) != 0 && font != null && measuredAtlasRevision != font.atlasRevision()) {
-            invalidateSize();
+        if ((inferredValues & INFERRED_SIZE) != 0 && font != null) {
+            font.retrySupplementaryIfDue();
+            if (measuredAtlasRevision != font.atlasRevision()) {
+                invalidateSize();
+            }
         }
         if (!hasResolvedSize()) {
             resolveSize(width, height, scaleX, scaleY);

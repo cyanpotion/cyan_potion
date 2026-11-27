@@ -15,8 +15,11 @@ import java.io.IOException;
 import java.io.RandomAccessFile;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -560,6 +563,63 @@ class DrawTextStructTest {
             atlas.close();
             retained.bake();
             assertEquals(previousWidth, retained.getWidth(), TOLERANCE);
+        }
+    }
+
+    @Test
+    void restoresSupplementaryMeasurementsAfterTheFontSourceReturns(@TempDir Path tempDirectory) throws IOException {
+        Path source = assetsPath().resolve("www/fonts/SourceHanSans-Normal.ttc");
+        Path activeSource = Files.copy(source, tempDirectory.resolve("active-font.ttc"));
+        Path offlineSource = tempDirectory.resolve("offline-font.ttc");
+        AtomicLong clock = new AtomicLong();
+        ResourceInfo<Font> resource = ResourceInfo.of(Font.class, Font.STRING_TTF_FILE,
+                activeSource.toUri().toString());
+        String text = "H\uD842\uDFB7H";
+        Font.TextMetrics actual = font.measureText(text, 0);
+        Font.TextMetrics replacement = font.measureText("H\uFFFDH", 0);
+        assertNotEquals(actual, replacement);
+
+        try (Font atlas = new Font(manager.getResourceManager(), resource) {
+            @Override
+            long supplementaryRetryTimeNanos() {
+                return clock.get();
+            }
+        }) {
+            assertTrue(atlas.load());
+            long bmpMemory = atlas.getMemorySize();
+            Files.move(activeSource, offlineSource);
+            DrawTextStruct layout = new DrawTextStruct();
+            layout.setFont(atlas);
+            layout.setText(text);
+            layout.setHeight(24);
+            layout.bake();
+            assertEquals(replacement.width() * 24 / replacement.height(), layout.getWidth(), TOLERANCE);
+            Font.TextMetrics cachedReplacement = atlas.measureText(text, 0);
+            assertEquals(replacement, cachedReplacement);
+            assertEquals(bmpMemory, atlas.getMemorySize());
+
+            Files.copy(offlineSource, activeSource);
+            // A valid but different face cannot be mixed with the BMP atlas of the original face.
+            try (RandomAccessFile collection = new RandomAccessFile(activeSource.toFile(), "rw")) {
+                collection.seek(12 + 3 * Integer.BYTES);
+                int faceOffset = collection.readInt();
+                collection.seek(12);
+                collection.writeInt(faceOffset);
+            }
+            clock.addAndGet(TimeUnit.SECONDS.toNanos(1));
+            layout.bake();
+            assertSame(cachedReplacement, atlas.measureText(text, 0));
+            assertEquals(bmpMemory, atlas.getMemorySize());
+
+            Files.move(offlineSource, activeSource, StandardCopyOption.REPLACE_EXISTING);
+            assertSame(cachedReplacement, atlas.measureText(text, 0));
+
+            clock.addAndGet(TimeUnit.SECONDS.toNanos(1));
+            layout.bake();
+
+            assertEquals(actual.width() * 24 / actual.height(), layout.getWidth(), TOLERANCE);
+            assertEquals(actual, atlas.measureText(text, 0));
+            assertTrue(atlas.getMemorySize() > bmpMemory);
         }
     }
 

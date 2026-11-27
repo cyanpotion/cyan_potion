@@ -275,6 +275,7 @@ public class Font extends NormalResource {
 
     private static final int SUPPLEMENTARY_PAGE_GLYPHS = 128;
     private static final int SUPPLEMENTARY_PAGE_SIZE = 512;
+    private static final long SUPPLEMENTARY_RETRY_DELAY_NANOS = TimeUnit.SECONDS.toNanos(1);
 
     private static final class SupplementaryPage {
         private final STBTTPackedchar.Buffer characters;
@@ -297,6 +298,9 @@ public class Font extends NormalResource {
         private final int[] missingCodePoints = new int[256];
         private FileObject source;
         private long sourceChecksum;
+        private volatile boolean retryPending;
+        private long retryAfterNanos;
+        private boolean retryDeferred;
         private ByteBuffer data;
         private STBTTFontinfo face;
 
@@ -310,13 +314,16 @@ public class Font extends NormalResource {
                 return true;
             }
             FileObject pending = source;
-            source = null;
-            if (pending == null) {
+            if (pending == null || (retryPending
+                    && (retryDeferred || supplementaryRetryTimeNanos() - retryAfterNanos < 0))) {
                 return false;
             }
             ByteBuffer candidate = null;
             STBTTFontinfo candidateFace = null;
             try {
+                if (retryPending) {
+                    pending.refresh();
+                }
                 candidate = readFont(pending);
                 if (checksum(candidate) != sourceChecksum) {
                     throw new IOException("Font source changed after the BMP atlas was loaded");
@@ -329,8 +336,16 @@ public class Font extends NormalResource {
                 data = candidate;
                 face = candidateFace;
                 account((long) data.capacity() + STBTTFontinfo.SIZEOF);
+                source = null;
+                if (retryPending) {
+                    clearTextMeasurements();
+                    atlasRevision++;
+                    retryPending = false;
+                }
                 return true;
             } catch (IOException failure) {
+                retryAfterNanos = supplementaryRetryTimeNanos() + SUPPLEMENTARY_RETRY_DELAY_NANOS;
+                retryPending = true;
                 LOGGER.warn("Cannot load supplementary glyphs from {}", pending, failure);
                 return false;
             } finally {
@@ -392,6 +407,7 @@ public class Font extends NormalResource {
             MemoryUtil.memFree(data);
             data = null;
             source = null;
+            retryPending = false;
         }
 
         private void account(long bytes) {
@@ -782,6 +798,8 @@ public class Font extends NormalResource {
         float left = layout.getLeftTopPosX();
         float baseline = layout.getLeftTopPosY() + layout.getHeight() * 0.8f;
         int activePage = -1;
+        boolean previousDeferred = supplementary.retryDeferred;
+        supplementary.retryDeferred = true;
         try (MemoryStack stack = MemoryStack.stackPush()) {
             FloatBuffer penX = stack.floats(0.0f);
             FloatBuffer penY = stack.floats(0.0f);
@@ -819,6 +837,7 @@ public class Font extends NormalResource {
                         quad.s0(), quad.t0(), quad.s1(), quad.t1());
             }
         } finally {
+            supplementary.retryDeferred = previousDeferred;
             if (activePage >= 0) {
                 glEnd();
             }
@@ -883,6 +902,20 @@ public class Font extends NormalResource {
         return atlasRevision;
     }
 
+    long supplementaryRetryTimeNanos() {
+        return System.nanoTime();
+    }
+
+    void retrySupplementaryIfDue() {
+        if (supplementary.retryPending) {
+            synchronized (this) {
+                if (supplementary.retryPending) {
+                    supplementary.loadFace();
+                }
+            }
+        }
+    }
+
     /** The dimensions of a single line in font atlas units at scale 1. */
     public record TextMetrics(float width, float height) {
     }
@@ -902,6 +935,7 @@ public class Font extends NormalResource {
             throw new IllegalArgumentException("Character spacing must be finite");
         }
         requireAtlas();
+        retrySupplementaryIfDue();
         if (text.length() > MAX_CACHED_TEXT_LENGTH) {
             return measureLine(text, characterSpace);
         }
@@ -936,6 +970,8 @@ public class Font extends NormalResource {
         float top = Float.POSITIVE_INFINITY;
         float bottom = Float.NEGATIVE_INFINITY;
         float right = 0.0f;
+        boolean previousDeferred = supplementary.retryDeferred;
+        supplementary.retryDeferred = true;
         try (MemoryStack stack = MemoryStack.stackPush()) {
             FloatBuffer penX = stack.floats(0.0f);
             FloatBuffer penY = stack.floats(0.0f);
@@ -957,6 +993,8 @@ public class Font extends NormalResource {
                 }
                 penX.put(0, penX.get(0) - characterSpace);
             }
+        } finally {
+            supplementary.retryDeferred = previousDeferred;
         }
         float height = bottom - top;
         return new TextMetrics(right, height > 0.0f ? height : getMaxCharHeight());
@@ -1061,11 +1099,15 @@ public class Font extends NormalResource {
             charDatas.clear();
             atlasRevision++;
         }
+        clearTextMeasurements();
+        maxCharHeight = Float.NaN;
+        setMemorySize(0);
+    }
+
+    private void clearTextMeasurements() {
         Arrays.fill(textMeasurements, null);
         Arrays.fill(recentMeasurementMisses, 0);
         Arrays.fill(recentMeasurementLabels, null);
-        maxCharHeight = Float.NaN;
-        setMemorySize(0);
     }
 
     private void releaseBitmaps() {
