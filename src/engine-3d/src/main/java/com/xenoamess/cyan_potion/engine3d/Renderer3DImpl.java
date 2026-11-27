@@ -232,10 +232,8 @@ public class Renderer3DImpl implements Renderer3D {
         requireContext();
         MeshBuffers buffers = meshes.computeIfAbsent(mesh, Renderer3DImpl::uploadMesh);
         mesh.recordUpload(this, buffers);
-        GL20.glUniform3f(uniforms.diffuseColor(),
-            material.getDiffuseColor().x,
-            material.getDiffuseColor().y,
-            material.getDiffuseColor().z);
+        Vector3f diffuseColor = material.getDiffuseColor();
+        GL20.glUniform3f(uniforms.diffuseColor(), diffuseColor.x, diffuseColor.y, diffuseColor.z);
         int texture = material.getDiffuseTextureId();
         GL20.glUniform1i(uniforms.hasTexture(), texture > 0 ? 1 : 0);
         if (texture > 0) {

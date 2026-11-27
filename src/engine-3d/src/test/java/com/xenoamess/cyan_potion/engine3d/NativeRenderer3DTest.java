@@ -1,6 +1,7 @@
 package com.xenoamess.cyan_potion.engine3d;
 
 import org.joml.Matrix4f;
+import org.joml.Vector3f;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.lwjgl.opengl.GL;
@@ -24,6 +25,54 @@ class NativeRenderer3DTest {
     @Test
     void rendersTextureAndKeepsMeshBuffersOwnedByTheirRenderer() {
         withContext(NativeRenderer3DTest::verifyRenderer);
+    }
+
+    @Test
+    void readsOneCompleteDiffuseColorForEachDraw() {
+        withContext(() -> {
+            Renderer3DImpl renderer = new Renderer3DImpl();
+            renderer.setDepthTest(false);
+            try (MemoryStack stack = MemoryStack.stackPush()) {
+                glViewport(0, 0, 64, 64);
+                glDrawBuffer(GL_BACK);
+                glReadBuffer(GL_BACK);
+                glDisable(GL_DITHER);
+                glClearColor(0, 0, 0, 1);
+                Vector3f[] colors = {new Vector3f(1, 0, 0), new Vector3f(0, 1, 0), new Vector3f(0, 0, 1)};
+                var material = new Material() {
+                    private int reads;
+
+                    @Override
+                    public Vector3f getDiffuseColor() {
+                        return colors[reads++ % colors.length];
+                    }
+                };
+                var mesh = triangle();
+                var transform = new Matrix4f();
+                var pixel = stack.malloc(4);
+                renderer.begin();
+
+                for (int channel = 0; channel < colors.length; channel++) {
+                    glClear(GL_COLOR_BUFFER_BIT);
+                    renderer.renderMesh(mesh, material, transform);
+                    glReadPixels(32, 32, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel);
+
+                    int lit = Byte.toUnsignedInt(pixel.get(channel));
+                    int firstOther = Byte.toUnsignedInt(pixel.get((channel + 1) % 3));
+                    int secondOther = Byte.toUnsignedInt(pixel.get((channel + 2) % 3));
+                    int expectedReads = channel + 1;
+                    assertAll(
+                            () -> assertEquals(173, lit, 1.0, "selected diffuse channel"),
+                            () -> assertEquals(0, firstOther, "first unselected diffuse channel"),
+                            () -> assertEquals(0, secondOther, "second unselected diffuse channel"),
+                            () -> assertEquals(expectedReads, material.reads, "diffuse color reads"));
+                }
+                renderer.end();
+                assertEquals(GL_NO_ERROR, glGetError());
+            } finally {
+                renderer.dispose();
+            }
+        });
     }
 
     @Test
