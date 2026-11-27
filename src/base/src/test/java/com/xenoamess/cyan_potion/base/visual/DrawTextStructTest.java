@@ -1,6 +1,8 @@
 package com.xenoamess.cyan_potion.base.visual;
 
 import com.xenoamess.cyan_potion.base.GameManager;
+import com.xenoamess.cyan_potion.base.GameWindow;
+import com.xenoamess.cyan_potion.base.memory.ResourceInfo;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -12,6 +14,8 @@ import org.lwjgl.system.MemoryStack;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -42,6 +46,58 @@ class DrawTextStructTest {
     void closeFont() {
         if (font != null) {
             font.close();
+        }
+    }
+
+    @Test
+    void windowTextOverloadsUseTheHorizontalRatioForSpacing() {
+        GameWindow window = new GameWindow(manager);
+        window.setLogicWindowSize(1000, 1000);
+        window.setRealWindowSize(500, 250);
+        List<DrawTextStruct> painted = new ArrayList<>();
+        float x = 100;
+        float y = 80;
+        float width = 120;
+        float height = 40;
+        float spacing = -8;
+        try (Font recording = new Font(manager.getResourceManager(),
+                ResourceInfo.of(Font.class, Font.STRING_TTF_FILE, "window-text-layout")) {
+            @Override
+            public TextMetrics measureText(String text, float characterSpace) {
+                return font.measureText(text, characterSpace);
+            }
+
+            @Override
+            void paintTextLeftTop(DrawTextStruct prepared) {
+                painted.add(prepared);
+            }
+        }) {
+            List<DrawTextStruct> layouts = List.of(
+                    window.drawTextFillAreaLeftTop(recording, x, y, width, height, spacing, null, MIXED_TEXT),
+                    window.drawTextLeftTop(recording, x, y, width, height, spacing, null, MIXED_TEXT),
+                    window.drawTextLeftTop(recording, x, y, height, spacing, null, MIXED_TEXT),
+                    window.drawTextFillAreaCenter(recording, x, y, width, height, spacing, null, MIXED_TEXT),
+                    window.drawTextCenter(recording, x, y, width, height, spacing, null, MIXED_TEXT),
+                    window.drawTextCenter(recording, x, y, height, spacing, null, MIXED_TEXT));
+
+            assertEquals(layouts, painted);
+            assertEquals(List.of(-4f, -4f, -4f, -4f, -4f, -4f),
+                    layouts.stream().map(DrawTextStruct::getCharacterSpace).toList());
+            Font.TextMetrics natural = font.measureText(MIXED_TEXT, -4);
+            for (int i = 0; i < 3; i++) {
+                DrawTextStruct left = layouts.get(i);
+                assertEquals(50, left.getLeftTopPosX(), TOLERANCE);
+                assertEquals(20, left.getLeftTopPosY(), TOLERANCE);
+                assertEquals(10, left.getHeight(), TOLERANCE);
+                DrawTextStruct centered = layouts.get(i + 3);
+                assertEquals(50, centered.getCenterPosX(), TOLERANCE);
+                assertEquals(20, centered.getCenterPosY(), TOLERANCE);
+                assertEquals(10, centered.getHeight(), TOLERANCE);
+
+                float expectedWidth = i == 2 ? natural.width() * (10 / natural.height()) : 60;
+                assertEquals(expectedWidth, left.getWidth(), TOLERANCE);
+                assertEquals(expectedWidth, centered.getWidth(), TOLERANCE);
+            }
         }
     }
 
