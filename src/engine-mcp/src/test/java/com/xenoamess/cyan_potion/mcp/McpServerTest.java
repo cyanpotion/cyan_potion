@@ -39,6 +39,43 @@ class McpServerTest {
         assertNull(server.process("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/cancelled\"}"));
     }
 
+    @Test void theBridgeRemovesItsSessionWhenTheJvmExits(@TempDir Path directory) throws Exception {
+        Path session = directory.resolve("exit-session.json");
+        Path java = Path.of(System.getProperty("java.home"), "bin", "java");
+        if (!Files.isRegularFile(java)) {
+            java = java.resolveSibling("java.exe");
+        }
+        String classpath = System.getProperty("surefire.test.class.path", System.getProperty("java.class.path"));
+        Process child = new ProcessBuilder(java.toString(), "-cp", classpath, BridgeExitProbe.class.getName(),
+                session.toString()).redirectErrorStream(true).start();
+        try {
+            assertTrue(child.waitFor(15, TimeUnit.SECONDS), "The child JVM did not exit");
+            assertEquals(0, child.exitValue(), () -> "The child JVM failed to create a session");
+            assertFalse(Files.exists(session), "The exiting bridge left a stale session file");
+        } finally {
+            if (child.isAlive()) {
+                child.destroyForcibly();
+            }
+            child.getInputStream().close();
+        }
+    }
+
+    public static final class BridgeExitProbe {
+        public static void main(String[] args) throws Exception {
+            Path session = Path.of(args[0]);
+            new AutomationBridge(new AutomationTarget() {
+                @Override public JsonNode state() { return AutomationBridge.JSON.createObjectNode(); }
+                @Override public List<Command> commands() { return List.of(); }
+                @Override public JsonNode execute(String name, JsonNode arguments) { throw new IllegalArgumentException(name); }
+                @Override public byte[] screenshot() { return new byte[0]; }
+            }, session, 0);
+            if (!Files.isRegularFile(session)) {
+                throw new IllegalStateException("The bridge did not publish a session");
+            }
+            System.exit(0);
+        }
+    }
+
     @Test void rejectsInvalidEventCursorsBeforeConnecting() throws Exception {
         McpServer server = new McpServer(Path.of("missing-session"));
         initialize(server);

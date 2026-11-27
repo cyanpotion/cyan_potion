@@ -40,7 +40,6 @@ public final class PhysicsDemoScene extends AbstractGameWindowComponent {
 
     private final PhysicsDemoSession session;
     private final AutomationBridge bridge;
-    private final Thread shutdownHook;
     private final Texture white;
     private final Model circle;
     private boolean closed;
@@ -59,14 +58,6 @@ public final class PhysicsDemoScene extends AbstractGameWindowComponent {
         try {
             bridge = new AutomationBridge(session, sessionFile, 0);
         } catch (IOException | RuntimeException failure) {
-            circle.close();
-            throw failure;
-        }
-        shutdownHook = new Thread(bridge::close, "physics-demo-automation-shutdown");
-        try {
-            Runtime.getRuntime().addShutdownHook(shutdownHook);
-        } catch (RuntimeException failure) {
-            bridge.close();
             circle.close();
             throw failure;
         }
@@ -192,11 +183,7 @@ public final class PhysicsDemoScene extends AbstractGameWindowComponent {
         }
         closed = true;
         try (circle; bridge) {
-            try {
-                Runtime.getRuntime().removeShutdownHook(shutdownHook);
-            } catch (IllegalStateException ignored) {
-                // The hook can already be running during JVM shutdown.
-            }
+            // Close both resources before removing the scene.
         } finally {
             super.close();
         }

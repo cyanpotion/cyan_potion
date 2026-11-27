@@ -27,6 +27,7 @@ public final class AutomationBridge implements AutoCloseable {
     private final AutomationTarget target;
     private final HttpServer server;
     private final java.util.concurrent.ExecutorService workers;
+    private final Thread shutdownHook;
     private final ArrayBlockingQueue<Job> jobs = new ArrayBlockingQueue<>(128);
     private final ArrayDeque<ObjectNode> events = new ArrayDeque<>();
     private final String token;
@@ -54,6 +55,7 @@ public final class AutomationBridge implements AutoCloseable {
             thread.setDaemon(true);
             return thread;
         });
+        shutdownHook = new Thread(this::close, "engine-automation-shutdown");
         try {
             server.setExecutor(workers);
             server.createContext("/automation", this::handle);
@@ -61,9 +63,15 @@ public final class AutomationBridge implements AutoCloseable {
             JSON.writeValue(this.sessionFile.toFile(), Map.of("url", "http://127.0.0.1:"
                     + server.getAddress().getPort() + "/automation", "token", token,
                     "pid", ProcessHandle.current().pid(), "startedAt", Instant.now().toString()));
+            Runtime.getRuntime().addShutdownHook(shutdownHook);
         } catch (IOException | RuntimeException failure) {
-            server.stop(0);
-            workers.shutdownNow();
+            try {
+                close();
+            } catch (RuntimeException cleanupFailure) {
+                if (cleanupFailure != failure) {
+                    failure.addSuppressed(cleanupFailure);
+                }
+            }
             throw failure;
         }
     }
@@ -187,6 +195,11 @@ public final class AutomationBridge implements AutoCloseable {
                 return;
             }
             closed = true;
+        }
+        try {
+            Runtime.getRuntime().removeShutdownHook(shutdownHook);
+        } catch (IllegalStateException | SecurityException ignored) {
+            // JVM shutdown or restricted hook access must not stop session cleanup.
         }
         Job job;
         while ((job = jobs.poll()) != null) job.result.completeExceptionally(new IllegalStateException("Engine closed"));
