@@ -94,6 +94,7 @@ public class SaveFileObject {
     }
 
     @Getter(AccessLevel.PROTECTED)
+    @ToString.Exclude
     private final SaveManager saveManager;
 
     @Getter(AccessLevel.PROTECTED)

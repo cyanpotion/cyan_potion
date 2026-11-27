@@ -88,6 +88,42 @@ class SavePublicationTest {
     }
 
     @Test
+    void publishedSlotDiagnosticsUsePathsWhileTheSlotIsLocked() throws Exception {
+        GameManager manager = manager();
+        SaveManager saves = manager.getSaveManager();
+        saves.setCurrentSaveFilePath(temp + "/");
+        saves.init();
+        SaveFileObject slot = saves.getCurrentSaveFileObject();
+        TextPayload payload = new TextPayload();
+        payload.text = "fixture-saved-text-for-diagnostics";
+        slot.save(List.of(payload));
+        Path directory = temp.resolve("save-test/0");
+        Path statusPath = directory.resolve("status");
+        Path generationPath = directory.resolve("0");
+        String status = Files.readString(statusPath);
+        String generation = Files.readString(generationPath);
+        assertTrue(generation.contains(payload.text));
+
+        var worker = Executors.newSingleThreadExecutor();
+        try (var channel = FileChannel.open(directory.resolve(".save-slot.lock"), StandardOpenOption.WRITE);
+             var access = channel.lock()) {
+            var diagnostics = worker.submit(() -> List.of(saves.toString(), slot.toString()))
+                    .get(5, TimeUnit.SECONDS);
+            assertTrue(diagnostics.get(0).contains(saves.getCurrentSaveFilePath()));
+            for (String description : diagnostics) {
+                assertTrue(description.contains(slot.getPath()));
+                assertFalse(description.contains(payload.text));
+            }
+            assertEquals(status, Files.readString(statusPath));
+            assertEquals(generation, Files.readString(generationPath));
+        } finally {
+            worker.shutdownNow();
+        }
+
+        assertEquals(payload.text, ((TextPayload) slot.load().get(0)).text);
+    }
+
+    @Test
     void handlesOpenedThroughPathAliasesFollowThePublishedGeneration() throws Exception {
         Path directory = temp.resolve("shared slot");
         SaveFileObject first = open(directory);
@@ -1526,6 +1562,10 @@ class SavePublicationTest {
         public int getBroken() {
             throw new IllegalStateException("Serialization failed");
         }
+    }
+
+    public static final class TextPayload extends Payload {
+        public String text;
     }
 
     @JsonSerialize(using = DuplicatePayloadSerializer.class)
