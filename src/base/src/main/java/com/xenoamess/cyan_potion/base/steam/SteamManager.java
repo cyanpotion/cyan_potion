@@ -92,6 +92,8 @@ public class SteamManager extends SubManager {
     private static final transient Logger LOGGER =
             LoggerFactory.getLogger(SteamManager.class);
 
+    private volatile boolean nativeInitialized;
+
     @Getter
     @Setter
     private SteamUser steamUser;
@@ -171,7 +173,8 @@ public class SteamManager extends SubManager {
                         }
                     }
                 });
-                if (!SteamAPI.init()) {
+                nativeInitialized = SteamAPI.init();
+                if (!nativeInitialized) {
                     try (StringWriter stringWriter = new StringWriter();
                          WriterOutputStream writerOutputStream = new WriterOutputStream(
                                  stringWriter,
@@ -295,7 +298,8 @@ public class SteamManager extends SubManager {
      * @return this.getGameManager().getDataCenter().getGameSettings().isRunWithSteam() AND SteamAPI.isSteamRunning();
      */
     public boolean isRunWithSteam() {
-        return this.getGameManager().getDataCenter().getGameSettings().isRunWithSteam() && SteamAPI.isSteamRunning();
+        return nativeInitialized && this.getGameManager().getDataCenter().getGameSettings().isRunWithSteam()
+                && SteamAPI.isSteamRunning();
     }
 
     /**
@@ -325,6 +329,10 @@ public class SteamManager extends SubManager {
      */
     @Override
     public void close() {
+        if (!nativeInitialized) {
+            return;
+        }
+        nativeInitialized = false;
         if (getSteamUser() != null) {
             getSteamUser().dispose();
         }
