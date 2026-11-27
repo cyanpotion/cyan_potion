@@ -58,19 +58,42 @@ final class DistanceJoint {
         double dy = b.nextY - a.nextY;
         double scale = Math.max(Math.abs(dx), Math.abs(dy));
         if (scale == 0) {
-            return new Direction(fallbackX, fallbackY, 0);
+            return new Direction(fallbackX, fallbackY, -restLength);
         }
-        double x = dx / scale;
-        double y = dy / scale;
-        double length = Math.hypot(x, y);
-        double distance = length * scale;
-        if (!Double.isFinite(distance)) {
+        double nx;
+        double ny;
+        double error;
+        if (dy == 0) {
+            nx = Math.copySign(1, dx);
+            ny = dy;
+            error = axialError(scale, a.nextX, b.nextX);
+        } else if (dx == 0) {
+            nx = dx;
+            ny = Math.copySign(1, dy);
+            error = axialError(scale, a.nextY, b.nextY);
+        } else {
+            double x = dx / scale;
+            double y = dy / scale;
+            double length = Math.hypot(x, y);
+            nx = x / length;
+            ny = y / length;
+            error = length * scale - restLength;
+        }
+        if (!Double.isFinite(error)) {
             throw new ArithmeticException("Distance exceeds the supported range for joint " + handle.id());
         }
-        return new Direction(x / length, y / length, distance);
+        return new Direction(nx, ny, error);
     }
 
-    private record Direction(double x, double y, double distance) {
+    private double axialError(double distance, double start, double end) {
+        if (Double.isFinite(distance) || !Double.isFinite(start) || !Double.isFinite(end)) {
+            return distance - restLength;
+        }
+        // Subtracting the rest length can bring an overflowing distance back into range.
+        return -CollisionGeometry.axisOverlap(restLength, start, 0, end);
+    }
+
+    private record Direction(double x, double y, double positionError) {
         private double project(double normalX, double normalY, double relativeChange) {
             double dot = x * normalX + y * normalY;
             return dot >= SAME_DIRECTION_DOT ? Math.min(1, dot) * relativeChange : 0;
@@ -156,7 +179,7 @@ final class DistanceJoint {
 
         boolean correctPosition(double cap) {
             Direction current = direction(axis.x, axis.y);
-            double error = current.distance - restLength;
+            double error = current.positionError;
             if (error == 0) {
                 return false;
             }

@@ -255,6 +255,68 @@ class DistanceJointTest {
     }
 
     @Test
+    void axialJointResolvesTheFiniteErrorOfAnOverflowingCenterDistance() {
+        var settings = new PhysicsSolverSettings(1, 1, 0, Double.MAX_VALUE, 0, 0);
+        var world = new PhysicsWorld2D(1, 0, 0, settings);
+        var shape = new ColliderShape.Circle(0.125);
+        double max = Double.MAX_VALUE;
+        var first = body(world, BodyType.DYNAMIC, shape, -max, 0, 1, 1, true);
+        var second = body(world, BodyType.DYNAMIC, shape, max, 0, -1, 1, true);
+        world.createDistanceJoint(first, second, max);
+
+        assertTrue(world.step().isEmpty());
+
+        assertEquals(-max * 0.5, world.state(first).x());
+        assertEquals(max * 0.5, world.state(second).x());
+        assertEquals(0, world.state(first).velocityX());
+        assertEquals(0, world.state(second).velocityX());
+    }
+
+    @Test
+    void reversedVerticalJointHandlesWideSeparationFromAFixedAnchor() {
+        var settings = new PhysicsSolverSettings(1, 1, 0, Double.MAX_VALUE, 0, 0);
+        var world = new PhysicsWorld2D(1, 0, 0, settings);
+        double endpoint = 0x1.8p1023;
+        var anchor = anchor(world, 0, -endpoint);
+        var mover = body(world, BodyType.DYNAMIC, new ColliderShape.Circle(0.125), 0, endpoint, 0, 1, true);
+        var pinned = world.state(anchor);
+        world.setVelocity(mover, 0, -1);
+        world.createDistanceJoint(mover, anchor, endpoint);
+
+        assertTrue(world.step().isEmpty());
+
+        assertEquals(pinned, world.state(anchor));
+        assertEquals(0, world.state(mover).y());
+        assertEquals(0, world.state(mover).velocityY());
+    }
+
+    @Test
+    void axialErrorAtTheRoundingBoundaryRollsBackBeforeTheFiniteNeighborSucceeds() {
+        var settings = new PhysicsSolverSettings(1, 1, 0, Double.MAX_VALUE, 0, 0);
+        var world = new PhysicsWorld2D(1, 0, 0, settings);
+        var shape = new ColliderShape.Circle(0.125);
+        var witness = body(world, BodyType.DYNAMIC, shape, 0, 5, 0, 1, true);
+        var first = body(world, BodyType.DYNAMIC, shape, -0x1p1023, 0, 0, 1, true);
+        var second = body(world, BodyType.DYNAMIC, shape, 0x1p1023, 0, 0, 1, true);
+        var link = world.createDistanceJoint(first, second, 0x1p970);
+        var before = world.bodies();
+        world.applyForce(witness, 0, 0.125);
+
+        var failure = assertThrows(ArithmeticException.class, world::step);
+        assertEquals("Distance exceeds the supported range for joint " + link.id(), failure.getMessage());
+        assertEquals(0, world.tick());
+        assertEquals(before, world.bodies());
+
+        world.removeDistanceJoint(link);
+        world.createDistanceJoint(first, second, Math.nextUp(0x1p970));
+        assertTrue(world.step().isEmpty());
+
+        assertEquals(-0x1p970, world.state(first).x());
+        assertEquals(0x1p970, world.state(second).x());
+        assertEquals(0.125, world.state(witness).velocityY());
+    }
+
+    @Test
     void failedJointCalculationKeepsPreviousStateAndQueuedForces() {
         PhysicsWorld2D world = new PhysicsWorld2D(STEP, 0, 0);
         ColliderShape shape = new ColliderShape.Circle(0.125);
