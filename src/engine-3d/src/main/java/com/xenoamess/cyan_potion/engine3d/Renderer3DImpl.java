@@ -262,11 +262,11 @@ public class Renderer3DImpl implements Renderer3D {
             MeshBuffers buffers = new MeshBuffers(vao, ids[0], ids[1], ids[2], ids[3]);
             GL30.glBindVertexArray(vao);
             LongBuffer size = stack.mallocLong(1);
-            uploadAttribute(buffers.position(), 0, 3, mesh.getPositions(), size);
-            uploadAttribute(buffers.normal(), 1, 3, mesh.getNormals(), size);
-            uploadAttribute(buffers.uv(), 2, 2, mesh.getTexCoords(), size);
+            uploadAttribute(buffers.position(), 0, 3, mesh.positionsForUpload(), size);
+            uploadAttribute(buffers.normal(), 1, 3, mesh.normalsForUpload(), size);
+            uploadAttribute(buffers.uv(), 2, 2, mesh.texCoordsForUpload(), size);
             GL15.glBindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, buffers.indices());
-            int[] indices = mesh.getIndices();
+            int[] indices = mesh.indicesForUpload();
             GL15.glBufferData(GL15.GL_ELEMENT_ARRAY_BUFFER, indices, GL15.GL_STATIC_DRAW);
             verifyBufferSize(GL15.GL_ELEMENT_ARRAY_BUFFER, (long) indices.length * Integer.BYTES, size);
             return buffers;

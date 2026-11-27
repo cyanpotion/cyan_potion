@@ -169,6 +169,23 @@ public class Mesh {
         return indices.clone();
     }
 
+    // The renderer reads these arrays during upload. Subclasses supply data through their public getters.
+    final float[] positionsForUpload() {
+        return getClass() == Mesh.class ? positions : getPositions();
+    }
+
+    final float[] normalsForUpload() {
+        return getClass() == Mesh.class ? normals : getNormals();
+    }
+
+    final float[] texCoordsForUpload() {
+        return getClass() == Mesh.class ? texCoords : getTexCoords();
+    }
+
+    final int[] indicesForUpload() {
+        return getClass() == Mesh.class ? indices : getIndices();
+    }
+
     public int getVertexCount() {
         return positions.length / 3;
     }
