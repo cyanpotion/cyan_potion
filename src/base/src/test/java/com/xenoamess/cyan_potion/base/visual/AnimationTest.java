@@ -13,6 +13,25 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class AnimationTest {
     @Test
+    void changesFrameAtThePlaybackIntervalWithoutEarlyDurationRounding() {
+        try (var manager = new GameManager()) {
+            var animation = new Animation(50);
+            var first = new Picture();
+            var second = new Picture();
+            animation.getFrames().add(first);
+            animation.getFrames().add(second);
+
+            manager.setTimeToLastUpdate(19_999_999 / 1_000_000_000.0);
+            assertSame(first, animation.getCurrentPicture(manager));
+            assertEquals(Math.nextDown(1f), animation.getTexturePointer());
+
+            animation.setTexturePointer(0f);
+            manager.setTimeToLastUpdate(20_000_000 / 1_000_000_000.0);
+            assertSame(second, animation.getCurrentPicture(manager));
+        }
+    }
+
+    @Test
     void emptyAnimationSkipsDrawingAndRejectsQueriesUntilAFrameIsAdded() {
         GameManager manager = new GameManager();
         GameWindow window = new GameWindow(manager);

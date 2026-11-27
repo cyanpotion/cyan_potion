@@ -74,11 +74,11 @@ public class FrameFloat {
     }
 
     /**
-     * <p>getValue.</p>
+     * Scales the current update duration before rounding to float precision.
      *
      * @return a float.
      */
     public float getValue() {
-        return (float) this.getGameManager().getTimeToLastUpdate() * this.valueFor1Second;
+        return (float) (this.getGameManager().getTimeToLastUpdate() * this.valueFor1Second);
     }
 }
