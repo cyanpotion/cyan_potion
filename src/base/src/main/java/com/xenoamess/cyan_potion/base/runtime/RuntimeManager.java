@@ -57,6 +57,9 @@ public class RuntimeManager extends SubManager {
     @EqualsAndHashCode.Exclude
     @ToString.Exclude
     private boolean restoringRuntimeVariables;
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    private boolean savingRuntimeVariables;
 
     /**
      * <p>Constructor for DataCenter.</p>
@@ -115,11 +118,11 @@ public class RuntimeManager extends SubManager {
      * 3. all RuntimeVariableStructs MUST be added to runtimeVariableStructList before you load a save file.
      *
      * @param index a int.
-     * @throws IllegalStateException if the requested slot has no published save
+     * @throws IllegalStateException if the slot has no published save or this manager is already loading or saving
      */
     @SuppressWarnings("unused")
     public synchronized void load(int index) {
-        requireNoRestoreInProgress();
+        requireCanLoad();
         SaveManager saveManager = getGameManager().getSaveManager();
         SaveFileObject slot = saveManager.getSaveFileObject(index);
         if (slot.getNowIndex() == -1) {
@@ -131,9 +134,11 @@ public class RuntimeManager extends SubManager {
 
     /**
      * load from the current SaveFileObject.
+     *
+     * @throws IllegalStateException if this manager is already loading or saving
      */
     public synchronized void load() {
-        requireNoRestoreInProgress();
+        requireCanLoad();
         load(getGameManager().getSaveManager().getCurrentSaveFileObject());
     }
 
@@ -198,7 +203,7 @@ public class RuntimeManager extends SubManager {
         requireNoRestoreInProgress();
         SaveManager saveManager = getGameManager().getSaveManager();
         SaveFileObject slot = saveManager.getSaveFileObject(index);
-        slot.save(runtimeVariableStructList);
+        save(slot);
         saveManager.setCurrentSaveFileObject(slot);
     }
 
@@ -207,7 +212,24 @@ public class RuntimeManager extends SubManager {
      */
     public synchronized void save() {
         requireNoRestoreInProgress();
-        this.getGameManager().getSaveManager().getCurrentSaveFileObject().save(this.runtimeVariableStructList);
+        save(getGameManager().getSaveManager().getCurrentSaveFileObject());
+    }
+
+    private void save(SaveFileObject slot) {
+        boolean wasSaving = savingRuntimeVariables;
+        savingRuntimeVariables = true;
+        try {
+            slot.save(runtimeVariableStructList);
+        } finally {
+            savingRuntimeVariables = wasSaving;
+        }
+    }
+
+    private void requireCanLoad() {
+        requireNoRestoreInProgress();
+        if (savingRuntimeVariables) {
+            throw new IllegalStateException("Cannot load runtime variables while a save is in progress");
+        }
     }
 
     private void requireNoRestoreInProgress() {

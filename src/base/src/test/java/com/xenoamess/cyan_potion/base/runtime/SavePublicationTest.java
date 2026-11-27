@@ -700,6 +700,43 @@ class SavePublicationTest {
     }
 
     @Test
+    void nestedSaveKeepsAnOuterSaveProtectedFromLoadingOtherRuntimeValues() {
+        GameManager manager = manager();
+        SaveManager saves = manager.getSaveManager();
+        saves.setCurrentSaveFilePath(temp + "/");
+        saves.init();
+        SaveFileObject original = saves.getCurrentSaveFileObject();
+        RuntimeManager runtime = manager.getRuntimeManager();
+        Payload first = new Payload(1);
+        LoadDuringWritePayload second = new LoadDuringWritePayload(2);
+        Payload third = new Payload(3);
+        first.registerTo(runtime);
+        second.registerTo(runtime);
+        third.registerTo(runtime);
+        SaveFileObject other = saves.getSaveFileObject(1);
+        other.save(List.of(new Payload(71), new LoadDuringWritePayload(72), new Payload(73)));
+        second.runtime = runtime;
+        second.attemptLoad = true;
+
+        runtime.save();
+
+        List<Integer> written = original.load().stream().map(Payload.class::cast).map(value -> value.value).toList();
+        assertAll(
+                () -> assertEquals(List.of(1, 2, 3), written),
+                () -> assertEquals(1, original.getNowIndex()),
+                () -> assertEquals(1, readGeneration(temp.resolve("save-test/0"), 0)),
+                () -> assertEquals(1, first.value),
+                () -> assertEquals(3, third.value),
+                () -> assertNotNull(second.loadRejected),
+                () -> assertSame(original, saves.getCurrentSaveFileObject()));
+
+        runtime.load(1);
+        assertEquals(71, first.value);
+        assertEquals(73, third.value);
+        assertEquals(other.getPath(), saves.getCurrentSaveFileObject().getPath());
+    }
+
+    @Test
     void loadingUnpublishedSlotKeepsThePreviousSlotForTheNextSave() throws Exception {
         GameManager manager = manager();
         SaveManager saves = manager.getSaveManager();
@@ -1051,6 +1088,33 @@ class SavePublicationTest {
                 }
                 throw new IllegalArgumentException("The restore callback rejects the negative value");
             }
+        }
+    }
+
+    public static final class LoadDuringWritePayload extends Payload {
+        private RuntimeManager runtime;
+        private boolean attemptLoad;
+        private IllegalStateException loadRejected;
+
+        public LoadDuringWritePayload() {
+        }
+
+        LoadDuringWritePayload(int value) {
+            super(value);
+        }
+
+        @JsonProperty(access = JsonProperty.Access.READ_ONLY)
+        public int getWriteCallback() {
+            if (attemptLoad) {
+                attemptLoad = false;
+                runtime.save();
+                try {
+                    runtime.load(1);
+                } catch (IllegalStateException failure) {
+                    loadRejected = failure;
+                }
+            }
+            return 0;
         }
     }
 
