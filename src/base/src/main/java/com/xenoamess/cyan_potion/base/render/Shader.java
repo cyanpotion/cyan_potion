@@ -24,25 +24,27 @@
 
 package com.xenoamess.cyan_potion.base.render;
 
-import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.xenoamess.cyan_potion.base.GameManager;
 import com.xenoamess.cyan_potion.base.memory.ResourceManager;
 import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import lombok.Setter;
 import lombok.ToString;
+import org.apache.commons.vfs2.FileObject;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.joml.Vector4fc;
 import org.lwjgl.system.MemoryUtil;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 import java.io.Closeable;
+import java.io.IOException;
+import java.io.InputStream;
 import java.nio.FloatBuffer;
+import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
+import static org.lwjgl.opengl.GL11.GL_TRUE;
 import static org.lwjgl.opengl.GL20.GL_COMPILE_STATUS;
 import static org.lwjgl.opengl.GL20.GL_FRAGMENT_SHADER;
 import static org.lwjgl.opengl.GL20.GL_LINK_STATUS;
@@ -79,10 +81,6 @@ import static org.lwjgl.opengl.GL20.glValidateProgram;
 @EqualsAndHashCode
 @ToString
 public class Shader implements Closeable {
-    @JsonIgnore
-    private static final transient Logger LOGGER =
-            LoggerFactory.getLogger(Shader.class);
-
     @Getter
     private final GameManager gameManager;
 
@@ -101,7 +99,7 @@ public class Shader implements Closeable {
     private final Map<String, Integer> uniformLocationMap = new ConcurrentHashMap<>();
 
     @Getter
-    private final FloatBuffer matrixData = MemoryUtil.memAllocFloat(16);
+    private final FloatBuffer matrixData;
 
     private boolean closed;
 
@@ -113,45 +111,82 @@ public class Shader implements Closeable {
      */
     public Shader(GameManager gameManager, String filename) {
         this.gameManager = gameManager;
-        final String shaderFolderPath = this.gameManager.getDataCenter().getGameSettings().getShaderFolderPath();
-        setProgramObject(glCreateProgram());
+        String shaderFolderPath = gameManager.getDataCenter().getGameSettings().getShaderFolderPath();
+        String vertexPath = shaderFolderPath + filename + ".vs";
+        String fragmentPath = shaderFolderPath + filename + ".fs";
+        String vertexSource = readShaderSource("vertex", vertexPath);
+        String fragmentSource = readShaderSource("fragment", fragmentPath);
 
-        setVertexShaderObject(glCreateShader(GL_VERTEX_SHADER));
-        glShaderSource(getVertexShaderObject(),
-                ResourceManager.loadString(shaderFolderPath + filename + ".vs"
-                )
-        );
-        glCompileShader(getVertexShaderObject());
-        if (glGetShaderi(getVertexShaderObject(), GL_COMPILE_STATUS) != 1) {
-            LOGGER.error(glGetShaderInfoLog(getVertexShaderObject()));
-            System.exit(1);
+        int vertexShader = 0;
+        int fragmentShader = 0;
+        int program = 0;
+        try {
+            vertexShader = compileShader(GL_VERTEX_SHADER, "vertex", vertexPath, vertexSource);
+            fragmentShader = compileShader(GL_FRAGMENT_SHADER, "fragment", fragmentPath, fragmentSource);
+            program = glCreateProgram();
+            String programFiles = vertexPath + " and " + fragmentPath;
+            if (program == 0) {
+                throw new IllegalStateException("Failed to create shader program for " + programFiles);
+            }
+            glAttachShader(program, vertexShader);
+            glAttachShader(program, fragmentShader);
+            glBindAttribLocation(program, 0, "vertices");
+            glBindAttribLocation(program, 1, "textures");
+
+            glLinkProgram(program);
+            checkProgramStatus(program, GL_LINK_STATUS, "link", programFiles);
+            glValidateProgram(program);
+            checkProgramStatus(program, GL_VALIDATE_STATUS, "validate", programFiles);
+            matrixData = MemoryUtil.memAllocFloat(16);
+        } catch (RuntimeException | Error failure) {
+            if (program != 0) {
+                glDeleteProgram(program);
+            }
+            if (fragmentShader != 0) {
+                glDeleteShader(fragmentShader);
+            }
+            if (vertexShader != 0) {
+                glDeleteShader(vertexShader);
+            }
+            throw failure;
         }
+        programObject = program;
+        vertexShaderObject = vertexShader;
+        fragmentShaderObject = fragmentShader;
+    }
 
-        setFragmentShaderObject(glCreateShader(GL_FRAGMENT_SHADER));
-        glShaderSource(getFragmentShaderObject(),
-                ResourceManager.loadString(shaderFolderPath + filename + ".fs")
-        );
-        glCompileShader(getFragmentShaderObject());
-        if (glGetShaderi(getFragmentShaderObject(), GL_COMPILE_STATUS) != 1) {
-            LOGGER.error(glGetShaderInfoLog(getFragmentShaderObject()));
-            System.exit(1);
+    private static String readShaderSource(String stage, String path) {
+        try (FileObject shader = ResourceManager.getFILE_SYSTEM_MANAGER().resolveFile(path);
+             InputStream input = shader.getContent().getInputStream()) {
+            return new String(input.readAllBytes(), StandardCharsets.UTF_8);
+        } catch (IOException failure) {
+            throw new IllegalStateException("Failed to read " + stage + " shader " + path, failure);
         }
+    }
 
-        glAttachShader(getProgramObject(), getVertexShaderObject());
-        glAttachShader(getProgramObject(), getFragmentShaderObject());
-
-        glBindAttribLocation(getProgramObject(), 0, "vertices");
-        glBindAttribLocation(getProgramObject(), 1, "textures");
-
-        glLinkProgram(getProgramObject());
-        if (glGetProgrami(getProgramObject(), GL_LINK_STATUS) != 1) {
-            LOGGER.error(glGetProgramInfoLog(getProgramObject()));
-            System.exit(1);
+    private static int compileShader(int type, String stage, String path, String source) {
+        int shader = glCreateShader(type);
+        if (shader == 0) {
+            throw new IllegalStateException("Failed to create " + stage + " shader " + path);
         }
-        glValidateProgram(getProgramObject());
-        if (glGetProgrami(getProgramObject(), GL_VALIDATE_STATUS) != 1) {
-            LOGGER.error(glGetProgramInfoLog(getProgramObject()));
-            System.exit(1);
+        try {
+            glShaderSource(shader, source);
+            glCompileShader(shader);
+            if (glGetShaderi(shader, GL_COMPILE_STATUS) != GL_TRUE) {
+                throw new IllegalStateException("Failed to compile " + stage + " shader " + path
+                        + System.lineSeparator() + glGetShaderInfoLog(shader));
+            }
+            return shader;
+        } catch (RuntimeException | Error failure) {
+            glDeleteShader(shader);
+            throw failure;
+        }
+    }
+
+    private static void checkProgramStatus(int program, int status, String operation, String files) {
+        if (glGetProgrami(program, status) != GL_TRUE) {
+            throw new IllegalStateException("Failed to " + operation + " shader program for " + files
+                    + System.lineSeparator() + glGetProgramInfoLog(program));
         }
     }
 
