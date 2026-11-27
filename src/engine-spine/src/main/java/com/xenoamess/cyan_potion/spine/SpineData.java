@@ -11,6 +11,8 @@ import com.esotericsoftware.spine.ConstraintData;
 import com.esotericsoftware.spine.SkeletonBinary;
 import com.esotericsoftware.spine.SkeletonData;
 import com.esotericsoftware.spine.SkeletonJson;
+import com.esotericsoftware.spine.Skin;
+import com.esotericsoftware.spine.attachments.VertexAttachment;
 
 import java.io.BufferedInputStream;
 import java.io.IOException;
@@ -21,6 +23,7 @@ import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 import java.util.HashSet;
 import java.util.Locale;
+import java.util.Set;
 
 final class SpineData {
     private SpineData() {
@@ -136,11 +139,13 @@ final class SpineData {
             }
         }
         names.clear();
+        var checkedWeightedBones = new HashSet<int[]>();
         for (var skin : data.getSkins()) {
             String skinName = skin.getName();
             if (!names.add(skinName)) {
                 throw new IllegalArgumentException("Duplicate Spine skin name '" + skinName + "' in " + file);
             }
+            requireWeightedBoneReferences(skin, data.getBones().size, checkedWeightedBones, file);
         }
         for (var animation : data.getAnimations()) {
             float duration = animation.getDuration();
@@ -212,6 +217,35 @@ final class SpineData {
         if (!Float.isFinite(value)) {
             throw new IllegalArgumentException("Spine bone '" + boneName + "' has nonfinite setup "
                 + property + " " + value + " in " + file);
+        }
+    }
+
+    private static void requireWeightedBoneReferences(Skin skin, int boneCount, Set<int[]> checked, FileHandle file) {
+        for (var entry : skin.getAttachments()) {
+            if (!(entry.getAttachment() instanceof VertexAttachment attachment)) {
+                continue;
+            }
+            int[] references = attachment.getBones();
+            if (references == null || !checked.add(references)) {
+                continue;
+            }
+            for (int offset = 0; offset < references.length;) {
+                int influenceCount = references[offset++];
+                if (influenceCount < 0 || influenceCount > references.length - offset) {
+                    throw new IllegalArgumentException("Spine attachment '" + entry.getName() + "' in skin '"
+                        + skin.getName() + "' has invalid weighted vertex influence count " + influenceCount
+                        + " at slot " + entry.getSlotIndex() + " in " + file);
+                }
+                int end = offset + influenceCount;
+                while (offset < end) {
+                    int boneIndex = references[offset++];
+                    if (boneIndex < 0 || boneIndex >= boneCount) {
+                        throw new IllegalArgumentException("Spine attachment '" + entry.getName() + "' in skin '"
+                            + skin.getName() + "' references bone index " + boneIndex + " outside 0.." + (boneCount - 1)
+                            + " at slot " + entry.getSlotIndex() + " in " + file);
+                    }
+                }
+            }
         }
     }
 }

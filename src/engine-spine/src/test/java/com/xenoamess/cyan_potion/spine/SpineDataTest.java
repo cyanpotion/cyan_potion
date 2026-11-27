@@ -22,6 +22,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -274,6 +275,69 @@ class SpineDataTest {
         skeleton.setSlotsToSetupPose();
         var alternate = assertInstanceOf(BoundingBoxAttachment.class, slot.getAttachment());
         assertEquals(4, alternate.getVertices()[2]);
+    }
+
+    @Test
+    void rejectsMissingBoneReferencesInWeightedJsonAttachments() {
+        assertAll(
+            () -> assertInvalidJsonWeightBone(-1),
+            () -> assertInvalidJsonWeightBone(1));
+    }
+
+    @Test
+    void rejectsMissingBoneReferencesInWeightedBinaryAttachments() throws IOException {
+        Path export = directory.resolve("invalid-weighted-box.skel");
+        try (var output = new DataOutput(Files.newOutputStream(export))) {
+            writeBinarySkeletonHeader(output, "marker");
+            output.writeInt(1, true); // Bone count.
+            writeBinaryBone(output, "root", -1, 0);
+            output.writeInt(1, true); // Slot count.
+            writeBinarySlot(output, "collision", 0);
+            // Empty IK/transform/path/physics constraints.
+            for (int section = 0; section < 4; section++) {
+                output.writeInt(0, true);
+            }
+            output.writeInt(1, true); // One default-skin slot.
+            output.writeInt(0, true); // Slot index.
+            output.writeInt(1, true); // One attachment.
+            output.writeInt(1, true); // Shared name index plus one.
+            output.writeByte(0x11); // Weighted bounding box.
+            output.writeInt(3, true); // Three vertices.
+            for (int vertex = 0; vertex < 3; vertex++) {
+                output.writeInt(1, true); // One bone per vertex.
+                output.writeInt(vertex == 0 ? 1 : 0, true);
+                output.writeFloat(vertex == 1 ? 1 : 0);
+                output.writeFloat(vertex == 2 ? 1 : 0);
+                output.writeFloat(1); // Weight.
+            }
+            output.writeInt(0, true); // No named skins.
+            output.writeInt(0, true); // No events.
+            output.writeInt(0, true); // No animations.
+        }
+
+        assertInvalidWeightBone(export, 1);
+    }
+
+    @Test
+    void computesWorldVerticesForAnAttachmentWithMultipleBoneWeights() throws IOException {
+        Path export = Files.writeString(directory.resolve("weighted-box.json"), """
+            {
+              "skeleton": {"spine": "4.2.43"},
+              "bones": [{"name": "root", "x": 2}, {"name": "child", "parent": "root", "x": 4}],
+              "slots": [{"name": "collision", "bone": "root", "attachment": "marker"}],
+              "skins": [{"name": "default", "attachments": {"collision": {"marker": {
+                "type": "boundingbox", "vertexCount": 3,
+                "vertices": [2, 0, 0, 0, 0.25, 1, 0, 0, 0.75, 1, 0, 1, 0, 1, 1, 1, 0, 1, 1]
+              }}}}]
+            }
+            """);
+        var slot = new SpinePlayback(read(export)).skeleton().findSlot("collision");
+        var box = assertInstanceOf(BoundingBoxAttachment.class, slot.getAttachment());
+        float[] vertices = new float[box.getWorldVerticesLength()];
+
+        box.computeWorldVertices(slot, 0, vertices.length, vertices, 0, 2);
+
+        assertArrayEquals(new float[]{10, 0, 6, 0, 12, 2}, vertices, 0.001f);
     }
 
     @Test
@@ -530,13 +594,16 @@ class SpineDataTest {
         }
     }
 
-    private static void writeBinarySkeletonHeader(DataOutput output) throws IOException {
+    private static void writeBinarySkeletonHeader(DataOutput output, String... sharedStrings) throws IOException {
         writeBinaryHeader(output, "4.2.43");
         for (float value : new float[]{0, 0, 0, 0, 100}) {
             output.writeFloat(value);
         }
         output.writeBoolean(false); // No editor-only fields.
-        output.writeInt(0, true); // String table size.
+        output.writeInt(sharedStrings.length, true);
+        for (String sharedString : sharedStrings) {
+            output.writeString(sharedString);
+        }
     }
 
     private static void writeEmptyBinarySections(DataOutput output) throws IOException {
@@ -673,6 +740,28 @@ class SpineDataTest {
     private static void assertDuplicateSkinFailure(Path export, String skinName) {
         var failure = assertThrows(IllegalArgumentException.class, () -> read(export));
         assertTrue(failure.getMessage().contains("Duplicate Spine skin name '" + skinName + "'"), failure::getMessage);
+        assertSourcePath(failure, export);
+    }
+
+    private void assertInvalidJsonWeightBone(int index) throws IOException {
+        Path export = Files.writeString(directory.resolve("invalid-weight-" + index + ".json"), """
+            {
+              "skeleton": {"spine": "4.2.43"},
+              "bones": [{"name": "root"}],
+              "slots": [{"name": "collision", "bone": "root", "attachment": "marker"}],
+              "skins": [{"name": "default", "attachments": {"collision": {"marker": {
+                "type": "boundingbox", "vertexCount": 3,
+                "vertices": [1, %d, 0, 0, 1, 1, 0, 1, 0, 1, 1, 0, 0, 1, 1]
+              }}}}]
+            }
+            """.formatted(index));
+        assertInvalidWeightBone(export, index);
+    }
+
+    private static void assertInvalidWeightBone(Path export, int index) {
+        var failure = assertThrows(IllegalArgumentException.class, () -> read(export));
+        assertTrue(failure.getMessage().contains("Spine attachment 'marker' in skin 'default' references bone index "
+            + index + " outside 0..0"), failure::getMessage);
         assertSourcePath(failure, export);
     }
 
