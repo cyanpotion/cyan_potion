@@ -91,6 +91,7 @@ public class InputBox extends AbstractControllableGameWindowComponent {
      * Constant <code>NEXT_LINE_STRING="\n"</code>
      */
     public static final String NEXT_LINE_STRING = "\n";
+    private static final String TAB_SPACES = "  ";
 
     /**
      * the time between every single slash shines.
@@ -249,7 +250,7 @@ public class InputBox extends AbstractControllableGameWindowComponent {
                                             }
                                             return null;
                                         case GLFW_KEY_TAB:
-                                            this.insertString("  ");
+                                            this.insertString(TAB_SPACES);
                                             return null;
                                         case GLFW_KEY_ESCAPE:
                                             this.loseFocus();
@@ -662,7 +663,11 @@ public class InputBox extends AbstractControllableGameWindowComponent {
                     }
                     int codePoint = text.codePointAt(offset);
                     int next = offset + Character.charCount(codePoint);
-                    if (codePoint >= ' ' && !Font.isVariationSelector(codePoint)) {
+                    if (codePoint == '\t') {
+                        for (int space = 0; space < TAB_SPACES.length(); space++) {
+                            font.writeGlyphQuad(TAB_SPACES.charAt(space), penX, penY, quad);
+                        }
+                    } else if (codePoint >= ' ' && !Font.isVariationSelector(codePoint)) {
                         int page = font.writeGlyphQuad(codePoint, penX, penY, quad);
                         if (ifDraw) {
                             if (page != activePage) {

@@ -19,10 +19,12 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.lwjgl.glfw.GLFW.GLFW_KEY_BACKSPACE;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_DOWN;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_HOME;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT;
+import static org.lwjgl.glfw.GLFW.GLFW_KEY_TAB;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_UP;
 import static org.lwjgl.glfw.GLFW.GLFW_MOD_SHIFT;
 import static org.lwjgl.glfw.GLFW.GLFW_MOUSE_BUTTON_LEFT;
@@ -145,6 +147,39 @@ class InputBoxLayoutTest {
 
         input.process(new MouseButtonEvent(0, GLFW_MOUSE_BUTTON_LEFT, GLFW_RELEASE, 0, 20, 30));
         assertSelection(0, 0, 1);
+    }
+
+    @Test
+    void pastedTabsUseTheKeyboardTabWidthAndKeepOneEditableOffset() {
+        input.setInFocusNow(true);
+        input.setContentString("A\uD842\uDFB7B");
+        input.setNowInsertPos(1);
+        Vector2f beforeTab = new Vector2f();
+        input.drawTextGivenHeightLeftTopAndGetIndex(Float.NaN, Float.NaN, false, beforeTab);
+
+        navigate(GLFW_KEY_TAB);
+        assertEquals("A  \uD842\uDFB7B", input.getContentString());
+        Vector2f afterSpaces = new Vector2f();
+        input.drawTextGivenHeightLeftTopAndGetIndex(Float.NaN, Float.NaN, false, afterSpaces);
+        assertTrue(afterSpaces.x > beforeTab.x);
+
+        input.setContentString("");
+        input.process(new TextEvent(0, "A\t\uD842\uDFB7B"));
+        assertEquals("A\t\uD842\uDFB7B", input.getContentString());
+        input.setNowInsertPos(2);
+        Vector2f afterTab = new Vector2f();
+        input.drawTextGivenHeightLeftTopAndGetIndex(Float.NaN, Float.NaN, false, afterTab);
+        assertEquals(afterSpaces, afterTab);
+
+        float tabWidth = afterTab.x - beforeTab.x;
+        assertEquals(1, input.drawTextGivenHeightLeftTopAndGetIndex(
+                beforeTab.x + tabWidth * 0.25f, afterTab.y, false, null));
+        assertEquals(2, input.drawTextGivenHeightLeftTopAndGetIndex(
+                beforeTab.x + tabWidth * 0.75f, afterTab.y, false, null));
+
+        navigate(GLFW_KEY_BACKSPACE);
+        assertEquals("A\uD842\uDFB7B", input.getContentString());
+        assertSelection(1, -1, -1);
     }
 
     @Test
