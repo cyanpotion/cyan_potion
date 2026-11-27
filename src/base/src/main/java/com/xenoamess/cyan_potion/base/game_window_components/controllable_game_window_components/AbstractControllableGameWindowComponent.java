@@ -580,7 +580,7 @@ public abstract class AbstractControllableGameWindowComponent extends AbstractGa
         boolean mouseInArea = ifMouseInArea();
         Boolean previous = previousMouseInArea;
         boolean wasInArea = previous != null ? previous
-                : ifPosInArea(getGameWindow().getLastMousePosX(), getGameWindow().getLastMousePosY());
+                : hasMouseHitArea() && ifPosInArea(getGameWindow().getLastMousePosX(), getGameWindow().getLastMousePosY());
         previousMouseInArea = mouseInArea;
         if (mouseInArea == wasInArea) {
             return null;
@@ -610,7 +610,7 @@ public abstract class AbstractControllableGameWindowComponent extends AbstractGa
      * @return a boolean.
      */
     public boolean ifMouseInArea() {
-        return this.ifPointInArea(this.getGameWindow().getMousePoint());
+        return hasMouseHitArea() && ifPointInArea(getGameWindow().getMousePoint());
     }
 
     /**
@@ -620,7 +620,11 @@ public abstract class AbstractControllableGameWindowComponent extends AbstractGa
      * @return a boolean.
      */
     public boolean ifMouseInArea(MouseButtonEvent mouseButtonEvent) {
-        return this.ifPointInArea(mouseButtonEvent.getMousePoint());
+        return hasMouseHitArea() && ifPointInArea(mouseButtonEvent.getMousePoint());
+    }
+
+    private boolean hasMouseHitArea() {
+        return getWidth() > 0 && getHeight() > 0;
     }
 
 
