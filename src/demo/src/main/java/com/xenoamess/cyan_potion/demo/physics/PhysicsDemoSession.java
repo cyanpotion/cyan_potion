@@ -45,6 +45,10 @@ final class PhysicsDemoSession implements AutomationTarget {
     private PhysicsWorld2D world = initialWorld();
     private ParticleWorld2D rope = initialRope();
     private List<ContactEvent> contacts = List.of();
+    private FrameSnapshot frameSnapshot;
+
+    private record FrameSnapshot(List<BodyState> bodies, List<ParticleState> ropeNodes) {
+    }
 
     PhysicsDemoSession(Capture capture) {
         this.capture = Objects.requireNonNull(capture);
@@ -79,11 +83,18 @@ final class PhysicsDemoSession implements AutomationTarget {
     }
 
     List<BodyState> bodies() {
-        return world.bodies();
+        return frameSnapshot().bodies();
     }
 
     List<ParticleState> ropeNodes() {
-        return rope.particles();
+        return frameSnapshot().ropeNodes();
+    }
+
+    private FrameSnapshot frameSnapshot() {
+        if (frameSnapshot == null) {
+            frameSnapshot = new FrameSnapshot(world.bodies(), rope.particles());
+        }
+        return frameSnapshot;
     }
 
     long tick() {
@@ -115,6 +126,7 @@ final class PhysicsDemoSession implements AutomationTarget {
                 if (!arguments.isEmpty()) {
                     throw new IllegalArgumentException("reset expects no arguments");
                 }
+                frameSnapshot = null;
                 world = initialWorld();
                 rope = initialRope();
                 contacts = List.of();
@@ -131,6 +143,7 @@ final class PhysicsDemoSession implements AutomationTarget {
                 || count < 1 || count > MAX_TICKS) {
             throw new IllegalArgumentException("step expects an integer ticks from 1 to " + MAX_TICKS);
         }
+        frameSnapshot = null;
         List<ContactEvent> events = new ArrayList<>();
         for (int i = 0; i < count; i++) {
             events.addAll(world.step());

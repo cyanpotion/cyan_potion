@@ -10,6 +10,8 @@ import java.util.List;
 import static com.xenoamess.cyan_potion.mcp.AutomationBridge.JSON;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -92,6 +94,41 @@ class PhysicsDemoSessionTest {
         assertThrows(IllegalArgumentException.class, () -> session.execute("unknown", JSON.createObjectNode()));
         assertEquals(state, session.state());
         assertEquals(241, session.execute("step", ticks(240)).path("tick").longValue());
+    }
+
+    @Test
+    void retainsImmutableFrameSnapshotsUntilPhysicsChanges() {
+        JsonNode initial = session.state();
+        var initialBodies = session.bodies();
+        var initialRope = session.ropeNodes();
+
+        assertSame(initialBodies, session.bodies());
+        assertSame(initialRope, session.ropeNodes());
+        assertThrows(UnsupportedOperationException.class, initialBodies::clear);
+        assertThrows(UnsupportedOperationException.class, initialRope::clear);
+
+        assertThrows(IllegalArgumentException.class, () -> session.execute("step", ticks(0)));
+        assertThrows(IllegalArgumentException.class, () -> session.execute("reset", ticks(1)));
+        assertSame(initialBodies, session.bodies());
+        assertSame(initialRope, session.ropeNodes());
+
+        JsonNode falling = session.execute("step", ticks(25));
+        var movingBodies = session.bodies();
+        var movingRope = session.ropeNodes();
+        assertNotSame(initialBodies, movingBodies);
+        assertNotSame(initialRope, movingRope);
+        assertSame(movingBodies, session.bodies());
+        assertSame(movingRope, session.ropeNodes());
+        assertEquals(ball(initial).path("y").doubleValue(), initialBodies.get(0).y());
+        assertEquals(initial.at("/rope/nodes/8/y").doubleValue(), initialRope.get(8).y());
+        assertEquals(ball(falling).path("y").doubleValue(), movingBodies.get(0).y());
+        assertEquals(falling.at("/rope/nodes/8/y").doubleValue(), movingRope.get(8).y());
+
+        assertEquals(initial, session.execute("reset", JSON.createObjectNode()));
+        assertNotSame(movingBodies, session.bodies());
+        assertNotSame(movingRope, session.ropeNodes());
+        assertEquals(ball(falling).path("y").doubleValue(), movingBodies.get(0).y());
+        assertEquals(falling.at("/rope/nodes/8/y").doubleValue(), movingRope.get(8).y());
     }
 
     private static ObjectNode ticks(int ticks) {
