@@ -7,6 +7,7 @@ import org.junit.jupiter.api.io.TempDir;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
@@ -74,6 +75,54 @@ class ModManagerReloadTest {
             assertEquals(ModState.ACTIVE, replacement.getState());
             assertTrue(replacement.isEnabled());
         }
+    }
+
+    @Test
+    void reloadRejectsAnIndirectDependencyCycleBeforeStoppingTheMod(@TempDir Path directory) throws Exception {
+        Path modDirectory = Files.createDirectories(directory.resolve(MOD_ID));
+        Path modMetadata = writeMod(modDirectory);
+        writeLibrary(directory, "middle", "[\"example-mod@1.0.0\"]");
+        writeLibrary(directory, "leaf", "[\"middle\"]");
+
+        try (var manager = new ModManager(directory)) {
+            manager.initialize();
+            manager.loadAllMods();
+            manager.enableMod(MOD_ID);
+            ModContainer original = manager.getMod(MOD_ID);
+            GroovyObject originalInstance = (GroovyObject) original.getInstances().get("ReloadEntry");
+            ModContainer leaf = manager.getMod("leaf");
+
+            Files.writeString(modMetadata, """
+                    {"id":"example-mod","version":"1.1.0","entryPoint":"ReloadEntry","dependencies":["leaf@1.0.0"]}
+                    """);
+            assertAll(
+                    () -> {
+                        var failure = assertThrows(ModLoadException.class, () -> manager.reloadMod(MOD_ID));
+                        assertTrue(failure.getMessage().contains("Circular dependency"));
+                    },
+                    () -> assertSame(original, manager.getMod(MOD_ID)),
+                    () -> assertSame(originalInstance, original.getInstances().get("ReloadEntry")),
+                    () -> assertEquals(ModState.ACTIVE, original.getState()),
+                    () -> assertEquals(0, originalInstance.getProperty("cleanupCalls")));
+
+            writeLibrary(directory, "middle", "[]");
+            manager.reloadMod("middle");
+            manager.reloadMod(MOD_ID);
+
+            ModContainer replacement = manager.getMod(MOD_ID);
+            assertNotSame(original, replacement);
+            assertEquals(ModState.ACTIVE, replacement.getState());
+            assertEquals("1.1.0", replacement.getVersion());
+            assertEquals(1, originalInstance.getProperty("cleanupCalls"));
+            assertSame(leaf, manager.getMod("leaf"));
+        }
+    }
+
+    private static void writeLibrary(Path directory, String id, String dependencies) throws Exception {
+        Path library = Files.createDirectories(directory.resolve(id));
+        Files.writeString(library.resolve("mod.json"), """
+                {"id":"%s","version":"1.0.0","library":true,"dependencies":%s}
+                """.formatted(id, dependencies));
     }
 
     private static void assertReloadPreservesActiveMod(Path directory, String invalidReplacement) throws Exception {

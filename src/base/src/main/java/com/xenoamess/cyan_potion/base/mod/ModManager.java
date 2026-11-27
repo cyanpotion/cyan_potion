@@ -511,6 +511,9 @@ public class ModManager implements AutoCloseable {
         }
         boolean wasEnabled = oldMod.isEnabled();
 
+        var candidates = new HashMap<>(loadedMods);
+        candidates.put(modId, newMod);
+        resolveLoadOrder(new ArrayList<>(candidates.values()));
         prepareMod(newMod);
         unloadMod(modId);
         loadedMods.put(modId, newMod);
