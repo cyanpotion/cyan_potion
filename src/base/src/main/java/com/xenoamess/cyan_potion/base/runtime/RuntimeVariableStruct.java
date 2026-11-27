@@ -26,6 +26,7 @@ package com.xenoamess.cyan_potion.base.runtime;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.xenoamess.cyan_potion.base.DataCenter;
 import lombok.Data;
 import org.slf4j.Logger;
@@ -89,31 +90,47 @@ public abstract class RuntimeVariableStruct implements Serializable {
     public abstract void loadFrom(Object object);
 
     /**
-     * get object from string and fill this.
+     * Restore this runtime variable from one complete JSON document.
      *
-     * @param string json string
+     * @param string JSON document
+     * @throws IllegalArgumentException if the document is missing or cannot be parsed
      */
     @SuppressWarnings("unused")
     public void loadFrom(String string) {
-        this.loadFrom(RuntimeVariableStruct.loadFromString(string, this.getClass()));
+        RuntimeVariableStruct loaded;
+        try {
+            loaded = readRuntimeDocument(string, getClass());
+        } catch (JsonProcessingException e) {
+            throw new IllegalArgumentException("Cannot parse runtime document for " + getClass().getName(), e);
+        }
+        if (loaded == null) {
+            throw new IllegalArgumentException("Missing runtime data for " + getClass().getName());
+        }
+        this.loadFrom(loaded);
     }
 
     /**
-     * get an RuntimeVariableStruct object from a string.
+     * Read a runtime variable from one complete JSON document.
      *
-     * @param string      json string
+     * @param string      JSON document
      * @param classObject class of the RuntimeVariableStruct
      * @param <T>         class of the RuntimeVariableStruct
-     * @return a {@link java.lang.Object} object.
+     * @return the deserialized runtime variable, or {@code null} if parsing fails or the document is JSON {@code null}
      */
     public static <T extends RuntimeVariableStruct> T loadFromString(String string, Class<T> classObject) {
-        T res = null;
         try {
-            res = DataCenter.getObjectMapper().readValue(string, classObject);
+            return readRuntimeDocument(string, classObject);
         } catch (JsonProcessingException e) {
-            LOGGER.error("cannot loadFromString : string {}", string, e);
+            LOGGER.error("Cannot read runtime document for {}", classObject.getName(), e);
+            return null;
         }
-        return res;
+    }
+
+    private static <T extends RuntimeVariableStruct> T readRuntimeDocument(String string, Class<T> classObject)
+            throws JsonProcessingException {
+        return DataCenter.getObjectMapper().readerFor(classObject)
+                .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+                .readValue(string);
     }
 
     /**

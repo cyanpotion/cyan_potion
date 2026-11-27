@@ -61,9 +61,11 @@ class GameRuntimeTest {
         runtime.getRuntimeIntegerVariables().addPrimitive(7);
         String saved = runtime.saveToString();
 
+        for (String invalidSave : List.of("{", "null", SAVED_RUNTIME + " {}")) {
+            assertThrows(IllegalArgumentException.class, () -> runtime.loadFrom(invalidSave), invalidSave);
+            assertEquals(saved, runtime.saveToString(), invalidSave);
+        }
         for (String invalidSave : List.of(
-                "{",
-                "null",
                 "{\"runtimeSwitches\":[false],\"runtimeIntegerVariables\":null}",
                 "{\"runtimeSwitches\":null,\"runtimeIntegerVariables\":[8]}")) {
             assertThrows(NullPointerException.class, () -> runtime.loadFrom(invalidSave), invalidSave);
