@@ -1211,6 +1211,71 @@ public class AudioManagerTest {
 
     @Test
     @EnabledIfEnvironmentVariable(named = "CYAN_POTION_NATIVE_AUDIO_TESTS", matches = "true")
+    void anEmptyPoolRejectsBorrowingInAnotherOpenAlContext(@TempDir Path directory) {
+        checkSynchronousBorrowContext(directory, false, false);
+        checkSynchronousBorrowContext(directory, true, false);
+    }
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "CYAN_POTION_NATIVE_AUDIO_TESTS", matches = "true")
+    void aRecycledSourceRejectsBorrowingInAnotherOpenAlContext(@TempDir Path directory) {
+        checkSynchronousBorrowContext(directory, false, true);
+        checkSynchronousBorrowContext(directory, true, true);
+    }
+
+    private static void checkSynchronousBorrowContext(Path directory, boolean threadLocal, boolean pooled) {
+        try (var owner = new GameManager(); var caller = new GameManager(); var stack = MemoryStack.stackPush()) {
+            AudioManager ownerAudio = owner.getAudioManager();
+            AudioManager callerAudio = caller.getAudioManager();
+            openLoopbackAudio(ownerAudio, stack, true);
+            WaveData ownedWave = lookupWave(owner, directory.resolve("owner"));
+            ownedWave.bake(stack.shorts((short) 300, (short) 400), AL10.AL_FORMAT_MONO16, 48_000);
+            Source recycled = pooled ? ownerAudio.useSource() : null;
+            ownerAudio.gc();
+
+            openLoopbackAudio(callerAudio, stack, threadLocal);
+            Source unrelated = playLoopingSource(caller, directory.resolve("caller"), stack);
+            unrelated.setVolume(0.25f);
+            int callerSource = unrelated.getAlSourceInt();
+            int callerBuffer = unrelated.getCurrentWaveData().getAlBufferInt();
+            long callerContext = callerAudio.getOpenalContext();
+            var callerDeviceCapabilities = ALC.getCapabilities();
+            var callerAudioCapabilities = AL.getCapabilities();
+            Runnable checkCaller = () -> assertAll(
+                    () -> assertEquals(callerContext, ALC10.alcGetCurrentContext()),
+                    () -> assertEquals(threadLocal ? callerContext : 0L, EXTThreadLocalContext.alcGetThreadContext()),
+                    () -> assertSame(callerDeviceCapabilities, ALC.getCapabilities()),
+                    () -> assertSame(callerAudioCapabilities, AL.getCapabilities()),
+                    () -> assertTrue(unrelated.isPlaying()),
+                    () -> assertEquals(0.25f, AL10.alGetSourcef(callerSource, AL10.AL_GAIN)),
+                    () -> assertEquals(callerBuffer, AL10.alGetSourcei(callerSource, AL10.AL_BUFFER)),
+                    () -> assertEquals(AL10.AL_NO_ERROR, AL10.alGetError()));
+            if (pooled) {
+                assertEquals(callerSource, recycled.getAlSourceInt());
+                assertThrows(IllegalStateException.class, () -> ownerAudio.useSource(ownedWave));
+            } else {
+                assertThrows(IllegalStateException.class, () -> ownerAudio.useSource().close());
+            }
+            checkCaller.run();
+
+            ownerAudio.runWithOpenAlContext(() -> {
+                Source owned = ownerAudio.useSource(ownedWave);
+                if (pooled) {
+                    assertSame(recycled, owned);
+                }
+                owned.play();
+                assertAll(
+                        () -> assertTrue(owned.isPlaying()),
+                        () -> assertEquals(ownedWave.getAlBufferInt(),
+                                AL10.alGetSourcei(owned.getAlSourceInt(), AL10.AL_BUFFER)),
+                        () -> assertEquals(AL10.AL_NO_ERROR, AL10.alGetError()));
+            });
+            checkCaller.run();
+        }
+    }
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "CYAN_POTION_NATIVE_AUDIO_TESTS", matches = "true")
     void queuedPlaybackRejectsForeignHandlesAndRetriesInItsOwnContext(@TempDir Path directory) {
         checkQueuedPlaybackContext(directory.resolve("process"), false);
         checkQueuedPlaybackContext(directory.resolve("thread"), true);

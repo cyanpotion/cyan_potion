@@ -421,9 +421,14 @@ public class AudioManager extends SubManager {
      * When you want a full control of the source, then you shall create Source by your own.
      *
      * @return the source that we will use.
+     * @throws IllegalStateException if this manager owns an OpenAL context that is not current
      */
     @MainThreadOnly
     public synchronized Source useSource() {
+        long context = getOpenalContext();
+        if (isOpenAlHandle(context) && alcGetCurrentContext() != context) {
+            throw new IllegalStateException("Borrow audio sources with the audio manager's OpenAL context current");
+        }
         Source source = takeUnusedSource();
         if (source == null) {
             this.gc();
@@ -471,6 +476,8 @@ public class AudioManager extends SubManager {
      *
      * @param waveData the WaveData you wanna play in this source.
      * @return the source that we will use.
+     * @throws IllegalStateException if this manager owns an OpenAL context that is not current
+     *                               or if the requested audio cannot be bound
      */
     @MainThreadOnly
     public synchronized Source useSource(WaveData waveData) {
