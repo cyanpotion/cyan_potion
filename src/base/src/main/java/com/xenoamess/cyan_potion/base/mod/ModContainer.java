@@ -289,7 +289,14 @@ public class ModContainer {
             return;
         }
 
-        // Call cleanup methods
+        cleanupInstances();
+        instances.clear();
+        enabled = false;
+        setState(ModState.DISABLED);
+        log.info("Mod disabled: {} v{}", metadata.getId(), metadata.getVersion());
+    }
+
+    private void cleanupInstances() {
         for (Map.Entry<String, Object> entry : instances.entrySet()) {
             try {
                 Object instance = entry.getValue();
@@ -303,25 +310,22 @@ public class ModContainer {
                 log.warn("Error calling cleanup for mod: {}", metadata.getId(), e);
             }
         }
-
-        instances.clear();
-        enabled = false;
-        setState(ModState.DISABLED);
-        log.info("Mod disabled: {} v{}", metadata.getId(), metadata.getVersion());
     }
 
     /**
      * Unloads the mod and cleans up resources.
      */
     public void unload() {
+        boolean wasActive = state == ModState.ACTIVE;
         setState(ModState.UNLOADING);
-        
-        if (enabled) {
-            disable();
+
+        if (wasActive) {
+            cleanupInstances();
         }
 
         loadedClasses.clear();
         instances.clear();
+        enabled = false;
         setState(ModState.UNLOADED);
         log.info("Mod unloaded: {} v{}", metadata.getId(), metadata.getVersion());
     }
