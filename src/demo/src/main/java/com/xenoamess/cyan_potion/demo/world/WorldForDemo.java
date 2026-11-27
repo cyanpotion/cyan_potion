@@ -78,6 +78,8 @@ public final class WorldForDemo extends World {
      */
     public static final float MIN_SCALE = 0.01F;
 
+    private static final double SCALE_PER_SCROLL_UNIT = 0.1;
+
     @Getter
     @Setter
     private Menu menu;
@@ -193,17 +195,13 @@ public final class WorldForDemo extends World {
         this.registerProcessor(
                 MouseScrollEvent.class,
                 (MouseScrollEvent mouseScrollEvent) -> {
-                    float currentScale = this.getScale();
-                    float newScale = currentScale;
-                    if (mouseScrollEvent.getYoffset() > 0) {
-                        newScale += 0.1;
-                    } else if (mouseScrollEvent.getYoffset() < 0) {
-                        newScale -= 0.1;
-                    } else {
+                    double verticalOffset = mouseScrollEvent.getYoffset();
+                    if (verticalOffset == 0 || !Double.isFinite(verticalOffset)) {
                         return null;
                     }
-
-                    newScale = Math.max(MIN_SCALE, Math.min(MAX_SCALE, newScale));
+                    float currentScale = this.getScale();
+                    double requestedScale = currentScale + verticalOffset * SCALE_PER_SCROLL_UNIT;
+                    float newScale = (float) Math.max(MIN_SCALE, Math.min(MAX_SCALE, requestedScale));
                     if (newScale != currentScale) {
                         this.changeScale(newScale);
                     }

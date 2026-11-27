@@ -176,6 +176,44 @@ class WorldForDemoMenuTest {
         }
     }
 
+    @Test
+    void scalesByTheFullVerticalScrollOffsetFromTheWindowCallback() throws IOException {
+        writeMap();
+        try (var grouped = new HeadlessManager(); var split = new HeadlessManager()) {
+            WorldForDemo combined = startDemo(grouped);
+            WorldForDemo separate = startDemo(split);
+            float initialScale = combined.getScale();
+
+            dispatchScroll(grouped, 0, 2);
+            dispatchScroll(split, 0, 1);
+            dispatchScroll(split, 0, 1);
+            assertAll(
+                    () -> assertEquals(initialScale + 0.2f, combined.getScale(), 0.00001f),
+                    () -> assertEquals(separate.getScale(), combined.getScale(), 0.00001f),
+                    () -> assertEquals(combined.getScale(), combined.getScaleMatrix4f().m00()));
+
+            dispatchScroll(grouped, 5, -0.25);
+            assertEquals(initialScale + 0.175f, combined.getScale(), 0.00001f);
+            assertEquals(combined.getScale(), combined.getScaleMatrix4f().m00());
+            var currentMatrix = combined.getScaleMatrix4f();
+            for (double vertical : new double[]{0, Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY}) {
+                dispatchScroll(grouped, 5, vertical);
+                assertSame(currentMatrix, combined.getScaleMatrix4f());
+            }
+
+            dispatchScroll(grouped, 0, Double.MAX_VALUE);
+            assertEquals(WorldForDemo.MAX_SCALE, combined.getScale());
+            dispatchScroll(grouped, 0, -Double.MAX_VALUE);
+            assertEquals(WorldForDemo.MIN_SCALE, combined.getScale());
+            assertEquals(combined.getScale(), combined.getScaleMatrix4f().m00());
+        }
+    }
+
+    private static void dispatchScroll(GameManager manager, double horizontal, double vertical) {
+        manager.getCallbackManager().getScrollCallback().invoke(0, horizontal, vertical);
+        manager.solveEvents();
+    }
+
     private WorldForDemo startDemo(HeadlessManager manager) {
         GameSettings settings = new GameSettings(null);
         settings.setDefaultResourcesFolderPath(resources.toUri().toString());
@@ -223,7 +261,11 @@ class WorldForDemoMenuTest {
     }
 
     private static final class HeadlessManager extends GameManager {
-        private final GameWindow window = new GameWindow(this);
+        private final GameWindow window = new GameWindow(this) {
+            @Override
+            public void pollEvents() {
+            }
+        };
 
         private HeadlessManager() {
             window.setLogicWindowSize(320, 240);
