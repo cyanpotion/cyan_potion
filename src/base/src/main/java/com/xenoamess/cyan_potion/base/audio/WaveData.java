@@ -40,10 +40,13 @@ import lombok.ToString;
 import org.apache.commons.vfs2.FileObject;
 import org.lwjgl.openal.AL10;
 import org.lwjgl.stb.STBVorbisInfo;
+import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.io.BufferedInputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.nio.Buffer;
 import java.nio.ByteBuffer;
@@ -175,25 +178,40 @@ public class WaveData extends NormalResource {
      */
     @MainThreadOnly
     public void readVorbis(ByteBuffer vorbis) throws FailedToOpenOggVorbisFileException {
-        try (STBVorbisInfo info = STBVorbisInfo.malloc()) {
-            IntBuffer error = MemoryUtil.memAllocInt(1);
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            var error = stack.callocInt(1);
             long decoder = stb_vorbis_open_memory(vorbis, error, null);
             if (decoder == 0) {
                 throw new FailedToOpenOggVorbisFileException("Failed to open Ogg Vorbis file. " +
                         "Error: " + error.get(0));
             }
-            MemoryUtil.memFree(error);
-
-            stb_vorbis_get_info(decoder, info);
-            int channels = info.channels();
-            ShortBuffer pcm =
-                    MemoryUtil.memAllocShort(stb_vorbis_stream_length_in_samples(decoder) * channels);
-            stb_vorbis_get_samples_short_interleaved(decoder, channels, pcm);
-            stb_vorbis_close(decoder);
-
-            this.bake(pcm, info.channels() == 1 ? AL_FORMAT_MONO16 :
-                    AL_FORMAT_STEREO16, info.sample_rate());
-            MemoryUtil.memFree(pcm);
+            try {
+                STBVorbisInfo info = STBVorbisInfo.malloc(stack);
+                stb_vorbis_get_info(decoder, info);
+                int channels = info.channels();
+                if (channels != 1 && channels != 2) {
+                    throw new FailedToOpenOggVorbisFileException("Unsupported Vorbis channel count: " + channels);
+                }
+                int frames = stb_vorbis_stream_length_in_samples(decoder);
+                long samples = (long) frames * channels;
+                if (frames <= 0 || info.sample_rate() <= 0 || samples > Integer.MAX_VALUE / Short.BYTES) {
+                    throw new FailedToOpenOggVorbisFileException("Invalid Vorbis sample count or rate");
+                }
+                ShortBuffer pcm = MemoryUtil.memAllocShort((int) samples);
+                try {
+                    int decodedFrames = stb_vorbis_get_samples_short_interleaved(decoder, channels, pcm);
+                    if (decodedFrames <= 0) {
+                        throw new FailedToOpenOggVorbisFileException("Vorbis file contains no decodable samples");
+                    }
+                    pcm.limit(decodedFrames * channels);
+                    int format = channels == 1 ? AL_FORMAT_MONO16 : AL_FORMAT_STEREO16;
+                    this.bake(pcm, format, info.sample_rate());
+                } finally {
+                    MemoryUtil.memFree(pcm);
+                }
+            } finally {
+                stb_vorbis_close(decoder);
+            }
         }
     }
 
@@ -205,8 +223,11 @@ public class WaveData extends NormalResource {
      */
     public void readVorbis(FileObject resourceFileObject) throws FailedToOpenOggVorbisFileException {
         ByteBuffer vorbis = FileObjectUtilsx.loadBuffer(resourceFileObject, true);
-        readVorbis(vorbis);
-        MemoryUtil.memFree(vorbis);
+        try {
+            readVorbis(vorbis);
+        } finally {
+            MemoryUtil.memFree(vorbis);
+        }
     }
 
     @MainThreadOnly
@@ -217,21 +238,26 @@ public class WaveData extends NormalResource {
 
         FileObject resourceFileObject = resourceInfo.getFileObject();
 
-        try (InputStream inputStream = resourceFileObject.getContent().getInputStream()) {
-            com.xenoamess.cyan_potion.base.modified_sources.org.newdawn.slick.openal.WaveData slickWaveData =
-                    com.xenoamess.cyan_potion.base.modified_sources.org.newdawn.slick.openal.WaveData.create(
-                            inputStream
-                    );
+        com.xenoamess.cyan_potion.base.modified_sources.org.newdawn.slick.openal.WaveData slickWaveData;
+        try (InputStream inputStream = new BufferedInputStream(resourceFileObject.getContent().getInputStream())) {
+            slickWaveData = com.xenoamess.cyan_potion.base.modified_sources.org.newdawn.slick.openal.WaveData
+                    .create(inputStream);
+        } catch (IOException failure) {
+            LOGGER.error("Cannot read audio file {}", resourceInfo, failure);
+            return false;
+        }
+        if (slickWaveData != null) {
             this.bake(slickWaveData.data, slickWaveData.format, slickWaveData.sampleRate);
-        } catch (Exception e) {
-            try {
-                this.readVorbis(resourceFileObject);
-            } catch (FailedToOpenOggVorbisFileException ex) {
-                LOGGER.error("failed to open ogg vorbis file : " + resourceInfo, ex);
-            }
+            return true;
         }
 
-        return true;
+        try {
+            this.readVorbis(resourceFileObject);
+            return true;
+        } catch (FailedToOpenOggVorbisFileException | IllegalArgumentException failure) {
+            LOGGER.error("Cannot decode audio file {}", resourceInfo, failure);
+            return false;
+        }
     }
 
     /**

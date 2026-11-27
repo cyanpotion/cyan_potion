@@ -127,10 +127,13 @@ public class Source implements Closeable {
      */
     @MainThreadOnly
     public void setCurrentWaveData(WaveData waveData) {
-        this.currentWaveData = waveData;
-        this.currentWaveData.load();
+        Objects.requireNonNull(waveData, "waveData");
+        if (!waveData.load() || waveData.getAlBufferInt() == -1) {
+            throw new IllegalStateException("Cannot load audio resource " + waveData.getResourceInfo());
+        }
         AL10.alSourcei(this.getAlSourceInt(), AL10.AL_BUFFER,
                 waveData.getAlBufferInt());
+        this.currentWaveData = waveData;
     }
 
     @MainThreadOnly

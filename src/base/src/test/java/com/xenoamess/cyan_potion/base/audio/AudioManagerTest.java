@@ -38,7 +38,14 @@ import org.lwjgl.openal.EXTThreadLocalContext;
 import org.lwjgl.openal.SOFTLoopback;
 import org.lwjgl.system.MemoryStack;
 
+import javax.sound.sampled.AudioFileFormat;
+import javax.sound.sampled.AudioFormat;
+import javax.sound.sampled.AudioInputStream;
+import javax.sound.sampled.AudioSystem;
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -105,7 +112,7 @@ public class AudioManagerTest {
 
     @Test
     @EnabledIfEnvironmentVariable(named = "CYAN_POTION_NATIVE_AUDIO_TESTS", matches = "true")
-    void recyclesSourcesAndDetachesTheirBuffers(@TempDir Path directory) {
+    void recyclesSourcesAndDetachesTheirBuffers(@TempDir Path directory) throws IOException {
         long device = SOFTLoopback.alcLoopbackOpenDeviceSOFT((ByteBuffer) null);
         assertNotEquals(0L, device);
         try (MemoryStack stack = MemoryStack.stackPush()) {
@@ -119,6 +126,7 @@ public class AudioManagerTest {
                 assertTrue(ALC10.alcMakeContextCurrent(context));
                 AL.createCapabilities(deviceCapabilities);
                 checkSourceRecycling(directory, stack);
+                checkInvalidFileCanBeRetried(directory);
             } finally {
                 ALC10.alcMakeContextCurrent(0L);
                 AL.setCurrentProcess(null);
@@ -128,6 +136,34 @@ public class AudioManagerTest {
             boolean closed = ALC10.alcCloseDevice(device);
             ALC.setCapabilities(null);
             assertTrue(closed);
+        }
+    }
+
+    private void checkInvalidFileCanBeRetried(Path directory) throws IOException {
+        Path file = Files.writeString(directory.resolve("retry.wav"), "not an audio file");
+        try (GameManager game = new GameManager(); Source source = new Source()) {
+            WaveData wave = game.getResourceManager().fetchResource(WaveData.class, WaveData.STRING_MUSIC,
+                    file.toUri().toString());
+            WaveData.PUT_WAVEDATA_LOADER_MUSIC.apply(game);
+
+            assertFalse(wave.load());
+            assertFalse(wave.isInMemory());
+            assertEquals(-1, wave.getAlBufferInt());
+            assertThrows(IllegalStateException.class, () -> source.setCurrentWaveData(wave));
+            assertNull(source.getCurrentWaveData());
+            assertEquals(AL10.AL_NO_ERROR, AL10.alGetError());
+
+            AudioFormat format = new AudioFormat(48_000, 16, 1, true, false);
+            try (var samples = new AudioInputStream(new ByteArrayInputStream(new byte[16]), format, 8)) {
+                assertTrue(AudioSystem.write(samples, AudioFileFormat.Type.WAVE, file.toFile()) > 0);
+            }
+            assertTrue(wave.load());
+            assertTrue(wave.isInMemory());
+            assertTrue(AL10.alIsBuffer(wave.getAlBufferInt()));
+            source.setCurrentWaveData(wave);
+            assertSame(wave, source.getCurrentWaveData());
+            assertEquals(wave.getAlBufferInt(), AL10.alGetSourcei(source.getAlSourceInt(), AL10.AL_BUFFER));
+            assertEquals(AL10.AL_NO_ERROR, AL10.alGetError());
         }
     }
 
