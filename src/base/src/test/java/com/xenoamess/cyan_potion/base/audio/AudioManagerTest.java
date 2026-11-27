@@ -868,6 +868,13 @@ public class AudioManagerTest {
 
     @Test
     @EnabledIfEnvironmentVariable(named = "CYAN_POTION_NATIVE_AUDIO_TESTS", matches = "true")
+    void recyclesOnlyItsOwnFinishedSoundAndDispatchesCompletionOnce(@TempDir Path directory) {
+        checkRecyclingUsesTheOwnedContext(directory.resolve("process"), false);
+        checkRecyclingUsesTheOwnedContext(directory.resolve("thread"), true);
+    }
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "CYAN_POTION_NATIVE_AUDIO_TESTS", matches = "true")
     void gameCleanupReleasesOnlyItsOwnSourcesAndAudioBuffers(@TempDir Path directory) {
         try (var retiring = new GameManager(); var active = new GameManager(); var stack = MemoryStack.stackPush()) {
             AudioManager retiringAudio = retiring.getAudioManager();
@@ -990,6 +997,73 @@ public class AudioManagerTest {
             ownerAudio.stopAll();
             assertEquals(AL10.AL_INVALID_NAME, AL10.alGetError());
             checkSources.accept(AL10.AL_STOPPED);
+        }
+    }
+
+    private static void checkRecyclingUsesTheOwnedContext(Path directory, boolean threadLocal) {
+        try (var owner = new GameManager() {
+            private final GameWindow window = new GameWindow(this) {
+                @Override
+                public void pollEvents() {
+                }
+            };
+
+            @Override
+            public GameWindow getGameWindow() {
+                return window;
+            }
+        }; var caller = new GameManager(); var stack = MemoryStack.stackPush()) {
+            owner.getDataCenter().setGameSettings(new GameSettings(null));
+            AudioManager ownerAudio = owner.getAudioManager();
+            AudioManager callerAudio = caller.getAudioManager();
+            openLoopbackAudio(ownerAudio, stack, true);
+            var ownedWave = lookupWave(owner, directory.resolve("owner"));
+            ownedWave.bake(stack.shorts((short) 100, (short) 200), AL10.AL_FORMAT_MONO16, 48_000);
+            Source owned = ownerAudio.useSource(ownedWave);
+            AtomicInteger completions = new AtomicInteger();
+            owned.setPlayOverEvent(ignored -> {
+                completions.incrementAndGet();
+                return null;
+            });
+            owned.play();
+            assertTrue(owned.isPlaying());
+
+            openLoopbackAudio(callerAudio, stack, threadLocal);
+            Source unrelated = playLoopingSource(caller, directory.resolve("caller"), stack);
+            unrelated.stop();
+            assertEquals(owned.getAlSourceInt(), unrelated.getAlSourceInt());
+            int callerBuffer = unrelated.getCurrentWaveData().getAlBufferInt();
+            long callerContext = callerAudio.getOpenalContext();
+            Runnable checkCaller = () -> assertAll(
+                    () -> assertEquals(callerContext, ALC10.alcGetCurrentContext()),
+                    () -> assertEquals(threadLocal ? callerContext : 0L, EXTThreadLocalContext.alcGetThreadContext()),
+                    () -> assertTrue(unrelated.isStopped()),
+                    () -> assertEquals(callerBuffer, AL10.alGetSourcei(unrelated.getAlSourceInt(), AL10.AL_BUFFER)),
+                    () -> assertEquals(AL10.AL_NO_ERROR, AL10.alGetError()));
+
+            ownerAudio.update();
+            owner.solveEvents();
+            assertAll(checkCaller::run,
+                    () -> assertSame(ownedWave, owned.getCurrentWaveData()),
+                    () -> assertEquals(0, completions.get()));
+
+            ownerAudio.runWithOpenAlContext(() -> {
+                assertTrue(owned.isPlaying());
+                SOFTLoopback.alcRenderSamplesSOFT(ownerAudio.getOpenalDevice(), stack.mallocShort(2 * 64), 64);
+                assertTrue(owned.isStopped());
+            });
+            ownerAudio.update();
+            owner.solveEvents();
+            assertAll(checkCaller::run,
+                    () -> assertNull(owned.getCurrentWaveData()),
+                    () -> assertEquals(1, completions.get()));
+            ownerAudio.runWithOpenAlContext(() -> assertAll(
+                    () -> assertEquals(0, AL10.alGetSourcei(owned.getAlSourceInt(), AL10.AL_BUFFER)),
+                    () -> assertEquals(AL10.AL_NO_ERROR, AL10.alGetError())));
+
+            ownerAudio.update();
+            owner.solveEvents();
+            assertEquals(1, completions.get());
         }
     }
 

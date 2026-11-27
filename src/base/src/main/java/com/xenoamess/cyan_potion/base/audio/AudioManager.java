@@ -340,6 +340,12 @@ public class AudioManager extends SubManager {
      * (now we can even do eventListAdd() in solveEvents() so this tip can be just ignored)
      */
     public synchronized void gc() {
+        if (!getUsedSources().isEmpty()) {
+            runWithOpenAlContext(this::recycleSources);
+        }
+    }
+
+    private void recycleSources() {
         Iterator<Source> sources = getUsedSources().iterator();
         while (sources.hasNext()) {
             Source source = sources.next();
