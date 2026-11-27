@@ -4,6 +4,7 @@ import com.xenoamess.cyan_potion.base.GameManager;
 import com.xenoamess.cyan_potion.base.GameWindow;
 import com.xenoamess.cyan_potion.base.game_window_components.controllable_game_window_components.AbstractControllableGameWindowComponent;
 import com.xenoamess.cyan_potion.base.io.input.keyboard.KeyboardEvent;
+import com.xenoamess.cyan_potion.base.io.input.mouse.MouseButtonEvent;
 import com.xenoamess.cyan_potion.base.io.input.mouse.MouseScrollEvent;
 import com.xenoamess.cyan_potion.base.render.Texture;
 import com.xenoamess.cyan_potion.base.setting_file.SettingFileParsers;
@@ -27,6 +28,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_ENTER;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_RIGHT;
+import static org.lwjgl.glfw.GLFW.GLFW_MOUSE_BUTTON_LEFT;
+import static org.lwjgl.glfw.GLFW.GLFW_MOUSE_BUTTON_RIGHT;
 import static org.lwjgl.glfw.GLFW.GLFW_PRESS;
 import static org.lwjgl.glfw.GLFW.GLFW_RELEASE;
 
@@ -108,6 +111,80 @@ class TitleExampleTest {
         }
     }
 
+    @Test
+    void keepsPlaceholderChoicesOnTheVisibleTitleForKeyboardAndMouse(@TempDir Path directory) throws IOException {
+        try (var manager = new HeadlessManager()) {
+            var title = openDefaultTitle(manager, directory);
+            manager.getKeymap().put("GLFW_KEY_ENTER", "XENOAMESS_KEY_ENTER");
+            manager.getKeymap().put("GLFW_KEY_ESCAPE", "XENOAMESS_KEY_ESCAPE");
+            manager.getKeymap().put("GLFW_MOUSE_BUTTON_LEFT", "XENOAMESS_MOUSE_BUTTON_LEFT");
+            var choices = title.getControllableGameWindowComponents().subList(0, 4);
+            manager.drawChoiceOpacities(choices);
+
+            for (int index = 1; index <= 2; index++) {
+                var choice = choices.get(index);
+                moveCursor(manager, choice);
+                assertEquals(index + 1, title.getState());
+
+                tapKey(manager, GLFW_KEY_ENTER);
+                assertEquals(index + 1, title.getState());
+                manager.getGameWindowComponentTree().update();
+                assertEquals(1f, manager.drawChoiceOpacities(choices).get(index));
+
+                click(manager, GLFW_MOUSE_BUTTON_LEFT, choice.getCenterPosX(), choice.getCenterPosY());
+                assertEquals(index + 1, title.getState());
+                manager.getGameWindowComponentTree().update();
+                assertEquals(1f, manager.drawChoiceOpacities(choices).get(index));
+            }
+
+            tapKey(manager, GLFW_KEY_ESCAPE);
+            assertEquals(4, title.getState());
+            assertEquals(List.of(0.3f, 0.3f, 0.3f, 1f), manager.drawChoiceOpacities(choices));
+        }
+    }
+
+    @Test
+    void confirmsTheConfiguredGameFromTheSaveSelection(@TempDir Path directory) throws IOException {
+        try (var manager = new HeadlessManager()) {
+            var title = openDefaultTitle(manager, directory);
+            manager.getDataCenter().getGameSettings().setWorldClassName(ConfiguredStartScene.class.getName());
+            manager.getKeymap().put("GLFW_KEY_ENTER", "XENOAMESS_KEY_ENTER");
+            manager.getKeymap().put("GLFW_MOUSE_BUTTON_LEFT", "XENOAMESS_MOUSE_BUTTON_LEFT");
+            var tree = manager.getGameWindowComponentTree();
+
+            scroll(manager, -1);
+            tapKey(manager, GLFW_KEY_ENTER);
+            tree.update();
+            assertEquals(-101, title.getState());
+            click(manager, GLFW_MOUSE_BUTTON_LEFT, 20, 20);
+            assertEquals(-102, title.getState());
+            tree.update();
+
+            assertFalse(title.isAlive());
+            assertEquals(1, tree.getRoot().getChildren().size());
+            var world = assertInstanceOf(ConfiguredStartScene.class,
+                    tree.getRoot().getChildren().get(0).getGameWindowComponent());
+            assertEquals(manager.getGameWindow().getLogicWindowWidth(), world.getWidth());
+            assertEquals(manager.getGameWindow().getLogicWindowHeight(), world.getHeight());
+        }
+    }
+
+    @Test
+    void confirmsExitAfterTheRightMouseButtonSelectsIt(@TempDir Path directory) throws IOException {
+        try (var manager = new HeadlessManager()) {
+            var title = openDefaultTitle(manager, directory);
+            manager.getKeymap().put("GLFW_KEY_ENTER", "XENOAMESS_KEY_ENTER");
+            manager.getKeymap().put("GLFW_MOUSE_BUTTON_RIGHT", "XENOAMESS_MOUSE_BUTTON_RIGHT");
+
+            click(manager, GLFW_MOUSE_BUTTON_RIGHT, 20, 20);
+            assertEquals(4, title.getState());
+            tapKey(manager, GLFW_KEY_ENTER);
+            assertEquals(-4, title.getState());
+            manager.getGameWindowComponentTree().update();
+            assertEquals(1, manager.shutdownRequests);
+        }
+    }
+
     private static TitleExample openDefaultTitle(GameManager manager, Path directory) throws IOException {
         Path settingsPath = Files.writeString(directory.resolve("title.x8l"), """
                 <settingFile settingFormatVersion=0.3.0>
@@ -145,7 +222,23 @@ class TitleExampleTest {
         new KeyboardEvent(0, key, 0, GLFW_RELEASE, 0).apply(manager);
     }
 
+    private static void click(GameManager manager, int button, float x, float y) {
+        new MouseButtonEvent(0, button, GLFW_PRESS, 0, x, y).apply(manager);
+        new MouseButtonEvent(0, button, GLFW_RELEASE, 0, x, y).apply(manager);
+    }
+
+    public static final class ConfiguredStartScene extends AbstractGameWindowComponent {
+        public ConfiguredStartScene(GameWindow window) {
+            super(window);
+        }
+
+        @Override
+        protected void initProcessors() {
+        }
+    }
+
     private static final class HeadlessManager extends GameManager {
+        private int shutdownRequests;
         private final List<Float> opacities = new ArrayList<>();
         private final GameWindow window = new GameWindow(this) {
             @Override
@@ -165,6 +258,12 @@ class TitleExampleTest {
         @Override
         public GameWindow getGameWindow() {
             return window;
+        }
+
+        @Override
+        public void shutdown() {
+            shutdownRequests++;
+            super.shutdown();
         }
     }
 }

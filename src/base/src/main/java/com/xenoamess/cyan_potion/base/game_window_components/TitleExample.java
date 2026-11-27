@@ -305,11 +305,7 @@ public final class TitleExample extends AbstractGameWindowComponent {
                             }
                             break;
                         case Keymap.XENOAMESS_KEY_ENTER:
-                            if (getState() >= 0 && getState() <= 4) {
-                                this.setState(-this.getState());
-                            } else if (getState() == -101) {
-                                setState(-102);
-                            }
+                            confirmSelection();
                             break;
                         case Keymap.XENOAMESS_KEY_UP:
                         case Keymap.XENOAMESS_KEY_LEFT:
@@ -336,13 +332,7 @@ public final class TitleExample extends AbstractGameWindowComponent {
                     }
                     switch (mouseButtonEvent.getKeyTranslated(this.getGameWindow().getGameManager().getKeymap()).getKey()) {
                         case Keymap.XENOAMESS_MOUSE_BUTTON_LEFT:
-                            if (mouseButtonEvent.getAction() == GLFW.GLFW_PRESS) {
-                                if (getState() >= 0 && getState() <= 4) {
-                                    this.setState(-this.getState());
-                                } else if (getState() == -101) {
-                                    setState(-102);
-                                }
-                            }
+                            confirmSelection();
                             break;
                         case Keymap.XENOAMESS_MOUSE_BUTTON_RIGHT:
                             if (mouseButtonEvent.getAction() == GLFW.GLFW_PRESS) {
@@ -373,6 +363,15 @@ public final class TitleExample extends AbstractGameWindowComponent {
                     return null;
                 }
         );
+    }
+
+    private void confirmSelection() {
+        int selection = getState();
+        if (selection == 1 || selection == 4) {
+            setState(-selection);
+        } else if (selection == -101) {
+            setState(-102);
+        }
     }
 
     /**
@@ -428,10 +427,6 @@ public final class TitleExample extends AbstractGameWindowComponent {
         switch (getState()) {
             case -1:
                 setState(-101);
-                break;
-            case -2:
-            case -3:
-                setState(-201);
                 break;
             case -4:
                 this.getGameWindow().getGameManager().shutdown();
