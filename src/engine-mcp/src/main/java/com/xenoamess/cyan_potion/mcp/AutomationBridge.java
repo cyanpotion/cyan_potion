@@ -254,6 +254,9 @@ public final class AutomationBridge implements AutoCloseable {
             if (cursor >= sequence) {
                 return history;
             }
+            if (cursor == sequence - 1) {
+                return history.add(events.getLast());
+            }
             for (ObjectNode event : events) {
                 if (event.path("sequence").asLong() > cursor) {
                     history.add(event);

@@ -1167,6 +1167,11 @@ class McpServerTest {
             assertEquals(1, lastEvent.size());
             assertEquals(257, lastEvent.get(0).path("sequence").asInt());
             assertEquals(3, lastEvent.get(0).path("result").path("value").asInt());
+            assertEquals(fullHistory.get(255), lastEvent.get(0));
+            JsonNode lastTwo = readEvents(server, 255).at("/structuredContent/data");
+            assertEquals(2, lastTwo.size());
+            assertEquals(fullHistory.get(254), lastTwo.get(0));
+            assertEquals(lastEvent.get(0), lastTwo.get(1));
             JsonNode caughtUp = readEvents(server, 257);
             assertEquals(AutomationBridge.JSON.createArrayNode(), caughtUp.at("/structuredContent/data"));
             assertEquals("[]", caughtUp.at("/content/0/text").textValue());
@@ -1179,6 +1184,8 @@ class McpServerTest {
             assertEquals(caughtUp.path("_meta"), next.path("_meta"));
             assertEquals(1, next.at("/structuredContent/data").size());
             assertEquals(258, next.at("/structuredContent/data/0/sequence").asInt(-1));
+            assertEquals(fullHistory.get(255), lastEvent.get(0));
+            assertEquals(257, lastEvent.get(0).path("sequence").asInt());
             JsonNode image = server.process(rpc(4, "tools/call", Map.of("name", "engine_screenshot")))
                     .path("result").path("content").get(0);
             assertEquals("image", image.path("type").asText());
