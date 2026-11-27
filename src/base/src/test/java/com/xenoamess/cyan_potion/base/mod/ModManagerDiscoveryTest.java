@@ -4,15 +4,61 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Set;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ModManagerDiscoveryTest {
+    @Test
+    void rejectsAnExistingFileAndAllowsInitializationToBeRetried(@TempDir Path directory) throws Exception {
+        Path mods = Files.writeString(directory.resolve("mods"), "keep this file");
+        try (var manager = new ModManager(mods)) {
+            assertAll(
+                    () -> {
+                        var failure = assertThrows(FileAlreadyExistsException.class, manager::initialize);
+                        assertEquals(mods, Path.of(failure.getFile()));
+                    },
+                    () -> assertFalse(manager.isInitialized()),
+                    () -> assertThrows(IllegalStateException.class, manager::discoverMods),
+                    () -> assertEquals("keep this file", Files.readString(mods)));
+
+            Path backup = Files.move(mods, directory.resolve("mods.backup"));
+            manager.initialize();
+            assertTrue(manager.isInitialized());
+            assertTrue(Files.isDirectory(mods));
+            assertTrue(manager.discoverMods().isEmpty());
+            assertEquals("keep this file", Files.readString(backup));
+
+            writeLibrary(mods, "installed", "installed-library");
+            manager.loadAllMods();
+            assertEquals(Set.of("installed-library"), manager.getLoadedMods().keySet());
+            assertEquals(ModState.LOADED, manager.getMod("installed-library").getState());
+        }
+    }
+
+    @Test
+    void initializesExistingAndNewEmptyDirectories(@TempDir Path directory) throws Exception {
+        Path missing = directory.resolve("new").resolve("mods");
+        for (Path mods : List.of(directory, missing)) {
+            try (var manager = new ModManager(mods)) {
+                manager.initialize();
+                assertTrue(manager.isInitialized());
+                assertTrue(Files.isDirectory(mods));
+                assertTrue(manager.discoverMods().isEmpty());
+                manager.loadAllMods();
+                assertTrue(manager.getLoadedMods().isEmpty());
+            }
+        }
+    }
+
     @Test
     void reportsBothDuplicateModDirectoriesBeforeLoadingAnything(@TempDir Path directory) throws Exception {
         Path first = writeLibrary(directory, "first", "duplicate-id");

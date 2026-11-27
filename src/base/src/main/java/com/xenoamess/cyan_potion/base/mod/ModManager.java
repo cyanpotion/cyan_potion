@@ -130,15 +130,14 @@ public class ModManager implements AutoCloseable {
      * Initializes the mod manager.
      * Creates the mods directory if it doesn't exist.
      *
-     * @throws IOException if initialization fails
+     * @throws IOException if the configured path cannot be used as a directory
      */
     public void initialize() throws IOException {
         if (initialized) {
             return;
         }
 
-        // Create mods directory if it doesn't exist
-        if (!Files.exists(modsDirectory)) {
+        if (!Files.isDirectory(modsDirectory)) {
             Files.createDirectories(modsDirectory);
             log.info("Created mods directory: {}", modsDirectory.toAbsolutePath());
         }
