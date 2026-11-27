@@ -44,12 +44,15 @@ import static com.xenoamess.cyan_potion.rpg_module.render.TextureUtils.STRING_CH
  */
 @Data
 public class ImageJson implements Serializable {
+    private static final int FRAMES_PER_DIRECTION = 3;
+    private static final int MIDDLE_FRAME_COLUMN = 1;
+
     public int tileId;
     public String characterName;
     @JsonSetter(nulls = Nulls.SKIP)
     public int direction = 2;
     @JsonSetter(nulls = Nulls.SKIP)
-    public int pattern = 1;
+    public int pattern = MIDDLE_FRAME_COLUMN;
     public int characterIndex;
 
     /**
@@ -62,8 +65,8 @@ public class ImageJson implements Serializable {
         if (this.characterName == null || this.characterName.isEmpty()) {
             return null;
         } else {
-            int tmp = ((this.direction >> 1) - 1) * 3;
-            tmp += this.pattern;
+            int patternColumn = this.pattern < FRAMES_PER_DIRECTION ? this.pattern : MIDDLE_FRAME_COLUMN;
+            int frame = ((this.direction >> 1) - 1) * FRAMES_PER_DIRECTION + patternColumn;
             String resourceRoot = resourceManager.getGameManager().getDataCenter().getGameSettings()
                     .getDefaultResourcesFolderPath();
             return resourceManager.fetchResource(
@@ -71,7 +74,7 @@ public class ImageJson implements Serializable {
                     STRING_CHARACTER,
                     resourceRoot + "www/img/characters/" + UriParser.encode(this.characterName) + ".png",
                     Integer.toString(this.characterIndex),
-                    Integer.toString(tmp)
+                    Integer.toString(frame)
             );
         }
     }

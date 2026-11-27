@@ -136,6 +136,29 @@ class WorldEventImageTest {
     }
 
     @Test
+    void eventPicturesUseTheMiddleColumnForTheFourthStep() throws IOException {
+        writeMap("""
+                {"id":1,"x":1,"y":1,"pages":[{"image":{"characterName":"r2c_male_test","direction":2,"pattern":3}}]},
+                {"id":2,"x":2,"y":1,"pages":[{"image":{"characterName":"r2c_male_test","direction":6,"pattern":3}}]},
+                {"id":3,"x":3,"y":1,"pages":[{"image":{"characterName":"r2c_male_test","direction":8,"pattern":3}}]},
+                {"id":4,"x":4,"y":1,"pages":[{"image":{"characterName":"r2c_male_test","direction":4,"pattern":7}}]},
+                {"id":5,"x":5,"y":1,"pages":[{"image":{"characterName":"r2c_male_test","direction":2,"pattern":1}}]}
+                """);
+        copyTestCharacterImage();
+
+        try (GameManager manager = new GameManager()) {
+            List<Texture> draws = new ArrayList<>();
+            World world = loadWorld(recordingWindow(manager, draws));
+            world.getPlayer().setPicture(new Picture());
+
+            world.draw();
+
+            assertEquals(List.of("1", "7", "10", "4", "1"), drawnFrames(draws));
+            assertSame(draws.get(0), draws.get(4));
+        }
+    }
+
+    @Test
     void eventPriorityOrdersImagesRelativeToThePlayerAfterLoadingAndReloadingTheMap() throws IOException {
         writeMap("""
                 {"id":1,"x":2,"y":0,"pages":[{"priorityType":2,
