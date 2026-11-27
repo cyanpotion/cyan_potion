@@ -55,6 +55,7 @@ import static org.lwjgl.glfw.GLFW.GLFW_KEY_END;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_ENTER;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_HOME;
+import static org.lwjgl.glfw.GLFW.GLFW_KEY_KP_ENTER;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_RIGHT;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_TAB;
@@ -238,6 +239,7 @@ public class InputBox extends AbstractControllableGameWindowComponent {
                                     int key = keyboardEvent.getKeyRaw().getKey();
                                     switch (key) {
                                         case GLFW_KEY_ENTER:
+                                        case GLFW_KEY_KP_ENTER:
                                             if (this.isAllowMultiLine()) {
                                                 this.insertString(NEXT_LINE_STRING);
                                             }

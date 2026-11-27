@@ -47,7 +47,9 @@ import static org.lwjgl.glfw.GLFW.GLFW_KEY_D;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_DELETE;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_DOWN;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_END;
+import static org.lwjgl.glfw.GLFW.GLFW_KEY_ENTER;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_HOME;
+import static org.lwjgl.glfw.GLFW.GLFW_KEY_KP_ENTER;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_RIGHT;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_UNKNOWN;
@@ -690,6 +692,41 @@ class GameManagerDispatchTest {
         assertInputSelection(input, -1, -1, 1);
         dispatchKey(manager, GLFW_KEY_LEFT, GLFW_REPEAT, GLFW_MOD_SHIFT);
         assertInputSelection(input, 0, 1, 0);
+    }
+
+    @Test
+    void mainAndKeypadEnterUseTheSameInputBoxEditingRules() {
+        for (int key : List.of(GLFW_KEY_ENTER, GLFW_KEY_KP_ENTER)) {
+            TestGameManager manager = new TestGameManager();
+            InputBox input = new InputBox(manager.getGameWindow());
+            input.setInFocusNow(true);
+            input.setContentString("A\uD842\uDFB7B");
+            input.setNowSelectStartPos(1);
+            input.setNowSelectEndPos(3);
+            input.setNowInsertPos(3);
+            manager.getGameWindowComponentTree().getRoot().newNode(input);
+
+            dispatchKey(manager, key, GLFW_PRESS, 0);
+            assertEquals("A\nB", input.getContentString(), "Enter key " + key);
+            assertInputSelection(input, -1, -1, 2);
+            dispatchKey(manager, key, GLFW_REPEAT, 0);
+            assertEquals("A\n\nB", input.getContentString());
+            assertInputSelection(input, -1, -1, 3);
+            dispatchKey(manager, key, GLFW_RELEASE, 0);
+            assertEquals("A\n\nB", input.getContentString());
+            assertInputSelection(input, -1, -1, 3);
+
+            input.setAllowMultiLine(false);
+            input.setContentString("ABC");
+            input.setNowSelectStartPos(1);
+            input.setNowSelectEndPos(2);
+            input.setNowInsertPos(2);
+            dispatchKey(manager, key, GLFW_PRESS, 0);
+            dispatchKey(manager, key, GLFW_REPEAT, 0);
+            dispatchKey(manager, key, GLFW_RELEASE, 0);
+            assertEquals("ABC", input.getContentString());
+            assertInputSelection(input, 1, 2, 2);
+        }
     }
 
     @Test
