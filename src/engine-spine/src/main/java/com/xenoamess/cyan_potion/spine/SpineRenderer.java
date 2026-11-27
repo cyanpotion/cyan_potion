@@ -11,6 +11,7 @@ import com.xenoamess.cyan_potion.base.GameWindow;
 import org.lwjgl.opengl.GL;
 
 import java.io.BufferedReader;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.LinkedHashSet;
@@ -82,7 +83,21 @@ public final class SpineRenderer implements AutoCloseable {
         var atlasFile = new FileHandle(atlasPath.toFile()) {
             @Override
             public BufferedReader reader(int bufferSize) {
-                return super.reader(bufferSize, StandardCharsets.UTF_8.name());
+                return new BufferedReader(super.reader(StandardCharsets.UTF_8.name()), bufferSize) {
+                    private boolean firstLine = true;
+
+                    @Override
+                    public String readLine() throws IOException {
+                        String line = super.readLine();
+                        if (firstLine) {
+                            firstLine = false;
+                            if (line != null && line.startsWith("\uFEFF")) {
+                                return line.substring(1);
+                            }
+                        }
+                        return line;
+                    }
+                };
             }
         };
         return new TextureAtlas.TextureAtlasData(atlasFile, atlasFile.parent(), false);

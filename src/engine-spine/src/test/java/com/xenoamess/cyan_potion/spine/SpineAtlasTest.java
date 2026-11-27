@@ -26,9 +26,23 @@ class SpineAtlasTest {
 
     @Test
     void readsUtf8AtlasNamesWithAWindowsDefaultCharset() throws IOException, InterruptedException {
+        verifyUtf8Atlas("");
+    }
+
+    @Test
+    void skipsUtf8BomBeforeTheFirstPageName() throws IOException, InterruptedException {
+        verifyUtf8Atlas("\uFEFF");
+    }
+
+    @Test
+    void skipsUtf8BomBeforeALeadingBlankLine() throws IOException, InterruptedException {
+        verifyUtf8Atlas("\uFEFF\r\n");
+    }
+
+    private void verifyUtf8Atlas(String prefix) throws IOException, InterruptedException {
         var image = new BufferedImage(2, 2, BufferedImage.TYPE_INT_ARGB);
         assertTrue(ImageIO.write(image, "png", directory.resolve(PAGE_NAME).toFile()));
-        Path atlas = Files.writeString(directory.resolve("texture.atlas"), """
+        Path atlas = Files.writeString(directory.resolve("texture.atlas"), prefix + """
             %s
             size: 2, 2
             filter: Nearest, Nearest
@@ -59,6 +73,8 @@ class SpineAtlasTest {
             var atlas = SpineRenderer.readAtlasData(Path.of(args[0]));
             var pageFile = atlas.getPages().first().textureFile;
             assertAll(
+                () -> assertEquals(1, atlas.getPages().size),
+                () -> assertEquals(1, atlas.getRegions().size),
                 () -> assertEquals(PAGE_NAME, pageFile.name()),
                 () -> assertTrue(pageFile.exists(), "The atlas page image must resolve relative to the atlas"),
                 () -> assertEquals(REGION_NAME, atlas.getRegions().first().name));
