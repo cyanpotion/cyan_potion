@@ -44,9 +44,10 @@ public final class SpinePlayback {
 
     /**
      * Plays a named animation on the primary track, using the configured mix times.
+     * A zero-duration animation holds its pose and completes once.
      *
      * @param name animation name from the export
-     * @param loop whether to repeat the animation
+     * @param loop whether to repeat the animation when it has a duration
      * @throws IllegalArgumentException if the animation is missing
      */
     public void play(String name, boolean loop) {
@@ -54,7 +55,7 @@ public final class SpinePlayback {
         if (animation == null) {
             throw new IllegalArgumentException("Unknown Spine animation: " + name);
         }
-        animationState.setAnimation(0, animation, loop);
+        animationState.setAnimation(0, animation, loop && animation.getDuration() != 0);
         update(0);
     }
 

@@ -2,6 +2,7 @@ package com.xenoamess.cyan_potion.spine;
 
 import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.graphics.g2d.TextureAtlas;
+import com.esotericsoftware.spine.AnimationState;
 import com.esotericsoftware.spine.SkeletonData;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -9,6 +10,8 @@ import org.junit.jupiter.api.io.TempDir;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -40,6 +43,35 @@ class SpinePlaybackTest {
         assertThrows(IllegalArgumentException.class, () -> first.update(Float.NaN));
         assertEquals(0.5, first.animationState().getCurrent(0).getTrackTime(), 0.001);
         assertEquals(0, second.skeleton().findBone("root").getWorldX(), 0.01f);
+    }
+
+    @Test
+    void completesAStaticPoseOnceAndStillLoopsTimedAnimations() throws IOException {
+        var data = read("4.2.43", 1);
+        assertEquals(0f, data.findAnimation("hold").getDuration());
+        var playback = new SpinePlayback(data);
+        List<String> completions = new ArrayList<>();
+        playback.animationState().addListener(new AnimationState.AnimationStateAdapter() {
+            @Override
+            public void complete(AnimationState.TrackEntry entry) {
+                completions.add(entry.getAnimation().getName());
+            }
+        });
+
+        playback.play("hold", true);
+        assertEquals(List.of("hold"), completions);
+        playback.update(0);
+        playback.update(0.5f);
+        assertEquals(7f, playback.skeleton().findBone("root").getWorldX(), 0.001f);
+        assertEquals(List.of("hold"), completions);
+
+        playback.play("slide", true);
+        playback.update(1);
+        assertTrue(playback.animationState().getCurrent(0).getLoop());
+        assertEquals(List.of("hold", "slide"), completions);
+
+        playback.play("hold", true);
+        assertEquals(List.of("hold", "slide", "hold"), completions);
     }
 
     @Test
@@ -96,9 +128,12 @@ class SpinePlaybackTest {
               "skeleton": {"spine": "%s"},
               "bones": [{"name": "root"}],
               %s
-              "animations": {"slide": {"bones": {"root": {"translate": [
-                {"x": 0, "y": 0}, {"time": 1, "x": 10, "y": 0}
-              ]}}}}
+              "animations": {
+                "slide": {"bones": {"root": {"translate": [
+                  {"x": 0, "y": 0}, {"time": 1, "x": 10, "y": 0}
+                ]}}},
+                "hold": {"bones": {"root": {"translate": [{"x": 7}]}}}
+              }
             }
             """.formatted(version, constraints));
         return SpineData.read(new FileHandle(file.toFile()), new TextureAtlas(), scale);
