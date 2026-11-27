@@ -20,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_DOWN;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_UP;
+import static org.lwjgl.glfw.GLFW.GLFW_MOD_SHIFT;
 import static org.lwjgl.glfw.GLFW.GLFW_MOUSE_BUTTON_LEFT;
 import static org.lwjgl.glfw.GLFW.GLFW_PRESS;
 import static org.lwjgl.glfw.GLFW.GLFW_RELEASE;
@@ -205,8 +206,52 @@ class InputBoxLayoutTest {
         assertEquals("A\nB\n", input.getContentString());
     }
 
+    @Test
+    void shiftVerticalSelectionFollowsTheColumnAcrossAnEmptyRowAndReverses() {
+        String row = "A\uD842\uDFB7B";
+        input.setContentString(row + "\n" + row + "\n\n" + row);
+        input.setNowInsertPos(8);
+        input.setInFocusNow(true);
+
+        navigate(GLFW_KEY_DOWN, GLFW_MOD_SHIFT);
+        assertSelection(10, 8, 10);
+        navigate(GLFW_KEY_DOWN, GLFW_MOD_SHIFT);
+        assertSelection(14, 8, 14);
+        navigate(GLFW_KEY_UP, GLFW_MOD_SHIFT);
+        assertSelection(10, 8, 10);
+        navigate(GLFW_KEY_UP, GLFW_MOD_SHIFT);
+        assertSelection(8, -1, -1);
+        navigate(GLFW_KEY_UP, GLFW_MOD_SHIFT);
+        assertSelection(3, 3, 8);
+    }
+
+    @Test
+    void shiftUpExtendsAReversedMouseSelectionBeforeTyping() {
+        input.setContentString("AB\nAB\nCD");
+        input.setInFocusNow(true);
+        dragSelect(160, 20, 60);
+        assertSelection(3, 3, 5);
+
+        navigate(GLFW_KEY_UP, GLFW_MOD_SHIFT);
+        assertEquals(0, input.getNowInsertPos());
+        input.process(new TextEvent(0, "Z"));
+
+        assertEquals("Z\nCD", input.getContentString());
+        assertSelection(1, -1, -1);
+    }
+
+    private void assertSelection(int caret, int start, int end) {
+        assertEquals(caret, input.getNowInsertPos());
+        assertEquals(start, input.getNowSelectStartPos());
+        assertEquals(end, input.getNowSelectEndPos());
+    }
+
     private void navigate(int key) {
-        input.process(new KeyboardEvent(0, key, 0, GLFW_PRESS, 0));
+        navigate(key, 0);
+    }
+
+    private void navigate(int key, int mods) {
+        input.process(new KeyboardEvent(0, key, 0, GLFW_PRESS, mods));
     }
 
     private void assertContentBeforeLongTail(String expected) {

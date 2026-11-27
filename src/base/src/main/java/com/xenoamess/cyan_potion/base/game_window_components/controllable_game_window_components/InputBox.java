@@ -273,10 +273,8 @@ public class InputBox extends AbstractControllableGameWindowComponent {
                                             return null;
                                         case GLFW_KEY_UP:
                                         case GLFW_KEY_DOWN:
-                                            moveInsertVertically(key == GLFW_KEY_UP ? -1 : 1);
-                                            if (!keyboardEvent.checkMods(GLFW_MOD_SHIFT)) {
-                                                clearSelection();
-                                            }
+                                            moveInsertVertically(key == GLFW_KEY_UP ? -1 : 1,
+                                                    keyboardEvent.checkMods(GLFW_MOD_SHIFT));
                                             return null;
                                         case GLFW_KEY_A:
                                             if (keyboardEvent.getAction() == GLFW_PRESS && keyboardEvent.getMods() == GLFW_MOD_CONTROL) {
@@ -353,7 +351,8 @@ public class InputBox extends AbstractControllableGameWindowComponent {
                 toRealY(event.getMousePosY()), false, null);
     }
 
-    private void moveInsertVertically(int direction) {
+    private void moveInsertVertically(int direction, boolean extendSelection) {
+        int anchor = extendSelection ? selectionAnchor(getNowInsertPos()) : -1;
         Vector2f position = new Vector2f();
         drawTextGivenHeightLeftTopAndGetIndex(Float.NaN, Float.NaN, false, position);
         float rowHeight = toRealY(getCharHeight());
@@ -368,8 +367,14 @@ public class InputBox extends AbstractControllableGameWindowComponent {
             }
         }
         int index = drawTextGivenHeightLeftTopAndGetIndex(targetX, position.y + direction * rowHeight, false, null);
-        setNowInsertPos(textBoundary(index));
+        int caret = textBoundary(index);
+        setNowInsertPos(caret);
         preferredVerticalColumn = column;
+        if (extendSelection) {
+            selectBetween(anchor, caret);
+        } else {
+            clearSelection();
+        }
     }
 
     private float toRealX(float logicalX) {
@@ -411,6 +416,15 @@ public class InputBox extends AbstractControllableGameWindowComponent {
         }
     }
 
+    private int selectionAnchor(int caret) {
+        if (!hasSelection()) {
+            return caret;
+        }
+        int start = Math.min(getNowSelectStartPos(), getNowSelectEndPos());
+        int end = Math.max(getNowSelectStartPos(), getNowSelectEndPos());
+        return caret == start ? end : start;
+    }
+
     private void selectBetween(int anchor, int caret) {
         if (anchor == caret) {
             clearSelection();
@@ -438,16 +452,12 @@ public class InputBox extends AbstractControllableGameWindowComponent {
     private void moveInsertPos(int direction, boolean extendSelection) {
         preferredVerticalColumn = Float.NaN;
         int position = getNowInsertPos();
-        int anchor = position;
-        if (hasSelection()) {
+        if (!extendSelection && hasSelection()) {
             int start = Math.min(getNowSelectStartPos(), getNowSelectEndPos());
             int end = Math.max(getNowSelectStartPos(), getNowSelectEndPos());
-            if (!extendSelection) {
-                setNowInsertPos(direction < 0 ? start : end);
-                clearSelection();
-                return;
-            }
-            anchor = position == start ? end : start;
+            setNowInsertPos(direction < 0 ? start : end);
+            clearSelection();
+            return;
         }
 
         String text = getContentString();
@@ -456,6 +466,7 @@ public class InputBox extends AbstractControllableGameWindowComponent {
             return;
         }
         int next = text.offsetByCodePoints(position, direction);
+        int anchor = extendSelection ? selectionAnchor(position) : -1;
         setNowInsertPos(next);
         if (extendSelection) {
             selectBetween(anchor, next);
