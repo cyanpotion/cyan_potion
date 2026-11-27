@@ -19,7 +19,10 @@ import groovy.lang.GroovyObject;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledOnOs;
 import org.junit.jupiter.api.condition.OS;
+import org.junit.jupiter.api.extension.AnnotatedElementContext;
+import org.junit.jupiter.api.extension.ExtensionContext;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.io.TempDirFactory;
 import org.lwjgl.Version;
 import org.lwjgl.system.Configuration;
 import org.lwjgl.system.Platform;
@@ -55,7 +58,6 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 class SavePublicationTest {
     private static final int SAVES_PER_PROCESS = 4;
@@ -1595,22 +1597,24 @@ class SavePublicationTest {
     }
 
     @Test
-    void relativeRootsPreserveLiteralNamesAndReopenThroughFileUri() throws Exception {
-        Path relative = relativeFixturePath();
-        Path decoded = Files.createDirectory(temp.resolve("save point"));
+    void relativeRootsPreserveLiteralNamesAndReopenThroughFileUri(
+            @TempDir(factory = RelativeSaveTempDirFactory.class) Path fixture) throws Exception {
+        Path relative = relativeFixturePath(fixture);
+        Path decoded = Files.createDirectory(fixture.resolve("save point"));
         assertAll(
-                () -> saveAndReopenRoot(relative.resolve("save%20point").toString(), temp.resolve("save%20point"), 7),
-                () -> saveAndReopenRoot(relative.resolve("save 20% ready").toString(), temp.resolve("save 20% ready"), 8),
-                () -> saveAndReopenRoot(relative.resolve("save[ready]").toString(), temp.resolve("save[ready]"), 9),
+                () -> saveAndReopenRoot(relative.resolve("save%20point").toString(), fixture.resolve("save%20point"), 7),
+                () -> saveAndReopenRoot(relative.resolve("save 20% ready").toString(), fixture.resolve("save 20% ready"), 8),
+                () -> saveAndReopenRoot(relative.resolve("save[ready]").toString(), fixture.resolve("save[ready]"), 9),
                 () -> assertTrue(Files.notExists(decoded.resolve("save-test/0")))
         );
     }
 
     @Test
-    void relativeRootsOpenOldDecodedSavesUntilLiteralSlotsExist() throws Exception {
-        String relative = relativeFixturePath().resolve("save%20point").toString();
-        Path literal = temp.resolve("save%20point");
-        Path decoded = temp.resolve("save point");
+    void relativeRootsOpenOldDecodedSavesUntilLiteralSlotsExist(
+            @TempDir(factory = RelativeSaveTempDirFactory.class) Path fixture) throws Exception {
+        String relative = relativeFixturePath(fixture).resolve("save%20point").toString();
+        Path literal = fixture.resolve("save%20point");
+        Path decoded = fixture.resolve("save point");
         openSaveRoot(decoded.toString()).save(List.of(new Payload(7)));
 
         SaveFileObject reopened = openSaveRoot(relative);
@@ -1648,11 +1652,18 @@ class SavePublicationTest {
         assertEquals(8, loadValue(old));
     }
 
-    private Path relativeFixturePath() throws IOException {
+    private static Path relativeFixturePath(Path fixture) throws IOException {
         Path base = Path.of(System.getProperty("user.dir")).toRealPath();
-        Path fixture = temp.toRealPath();
-        assumeTrue(base.getRoot().equals(fixture.getRoot()), "A relative save path must stay on the same filesystem root");
-        return base.relativize(fixture);
+        return base.relativize(fixture.toRealPath());
+    }
+
+    static final class RelativeSaveTempDirFactory implements TempDirFactory {
+        @Override
+        public Path createTempDirectory(AnnotatedElementContext elementContext, ExtensionContext extensionContext)
+                throws IOException {
+            Path target = Files.createDirectories(Path.of(System.getProperty("user.dir"), "target"));
+            return Files.createTempDirectory(target, "relative-save-test-");
+        }
     }
 
     private static void saveAndReopenRoot(String configuredRoot, Path root, int value) throws Exception {
