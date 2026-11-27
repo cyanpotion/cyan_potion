@@ -36,6 +36,9 @@ import java.awt.datatransfer.StringSelection;
 import java.awt.datatransfer.Transferable;
 import java.awt.datatransfer.UnsupportedFlavorException;
 import java.io.IOException;
+import java.io.Reader;
+import java.io.StringWriter;
+import java.util.Arrays;
 
 /**
  * <p>ClipboardUtil class.</p>
@@ -74,16 +77,36 @@ public class ClipboardUtil {
     public static String getText() {
         try {
             Clipboard clipboard = Toolkit.getDefaultToolkit().getSystemClipboard();
-            Transferable contents = clipboard.getContents(null);
-            if (contents != null && contents.isDataFlavorSupported(DataFlavor.stringFlavor)) {
+            return getText(clipboard.getContents(null));
+        } catch (HeadlessException | IllegalStateException | SecurityException unavailable) {
+            return "";
+        }
+    }
+
+    static String getText(Transferable contents) {
+        if (contents == null) {
+            return "";
+        }
+        try {
+            if (contents.isDataFlavorSupported(DataFlavor.stringFlavor)) {
                 Object data = contents.getTransferData(DataFlavor.stringFlavor);
                 if (data instanceof String text) {
                     return text;
                 }
             }
-        } catch (HeadlessException | IllegalStateException | SecurityException unavailable) {
-            return "";
-        } catch (UnsupportedFlavorException | IOException failure) {
+
+            DataFlavor[] plainTextFlavors = Arrays.stream(contents.getTransferDataFlavors())
+                    .filter(flavor -> flavor.isMimeTypeEqual("text/plain") && flavor.isFlavorTextType())
+                    .toArray(DataFlavor[]::new);
+            DataFlavor plainText = DataFlavor.selectBestTextFlavor(plainTextFlavors);
+            if (plainText != null) {
+                try (Reader reader = plainText.getReaderForText(contents)) {
+                    StringWriter text = new StringWriter();
+                    reader.transferTo(text);
+                    return text.toString();
+                }
+            }
+        } catch (UnsupportedFlavorException | IOException | IllegalArgumentException failure) {
             LOGGER.warn("Cannot read clipboard text", failure);
         }
         return "";
