@@ -283,6 +283,9 @@ public class ModContainer {
             log.info("Mod enabled: {} v{}", metadata.getId(), metadata.getVersion());
         } catch (Exception e) {
             setError("Failed to enable mod: " + metadata.getId(), e);
+            enabled = false;
+            cleanupInstances();
+            instances.clear();
             throw new ModLoadException("Failed to enable mod: " + metadata.getId(), e);
         }
     }
