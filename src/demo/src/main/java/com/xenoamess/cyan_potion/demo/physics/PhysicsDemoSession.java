@@ -46,6 +46,7 @@ final class PhysicsDemoSession implements AutomationTarget {
     private ParticleWorld2D rope = initialRope();
     private List<ContactEvent> contacts = List.of();
     private FrameSnapshot frameSnapshot;
+    private ObjectNode statusSnapshot;
 
     private record FrameSnapshot(List<BodyState> bodies, List<ParticleState> ropeNodes) {
     }
@@ -126,14 +127,14 @@ final class PhysicsDemoSession implements AutomationTarget {
                 if (!arguments.isEmpty()) {
                     throw new IllegalArgumentException("reset expects no arguments");
                 }
-                frameSnapshot = null;
+                invalidateSnapshots();
                 world = initialWorld();
                 rope = initialRope();
                 contacts = List.of();
             }
             default -> throw new IllegalArgumentException("Unknown physics demo command: " + command);
         }
-        return state();
+        return buildState();
     }
 
     private void step(JsonNode arguments) {
@@ -143,7 +144,7 @@ final class PhysicsDemoSession implements AutomationTarget {
                 || count < 1 || count > MAX_TICKS) {
             throw new IllegalArgumentException("step expects an integer ticks from 1 to " + MAX_TICKS);
         }
-        frameSnapshot = null;
+        invalidateSnapshots();
         List<ContactEvent> events = new ArrayList<>();
         for (int i = 0; i < count; i++) {
             events.addAll(world.step());
@@ -152,8 +153,20 @@ final class PhysicsDemoSession implements AutomationTarget {
         contacts = List.copyOf(events);
     }
 
+    private void invalidateSnapshots() {
+        frameSnapshot = null;
+        statusSnapshot = null;
+    }
+
     @Override
     public JsonNode state() {
+        if (statusSnapshot == null) {
+            statusSnapshot = buildState();
+        }
+        return statusSnapshot.deepCopy();
+    }
+
+    private ObjectNode buildState() {
         ObjectNode state = JSON.createObjectNode().put("engine", "cyan_potion").put("runtime", "native")
                 .put("scenario", "physics-demo").put("tick", tick()).put("stepSeconds", STEP_SECONDS);
         ArrayNode bodies = state.putArray("bodies");

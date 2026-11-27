@@ -1,6 +1,7 @@
 package com.xenoamess.cyan_potion.demo.physics;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.xenoamess.cyan_potion.mcp.AutomationBridge;
 import com.xenoamess.cyan_potion.mcp.McpServer;
@@ -142,6 +143,29 @@ class PhysicsDemoSessionTest {
         assertNotSame(movingRope, session.ropeNodes());
         assertEquals(ball(falling).path("y").doubleValue(), movingBodies.get(0).y());
         assertEquals(falling.at("/rope/nodes/8/y").doubleValue(), movingRope.get(8).y());
+    }
+
+    @Test
+    void returnsIndependentStatusTreesAcrossCommands() {
+        JsonNode initial = session.state();
+        ObjectNode polled = (ObjectNode) session.state();
+        polled.put("tick", -1);
+        ((ObjectNode) polled.at("/bodies/0")).put("x", -1);
+        ((ArrayNode) polled.at("/rope/nodes")).removeAll();
+        assertEquals(initial, session.state());
+
+        JsonNode stepped = session.execute("step", ticks(120));
+        JsonNode resting = session.state();
+        assertEquals(stepped, resting);
+        ((ArrayNode) stepped.path("contacts")).removeAll();
+        ((ObjectNode) session.state().at("/contacts/0")).put("tick", -1);
+        assertEquals(resting, session.state());
+        assertEquals(42, resting.at("/contacts/0/tick").asLong());
+        assertEquals(120, resting.path("tick").asLong());
+
+        assertEquals(initial, session.execute("reset", JSON.createObjectNode()));
+        assertEquals(initial, session.state());
+        assertEquals(3, resting.path("contacts").size());
     }
 
     @Test
