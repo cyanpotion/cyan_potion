@@ -26,12 +26,15 @@ package com.xenoamess.cyan_potion.base.console;
 
 import com.xenoamess.cyan_potion.base.DataCenter;
 
+import java.io.IOException;
+
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.ByteBuffer;
 import java.nio.channels.AsynchronousSocketChannel;
 import java.nio.charset.StandardCharsets;
 import java.util.Scanner;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -85,8 +88,17 @@ public class Console implements Runnable {
      */
     @Override
     public void run() {
-        try (AsynchronousSocketChannel socketChannel = AsynchronousSocketChannel.open()) {
+        try {
+            forwardInput();
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        } catch (Exception failure) {
+            failure.printStackTrace();
+        }
+    }
 
+    private void forwardInput() throws IOException, InterruptedException, ExecutionException {
+        try (AsynchronousSocketChannel socketChannel = AsynchronousSocketChannel.open()) {
             InetSocketAddress inetSocketAddress = new InetSocketAddress(InetAddress.getLoopbackAddress(), this.consolePort);
             socketChannel.connect(inetSocketAddress).get();
 
@@ -98,13 +110,7 @@ public class Console implements Runnable {
                     socketChannel.write(data).get();
                 }
             }
-        } catch (InterruptedException interrupted) {
-            Thread.currentThread().interrupt();
-        } catch (Exception e) {
-            e.printStackTrace();
         }
-
-
     }
 
     /**
@@ -130,11 +136,22 @@ public class Console implements Runnable {
 
 
     /**
-     * <p>main.</p>
+     * Forwards standard input to the engine's loopback console. The command exits with an error
+     * if it cannot connect or send a command.
      *
-     * @param args an array of {@link java.lang.String} objects.
+     * @param args optional console port, defaulting to {@link DataCenter#DEFAULT_CONSOLE_PORT}
+     * @throws IllegalStateException if the console cannot forward input
      */
     public static void main(String[] args) {
-        new Thread(new Console(getConsolePort(args))).start();
+        int port = getConsolePort(args);
+        try {
+            new Console(port).forwardInput();
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Console interrupted while forwarding input to loopback port " + port,
+                    interrupted);
+        } catch (IOException | ExecutionException failure) {
+            throw new IllegalStateException("Cannot forward console input to loopback port " + port, failure);
+        }
     }
 }

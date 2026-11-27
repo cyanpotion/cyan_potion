@@ -3,12 +3,14 @@ package com.xenoamess.cyan_potion.base.console;
 import com.xenoamess.cyan_potion.base.GameManager;
 import com.xenoamess.cyan_potion.base.events.Event;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.net.SocketException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
@@ -62,6 +64,46 @@ class ConsoleTalkThreadManagerTest {
             try (Socket client = connect(console.localAddress())) {
                 sendLine(client, "restarted");
                 assertEquals("restarted", game.commands.poll(5, TimeUnit.SECONDS));
+            }
+        }
+    }
+
+    @Test
+    void consoleCommandReportsConnectionFailure(@TempDir Path directory) throws Exception {
+        try (TestGameManager game = new TestGameManager();
+             ConsoleTalkThreadManager console = new ConsoleTalkThreadManager(game, 0)) {
+            console.init();
+            int port = console.localAddress().getPort();
+            runConsole(directory, port, "status\r\nsecond\n", 0);
+            assertEquals("status", game.commands.poll(5, TimeUnit.SECONDS));
+            assertEquals("second", game.commands.poll(5, TimeUnit.SECONDS));
+
+            console.close();
+            String diagnostic = runConsole(directory, port, "", 1);
+            assertTrue(diagnostic.contains("Cannot forward console input to loopback port " + port), diagnostic);
+        }
+    }
+
+    private static String runConsole(Path directory, int port, String input, int expectedExitCode) throws Exception {
+        Path java = Path.of(System.getProperty("java.home"), "bin", "java");
+        Path classes = Path.of(Console.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+        Process process = new ProcessBuilder(java.toString(), "-Djava.io.tmpdir=" + directory,
+                "-cp", classes.toString(), Console.class.getName(), Integer.toString(port))
+                .directory(directory.toFile())
+                .redirectErrorStream(true)
+                .start();
+        try {
+            try (var stdin = process.getOutputStream()) {
+                stdin.write(input.getBytes(StandardCharsets.UTF_8));
+            }
+            assertTrue(process.waitFor(15, TimeUnit.SECONDS), "Console command did not exit");
+            String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            assertEquals(expectedExitCode, process.exitValue(), output);
+            return output;
+        } finally {
+            if (process.isAlive()) {
+                process.destroyForcibly();
+                process.waitFor(5, TimeUnit.SECONDS);
             }
         }
     }
