@@ -793,6 +793,14 @@ public class GameManager implements Closeable {
     }
 
     void runLoop(LongSupplier clock, LongConsumer waitForFrame) {
+        try {
+            runFrames(clock, waitForFrame);
+        } finally {
+            setCanRender(false);
+        }
+    }
+
+    private void runFrames(LongSupplier clock, LongConsumer waitForFrame) {
         Thread loopThread = Thread.currentThread();
         double timeForFPS = 0;
         int drawFramesForFPS = 0;
@@ -855,7 +863,6 @@ public class GameManager implements Closeable {
                 }
             }
         }
-        setCanRender(false);
     }
 
     /**

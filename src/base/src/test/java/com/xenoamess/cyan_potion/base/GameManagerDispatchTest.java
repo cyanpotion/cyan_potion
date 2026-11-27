@@ -662,6 +662,49 @@ class GameManagerDispatchTest {
     }
 
     @Test
+    void failedUpdateDoesNotPermitAnEarlyDrawOnTheNextLoop() {
+        var failure = new IllegalStateException("test update failure");
+        List<String> calls = new ArrayList<>();
+        try (var manager = new TestGameManager() {
+            private boolean failNextUpdate = true;
+
+            @Override
+            protected void loopOnce() {
+                if (failNextUpdate) {
+                    failNextUpdate = false;
+                    calls.add("failed update");
+                    throw failure;
+                }
+                calls.add("update");
+            }
+
+            @Override
+            protected void draw() {
+                calls.add("draw");
+                shutdown();
+            }
+        }) {
+            manager.getDataCenter().getGameSettings().setMaxFPS(20);
+            manager.setAlive(true);
+            var time = new AtomicLong();
+
+            assertSame(failure, assertThrows(IllegalStateException.class,
+                    () -> manager.runLoop(time::get, time::addAndGet)));
+            boolean readyAfterFailure = manager.isCanRender();
+
+            time.set(0);
+            manager.runLoop(time::get, nanos -> {
+                calls.add("wait");
+                time.addAndGet(nanos);
+            });
+
+            assertAll(
+                    () -> assertFalse(readyAfterFailure),
+                    () -> assertEquals(List.of("failed update", "wait", "update", "draw"), calls));
+        }
+    }
+
+    @Test
     void interruptionEndsTheFrameWaitWithoutAnotherWait() {
         runOnFrameLoopThread(() -> {
             try (var manager = new TestGameManager()) {
