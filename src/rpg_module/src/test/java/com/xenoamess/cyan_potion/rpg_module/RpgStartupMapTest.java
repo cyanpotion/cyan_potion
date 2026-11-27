@@ -10,8 +10,10 @@ import com.xenoamess.cyan_potion.rpg_module.world.World;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Collections;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -44,22 +46,90 @@ class RpgStartupMapTest {
         Files.writeString(data.resolve("MapInfos.json"), "[null]");
         Files.writeString(data.resolve("Tilesets.json"), "[null]");
         try (GameManager manager = new GameManager()) {
-            GameSettings settings = new GameSettings(null);
-            settings.setDefaultResourcesFolderPath(root.toUri().toString());
-            settings.setGameName("rpg-startup-check");
-            settings.setGameVersion("test");
-            manager.getDataCenter().setGameSettings(settings);
-            manager.getSaveManager().setCurrentSaveFilePath(root.resolve("saves").toString() + "/");
-            manager.getSaveManager().init();
+            configureSettingsAndSaves(manager);
             for (int mapId : new int[]{0, 2, -1}) {
-                Files.writeString(data.resolve("System.json"), "{\"startMapId\":" + mapId + "}");
+                writeStart(data, mapId, -1, -1);
                 var failure = assertThrows(IllegalStateException.class, () -> new World(new GameWindow(manager)));
                 assertTrue(failure.getMessage().contains("System.json"));
-                assertTrue(failure.getMessage().contains("startMapId " + mapId));
+                assertTrue(failure.getMessage().contains("missing startMapId " + mapId));
             }
             manager.getRuntimeManager().save();
             assertTrue(manager.getSaveManager().getCurrentSaveFileObject().load().isEmpty());
         }
+    }
+
+    @Test
+    void rejectsStartingTilesOutsideTheSelectedMapBeforeRegisteringRuntimeVariables() throws IOException {
+        Path data = writeTwoMaps();
+        try (GameManager manager = new GameManager()) {
+            GameSettings settings = configureSettingsAndSaves(manager);
+            GameWindow window = new GameWindow(manager);
+            for (int[] tile : new int[][]{{3, 0}, {0, 4}, {-1, 0}, {0, -1}}) {
+                assertOutsideMap(data, window, tile[0], tile[1]);
+            }
+
+            settings.getViews().put(World.STRING_SCALE, "invalid");
+            assertOutsideMap(data, window, 3, 0);
+            settings.getViews().remove(World.STRING_SCALE);
+            manager.getRuntimeManager().save();
+            assertTrue(manager.getSaveManager().getCurrentSaveFileObject().load().isEmpty());
+
+            writeStart(data, 2, 2, 3);
+            World world = new World(window);
+            assertEquals(2, world.getGameMap().getID());
+            assertNotNull(world.getTile(2, 3));
+            assertEquals(64, world.getPlayer().getCenterPosX());
+            assertEquals(96, world.getPlayer().getCenterPosY());
+            assertEquals(64, world.getCamera().getPosX());
+            assertEquals(96, world.getCamera().getPosY());
+            manager.getRuntimeManager().save();
+            assertEquals(1, manager.getSaveManager().getCurrentSaveFileObject().load().size());
+        }
+    }
+
+    private static void assertOutsideMap(Path data, GameWindow window, int startX, int startY) throws IOException {
+        writeStart(data, 2, startX, startY);
+        var failure = assertThrows(IllegalStateException.class, () -> new World(window));
+        String message = failure.getMessage();
+        assertTrue(message.contains("System.json"));
+        assertTrue(message.contains("startMapId 2"));
+        assertTrue(message.contains("(" + startX + ", " + startY + ")"));
+        assertTrue(message.contains("3 x 4"));
+    }
+
+    private GameSettings configureSettingsAndSaves(GameManager manager) {
+        GameSettings settings = new GameSettings(null);
+        settings.setDefaultResourcesFolderPath(root.toUri().toString());
+        settings.setGameName("rpg-startup-check");
+        settings.setGameVersion("test");
+        manager.getDataCenter().setGameSettings(settings);
+        manager.getSaveManager().setCurrentSaveFilePath(root.resolve("saves").toString() + "/");
+        manager.getSaveManager().init();
+        return settings;
+    }
+
+    private Path writeTwoMaps() throws IOException {
+        Path data = Files.createDirectories(root.resolve("www/data"));
+        Files.writeString(data.resolve("MapInfos.json"), "[null,{\"id\":1},{\"id\":2}]");
+        Files.writeString(data.resolve("Tilesets.json"), """
+                [null,{"id":1,"tilesetNames":["","","","","","","","",""]}]
+                """);
+        writeMap(data.resolve("Map001.json"), 2, 5);
+        writeMap(data.resolve("Map002.json"), 3, 4);
+        return data;
+    }
+
+    private static void writeMap(Path map, int width, int height) throws IOException {
+        String tiles = String.join(",", Collections.nCopies(width * height, "0"));
+        Files.writeString(map, """
+                {"width":%d,"height":%d,"tilesetId":1,"data":[%s]}
+                """.formatted(width, height, tiles));
+    }
+
+    private static void writeStart(Path data, int mapId, int startX, int startY) throws IOException {
+        Files.writeString(data.resolve("System.json"), """
+                {"startMapId":%d,"startX":%d,"startY":%d}
+                """.formatted(mapId, startX, startY));
     }
 
     private static void assertInvalidSystem(Path system) {

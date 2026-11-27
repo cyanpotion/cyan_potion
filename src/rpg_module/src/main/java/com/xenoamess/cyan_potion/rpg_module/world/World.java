@@ -191,8 +191,17 @@ public class World extends AbstractEntityScene {
 
         var maps = getRpgModuleDataCenter().getGameMaps();
         int startMapId = system.startMapId;
-        if (startMapId < 0 || startMapId >= maps.size() || maps.get(startMapId) == null) {
+        GameMap startMap = startMapId >= 0 && startMapId < maps.size() ? maps.get(startMapId) : null;
+        if (startMap == null) {
             throw new IllegalStateException("RPG system " + systemPath + " references missing startMapId " + startMapId);
+        }
+        int startX = system.startX;
+        int startY = system.startY;
+        int mapWidth = startMap.getWidth();
+        int mapHeight = startMap.getHeight();
+        if (startX < 0 || startX >= mapWidth || startY < 0 || startY >= mapHeight) {
+            throw new IllegalStateException("RPG system " + systemPath + " starts at (" + startX + ", " + startY
+                    + ") outside startMapId " + startMapId + " (" + mapWidth + " x " + mapHeight + ")");
         }
         String configuredScale = dataCenter.getGameSettings().getViews().get(STRING_SCALE);
         this.changeScale(configuredScale == null ? DataCenter.SCALE : Float.parseFloat(configuredScale));
@@ -204,32 +213,26 @@ public class World extends AbstractEntityScene {
         LOGGER.debug("GameMaps: {}", this.getRpgModuleDataCenter().getGameMaps());
         LOGGER.debug("GameMaps.size: {}", this.getRpgModuleDataCenter().getGameMaps().size());
 
-        this.loadGameMap(maps.get(startMapId));
+        this.loadGameMap(startMap);
 
-        {
-            int startX =
-                    this.getRpgModuleDataCenter().getGameSystemJson().startX;
-            int startY =
-                    this.getRpgModuleDataCenter().getGameSystemJson().startY;
-            LOGGER.debug("startX : {} , startY : {}", startX, startX);
-            this.setPlayer(new Player(this,
-                    startX * RpgModuleDataCenter.TILE_SIZE,
-                    startY * RpgModuleDataCenter.TILE_SIZE,
-                    RpgModuleDataCenter.TILE_SIZE,
-                    RpgModuleDataCenter.TILE_SIZE,
-                    Unit.DEFAULT_UNIT_LAYER,
-                    ResourceInfo.of(
-                            WalkingAnimation4DirsResource.class,
-                            STRING_CHARACTER,
-                            this.getGameManager().getDataCenter().getGameSettings().getDefaultResourcesFolderPath() + "www/img/characters/r2c_male_test.png",
-                            "0"
-                    ),
-                    this.getGameWindow().getGameManager().getResourceManager()));
-            this.getPlayer().registerShape();
-            getDynamicEntityList().add(getPlayer());
+        LOGGER.debug("startX : {} , startY : {}", startX, startY);
+        this.setPlayer(new Player(this,
+                startX * RpgModuleDataCenter.TILE_SIZE,
+                startY * RpgModuleDataCenter.TILE_SIZE,
+                RpgModuleDataCenter.TILE_SIZE,
+                RpgModuleDataCenter.TILE_SIZE,
+                Unit.DEFAULT_UNIT_LAYER,
+                ResourceInfo.of(
+                        WalkingAnimation4DirsResource.class,
+                        STRING_CHARACTER,
+                        this.getGameManager().getDataCenter().getGameSettings().getDefaultResourcesFolderPath() + "www/img/characters/r2c_male_test.png",
+                        "0"
+                ),
+                this.getGameWindow().getGameManager().getResourceManager()));
+        this.getPlayer().registerShape();
+        getDynamicEntityList().add(getPlayer());
 
-            this.getCamera().setPos(this.getPlayer().getCenterPosX(), this.getPlayer().getCenterPosY());
-        }
+        this.getCamera().setPos(this.getPlayer().getCenterPosX(), this.getPlayer().getCenterPosY());
     }
 
     /**
