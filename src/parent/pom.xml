@@ -73,6 +73,7 @@
 
     <properties>
         <source.repository.url>https://github.com/xenoamess-s-civilization/xenoamess-s-civilization</source.repository.url>
+        <module.license.directory>${project.basedir}</module.license.directory>
         <maven.compiler.encoding>UTF-8</maven.compiler.encoding>
         <project.build.sourceEncoding>${maven.compiler.encoding}
         </project.build.sourceEncoding>
@@ -787,7 +788,7 @@
                 </excludes>
             </resource>
             <resource>
-                <directory>${project.basedir}</directory>
+                <directory>${module.license.directory}</directory>
                 <targetPath>META-INF</targetPath>
                 <filtering>false</filtering>
                 <includes>
