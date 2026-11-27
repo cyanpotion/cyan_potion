@@ -95,12 +95,12 @@ public class GameWindowComponentTreeNode implements Closeable {
         this.parent = parent;
         this.depth = parent == null ? 0 : parent.getDepth() + 1;
         if (parent == null) {
-            gameWindowComponent.setGameWindowComponentTreeNode(this);
+            gameWindowComponent.attachToTreeNode(this);
             return;
         }
         synchronized (parent.children) {
             parent.requireOpenForChild();
-            gameWindowComponent.setGameWindowComponentTreeNode(this);
+            gameWindowComponent.attachToTreeNode(this);
             gameWindowComponentTree.leafNodesRemove(parent);
             gameWindowComponentTree.leafNodesAdd(this);
             parent.childrenAdd(this);
@@ -267,7 +267,8 @@ public class GameWindowComponentTreeNode implements Closeable {
      * <p>newNode.</p>
      *
      * @param gameWindowComponent gameWindowComponent
-     * @return return
+     * @return the newly attached node
+     * @throws IllegalStateException if the parent is closed or the component already belongs to a node
      */
     @SuppressWarnings("UnusedReturnValue")
     public GameWindowComponentTreeNode newNode(AbstractGameWindowComponent gameWindowComponent) {

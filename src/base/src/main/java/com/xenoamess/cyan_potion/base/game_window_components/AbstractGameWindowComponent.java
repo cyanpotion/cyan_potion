@@ -53,6 +53,7 @@ import java.lang.reflect.InvocationTargetException;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReferenceFieldUpdater;
 
 /**
  * AbstractGameWindowComponent class is an ancestor of all GameWindowComponent classes.
@@ -77,6 +78,11 @@ public abstract class AbstractGameWindowComponent implements Closeable, Abstract
     @JsonIgnore
     private static final transient Logger LOGGER =
             LoggerFactory.getLogger(AbstractGameWindowComponent.class);
+
+    private static final AtomicReferenceFieldUpdater<AbstractGameWindowComponent, GameWindowComponentTreeNode>
+            TREE_NODE_UPDATER = AtomicReferenceFieldUpdater.newUpdater(AbstractGameWindowComponent.class,
+                    GameWindowComponentTreeNode.class, "gameWindowComponentTreeNode");
+
     @EqualsAndHashCode.Exclude
     @ToString.Exclude
     @Getter
@@ -88,7 +94,7 @@ public abstract class AbstractGameWindowComponent implements Closeable, Abstract
     @ToString.Exclude
     @Getter
     @Setter
-    private GameWindowComponentTreeNode gameWindowComponentTreeNode;
+    private volatile GameWindowComponentTreeNode gameWindowComponentTreeNode;
 
     @Getter
     @Setter
@@ -438,6 +444,12 @@ public abstract class AbstractGameWindowComponent implements Closeable, Abstract
             return;
         }
         gameWindowComponentTreeNode.newNode(this);
+    }
+
+    final void attachToTreeNode(GameWindowComponentTreeNode node) {
+        if (!TREE_NODE_UPDATER.compareAndSet(this, null, node)) {
+            throw new IllegalStateException("Component already belongs to a scene node");
+        }
     }
 
     /**
