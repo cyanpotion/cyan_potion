@@ -4,6 +4,7 @@ import com.xenoamess.cyan_potion.base.GameManager;
 import com.xenoamess.cyan_potion.base.memory.ResourceInfo;
 import com.xenoamess.cyan_potion.base.memory.ResourceManager;
 import com.xenoamess.cyan_potion.base.render.Texture;
+import com.xenoamess.cyan_potion.base.setting_file.GameSettings;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.lwjgl.system.Configuration;
@@ -14,6 +15,7 @@ import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Collections;
 import java.util.IdentityHashMap;
@@ -23,6 +25,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 import java.util.zip.CRC32;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -60,6 +63,64 @@ class RpgAtlasLayoutTest {
             assertTrue(failure.getMessage().contains("missing.png"));
             assertNotNull(failure.getCause());
             assertTrue(manager.getResourceManager().getInMemoryResources().isEmpty());
+        }
+    }
+
+    @Test
+    void reusesOneStagingBufferForEachRegularAtlas(@TempDir Path directory) throws IOException {
+        Path cAtlas = writeRegularCAtlas(directory);
+        assertAll(
+                () -> assertRegularAtlasStaging(stockAtlas("rpd_tileset_A5"), TextureUtils.STRING_A5, 1),
+                () -> assertRegularAtlasStaging(stockAtlas("rpd_tileset_B"), TextureUtils.STRING_B, 2),
+                () -> assertRegularAtlasStaging(cAtlas, TextureUtils.STRING_C, 2));
+    }
+
+    private static void assertRegularAtlasStaging(Path atlas, String type, int groups) throws IOException {
+        try (var manager = new GameManager()) {
+            manager.getDataCenter().setGameSettings(new GameSettings(null));
+            ResourceManager resources = manager.getResourceManager();
+            var tiles = TextureUtils.getTilesetTextures8(resources, type, atlas.toUri().toString(), groups);
+            Set<ByteBuffer> staging = Collections.newSetFromMap(new IdentityHashMap<>());
+            CRC32 checksum = new CRC32();
+            Consumer<ByteBuffer> observe = pixels -> {
+                staging.add(pixels);
+                assertEquals(ByteOrder.nativeOrder(), pixels.order());
+                updateChecksum(checksum, pixels);
+                pixels.position(pixels.limit());
+            };
+            for (Texture tile : tiles) {
+                var info = tile.getResourceInfo();
+                resources.putResource(info, new CapturingTexture(resources, info, observe));
+            }
+            Texture first = resources.fetchResource(Texture.class, tiles.get(0).getResourceInfo());
+            assertTrue(TextureUtils.loadAsTilesetTextures8(first));
+            assertTrue(TextureUtils.loadAsTilesetTextures8(first));
+            assertEquals(tiles.size(), resources.getInMemoryResources().size());
+            assertEquals(regularAtlasChecksum(ImageIO.read(atlas.toFile()), groups), checksum.getValue());
+            assertEquals(1, staging.size(), () -> type + " uploads " + tiles.size() + " tiles with RGBA CRC32 "
+                    + Long.toHexString(checksum.getValue()));
+        }
+    }
+
+    @Test
+    void releasesRegularAtlasStagingWhenAnUploadThrows(@TempDir Path directory) throws IOException {
+        Path atlas = writeRegularCAtlas(directory);
+        try (var manager = new GameManager()) {
+            manager.getDataCenter().setGameSettings(new GameSettings(null));
+            var resources = manager.getResourceManager();
+            var info = ResourceInfo.of(Texture.class, TextureUtils.STRING_C, atlas.toUri().toString(), "0", "0");
+            var failure = new IllegalStateException("deliberate upload failure");
+            AtomicLong staging = new AtomicLong();
+            Texture first = new CapturingTexture(resources, info, pixels -> {
+                staging.set(MemoryUtil.memAddress(pixels));
+                throw failure;
+            });
+            resources.putResource(info, first);
+
+            assertSame(failure, assertThrows(IllegalStateException.class,
+                    () -> TextureUtils.loadAsTilesetTextures8(first)));
+            assertTrue(resources.getInMemoryResources().isEmpty());
+            assertStagingReleased(staging.get(), "Regular atlas staging allocation after upload failure");
         }
     }
 
@@ -106,16 +167,58 @@ class RpgAtlasLayoutTest {
             assertSame(failure, assertThrows(IllegalStateException.class,
                     () -> TextureUtils.loadAsTilesetTexturesA2(new Texture(resources, info))));
             assertTrue(resources.getInMemoryResources().isEmpty());
-            if (Configuration.DEBUG_MEMORY_ALLOCATOR.get(false)) {
-                AtomicBoolean live = new AtomicBoolean();
-                MemoryUtil.memReport((address, size, threadId, threadName, stack) -> {
-                    if (address == staging.get()) {
-                        live.set(true);
-                    }
-                });
-                assertFalse(live.get(), "A2 staging allocation after upload failure");
+            assertStagingReleased(staging.get(), "A2 staging allocation after upload failure");
+        }
+    }
+
+    private static void assertStagingReleased(long stagingAddress, String message) {
+        if (Configuration.DEBUG_MEMORY_ALLOCATOR.get(false)) {
+            AtomicBoolean live = new AtomicBoolean();
+            MemoryUtil.memReport((address, size, threadId, threadName, stack) -> {
+                if (address == stagingAddress) {
+                    live.set(true);
+                }
+            });
+            assertFalse(live.get(), message);
+        }
+    }
+
+    static Path stockAtlas(String name) {
+        Path resources = Files.isDirectory(Path.of("resources")) ? Path.of("resources") : Path.of("../../resources");
+        return resources.resolve("www/img/tilesets").resolve(name + ".png").toAbsolutePath().normalize();
+    }
+
+    static Path writeRegularCAtlas(Path directory) throws IOException {
+        BufferedImage image = new BufferedImage(32, 4, BufferedImage.TYPE_INT_ARGB);
+        for (int y = 0; y < image.getHeight(); y++) {
+            for (int x = 0; x < image.getWidth(); x++) {
+                int color = ((0x40 + y) << 24) | ((x + 1) << 16) | ((y + 1) << 8) | ((x ^ y) + 1);
+                image.setRGB(x, y, color);
             }
         }
+        Path atlas = directory.resolve("c.png");
+        assertTrue(ImageIO.write(image, "png", atlas.toFile()));
+        return atlas;
+    }
+
+    static long regularAtlasChecksum(BufferedImage image, int groups) {
+        int tileSize = image.getWidth() / (8 * groups);
+        int tilesPerGroup = 8 * (image.getHeight() / tileSize);
+        CRC32 checksum = new CRC32();
+        for (int tile = 0; tile < tilesPerGroup * groups; tile++) {
+            int tileX = (tile / tilesPerGroup * 8 + tile % 8) * tileSize;
+            int tileY = (tile % tilesPerGroup / 8) * tileSize;
+            for (int y = 0; y < tileSize; y++) {
+                for (int x = 0; x < tileSize; x++) {
+                    int argb = image.getRGB(tileX + x, tileY + y);
+                    checksum.update(argb >>> 16);
+                    checksum.update(argb >>> 8);
+                    checksum.update(argb);
+                    checksum.update(argb >>> 24);
+                }
+            }
+        }
+        return checksum.getValue();
     }
 
     static Path writeA2Atlas(Path directory) throws IOException {

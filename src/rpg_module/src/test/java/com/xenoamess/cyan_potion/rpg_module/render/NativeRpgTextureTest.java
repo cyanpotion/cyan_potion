@@ -3,6 +3,7 @@ package com.xenoamess.cyan_potion.rpg_module.render;
 import com.xenoamess.cyan_potion.base.GameManager;
 import com.xenoamess.cyan_potion.base.memory.ResourceManager;
 import com.xenoamess.cyan_potion.base.render.Texture;
+import com.xenoamess.cyan_potion.base.setting_file.GameSettings;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -16,6 +17,7 @@ import org.lwjgl.opengl.GL;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.system.MemoryStack;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -68,6 +70,39 @@ class NativeRpgTextureTest {
                 assertEquals(GL11.GL_NO_ERROR, GL11.glGetError());
             }
         });
+    }
+
+    @Test
+    void readsBackEveryRegularAtlasTile(@TempDir Path directory) throws IOException {
+        Path cAtlas = RpgAtlasLayoutTest.writeRegularCAtlas(directory);
+        withContext(() -> {
+            assertRegularAtlasReadback(RpgAtlasLayoutTest.stockAtlas("rpd_tileset_A5"), TextureUtils.STRING_A5, 1);
+            assertRegularAtlasReadback(RpgAtlasLayoutTest.stockAtlas("rpd_tileset_B"), TextureUtils.STRING_B, 2);
+            assertRegularAtlasReadback(cAtlas, TextureUtils.STRING_C, 2);
+        });
+    }
+
+    private static void assertRegularAtlasReadback(Path atlas, String type, int groups) {
+        BufferedImage source = assertDoesNotThrow(() -> ImageIO.read(atlas.toFile()));
+        int tileSize = source.getWidth() / (8 * groups);
+        try (GameManager manager = new GameManager(); MemoryStack stack = MemoryStack.stackPush()) {
+            manager.getDataCenter().setGameSettings(new GameSettings(null));
+            ResourceManager resources = manager.getResourceManager();
+            var tiles = TextureUtils.getTilesetTextures8(resources, type, atlas.toUri().toString(), groups);
+            assertTrue(TextureUtils.loadAsTilesetTextures8(tiles.get(0)));
+            assertEquals(tiles.size(), resources.getInMemoryResources().size());
+            CRC32 checksum = new CRC32();
+            var pixels = stack.malloc(tileSize * tileSize * 4);
+            for (Texture tile : tiles) {
+                assertEquals(tileSize, tile.getWidth());
+                assertEquals(tileSize, tile.getHeight());
+                GL11.glBindTexture(GL11.GL_TEXTURE_2D, tile.getGlTexture2DInt());
+                GL11.glGetTexImage(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, pixels);
+                RpgAtlasLayoutTest.updateChecksum(checksum, pixels);
+            }
+            assertEquals(RpgAtlasLayoutTest.regularAtlasChecksum(source, groups), checksum.getValue());
+            assertEquals(GL11.GL_NO_ERROR, GL11.glGetError());
+        }
     }
 
     private static void withContext(Runnable operation) {

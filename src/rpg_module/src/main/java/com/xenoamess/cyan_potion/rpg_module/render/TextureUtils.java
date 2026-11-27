@@ -175,7 +175,8 @@ public class TextureUtils {
      */
     @MainThreadOnly
     public static boolean loadAsTilesetTextures8(Texture texture) {
-        if (!texture.getResourceManager().isGameThread()) {
+        ResourceManager resources = texture.getResourceManager();
+        if (!resources.isGameThread()) {
             return false;
         }
 
@@ -198,58 +199,52 @@ public class TextureUtils {
         BufferedImage bufferedImage = readTilesetAtlas(resourceInfo.getFileObject(), atlasPath);
         final int entireWidth = bufferedImage.getWidth();
         final int entireHeight = bufferedImage.getHeight();
-        final int singleWidth = tilesetCellSize(entireWidth, entireHeight, columnNum, atlasPath);
-        final int singleHeight = singleWidth;
-        final int rows = entireHeight / singleHeight;
+        final int tileSize = tilesetCellSize(entireWidth, entireHeight, columnNum, atlasPath);
+        final int rows = entireHeight / tileSize;
 
         final int[] pixelsRaw = bufferedImage.getRGB(0, 0, entireWidth,
                 entireHeight, null, 0, entireWidth);
 
-        int startPosX = 0;
-        int startPosY = 0;
-        int nowPosX;
-        int nowPosY;
-
-        for (int k = 0; k < columnNum; k++) {
-            nowPosX = startPosX;
-            nowPosY = startPosY;
-            for (int i = 0; i < rows; i++) {
-
-                nowPosX = startPosX;
-                for (int j = 0; j < 8; j++) {
-                    final Texture nowTexture =
-                            texture.getResourceManager().fetchResource(
-                                    Texture.class,
-                                    resourceType,
-                                    resourceInfo.getFileString(),
-                                    Integer.toString(k),
-                                    Integer.toString(i * 8 + j)
-                            );
-                    if (texture.getResourceManager().getGameManager().getDataCenter().getGameSettings().isDebug()
-                            && nowTexture.getResourceInfo().equals(texture.getResourceInfo())
-                            && nowTexture != texture
-                    ) {
-                        throw new IllegalStateException("Multiple textures share one RPG tile descriptor " + resourceInfo);
-                    }
-
-                    if (!nowTexture.isInMemory()) {
-                        nowTexture.bake(singleWidth, singleHeight,
-                                entireWidth, entireHeight, nowPosX, nowPosY,
-                                pixelsRaw);
-                        if ((nowTexture.getGlTexture2DInt() == -1) == (nowTexture.isInMemory())) {
-                            throw new TextureStateDisorderException(nowTexture);
+        ByteBuffer pixels = null;
+        try {
+            for (int group = 0; group < columnNum; group++) {
+                int groupX = group * (entireWidth / columnNum);
+                String groupIndex = Integer.toString(group);
+                for (int row = 0; row < rows; row++) {
+                    int rowOffset = row * tileSize * entireWidth;
+                    for (int column = 0; column < 8; column++) {
+                        Texture tile = resources.fetchResource(Texture.class, resourceType, atlasPath,
+                                groupIndex, Integer.toString(row * 8 + column));
+                        if (resources.getGameManager().getDataCenter().getGameSettings().isDebug()
+                                && tile.getResourceInfo().equals(resourceInfo) && tile != texture) {
+                            throw new IllegalStateException("Multiple textures share one RPG tile descriptor " + resourceInfo);
+                        }
+                        if (tile.isInMemory()) {
+                            continue;
+                        }
+                        if (pixels == null) {
+                            long pixelCount = (long) tileSize * tileSize;
+                            if (pixelCount > Integer.MAX_VALUE / Integer.BYTES) {
+                                throw new IllegalArgumentException("Texture region exceeds the RGBA buffer limit");
+                            }
+                            pixels = MemoryUtil.memAlloc((int) pixelCount * Integer.BYTES);
+                        }
+                        pixels.clear().order(ByteOrder.BIG_ENDIAN);
+                        int tileOffset = rowOffset + groupX + column * tileSize;
+                        for (int y = 0; y < tileSize; y++) {
+                            appendRgbaRow(pixels, pixelsRaw, tileOffset + y * entireWidth, tileSize);
+                        }
+                        tile.bake(tileSize, tileSize, pixels.flip().order(ByteOrder.nativeOrder()));
+                        if ((tile.getGlTexture2DInt() == -1) == tile.isInMemory()) {
+                            throw new TextureStateDisorderException(tile);
                         }
                     }
-                    nowPosX += singleWidth;
                 }
-                nowPosY += singleHeight;
             }
-
-            startPosY = 0;
-            startPosX += entireWidth / columnNum;
+            return true;
+        } finally {
+            MemoryUtil.memFree(pixels);
         }
-
-        return true;
     }
 
     private static BufferedImage readTilesetAtlas(FileObject source, String atlasPath) {
@@ -351,13 +346,13 @@ public class TextureUtils {
             pixels.clear().order(ByteOrder.BIG_ENDIAN);
             for (int row = 0; row < quadrantSize; row++) {
                 int rowOffset = row * atlasWidth;
-                appendA2Row(pixels, source, topLeft + rowOffset, quadrantSize);
-                appendA2Row(pixels, source, topRight + rowOffset, quadrantSize);
+                appendRgbaRow(pixels, source, topLeft + rowOffset, quadrantSize);
+                appendRgbaRow(pixels, source, topRight + rowOffset, quadrantSize);
             }
             for (int row = 0; row < quadrantSize; row++) {
                 int rowOffset = row * atlasWidth;
-                appendA2Row(pixels, source, bottomLeft + rowOffset, quadrantSize);
-                appendA2Row(pixels, source, bottomRight + rowOffset, quadrantSize);
+                appendRgbaRow(pixels, source, bottomLeft + rowOffset, quadrantSize);
+                appendRgbaRow(pixels, source, bottomRight + rowOffset, quadrantSize);
             }
             tile.bake(tileSize, tileSize, pixels.flip().order(ByteOrder.nativeOrder()));
         }
@@ -368,7 +363,7 @@ public class TextureUtils {
         return groupOffset + (index / 4) * quadrantSize * atlasWidth + (index % 4) * quadrantSize;
     }
 
-    private static void appendA2Row(ByteBuffer destination, int[] source, int offset, int length) {
+    private static void appendRgbaRow(ByteBuffer destination, int[] source, int offset, int length) {
         for (int column = 0; column < length; column++) {
             destination.putInt(Integer.rotateLeft(source[offset + column], Byte.SIZE));
         }
