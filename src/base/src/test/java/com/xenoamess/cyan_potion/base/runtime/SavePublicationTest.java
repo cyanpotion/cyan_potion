@@ -22,6 +22,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
@@ -46,6 +47,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SavePublicationTest {
     private static final int SAVES_PER_PROCESS = 4;
+    private static final int WRITER_DIAGNOSTIC_BYTES = 8192;
 
     @TempDir
     Path temp;
@@ -153,13 +155,19 @@ class SavePublicationTest {
         Process second = null;
         try {
             second = startWriter(directory.toUri().toString(), coordination, arguments, 1);
-            assertTrue(first.waitFor(35, TimeUnit.SECONDS), "First writer timed out");
-            assertTrue(second.waitFor(35, TimeUnit.SECONDS), "Second writer timed out");
-            assertEquals(0, first.exitValue(), "First writer failed");
-            assertEquals(0, second.exitValue(), "Second writer failed");
+            assertTrue(first.waitFor(35, TimeUnit.SECONDS), () -> "First writer timed out" + writerDiagnostics(coordination));
+            assertTrue(second.waitFor(35, TimeUnit.SECONDS), () -> "Second writer timed out" + writerDiagnostics(coordination));
+            int firstExit = first.exitValue();
+            int secondExit = second.exitValue();
+            assertTrue(firstExit == 0 && secondExit == 0,
+                    () -> "Writer 0 exited with " + firstExit + ", writer 1 exited with " + secondExit
+                            + writerDiagnostics(coordination));
         } finally {
-            stopWriter(first);
-            stopWriter(second);
+            try {
+                stopWriter(first);
+            } finally {
+                stopWriter(second);
+            }
         }
 
         assertEquals(2 * SAVES_PER_PROCESS, slot.getNowIndex());
@@ -919,13 +927,20 @@ class SavePublicationTest {
 
     private static Process startWriter(String slot, Path coordination, Path arguments, int writer) throws IOException {
         Path java = Path.of(System.getProperty("java.home"), "bin", "java");
-        return new ProcessBuilder(java.toString(), "-Djava.awt.headless=true", "-Djava.io.tmpdir=" + coordination,
-                "@" + arguments, SaveWriterProcess.class.getName(), slot, coordination.toString(),
-                Integer.toString(writer))
-                .directory(coordination.toFile())
+        Path work = Files.createDirectory(writerDirectory(coordination, writer)).toRealPath();
+        ProcessBuilder builder = new ProcessBuilder(java.toString(), "-Djava.awt.headless=true", "-Djava.io.tmpdir=" + work,
+                "@" + arguments, SaveWriterProcess.class.getName(), slot, coordination.toString(), Integer.toString(writer))
+                .directory(work.toFile())
                 .redirectErrorStream(true)
-                .redirectOutput(coordination.resolve("writer-" + writer + ".log").toFile())
-                .start();
+                .redirectOutput(coordination.resolve("writer-" + writer + ".log").toFile());
+        for (String variable : List.of("TEMP", "TMP", "TMPDIR")) {
+            builder.environment().put(variable, work.toString());
+        }
+        return builder.start();
+    }
+
+    private static Path writerDirectory(Path coordination, int writer) {
+        return coordination.resolve("writer-" + writer);
     }
 
     private static void stopWriter(Process process) throws InterruptedException {
@@ -933,6 +948,31 @@ class SavePublicationTest {
             process.destroyForcibly();
             process.waitFor(5, TimeUnit.SECONDS);
         }
+    }
+
+    private static String writerDiagnostics(Path coordination) {
+        StringBuilder diagnostics = new StringBuilder();
+        for (int writer = 0; writer < 2; writer++) {
+            Path log = coordination.resolve("writer-" + writer + ".log");
+            diagnostics.append(System.lineSeparator()).append(log.getFileName()).append(System.lineSeparator());
+            try (var input = Files.newInputStream(log)) {
+                input.skipNBytes(Math.max(0, Files.size(log) - WRITER_DIAGNOSTIC_BYTES));
+                diagnostics.append(new String(input.readNBytes(WRITER_DIAGNOSTIC_BYTES), StandardCharsets.UTF_8));
+            } catch (IOException failure) {
+                diagnostics.append(failure);
+            }
+            try (var crashes = Files.newDirectoryStream(writerDirectory(coordination, writer), "hs_err_pid*.log")) {
+                for (Path crash : crashes) {
+                    diagnostics.append(System.lineSeparator()).append(crash.getFileName()).append(System.lineSeparator());
+                    try (var input = Files.newInputStream(crash)) {
+                        diagnostics.append(new String(input.readNBytes(WRITER_DIAGNOSTIC_BYTES), StandardCharsets.UTF_8));
+                    }
+                }
+            } catch (IOException failure) {
+                diagnostics.append(System.lineSeparator()).append(failure);
+            }
+        }
+        return diagnostics.toString();
     }
 
     private static SaveFileObject open(Path directory) {
