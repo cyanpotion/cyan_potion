@@ -228,29 +228,39 @@ else
       echo "Downloading from: $jarUrl"
     fi
     wrapperJarPath="$BASE_DIR/.mvn/wrapper/maven-wrapper.jar"
-    if $cygwin; then
-      wrapperJarPath=`cygpath --path --windows "$wrapperJarPath"`
-    fi
-
-    if command -v wget > /dev/null; then
-        if [ "$MVNW_VERBOSE" = true ]; then
-          echo "Found wget ... using wget"
+    if command -v wget > /dev/null || command -v curl > /dev/null; then
+        if ! (
+            wrapperDownload=$(mktemp "$wrapperJarPath.XXXXXX") || exit 1
+            trap 'rm -f "$wrapperDownload"' 0
+            trap 'exit 1' HUP INT TERM
+            downloadTarget="$wrapperDownload"
+            if $cygwin; then
+                downloadTarget=$(cygpath --path --windows "$downloadTarget") || exit 1
+            fi
+            if command -v wget > /dev/null; then
+                if [ "$MVNW_VERBOSE" = true ]; then
+                    echo "Found wget ... using wget"
+                fi
+                if [ -z "$MVNW_USERNAME" ] || [ -z "$MVNW_PASSWORD" ]; then
+                    wget "$jarUrl" -O "$downloadTarget"
+                else
+                    wget --http-user="$MVNW_USERNAME" --http-password="$MVNW_PASSWORD" "$jarUrl" -O "$downloadTarget"
+                fi
+            else
+                if [ "$MVNW_VERBOSE" = true ]; then
+                    echo "Found curl ... using curl"
+                fi
+                if [ -z "$MVNW_USERNAME" ] || [ -z "$MVNW_PASSWORD" ]; then
+                    curl -o "$downloadTarget" "$jarUrl" -f
+                else
+                    curl --user "$MVNW_USERNAME:$MVNW_PASSWORD" -o "$downloadTarget" "$jarUrl" -f
+                fi
+            fi || exit 1
+            [ -s "$wrapperDownload" ] && mv -f "$wrapperDownload" "$wrapperJarPath"
+        ); then
+            echo "Failed to download Maven Wrapper JAR." >&2
+            exit 1
         fi
-        if [ -z "$MVNW_USERNAME" ] || [ -z "$MVNW_PASSWORD" ]; then
-            wget "$jarUrl" -O "$wrapperJarPath" || rm -f "$wrapperJarPath"
-        else
-            wget --http-user=$MVNW_USERNAME --http-password=$MVNW_PASSWORD "$jarUrl" -O "$wrapperJarPath" || rm -f "$wrapperJarPath"
-        fi
-    elif command -v curl > /dev/null; then
-        if [ "$MVNW_VERBOSE" = true ]; then
-          echo "Found curl ... using curl"
-        fi
-        if [ -z "$MVNW_USERNAME" ] || [ -z "$MVNW_PASSWORD" ]; then
-            curl -o "$wrapperJarPath" "$jarUrl" -f
-        else
-            curl --user $MVNW_USERNAME:$MVNW_PASSWORD -o "$wrapperJarPath" "$jarUrl" -f
-        fi
-
     else
         if [ "$MVNW_VERBOSE" = true ]; then
           echo "Falling back to using Java to download"
