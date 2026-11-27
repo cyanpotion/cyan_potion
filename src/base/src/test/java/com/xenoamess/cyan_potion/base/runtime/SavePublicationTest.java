@@ -20,6 +20,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledOnOs;
 import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
+import org.lwjgl.Version;
+import org.lwjgl.system.Configuration;
+import org.lwjgl.system.Platform;
 
 import java.io.File;
 import java.io.IOException;
@@ -326,6 +329,13 @@ class SavePublicationTest {
             expected.add(index);
         }
         assertEquals(expected, actual);
+
+        Set<String> libraryNames = Set.of(System.mapLibraryName("lwjgl"), System.mapLibraryName("lwjgl_rpmalloc"));
+        try (var files = Files.find(coordination, Integer.MAX_VALUE,
+                (path, attributes) -> attributes.isRegularFile() && libraryNames.contains(path.getFileName().toString()))) {
+            List<Path> extractedLibraries = files.toList();
+            assertTrue(extractedLibraries.isEmpty(), () -> "LWJGL libraries extracted inside the fixture: " + extractedLibraries);
+        }
     }
 
     @Test
@@ -1672,7 +1682,11 @@ class SavePublicationTest {
     private static Process startWriter(String slot, Path coordination, Path arguments, int writer) throws IOException {
         Path java = Path.of(System.getProperty("java.home"), "bin", "java");
         Path work = Files.createDirectory(writerDirectory(coordination, writer)).toRealPath();
+        Path nativeCache = Files.createDirectories(Path.of(System.getProperty("java.io.tmpdir"),
+                "cyan-potion-save-writers-" + System.getProperty("user.name"), Version.getVersion(),
+                Platform.getArchitecture().name(), "writer-" + writer)).toRealPath();
         ProcessBuilder builder = new ProcessBuilder(java.toString(), "-Djava.awt.headless=true", "-Djava.io.tmpdir=" + work,
+                "-D" + Configuration.SHARED_LIBRARY_EXTRACT_PATH.getProperty() + "=" + nativeCache,
                 "@" + arguments, SaveWriterProcess.class.getName(), slot, coordination.toString(), Integer.toString(writer))
                 .directory(work.toFile())
                 .redirectErrorStream(true)
