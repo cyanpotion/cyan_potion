@@ -169,6 +169,7 @@ public abstract class AbstractShape implements AbstractMutableArea {
             return res;
         }
 
+        method = null;
         try {
             method = v.getClass().getMethod(
                     STRING_RELATION, k.getClass(), boolean.class);
@@ -204,20 +205,27 @@ public abstract class AbstractShape implements AbstractMutableArea {
             shapeComparator =
                     getSHAPE_RELATION_JUDGES().get(
                             new ImmutablePair(v.getClass(), k.getClass()));
-            if (shapeComparator == null) {
-                return RELATION_UNDEFINED;
-            } else {
+            if (shapeComparator != null) {
                 res = shapeComparator.relation(v, k, rough);
                 if (res == RELATION_INNER) {
                     res = RELATION_OUTER;
                 } else if (res == RELATION_OUTER) {
                     res = RELATION_INNER;
                 }
-                return res;
             }
         } else {
-            return shapeComparator.relation(k, v, rough);
+            res = shapeComparator.relation(k, v, rough);
         }
+        if (res != RELATION_UNDEFINED) {
+            return res;
+        }
+        if (k instanceof ShapeGroup group) {
+            return group.relationWithChildren(v);
+        }
+        if (v instanceof ShapeGroup group) {
+            return group.relationWithChildren(k);
+        }
+        return RELATION_UNDEFINED;
     }
 
     /**

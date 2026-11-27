@@ -33,11 +33,18 @@ import org.joml.Vector3f;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Set;
 
 /**
- * ShapeGroup is used as an AbstractEntity whose shape cannot be represented
- * as simple AbstractShape,thus as a group of shapes.
+ * Compound collision shape whose children are positioned in world coordinates.
+ * Relations involving a group report whether any of its children collide.
+ * The child instances and the list returned by {@link #getShapes()} are shared with callers.
+ * Register the group as a single shape and use {@link #tryMove(float, float)} or
+ * {@link #forceMove(float, float)} to move its indexed geometry. After editing the children
+ * directly, call {@link #register()} again to refresh the group's collision index.
  *
  * @author XenoAmess
  * @version 0.162.3
@@ -55,13 +62,13 @@ public class ShapeGroup extends AbstractShape {
      * @param entity    a {@link com.xenoamess.cyan_potion.coordinate.entity.AbstractEntity} object.
      * @param centerPos centerPos
      * @param size      a {@link org.joml.Vector3f} object.
-     * @param shapes    a {@link java.util.Collection} object.
+     * @param shapes    the child shapes to include in this group
      */
     @SuppressWarnings("unused")
     public ShapeGroup(AbstractEntity entity, Vector3f centerPos,
-                      Vector3f size, Collection shapes) {
+                      Vector3f size, Collection<? extends AbstractShape> shapes) {
         super(entity, centerPos, size);
-        this.getShapes().addAll(shapes);
+        this.shapes.addAll(shapes);
     }
 
     /**
@@ -72,31 +79,44 @@ public class ShapeGroup extends AbstractShape {
     @SuppressWarnings("unused")
     public ShapeGroup(ShapeGroup shapeGroup) {
         super(shapeGroup);
-        for (AbstractShape au : shapeGroup.getShapes()) {
-            this.getShapes().add(au.copy());
+        for (AbstractShape child : shapeGroup.shapes) {
+            shapes.add(child.copy());
         }
     }
 
-
-    /**
-     * {@inheritDoc}
-     * <p>
-     * ShapeGroup can only accept rough as true.
-     * for more information about rough, please go and see relation function
-     * in class AbstractShape
-     */
-    @SuppressWarnings("unused")
     @Override
-    public ShapeRelation relation(AbstractShape shape, boolean rough) {
-        rough = true;
-        ShapeRelation res;
-        for (AbstractShape au : getShapes()) {
-            res = au.relation(shape, rough);
-            if (res == ShapeRelation.RELATION_COLLIDE) {
+    public ShapeRelation relation(AbstractShape other, boolean rough) {
+        return relationWithChildren(other);
+    }
+
+    ShapeRelation relationWithChildren(AbstractShape other) {
+        for (AbstractShape child : shapes) {
+            if (child.relation(other, true) == ShapeRelation.RELATION_COLLIDE) {
                 return ShapeRelation.RELATION_COLLIDE;
             }
         }
         return ShapeRelation.RELATION_NO_COLLIDE;
+    }
+
+    @Override
+    public void move(float movementX, float movementY) {
+        Set<AbstractShape> moved = Collections.newSetFromMap(new IdentityHashMap<>());
+        moved.add(this);
+        move(movementX, movementY, moved);
+    }
+
+    private void move(float movementX, float movementY, Set<AbstractShape> moved) {
+        super.move(movementX, movementY);
+        for (AbstractShape child : shapes) {
+            if (!moved.add(child)) {
+                continue;
+            }
+            if (child instanceof ShapeGroup group) {
+                group.move(movementX, movementY, moved);
+            } else {
+                child.move(movementX, movementY);
+            }
+        }
     }
 
     /**
@@ -105,9 +125,9 @@ public class ShapeGroup extends AbstractShape {
     @SuppressWarnings("unused")
     @Override
     public float minX() {
-        float minX = Float.MAX_VALUE;
-        for (AbstractShape au : getShapes()) {
-            minX = Math.min(minX, au.minX());
+        float minX = Float.POSITIVE_INFINITY;
+        for (AbstractShape child : shapes) {
+            minX = Math.min(minX, child.minX());
         }
         return minX;
     }
@@ -118,9 +138,9 @@ public class ShapeGroup extends AbstractShape {
     @SuppressWarnings("unused")
     @Override
     public float maxX() {
-        float maxX = Float.MIN_VALUE;
-        for (AbstractShape au : getShapes()) {
-            maxX = Math.max(maxX, au.maxX());
+        float maxX = Float.NEGATIVE_INFINITY;
+        for (AbstractShape child : shapes) {
+            maxX = Math.max(maxX, child.maxX());
         }
         return maxX;
     }
@@ -131,9 +151,9 @@ public class ShapeGroup extends AbstractShape {
     @SuppressWarnings("unused")
     @Override
     public float minY() {
-        float minY = Float.MAX_VALUE;
-        for (AbstractShape au : getShapes()) {
-            minY = Math.min(minY, au.minY());
+        float minY = Float.POSITIVE_INFINITY;
+        for (AbstractShape child : shapes) {
+            minY = Math.min(minY, child.minY());
         }
         return minY;
     }
@@ -144,9 +164,9 @@ public class ShapeGroup extends AbstractShape {
     @SuppressWarnings("unused")
     @Override
     public float maxY() {
-        float maxY = Float.MIN_VALUE;
-        for (AbstractShape au : getShapes()) {
-            maxY = Math.max(maxY, au.maxY());
+        float maxY = Float.NEGATIVE_INFINITY;
+        for (AbstractShape child : shapes) {
+            maxY = Math.max(maxY, child.maxY());
         }
         return maxY;
     }
@@ -159,8 +179,8 @@ public class ShapeGroup extends AbstractShape {
     @SuppressWarnings("unused")
     @Override
     public boolean ifIn(Vector3f point) {
-        for (AbstractShape au : getShapes()) {
-            if (au.ifIn(point)) {
+        for (AbstractShape child : shapes) {
+            if (child.ifIn(point)) {
                 return true;
             }
         }

@@ -31,10 +31,8 @@ import lombok.ToString;
 import org.joml.Vector3f;
 
 /**
- * A circle.
- * Not an Oval. Do not use this class as an Oval.
- * although this.size.y is never used, please make sure it is equals this
- * .size.x logically.
+ * A circle in the XY plane at its center's Z coordinate. The X size gives
+ * its diameter on both axes.
  *
  * @author XenoAmess
  * @version 0.162.3
@@ -69,13 +67,10 @@ public class Circle extends AbstractShape {
      */
     @Override
     public boolean ifIn(Vector3f point) {
-        if (point.z != this.getCenterPos().z) {
-            return false;
-        }
-        float tmpX = this.getCenterPos().x - point.x;
-        float tmpY = this.getCenterPos().y - point.y;
-
-        return tmpX * tmpX + tmpY * tmpY <= this.getSize().x * this.getSize().x / 4;
+        Vector3f center = getCenterPos();
+        double radius = radius();
+        return point.z == center.z && hasValidGeometry()
+                && distanceSquared(center, point) <= radius * radius;
     }
 
     /**
@@ -83,40 +78,60 @@ public class Circle extends AbstractShape {
      */
     @SuppressWarnings("unused")
     public ShapeRelation relation(Circle target, boolean rough) {
-        if (this.getCenterPos().z != target.getCenterPos().z) {
+        Vector3f center = getCenterPos();
+        Vector3f targetCenter = target.getCenterPos();
+        if (center.z != targetCenter.z || !hasValidGeometry() || !target.hasValidGeometry()) {
             return ShapeRelation.RELATION_NO_COLLIDE;
         }
 
-        float tmpX = this.getCenterPos().x - target.getCenterPos().x;
-        float tmpY = this.getCenterPos().y - target.getCenterPos().y;
-        float tmpR = this.getSize().x / 2 + target.getSize().x / 2;
-        if (tmpX * tmpX + tmpY * tmpY > tmpR * tmpR) {
+        double distanceSquared = distanceSquared(center, targetCenter);
+        double radius = radius();
+        double targetRadius = target.radius();
+        double radiusSum = radius + targetRadius;
+        if (distanceSquared > radiusSum * radiusSum) {
             return ShapeRelation.RELATION_NO_COLLIDE;
-        } else {
-            if (rough) {
-                return ShapeRelation.RELATION_COLLIDE;
-            }
-
-            if (this.getCenterPos().equals(target.getCenterPos()) && this.getSize().equals(target.getSize())) {
-                return ShapeRelation.RELATION_EQUAL;
-            } else {
-                float thisMinX = this.minX();
-                float thisMaxX = this.maxX();
-                float thisMinY = this.minY();
-                float thisMaxY = this.maxY();
-
-                float thatMinX = target.minX();
-                float thatMaxX = target.maxX();
-                float thatMinY = target.minY();
-                float thatMaxY = target.maxY();
-
-                if ((thisMaxX <= thatMaxX) && (thisMaxY <= thatMaxY) && (thisMinX >= thatMinX) && (thisMinY >= thatMinY)) {
-                    return ShapeRelation.RELATION_INNER;
-                } else if ((thatMaxX <= thisMaxX) && (thatMaxY <= thisMaxY) && (thatMinX >= thisMinX) && (thatMinY >= thisMinY)) {
-                    return ShapeRelation.RELATION_OUTER;
-                }
-            }
+        }
+        if (rough) {
             return ShapeRelation.RELATION_COLLIDE;
         }
+
+        double radiusDifference = radius - targetRadius;
+        if (distanceSquared > radiusDifference * radiusDifference) {
+            return ShapeRelation.RELATION_COLLIDE;
+        }
+        if (radiusDifference < 0) {
+            return ShapeRelation.RELATION_INNER;
+        }
+        if (radiusDifference > 0) {
+            return ShapeRelation.RELATION_OUTER;
+        }
+        return ShapeRelation.RELATION_EQUAL;
+    }
+
+    @Override
+    public float minY() {
+        return (float) (getCenterPos().y - radius());
+    }
+
+    @Override
+    public float maxY() {
+        return (float) (getCenterPos().y + radius());
+    }
+
+    double radius() {
+        return getSize().x / 2.0;
+    }
+
+    boolean hasValidGeometry() {
+        Vector3f center = getCenterPos();
+        float diameter = getSize().x;
+        return Float.isFinite(center.x) && Float.isFinite(center.y) && Float.isFinite(center.z)
+                && Float.isFinite(diameter) && diameter >= 0f;
+    }
+
+    private static double distanceSquared(Vector3f first, Vector3f second) {
+        double dx = (double) first.x - second.x;
+        double dy = (double) first.y - second.y;
+        return dx * dx + dy * dy;
     }
 }

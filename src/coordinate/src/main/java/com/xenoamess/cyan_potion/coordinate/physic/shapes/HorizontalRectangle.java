@@ -68,16 +68,11 @@ public class HorizontalRectangle extends AbstractShape {
     @SuppressWarnings("unused")
     @Override
     public boolean ifIn(Vector3f point) {
-        if (point.x < this.minX()) {
-            return false;
-        }
-        if (point.x > this.maxX()) {
-            return false;
-        }
-        if (point.y < this.minY()) {
-            return false;
-        }
-        return point.y <= this.maxY();
+        Vector3f center = getCenterPos();
+        Vector3f size = getSize();
+        return hasValidGeometry(center, size) && center.z == point.z
+                && Math.abs((double) center.x - point.x) <= size.x / 2.0
+                && Math.abs((double) center.y - point.y) <= size.y / 2.0;
     }
 
     /**
@@ -85,35 +80,37 @@ public class HorizontalRectangle extends AbstractShape {
      */
     @SuppressWarnings("unused")
     public ShapeRelation relation(HorizontalRectangle target, boolean rough) {
-        if (this.getCenterPos().z != target.getCenterPos().z) {
+        Vector3f center = getCenterPos();
+        Vector3f size = getSize();
+        Vector3f targetCenter = target.getCenterPos();
+        Vector3f targetSize = target.getSize();
+        if (center.z != targetCenter.z || !hasValidGeometry(center, size)
+                || !hasValidGeometry(targetCenter, targetSize)) {
             return ShapeRelation.RELATION_NO_COLLIDE;
         }
 
-        float thisMinX = this.minX();
-        float thisMaxX = this.maxX();
-        float thisMinY = this.minY();
-        float thisMaxY = this.maxY();
-
-        float thatMinX = target.minX();
-        float thatMaxX = target.maxX();
-        float thatMinY = target.minY();
-        float thatMaxY = target.maxY();
-
-        if ((thisMaxX < thatMinX) || (thisMaxY < thatMinY) || (thatMaxX < thisMinX) || (thatMaxY < thisMinY)) {
+        double distanceX = Math.abs((double) center.x - targetCenter.x);
+        double distanceY = Math.abs((double) center.y - targetCenter.y);
+        double halfWidth = size.x / 2.0;
+        double halfHeight = size.y / 2.0;
+        double targetHalfWidth = targetSize.x / 2.0;
+        double targetHalfHeight = targetSize.y / 2.0;
+        if (distanceX > halfWidth + targetHalfWidth || distanceY > halfHeight + targetHalfHeight) {
             return ShapeRelation.RELATION_NO_COLLIDE;
-        } else {
-            if (rough) {
-                return ShapeRelation.RELATION_COLLIDE;
-            }
-            if (this.getCenterPos().equals(target.getCenterPos()) && this.getSize().equals(target.getSize())) {
-                return ShapeRelation.RELATION_EQUAL;
-            } else if ((thisMaxX <= thatMaxX) && (thisMaxY <= thatMaxY) && (thisMinX >= thatMinX) && (thisMinY >= thatMinY)) {
-                return ShapeRelation.RELATION_INNER;
-            } else if ((thatMaxX <= thisMaxX) && (thatMaxY <= thisMaxY) && (thatMinX >= thisMinX) && (thatMinY >= thisMinY)) {
-                return ShapeRelation.RELATION_OUTER;
-            }
+        }
+        if (rough) {
             return ShapeRelation.RELATION_COLLIDE;
         }
+        if (distanceX == 0.0 && distanceY == 0.0 && halfWidth == targetHalfWidth && halfHeight == targetHalfHeight) {
+            return ShapeRelation.RELATION_EQUAL;
+        }
+        if (distanceX <= targetHalfWidth - halfWidth && distanceY <= targetHalfHeight - halfHeight) {
+            return ShapeRelation.RELATION_INNER;
+        }
+        if (distanceX <= halfWidth - targetHalfWidth && distanceY <= halfHeight - targetHalfHeight) {
+            return ShapeRelation.RELATION_OUTER;
+        }
+        return ShapeRelation.RELATION_COLLIDE;
     }
 
     /**
@@ -121,49 +118,43 @@ public class HorizontalRectangle extends AbstractShape {
      */
     @SuppressWarnings("unused")
     public ShapeRelation relation(Circle target, boolean rough) {
-        if (this.getCenterPos().z != target.getCenterPos().z) {
+        Vector3f center = getCenterPos();
+        Vector3f size = getSize();
+        Vector3f targetCenter = target.getCenterPos();
+        if (center.z != targetCenter.z || !hasValidGeometry(center, size) || !target.hasValidGeometry()) {
             return ShapeRelation.RELATION_NO_COLLIDE;
         }
 
-        float thisMinX = this.minX();
-        float thisMaxX = this.maxX();
-        float thisMinY = this.minY();
-        float thisMaxY = this.maxY();
-
-        float tmpX = target.getCenterPos().x;
-        float tmpY = target.getCenterPos().y;
-        if (tmpX < thisMinX) {
-            tmpX = thisMinX;
-        } else if (tmpX > thisMaxX) {
-            tmpX = thisMaxX;
-        }
-
-        if (tmpY < thisMinY) {
-            tmpY = thisMinY;
-        } else if (tmpY > thisMaxY) {
-            tmpY = thisMaxY;
-        }
-
-        if (target.ifIn(new Vector3f(tmpX, tmpY, this.getCenterPos().z))) {
+        double distanceX = Math.abs((double) center.x - targetCenter.x);
+        double distanceY = Math.abs((double) center.y - targetCenter.y);
+        double halfWidth = size.x / 2.0;
+        double halfHeight = size.y / 2.0;
+        double radius = target.radius();
+        double radiusSquared = radius * radius;
+        double nearestX = Math.max(0.0, distanceX - halfWidth);
+        double nearestY = Math.max(0.0, distanceY - halfHeight);
+        if (nearestX * nearestX + nearestY * nearestY > radiusSquared) {
             return ShapeRelation.RELATION_NO_COLLIDE;
-        } else {
-            if (rough) {
-                return ShapeRelation.RELATION_COLLIDE;
-            }
-
-            float thatMinX = target.minX();
-            float thatMaxX = target.maxX();
-            float thatMinY = target.minY();
-            float thatMaxY = target.maxY();
-            if (this.getCenterPos().equals(target.getCenterPos()) && this.getSize().equals(target.getSize())) {
-                return ShapeRelation.RELATION_EQUAL;
-            } else if ((thatMaxX <= thisMaxX) && (thatMaxY <= thisMaxY) && (thatMinX >= thisMinX) && (thatMinY >= thisMinY)) {
-                return ShapeRelation.RELATION_OUTER;
-            } else if (target.ifIn(new Vector3f(thisMinX, thisMinY,
-                    this.getCenterPos().z)) && target.ifIn(new Vector3f(thisMaxX, thisMinY, this.getCenterPos().z)) && target.ifIn(new Vector3f(thisMinX, thisMaxY, this.getCenterPos().z)) && target.ifIn(new Vector3f(thisMaxX, thisMaxY, this.getCenterPos().z))) {
-                return ShapeRelation.RELATION_INNER;
-            }
+        }
+        if (rough) {
             return ShapeRelation.RELATION_COLLIDE;
         }
+        if (halfWidth == 0.0 && halfHeight == 0.0 && radius == 0.0) {
+            return ShapeRelation.RELATION_EQUAL;
+        }
+        if (distanceX <= halfWidth - radius && distanceY <= halfHeight - radius) {
+            return ShapeRelation.RELATION_OUTER;
+        }
+        double farthestX = distanceX + halfWidth;
+        double farthestY = distanceY + halfHeight;
+        if (farthestX * farthestX + farthestY * farthestY <= radiusSquared) {
+            return ShapeRelation.RELATION_INNER;
+        }
+        return ShapeRelation.RELATION_COLLIDE;
+    }
+
+    private static boolean hasValidGeometry(Vector3f center, Vector3f size) {
+        return center.isFinite() && Float.isFinite(size.x) && Float.isFinite(size.y)
+                && size.x >= 0.0f && size.y >= 0.0f;
     }
 }
