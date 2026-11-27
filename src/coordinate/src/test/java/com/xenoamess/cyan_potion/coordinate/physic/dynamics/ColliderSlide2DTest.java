@@ -91,6 +91,36 @@ class ColliderSlide2DTest {
     }
 
     @Test
+    void keepsTheFullSlideWhenTheOtherAxisExitsBeforeTheStartingGapCloses() {
+        var moving = new ColliderShape.Box(0.1, 0.25);
+        var target = new ColliderShape.Box(0.2, 0.25);
+        double startX = -(moving.halfWidth() + target.halfWidth());
+        double travel = 0x1p-54;
+
+        Motion motion = ColliderSlide2D.moveAndSlide(moving, startX, 0.25, travel, 1,
+                List.of(new Obstacle(7, target, 0, 0)));
+
+        assertEquals(startX + travel, motion.x());
+        assertEquals(travel, motion.appliedX());
+        assertEquals(1.25, motion.y());
+        assertEquals(Status.RESOLVED, motion.status());
+        assertTrue(motion.touches().isEmpty());
+    }
+
+    @Test
+    void recordsTheLaterContactAfterClosingTheStartingGap() {
+        var moving = new ColliderShape.Box(0.1, 0.25);
+        var target = new ColliderShape.Box(0.2, 0.25);
+        double startX = -(moving.halfWidth() + target.halfWidth());
+
+        Motion motion = ColliderSlide2D.moveAndSlide(moving, startX, -0.75, 0x1p-54, 1,
+                List.of(new Obstacle(7, target, 0, 0)));
+
+        assertEquals(Status.RESOLVED, motion.status());
+        assertEquals(List.of(new Touch(7, -1, 0)), motion.touches());
+    }
+
+    @Test
     void perpendicularWallsStopBothAxesAndTieOrderIsStable() {
         Obstacle right = new Obstacle(41, new ColliderShape.Box(0.5, 10), 2.5, 0);
         Obstacle top = new Obstacle(3, new ColliderShape.Box(10, 0.5), 0, 2.5);

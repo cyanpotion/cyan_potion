@@ -306,6 +306,58 @@ class ColliderCast2DTest {
     }
 
     @Test
+    void boxCastKeepsTheGapWhenTheStartRoundsToTheIncomingFace() {
+        var moving = new ColliderShape.Box(0.1, 0.25);
+        var target = new ColliderShape.Box(0.2, 0.25);
+        double startX = -(moving.halfWidth() + target.halfWidth());
+        BigDecimal gap = new BigDecimal(-startX).subtract(new BigDecimal(moving.halfWidth()))
+                .subtract(new BigDecimal(target.halfWidth()));
+        assertEquals(0, gap.compareTo(new BigDecimal(0x1p-55)));
+
+        assertTrue(ColliderCast2D.cast(moving, startX, 0, 0x1p-56, 0,
+                target, 0, 0, 0, 0).isEmpty());
+        var hit = ColliderCast2D.cast(moving, startX, 0, 0x1p-54, 0,
+                target, 0, 0, 0, 0).orElseThrow();
+        assertHit(hit, 0.5, -1, 0, false);
+
+        var endpoint = ColliderCast2D.cast(moving, startX, 0, 0x1p-55, 0,
+                target, 0, 0, 0, 0).orElseThrow();
+        assertHit(endpoint, 1, -1, 0, false);
+
+        var box = new ColliderShape.Box(0.25, 0.25);
+        var roundedCenter = ColliderCast2D.cast(box, -0.5, 0, 0x1p-55, 0,
+                box, 0x1p-56, 0, 0, 0).orElseThrow();
+        assertHit(roundedCenter, 0.5, -1, 0, false);
+    }
+
+    @Test
+    void boxCastUsesTheTrueSlabTimesWhenAStartingGapRoundsToZero() {
+        var moving = new ColliderShape.Box(0.1, 0.25);
+        var target = new ColliderShape.Box(0.2, 0.25);
+        double startX = -(moving.halfWidth() + target.halfWidth());
+
+        assertTrue(ColliderCast2D.cast(moving, startX, 0.25, 0x1p-54, 1,
+                target, 0, 0, 0, 0).isEmpty());
+        assertTrue(ColliderCast2D.cast(moving, startX, 0, 0x1p-54, 1,
+                target, 0, 0, 0, 0).isEmpty());
+        var hit = ColliderCast2D.cast(moving, startX, -0.75, 0x1p-54, 1,
+                target, 0, 0, 0, 0).orElseThrow();
+        assertHit(hit, 0.5, -1, 0, false);
+    }
+
+    @Test
+    void boxCastKeepsTheStartingGapForAMovingTargetOnTheVerticalAxis() {
+        var moving = new ColliderShape.Box(0.25, 0.1);
+        var target = new ColliderShape.Box(0.25, 0.2);
+        double startY = moving.halfHeight() + target.halfHeight();
+
+        var hit = ColliderCast2D.cast(moving, 0.75, startY, -0.875, -0x1p-55,
+                target, 0, 0, 0.125, 0x1p-55).orElseThrow();
+
+        assertHit(hit, 0.5, 0, 1, false);
+    }
+
+    @Test
     void boxCastAtInitialTouchOnlyHitsWhenEntering() {
         var box = new ColliderShape.Box(0.25, 0.25);
 
