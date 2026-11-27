@@ -4,12 +4,14 @@ import com.xenoamess.cyan_potion.base.GameManager;
 import com.xenoamess.cyan_potion.base.GameWindow;
 import com.xenoamess.cyan_potion.base.events.Event;
 import com.xenoamess.cyan_potion.base.game_window_components.controllable_game_window_components.Panel;
+import com.xenoamess.cyan_potion.base.game_window_components.controllable_game_window_components.SingleContentPanel;
 import com.xenoamess.cyan_potion.base.game_window_components.zsupport.CoordinateSystemMode;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -17,6 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SceneTreeOrderTest {
     @Test
@@ -196,6 +199,109 @@ class SceneTreeOrderTest {
                 super.close();
             }
         };
+    }
+
+    @Test
+    void clearingPanelContentDetachesEveryMemberWhenCloseCallbacksFail() {
+        try (var manager = new GameManager()) {
+            var window = new GameWindow(manager);
+            try (var tree = new GameWindowComponentTree(manager, new TestComponent(window))) {
+                var panel = new Panel(window);
+                tree.getRoot().newNode(panel);
+                var primary = new IllegalStateException("first close failed");
+                var secondary = new AssertionError("second close failed");
+                var throwOnClose = new AtomicBoolean(true);
+                List<String> calls = new ArrayList<>();
+                var first = closeProbe(window, calls, "first close", () -> {
+                    if (throwOnClose.get()) {
+                        throw primary;
+                    }
+                });
+                var second = closeProbe(window, calls, "second close", () -> {
+                    if (throwOnClose.get()) {
+                        throw secondary;
+                    }
+                });
+                var last = closeProbe(window, calls, "last close", () -> { });
+                last.registerProcessor(Pulse.class, input -> {
+                    calls.add("old input");
+                    return null;
+                });
+                panel.addContent(first);
+                panel.addContent(second);
+                panel.addContent(last);
+
+                var failure = assertThrows(IllegalStateException.class, panel::clearContents);
+                throwOnClose.set(false);
+                tree.process(new Pulse());
+
+                assertAll(
+                        () -> assertSame(primary, failure),
+                        () -> assertEquals(List.of(secondary), List.of(failure.getSuppressed())),
+                        () -> assertEquals(List.of("first close", "second close", "last close"), calls),
+                        () -> assertEquals(List.of(), panel.getContents()),
+                        () -> assertFalse(first.getGameWindowComponentTreeNode().isAlive()),
+                        () -> assertFalse(second.getGameWindowComponentTreeNode().isAlive()),
+                        () -> assertFalse(last.getGameWindowComponentTreeNode().isAlive()));
+            }
+        }
+    }
+
+    @Test
+    void clearingPanelContentKeepsNewMembersAddedByCloseCallbacks() {
+        try (var manager = new GameManager()) {
+            var window = new GameWindow(manager);
+            try (var tree = new GameWindowComponentTree(manager, new TestComponent(window))) {
+                var panel = new Panel(window);
+                tree.getRoot().newNode(panel);
+                List<String> calls = new ArrayList<>();
+                var replacement = new TestComponent(window);
+                replacement.registerProcessor(Pulse.class, input -> {
+                    calls.add("replacement input");
+                    return null;
+                });
+                var first = closeProbe(window, calls, "first close", () -> panel.addContent(replacement));
+                var second = closeProbe(window, calls, "second close", () -> { });
+                panel.addContent(first);
+                panel.addContent(second);
+
+                panel.clearContents();
+                tree.process(new Pulse());
+
+                assertAll(
+                        () -> assertEquals(List.of(replacement), panel.getContents()),
+                        () -> assertEquals(List.of("first close", "second close", "replacement input"), calls),
+                        () -> assertFalse(first.getGameWindowComponentTreeNode().isAlive()),
+                        () -> assertFalse(second.getGameWindowComponentTreeNode().isAlive()));
+            }
+        }
+    }
+
+    @Test
+    void replacingSinglePanelContentKeepsOnlyTheReplacementAddedByCleanup() {
+        try (var manager = new GameManager()) {
+            var window = new GameWindow(manager);
+            try (var panel = new SingleContentPanel(window)) {
+                var callbackReplacement = new TestComponent(window);
+                var requestedReplacement = new TestComponent(window);
+                var original = new TestComponent(window) {
+                    @Override
+                    public void close() {
+                        assertTrue(panel.addContent(callbackReplacement));
+                        super.close();
+                    }
+                };
+                assertTrue(panel.addContent(original));
+
+                assertFalse(panel.addContent(requestedReplacement));
+                assertEquals(List.of(callbackReplacement), panel.getContents());
+                assertNull(requestedReplacement.getGameWindowComponentTreeNode());
+
+                assertTrue(panel.addContent(requestedReplacement));
+                assertEquals(List.of(requestedReplacement), panel.getContents());
+                assertFalse(callbackReplacement.getGameWindowComponentTreeNode().isAlive());
+            }
+        }
     }
 
     @Test

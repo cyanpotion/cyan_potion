@@ -208,18 +208,14 @@ public class Panel extends AbstractControllableGameWindowComponent {
     }
 
     /**
-     * return this.contents.clear();
-     *
-     * @see #contents
-     * @see List#clear()
+     * Clears and closes the current contents. Content added during cleanup remains in the panel.
      */
     public void clearContents() {
-        synchronized (this.contents) {
-            for (AbstractGameWindowComponent abstractGameWindowComponent : this.contents) {
-                abstractGameWindowComponent.close();
-            }
-            this.contents.clear();
+        List<Runnable> steps;
+        synchronized (contents) {
+            steps = takeContentCloseSteps(false);
         }
+        runCloseSteps(steps);
     }
 
     /**
@@ -255,31 +251,44 @@ public class Panel extends AbstractControllableGameWindowComponent {
      */
     @Override
     public void close() {
-        List<Runnable> steps = new ArrayList<>();
+        List<Runnable> steps;
         synchronized (contents) {
             if (closeStarted) {
                 return;
             }
             closeStarted = true;
-            GameWindowComponentTree subtree = getSubGameWindowComponentTree();
-            steps.add(subtree::close);
-            Set<AbstractGameWindowComponent> scheduled = Collections.newSetFromMap(new IdentityHashMap<>());
-            for (AbstractGameWindowComponent member : contents) {
-                if (member == null) {
-                    continue;
-                }
-                var node = member.getGameWindowComponentTreeNode();
-                if (node != null && (!node.isAlive() || node.getGameWindowComponentTree() == subtree)) {
-                    continue;
-                }
-                if (scheduled.add(member)) {
-                    steps.add(member::close);
-                }
-            }
-            contents.clear();
+            steps = takeContentCloseSteps(true);
         }
         steps.add(super::close);
+        runCloseSteps(steps);
+    }
 
+    private List<Runnable> takeContentCloseSteps(boolean closeSubtree) {
+        GameWindowComponentTree subtree = getSubGameWindowComponentTree();
+        List<Runnable> steps = new ArrayList<>();
+        if (closeSubtree) {
+            steps.add(subtree::close);
+        }
+        Set<AbstractGameWindowComponent> scheduled = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (AbstractGameWindowComponent member : contents) {
+            if (member == null || !scheduled.add(member)) {
+                continue;
+            }
+            var node = member.getGameWindowComponentTreeNode();
+            if (node != null && !node.isAlive()) {
+                continue;
+            }
+            if (node == null || node.getGameWindowComponentTree() != subtree) {
+                steps.add(member::close);
+            } else if (!closeSubtree) {
+                steps.add(node::close);
+            }
+        }
+        contents.clear();
+        return steps;
+    }
+
+    private static void runCloseSteps(List<Runnable> steps) {
         Throwable failure = null;
         for (Runnable step : steps) {
             try {

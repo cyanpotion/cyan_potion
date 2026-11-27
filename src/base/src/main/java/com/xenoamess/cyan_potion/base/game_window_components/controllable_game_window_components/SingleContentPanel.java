@@ -69,12 +69,18 @@ public class SingleContentPanel extends Panel {
     }
 
     /**
-     * {@inheritDoc}
+     * Replaces the current content unless a cleanup callback installs its replacement first.
+     *
+     * @param gameWindowComponent the requested replacement
+     * @return whether the requested replacement was added
      */
     @SuppressWarnings("unused")
     @Override
     public boolean addContent(AbstractGameWindowComponent gameWindowComponent) {
-        this.clearContents();
-        return super.addContent(gameWindowComponent);
+        var contents = getContents();
+        synchronized (contents) {
+            clearContents();
+            return contents.isEmpty() && super.addContent(gameWindowComponent);
+        }
     }
 }
