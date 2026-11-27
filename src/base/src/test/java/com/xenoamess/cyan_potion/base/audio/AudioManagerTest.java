@@ -53,6 +53,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 import java.util.function.LongSupplier;
 
@@ -516,6 +517,84 @@ public class AudioManagerTest {
                 assertTrue(next.isPlaying());
             }
         });
+    }
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "CYAN_POTION_NATIVE_AUDIO_TESTS", matches = "true")
+    void invalidPlaybackParametersLeaveTheSourceAndFollowingRequestIntact(@TempDir Path directory) {
+        try (var game = new GameManager() {
+            private final GameWindow window = new GameWindow(this) {
+                @Override
+                public void pollEvents() {
+                }
+            };
+
+            @Override
+            public GameWindow getGameWindow() {
+                return window;
+            }
+        }; var stack = MemoryStack.stackPush()) {
+            game.getDataCenter().setGameSettings(new GameSettings(null));
+            AudioManager audio = game.getAudioManager();
+            openLoopbackAudio(audio, stack, false);
+            Source playing = playLoopingSource(game, directory, stack);
+            WaveData wave = playing.getCurrentWaveData();
+            playing.setVolume(0.75f);
+            Event completion = ignored -> null;
+            playing.setPlayOverEvent(completion);
+            Source next = audio.useSource();
+
+            for (Consumer<PlayAudioEvent> invalidation : List.<Consumer<PlayAudioEvent>>of(
+                    event -> event.setPitch(-1f),
+                    event -> event.setPitch(Float.NaN),
+                    event -> event.setRollOffFactor(-1f),
+                    event -> event.setRollOffFactor(Float.POSITIVE_INFINITY),
+                    event -> event.setPosition(new Vector3f(Float.NaN, 0, 0)),
+                    event -> event.setVelocity(new Vector3f(0, Float.NEGATIVE_INFINITY, 0)),
+                    event -> event.setPosition(null),
+                    event -> event.setVelocity(null))) {
+                var invalid = new PlayAudioEvent(audio, playing, null);
+                invalid.setVolume(0.25f);
+                invalidation.accept(invalid);
+                audio.play(invalid);
+            }
+            audio.playWaveData(wave);
+            game.solveEvents();
+
+            assertAll(
+                    () -> assertTrue(playing.isPlaying()),
+                    () -> assertTrue(playing.isLooping()),
+                    () -> assertSame(wave, playing.getCurrentWaveData()),
+                    () -> assertSame(completion, playing.getPlayOverEvent()),
+                    () -> assertEquals(0.75f, playing.getVolume()),
+                    () -> assertEquals(0.75f, AL10.alGetSourcef(playing.getAlSourceInt(), AL10.AL_GAIN)),
+                    () -> assertEquals(1f, playing.getPitch()),
+                    () -> assertEquals(1f, AL10.alGetSourcef(playing.getAlSourceInt(), AL10.AL_PITCH)),
+                    () -> assertEquals(new Vector3f(), readSourceVector(stack, playing, AL10.AL_POSITION)),
+                    () -> assertEquals(new Vector3f(), readSourceVector(stack, playing, AL10.AL_VELOCITY)),
+                    () -> assertTrue(next.isPlaying()),
+                    () -> assertSame(wave, next.getCurrentWaveData()),
+                    () -> assertEquals(AL10.AL_NO_ERROR, AL10.alGetError()));
+
+            assertAll(
+                    () -> assertThrows(IllegalArgumentException.class, () -> next.setPitch(-1f)),
+                    () -> assertThrows(IllegalArgumentException.class, () -> next.setPitch(Float.POSITIVE_INFINITY)),
+                    () -> assertThrows(IllegalArgumentException.class, () -> next.setRollOffFactor(-1f)),
+                    () -> assertThrows(IllegalArgumentException.class, () -> next.setRollOffFactor(Float.NaN)),
+                    () -> assertThrows(IllegalArgumentException.class, () -> next.setPosition(new Vector3f(Float.NaN))),
+                    () -> assertThrows(IllegalArgumentException.class, () -> next.setVelocity(null)),
+                    () -> assertEquals(1f, next.getPitch()),
+                    () -> assertEquals(0f, next.getRollOffFactor()),
+                    () -> assertEquals(new Vector3f(), next.getPosition()),
+                    () -> assertEquals(new Vector3f(), next.getVelocity()),
+                    () -> assertEquals(AL10.AL_NO_ERROR, AL10.alGetError()));
+
+            for (float supportedPitch : new float[]{0f, 0.25f, 4f}) {
+                next.setPitch(supportedPitch);
+                assertEquals(supportedPitch, AL10.alGetSourcef(next.getAlSourceInt(), AL10.AL_PITCH));
+            }
+            assertEquals(AL10.AL_NO_ERROR, AL10.alGetError());
+        }
     }
 
     @Test

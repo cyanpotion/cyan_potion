@@ -214,6 +214,7 @@ public class Source implements Closeable {
      */
     @MainThreadOnly
     public void setRollOffFactor(float rollOffFactor) {
+        requireFiniteNonNegative(rollOffFactor, "Audio rolloff factor");
         this.rollOffFactor = rollOffFactor;
         alSourcef(this.getAlSourceInt(), AL10.AL_ROLLOFF_FACTOR, rollOffFactor);
     }
@@ -225,14 +226,20 @@ public class Source implements Closeable {
      */
     @MainThreadOnly
     public void setVolume(float volume) {
-        requireValidVolume(volume);
+        requireFiniteNonNegative(volume, "Audio gain");
         AL10.alSourcef(this.getAlSourceInt(), AL10.AL_GAIN, volume);
         this.volume = volume;
     }
 
-    static void requireValidVolume(float volume) {
-        if (!Float.isFinite(volume) || volume < 0) {
-            throw new IllegalArgumentException("Audio gain must be finite and nonnegative, got " + volume);
+    static void requireFiniteNonNegative(float value, String property) {
+        if (!Float.isFinite(value) || value < 0) {
+            throw new IllegalArgumentException(property + " must be finite and nonnegative, got " + value);
+        }
+    }
+
+    static void requireFiniteVector(Vector3f vector, String property) {
+        if (vector == null || !vector.isFinite()) {
+            throw new IllegalArgumentException(property + " must contain three finite coordinates");
         }
     }
 
@@ -243,6 +250,7 @@ public class Source implements Closeable {
      */
     @MainThreadOnly
     public void setPitch(float pitch) {
+        requireFiniteNonNegative(pitch, "Audio pitch");
         this.pitch = pitch;
         AL10.alSourcef(this.getAlSourceInt(), AL10.AL_PITCH, this.pitch);
     }
@@ -266,6 +274,7 @@ public class Source implements Closeable {
      */
     @MainThreadOnly
     public void setPosition(Vector3f position) {
+        requireFiniteVector(position, "Audio position");
         this.position = position;
         AL10.alSource3f(this.getAlSourceInt(), AL10.AL_POSITION,
                 this.position.x, this.position.y, this.position.z);
@@ -278,6 +287,7 @@ public class Source implements Closeable {
      */
     @MainThreadOnly
     public void setVelocity(Vector3f velocity) {
+        requireFiniteVector(velocity, "Audio velocity");
         this.velocity = velocity;
         AL10.alSource3f(this.getAlSourceInt(), AL10.AL_VELOCITY, velocity.x,
                 velocity.y, velocity.z);

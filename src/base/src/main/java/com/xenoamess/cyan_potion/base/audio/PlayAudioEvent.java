@@ -194,7 +194,11 @@ public class PlayAudioEvent implements MainThreadEvent {
             LOGGER.debug("{}", this);
         }
         float volume = this.getVolume();
-        Source.requireValidVolume(volume);
+        Source.requireFiniteNonNegative(volume, "Audio gain");
+        Source.requireFiniteNonNegative(this.getPitch(), "Audio pitch");
+        Source.requireFiniteNonNegative(this.getRollOffFactor(), "Audio rolloff factor");
+        Source.requireFiniteVector(this.getPosition(), "Audio position");
+        Source.requireFiniteVector(this.getVelocity(), "Audio velocity");
 
         AudioManager manager = getAudioManager();
         if (manager == null) {
