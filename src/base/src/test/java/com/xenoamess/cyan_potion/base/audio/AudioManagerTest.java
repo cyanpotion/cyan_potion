@@ -1514,6 +1514,59 @@ public class AudioManagerTest {
 
     @Test
     @EnabledIfEnvironmentVariable(named = "CYAN_POTION_NATIVE_AUDIO_TESTS", matches = "true")
+    void directBufferBindingRequiresTheSourceContext(@TempDir Path directory) {
+        checkDirectBufferBindingContext(directory.resolve("process"), false);
+        checkDirectBufferBindingContext(directory.resolve("thread"), true);
+    }
+
+    private static void checkDirectBufferBindingContext(Path directory, boolean threadLocal) {
+        try (var owner = new GameManager(); var caller = new GameManager(); var stack = MemoryStack.stackPush()) {
+            var ownerAudio = owner.getAudioManager();
+            var callerAudio = caller.getAudioManager();
+            openLoopbackAudio(ownerAudio, stack, true);
+            Source owned = playLoopingSource(owner, directory.resolve("owner"), stack);
+            WaveData ownedWave = owned.getCurrentWaveData();
+
+            openLoopbackAudio(callerAudio, stack, threadLocal);
+            WaveData callerWave = lookupWave(caller, directory.resolve("caller"));
+            callerWave.bake(stack.shorts((short) 200, (short) 300), AL10.AL_FORMAT_MONO16, 48_000);
+            Source callerSource = callerAudio.useSource(callerWave);
+            WaveData replacement = lookupWave(caller, directory.resolve("replacement"));
+            replacement.bake(stack.shorts((short) 400, (short) 500), AL10.AL_FORMAT_MONO16, 48_000);
+            int sourceName = owned.getAlSourceInt();
+            assertEquals(sourceName, callerSource.getAlSourceInt());
+            long callerContext = callerAudio.getOpenalContext();
+
+            assertAll(
+                    () -> assertThrows(IllegalStateException.class, () -> owned.setCurrentWaveData(replacement)),
+                    () -> assertSame(ownedWave, owned.getCurrentWaveData()),
+                    () -> assertSame(callerWave, callerSource.getCurrentWaveData()),
+                    () -> assertEquals(callerWave.getAlBufferInt(), AL10.alGetSourcei(sourceName, AL10.AL_BUFFER)),
+                    () -> assertTrue(callerSource.isInitial()),
+                    () -> assertEquals(AL10.AL_NO_ERROR, AL10.alGetError()));
+
+            ownerAudio.runWithOpenAlContext(() -> {
+                assertTrue(owned.isPlaying());
+                assertEquals(ownedWave.getAlBufferInt(), AL10.alGetSourcei(sourceName, AL10.AL_BUFFER));
+                WaveData retry = lookupWave(owner, directory.resolve("retry"));
+                retry.bake(stack.shorts((short) 600, (short) 700), AL10.AL_FORMAT_MONO16, 48_000);
+                owned.stop();
+                owned.play(retry);
+                assertTrue(owned.isPlaying());
+                assertSame(retry, owned.getCurrentWaveData());
+                assertEquals(retry.getAlBufferInt(), AL10.alGetSourcei(sourceName, AL10.AL_BUFFER));
+                assertEquals(AL10.AL_NO_ERROR, AL10.alGetError());
+            });
+            assertAll(
+                    () -> assertEquals(callerContext, ALC10.alcGetCurrentContext()),
+                    () -> assertEquals(threadLocal ? callerContext : 0L, EXTThreadLocalContext.alcGetThreadContext()),
+                    () -> assertEquals(callerWave.getAlBufferInt(), AL10.alGetSourcei(sourceName, AL10.AL_BUFFER)),
+                    () -> assertEquals(AL10.AL_NO_ERROR, AL10.alGetError()));
+        }
+    }
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "CYAN_POTION_NATIVE_AUDIO_TESTS", matches = "true")
     void sourceCloseRejectsTheWrongContextAndCanBeRetried(@TempDir Path directory) {
         checkSourceCloseContext(directory.resolve("process"), false);
         checkSourceCloseContext(directory.resolve("thread"), true);

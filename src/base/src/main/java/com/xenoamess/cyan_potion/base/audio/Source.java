@@ -158,10 +158,12 @@ public class Source implements Closeable {
      * <p>Setter for the field <code>currentWaveData</code>.</p>
      *
      * @param waveData waveData
+     * @throws IllegalStateException if binding is attempted outside the source's OpenAL context or loading fails
      */
     @MainThreadOnly
     public void setCurrentWaveData(WaveData waveData) {
         Objects.requireNonNull(waveData, "waveData");
+        requireCurrentContext();
         if (!waveData.loadForBinding() || waveData.getAlBufferInt() == -1) {
             throw new IllegalStateException("Cannot load audio resource " + waveData.getResourceInfo());
         }
