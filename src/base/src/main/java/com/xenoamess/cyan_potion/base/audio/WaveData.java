@@ -40,6 +40,7 @@ import lombok.Setter;
 import lombok.ToString;
 import org.apache.commons.vfs2.FileObject;
 import org.lwjgl.openal.AL10;
+import org.lwjgl.openal.ALC10;
 import org.lwjgl.stb.STBVorbisInfo;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
@@ -83,6 +84,10 @@ public class WaveData extends NormalResource {
     @Setter
     private int alBufferInt = -1;
 
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    private long bufferDevice;
+
     @Getter
     @Setter
     private int format = -1;
@@ -101,6 +106,7 @@ public class WaveData extends NormalResource {
     @MainThreadOnly
     public synchronized void bake(Buffer data, int format, int sampleRate) {
         requireNoOpenAlError("Check OpenAL before audio upload");
+        long device = currentOpenAlDevice();
         int buffer = alGenBuffers();
         boolean published = false;
         try {
@@ -113,10 +119,11 @@ public class WaveData extends NormalResource {
             int bytes = AL10.alGetBufferi(buffer, AL10.AL_SIZE);
             requireNoOpenAlError("Read audio buffer size");
             if (getAlBufferInt() != -1) {
-                deleteBuffer("Delete previous audio buffer");
+                deleteBuffer("Delete previous audio buffer", device);
             }
 
             setAlBufferInt(buffer);
+            bufferDevice = device;
             setFormat(format);
             setSampleRate(sampleRate);
             setMemorySize(bytes);
@@ -185,7 +192,10 @@ public class WaveData extends NormalResource {
         }
     }
 
-    private void deleteBuffer(String operation) {
+    private void deleteBuffer(String operation, long activeDevice) {
+        if (bufferDevice != MemoryUtil.NULL && !belongsToDevice(activeDevice)) {
+            throw new IllegalStateException(operation + " requires the OpenAL device that owns " + getResourceInfo());
+        }
         alDeleteBuffers(getAlBufferInt());
         int error = AL10.alGetError();
         if (error == AL10.AL_INVALID_OPERATION) {
@@ -299,13 +309,44 @@ public class WaveData extends NormalResource {
      */
     @Override
     public void forceClose() {
-        if (this.getAlBufferInt() != -1) {
-            getResourceManager().getGameManager().getAudioManager().runWithOpenAlContext(() -> {
-                requireNoOpenAlError("Check OpenAL before audio buffer deletion");
-                deleteBuffer("Delete audio buffer");
-                this.setAlBufferInt(-1);
-            });
+        if (getAlBufferInt() == -1) {
+            clearBuffer();
+            return;
         }
-        this.setMemorySize(0);
+        long activeDevice = currentOpenAlDevice();
+        if (belongsToDevice(activeDevice)) {
+            releaseBuffer(activeDevice);
+        } else {
+            getResourceManager().getGameManager().getAudioManager().runWithOpenAlContext(
+                    () -> releaseBuffer(currentOpenAlDevice()));
+        }
+    }
+
+    boolean belongsToDevice(long device) {
+        return device != MemoryUtil.NULL && bufferDevice == device;
+    }
+
+    synchronized void discardBufferAfterDeviceClose(long device) {
+        if (belongsToDevice(device)) {
+            clearBuffer();
+            getResourceManager().close(this);
+        }
+    }
+
+    private void releaseBuffer(long activeDevice) {
+        requireNoOpenAlError("Check OpenAL before audio buffer deletion");
+        deleteBuffer("Delete audio buffer", activeDevice);
+        clearBuffer();
+    }
+
+    private void clearBuffer() {
+        setAlBufferInt(-1);
+        bufferDevice = MemoryUtil.NULL;
+        setMemorySize(0);
+    }
+
+    private static long currentOpenAlDevice() {
+        long context = ALC10.alcGetCurrentContext();
+        return context == MemoryUtil.NULL ? MemoryUtil.NULL : ALC10.alcGetContextsDevice(context);
     }
 }

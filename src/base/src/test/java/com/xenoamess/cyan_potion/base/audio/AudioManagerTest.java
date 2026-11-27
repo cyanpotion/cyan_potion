@@ -762,6 +762,52 @@ public class AudioManagerTest {
         }
     }
 
+    @Test
+    @EnabledIfEnvironmentVariable(named = "CYAN_POTION_NATIVE_AUDIO_TESTS", matches = "true")
+    void directAudioCloseReleasesOwnedBuffersBeforeTheGameCloses(@TempDir Path directory) {
+        try (var retiring = new GameManager(); var active = new GameManager(); var stack = MemoryStack.stackPush()) {
+            AudioManager retiringAudio = retiring.getAudioManager();
+            AudioManager activeAudio = active.getAudioManager();
+            openLoopbackAudio(retiringAudio, stack, true);
+            var retiringWave = lookupWave(retiring, directory.resolve("retiring"));
+            retiringWave.bake(stack.shorts((short) 100, (short) 200), AL10.AL_FORMAT_MONO16, 48_000);
+            Source playing = retiringAudio.useSource(retiringWave);
+            playing.setLooping(true);
+            playing.play();
+            assertTrue(playing.isPlaying());
+
+            openLoopbackAudio(activeAudio, stack, false);
+            var activeWave = lookupWave(active, directory.resolve("active"));
+            activeWave.bake(stack.shorts((short) 300, (short) 400), AL10.AL_FORMAT_MONO16, 48_000);
+            long activeContext = activeAudio.getOpenalContext();
+            int activeBuffer = activeWave.getAlBufferInt();
+            assertEquals(retiringWave.getAlBufferInt(), activeBuffer);
+            assertTrue(AL10.alIsBuffer(activeBuffer));
+            assertThrows(IllegalStateException.class, () -> retiringWave.bake(
+                    stack.shorts((short) 500), AL10.AL_FORMAT_MONO16, 48_000));
+            assertEquals(activeBuffer, retiringWave.getAlBufferInt());
+            assertTrue(AL10.alIsBuffer(activeBuffer));
+            assertEquals(AL10.AL_NO_ERROR, AL10.alGetError());
+
+            retiringAudio.close();
+            retiringAudio.close();
+            int retiredBuffer = retiringWave.getAlBufferInt();
+            boolean stillResident = retiringWave.isInMemory();
+            long bytesAfterAudioClose = retiring.getResourceManager().getTotalMemorySize();
+            retiring.close();
+
+            assertAll(
+                    () -> assertEquals(-1, playing.getAlSourceInt()),
+                    () -> assertEquals(-1, retiredBuffer),
+                    () -> assertFalse(stillResident),
+                    () -> assertEquals(0L, bytesAfterAudioClose),
+                    () -> assertEquals(activeContext, ALC10.alcGetCurrentContext()),
+                    () -> assertTrue(activeWave.isInMemory()),
+                    () -> assertTrue(AL10.alIsBuffer(activeBuffer)),
+                    () -> assertEquals(AL10.AL_NO_ERROR, AL10.alGetError()));
+        }
+    }
+
     private static void checkForeignAudioContextSurvives(Path directory, boolean threadLocal) {
         try (var retiring = new GameManager(); var active = new GameManager(); var stack = MemoryStack.stackPush()) {
             AudioManager retiringAudio = retiring.getAudioManager();

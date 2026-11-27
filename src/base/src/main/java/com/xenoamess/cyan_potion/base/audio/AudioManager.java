@@ -47,6 +47,7 @@ import org.slf4j.LoggerFactory;
 
 import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.IdentityHashMap;
@@ -195,8 +196,17 @@ public class AudioManager extends SubManager {
     @Override
     @MainThreadOnly
     public synchronized void close() {
+        List<WaveData> ownedBuffers = List.of();
         try {
+            ownedBuffers = buffersOnDevice(getOpenalDevice());
             closeSources();
+            for (WaveData buffer : ownedBuffers) {
+                try {
+                    buffer.close();
+                } catch (RuntimeException failure) {
+                    LOGGER.error("Error closing OpenAL buffer {}", buffer.getAlBufferInt(), failure);
+                }
+            }
         } finally {
             long context = getOpenalContext();
             long device = getOpenalDevice();
@@ -223,7 +233,11 @@ public class AudioManager extends SubManager {
             } finally {
                 if (isOpenAlHandle(device)) {
                     try {
-                        alcCloseDevice(device);
+                        if (alcCloseDevice(device)) {
+                            for (WaveData buffer : ownedBuffers) {
+                                buffer.discardBufferAfterDeviceClose(device);
+                            }
+                        }
                     } finally {
                         if (currentContext == context || currentContext == MemoryUtil.NULL) {
                             long remainingContext = alcGetCurrentContext();
@@ -237,6 +251,20 @@ public class AudioManager extends SubManager {
                 }
             }
         }
+    }
+
+    private List<WaveData> buffersOnDevice(long device) {
+        GameManager gameManager = getGameManager();
+        if (!isOpenAlHandle(device) || gameManager == null) {
+            return List.of();
+        }
+        List<WaveData> buffers = new ArrayList<>();
+        for (var resource : gameManager.getResourceManager().getInMemoryResources()) {
+            if (resource instanceof WaveData buffer && buffer.belongsToDevice(device)) {
+                buffers.add(buffer);
+            }
+        }
+        return buffers;
     }
 
     /** Releases managed sources while their context is current, before the game closes audio buffers. */
