@@ -1,6 +1,7 @@
 package com.xenoamess.cyan_potion.base;
 
 import com.xenoamess.cyan_potion.base.exceptions.FailToCreateGLFWWindowException;
+import com.xenoamess.cyan_potion.base.render.Bindable;
 import com.xenoamess.cyan_potion.base.render.Model;
 import com.xenoamess.cyan_potion.base.render.Texture;
 import com.xenoamess.cyan_potion.base.setting_file.GameSettings;
@@ -22,6 +23,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static com.xenoamess.multi_language.MultiLanguageStructure.ENGLISH;
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -51,10 +53,15 @@ import static org.lwjgl.glfw.GLFW.glfwWindowHint;
 import static org.lwjgl.opengl.GL11.GL_COLOR_BUFFER_BIT;
 import static org.lwjgl.opengl.GL11.GL_NO_ERROR;
 import static org.lwjgl.opengl.GL11.GL_RGBA;
+import static org.lwjgl.opengl.GL11.GL_TEXTURE_2D;
+import static org.lwjgl.opengl.GL11.GL_TEXTURE_BINDING_2D;
 import static org.lwjgl.opengl.GL11.GL_UNSIGNED_BYTE;
 import static org.lwjgl.opengl.GL11.GL_VIEWPORT;
+import static org.lwjgl.opengl.GL11.glBindTexture;
 import static org.lwjgl.opengl.GL11.glClear;
 import static org.lwjgl.opengl.GL11.glClearColor;
+import static org.lwjgl.opengl.GL11.glDeleteTextures;
+import static org.lwjgl.opengl.GL11.glGenTextures;
 import static org.lwjgl.opengl.GL11.glGetError;
 import static org.lwjgl.opengl.GL11.glGetInteger;
 import static org.lwjgl.opengl.GL11.glGetIntegerv;
@@ -112,6 +119,73 @@ class GameWindowLifecycleTest {
             assertEquals(360, window.getRealWindowWidth());
             assertEquals(260, window.getRealWindowHeight());
             assertDrawsRedPixel(window);
+        }
+    }
+
+    @Test
+    void failedTextureBindingUnbindsTheDrawShader() {
+        try (GameWindow window = createWindow()) {
+            window.init();
+            var failure = new IllegalStateException("texture binding failed");
+            Bindable bindable = new Bindable() {
+                @Override
+                public void bind(int sampler) {
+                    assertEquals(window.getShader().getProgramObject(), glGetInteger(GL20.GL_CURRENT_PROGRAM));
+                    throw failure;
+                }
+
+                @Override
+                public void unbind() {
+                    throw new AssertionError("A failed binding has not acquired a draw resource");
+                }
+            };
+
+            assertSame(failure, assertThrows(IllegalStateException.class,
+                    () -> window.drawBindableRelativeCenter(bindable, 160, 90, 40, 40)));
+            assertEquals(0, failure.getSuppressed().length);
+            assertEquals(0, glGetInteger(GL20.GL_CURRENT_PROGRAM), "shader after binding failure");
+            assertDrawsRedPixel(window);
+        }
+    }
+
+    @Test
+    void failedModelDrawUnbindsTheTextureAndShaderAndRetainsItsFailure() {
+        try (GameWindow window = createWindow()) {
+            window.init();
+            int texture = glGenTextures();
+            try {
+                var failure = new IllegalStateException("model draw failed");
+                var cleanup = new IllegalArgumentException("texture cleanup failed");
+                Bindable bindable = new Bindable() {
+                    @Override
+                    public void bind(int sampler) {
+                        glBindTexture(GL_TEXTURE_2D, texture);
+                    }
+
+                    @Override
+                    public void unbind() {
+                        Bindable.super.unbind();
+                        throw cleanup;
+                    }
+                };
+                Model model = new Model() {
+                    @Override
+                    public void render() {
+                        assertEquals(texture, glGetInteger(GL_TEXTURE_BINDING_2D));
+                        throw failure;
+                    }
+                };
+
+                assertSame(failure, assertThrows(IllegalStateException.class,
+                        () -> window.drawBindableRelativeCenter(bindable, 160, 90, 40, 40, model)));
+                assertAll(
+                        () -> assertEquals(0, glGetInteger(GL_TEXTURE_BINDING_2D), "texture after draw failure"),
+                        () -> assertEquals(0, glGetInteger(GL20.GL_CURRENT_PROGRAM), "shader after draw failure"),
+                        () -> assertArrayEquals(new Throwable[]{cleanup}, failure.getSuppressed()));
+                assertDrawsRedPixel(window);
+            } finally {
+                glDeleteTextures(texture);
+            }
         }
     }
 

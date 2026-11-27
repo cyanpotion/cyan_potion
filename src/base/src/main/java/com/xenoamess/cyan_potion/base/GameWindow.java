@@ -1102,34 +1102,52 @@ public class GameWindow extends SubManager implements AbstractMutableArea {
             colorScale = Colors.WHITE;
         }
 
-        this.getShader().bind();
-        bindable.bind();
+        Shader shader = this.getShader();
+        shader.bind();
+        boolean bound = false;
+        Throwable failure = null;
+        try {
+            bindable.bind();
+            bound = true;
 
-        pictureHorizontal.set(width, 0, 0);
-        pictureVertical.set(0, height, 0);
-        if (rotateRadius != 0f) {
-            pictureHorizontal.rotateZ(rotateRadius);
-            pictureVertical.rotateZ(rotateRadius);
+            pictureHorizontal.set(width, 0, 0);
+            pictureVertical.set(0, height, 0);
+            if (rotateRadius != 0f) {
+                pictureHorizontal.rotateZ(rotateRadius);
+                pictureVertical.rotateZ(rotateRadius);
+            }
+            pictureProjection.set(
+                    pictureHorizontal.x / getLogicWindowWidth(), pictureHorizontal.y / getLogicWindowHeight(), 0, 0,
+                    pictureVertical.x / getLogicWindowWidth(), pictureVertical.y / getLogicWindowHeight(), 0, 0,
+                    0, 0, -1, 0,
+                    2 * centerPosX, -2 * centerPosY, 0, 1);
+            shader.setUniform("projection", pictureProjection);
+            shader.setUniform("sampler", 0);
+            shader.setUniform("colorScale", colorScale);
+
+            if (model == null) {
+                model = Model.COMMON_MODEL;
+            }
+            model.render();
+        } catch (RuntimeException | Error drawingFailure) {
+            failure = drawingFailure;
+            throw drawingFailure;
+        } finally {
+            try {
+                if (bound) {
+                    bindable.unbind();
+                }
+            } catch (RuntimeException | Error unbindFailure) {
+                if (failure == null) {
+                    throw unbindFailure;
+                }
+                if (unbindFailure != failure) {
+                    failure.addSuppressed(unbindFailure);
+                }
+            } finally {
+                Shader.unbind();
+            }
         }
-        pictureProjection.set(
-                pictureHorizontal.x / getLogicWindowWidth(), pictureHorizontal.y / getLogicWindowHeight(), 0, 0,
-                pictureVertical.x / getLogicWindowWidth(), pictureVertical.y / getLogicWindowHeight(), 0, 0,
-                0, 0, -1, 0,
-                2 * centerPosX, -2 * centerPosY, 0, 1);
-        this.getShader().setUniform("projection", pictureProjection);
-
-        this.getShader().setUniform("sampler", 0);
-        this.getShader().setUniform("colorScale", colorScale);
-
-
-        if (model == null) {
-            model = Model.COMMON_MODEL;
-        }
-
-        model.render();
-
-        bindable.unbind();
-        Shader.unbind();
     }
 
     //---drawBindableRelative end---
