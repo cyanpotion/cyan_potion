@@ -468,11 +468,15 @@ public abstract class AbstractShape implements AbstractMutableArea {
 
     private AbstractShape projectMovement(float movementX, float movementY) {
         AbstractShape projected;
-        if (getClass() == HorizontalRectangle.class) {
+        Class<?> type = getClass();
+        if (type == HorizontalRectangle.class || type == Circle.class) {
             try {
-                projected = new HorizontalRectangle((HorizontalRectangle) this);
+                projected = type == HorizontalRectangle.class
+                        ? new HorizontalRectangle((HorizontalRectangle) this)
+                        : new Circle((Circle) this);
             } catch (RuntimeException | Error failure) {
-                throw new NotImplementedException("Cannot copy a rectangle for movement", failure);
+                String shape = type == HorizontalRectangle.class ? "rectangle" : "circle";
+                throw new NotImplementedException("Cannot copy a " + shape + " for movement", failure);
             }
         } else {
             projected = copy();
