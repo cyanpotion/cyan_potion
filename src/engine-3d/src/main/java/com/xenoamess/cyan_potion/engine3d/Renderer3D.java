@@ -122,17 +122,24 @@ public interface Renderer3D {
     void setFaceCulling(boolean enable);
 
     /**
-     * Sets the clear color for the depth buffer.
+     * Sets the color used by subsequent color buffer clears. After initialization, this operation
+     * uses the renderer's owning context on its owning thread.
      *
      * @param r red component (0-1)
      * @param g green component (0-1)
      * @param b blue component (0-1)
      * @param a alpha component (0-1)
+     * @throws IllegalStateException if the calling thread lacks OpenGL capabilities or the initialized renderer
+     *                               is used away from its owning thread or context
      */
     void setClearColor(float r, float g, float b, float a);
 
     /**
      * Clears the depth buffer using the current clear value and scissor state while preserving the depth write mask.
+     * After initialization, this operation uses the renderer's owning context on its owning thread.
+     *
+     * @throws IllegalStateException if the calling thread lacks OpenGL capabilities or the initialized renderer
+     *                               is used away from its owning thread or context
      */
     void clearDepthBuffer();
 

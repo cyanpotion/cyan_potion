@@ -77,6 +77,74 @@ class NativeRenderer3DTest {
     }
 
     @Test
+    void rejectsClearingAnotherContextAfterInitialization() {
+        withContext(() -> {
+            long owner = glfwGetCurrentContext();
+            var ownerCapabilities = GL.getCapabilities();
+            long other = glfwCreateWindow(64, 64, "Other clear context", 0, 0);
+            assertNotEquals(0, other);
+            Renderer3DImpl renderer = new Renderer3DImpl();
+            try (MemoryStack stack = MemoryStack.stackPush()) {
+                var color = stack.mallocFloat(4);
+                var depth = stack.mallocFloat(1);
+                glDepthMask(false);
+                renderer.setClearColor(0.125f, 0, 0, 1);
+                glGetFloatv(GL_COLOR_CLEAR_VALUE, color);
+                assertEquals(0.125f, color.get(0));
+                glClearDepth(0.125);
+                renderer.clearDepthBuffer();
+                glReadPixels(32, 32, 1, 1, GL_DEPTH_COMPONENT, GL_FLOAT, depth);
+                assertEquals(0.125f, depth.get(0), 0.0001f);
+                assertFalse(glGetBoolean(GL_DEPTH_WRITEMASK));
+                renderer.init();
+
+                glfwMakeContextCurrent(other);
+                GL.createCapabilities();
+                glClearColor(0.25f, 0, 0, 1);
+                glDepthMask(true);
+                glClearDepth(0.25);
+                glClear(GL_DEPTH_BUFFER_BIT);
+                glClearDepth(0.75);
+                glDepthMask(false);
+
+                assertAll(
+                        () -> assertThrows(IllegalStateException.class, () -> renderer.setClearColor(1, 0, 0, 1)),
+                        () -> assertThrows(IllegalStateException.class, renderer::clearDepthBuffer),
+                        () -> {
+                            glGetFloatv(GL_COLOR_CLEAR_VALUE, color);
+                            assertEquals(0.25f, color.get(0), "other context's clear color");
+                        },
+                        () -> {
+                            glReadPixels(32, 32, 1, 1, GL_DEPTH_COMPONENT, GL_FLOAT, depth);
+                            assertEquals(0.25f, depth.get(0), 0.0001f, "other context's depth pixel");
+                        });
+                assertFalse(glGetBoolean(GL_DEPTH_WRITEMASK));
+                assertEquals(GL_NO_ERROR, glGetError());
+
+                glfwMakeContextCurrent(owner);
+                GL.setCapabilities(ownerCapabilities);
+                renderer.setClearColor(0.5f, 0, 0, 1);
+                glGetFloatv(GL_COLOR_CLEAR_VALUE, color);
+                assertEquals(0.5f, color.get(0));
+                glClearDepth(0.5);
+                renderer.clearDepthBuffer();
+                glReadPixels(32, 32, 1, 1, GL_DEPTH_COMPONENT, GL_FLOAT, depth);
+                assertEquals(0.5f, depth.get(0), 0.0001f);
+                assertFalse(glGetBoolean(GL_DEPTH_WRITEMASK));
+                assertEquals(GL_NO_ERROR, glGetError());
+            } finally {
+                glfwMakeContextCurrent(owner);
+                GL.setCapabilities(ownerCapabilities);
+                try {
+                    renderer.dispose();
+                } finally {
+                    glfwDestroyWindow(other);
+                }
+            }
+        });
+    }
+
+    @Test
     void rejectedContextChangesDoNotChangeTheNextFrameDefaults() {
         withContext(() -> {
             long owner = glfwGetCurrentContext();

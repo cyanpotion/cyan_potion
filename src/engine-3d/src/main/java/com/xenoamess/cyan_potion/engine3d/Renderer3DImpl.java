@@ -26,7 +26,7 @@ package com.xenoamess.cyan_potion.engine3d;
 
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
-import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL;
 import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL15;
 import org.lwjgl.opengl.GL20;
@@ -328,11 +328,13 @@ public class Renderer3DImpl implements Renderer3D {
     
     @Override
     public void setClearColor(float r, float g, float b, float a) {
-        GL11.glClearColor(r, g, b, a);
+        requireClearContext();
+        glClearColor(r, g, b, a);
     }
     
     @Override
     public void clearDepthBuffer() {
+        requireClearContext();
         boolean depthWriteEnabled = glGetBoolean(GL_DEPTH_WRITEMASK);
         if (!depthWriteEnabled) {
             glDepthMask(true);
@@ -379,6 +381,13 @@ public class Renderer3DImpl implements Renderer3D {
         if (Thread.currentThread() != owner || glfwGetCurrentContext() != context) {
             throw new IllegalStateException("Use the 3D renderer on its owning thread with its context current");
         }
+    }
+
+    private void requireClearContext() {
+        if (owner != null) {
+            requireContext();
+        }
+        GL.getCapabilities();
     }
 
     private static void enable(int capability, boolean enabled) {

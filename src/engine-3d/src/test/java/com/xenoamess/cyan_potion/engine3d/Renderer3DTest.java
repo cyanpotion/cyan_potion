@@ -37,6 +37,13 @@ import static org.junit.jupiter.api.Assertions.*;
  * @version 0.167.4
  */
 public class Renderer3DTest {
+    @Test
+    void rejectsClearCallsWithoutOpenGlCapabilities() {
+        Renderer3D renderer = new Renderer3DImpl();
+
+        assertThrows(IllegalStateException.class, () -> renderer.setClearColor(1, 0, 0, 1));
+        assertThrows(IllegalStateException.class, renderer::clearDepthBuffer);
+    }
 
     @Test
     public void testRenderer3DInterfaceExists() {
