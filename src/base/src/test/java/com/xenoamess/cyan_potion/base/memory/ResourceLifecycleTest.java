@@ -439,6 +439,55 @@ class ResourceLifecycleTest {
     }
 
     @Test
+    void aCachedHandleCanLoadAgainAfterConcurrentCloseAndReplacement() throws Exception {
+        try (var game = new GameManager()) {
+            var manager = game.getResourceManager();
+            var descriptor = ResourceInfo.of(TestResource.class, "test", "replace-during-close");
+            var original = new TestResource(game, 32, () -> true);
+            var replacement = new TestResource(game, 64, () -> true);
+            manager.putResource(descriptor, original);
+            assertTrue(original.load());
+            var closing = new CountDownLatch(1);
+            var release = new CountDownLatch(1);
+            original.onRelease = () -> {
+                closing.countDown();
+                try {
+                    assertTrue(release.await(10, TimeUnit.SECONDS));
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw new AssertionError(interrupted);
+                }
+            };
+            var close = CompletableFuture.runAsync(manager::close);
+            try {
+                assertTrue(closing.await(5, TimeUnit.SECONDS));
+                var hit = CompletableFuture.supplyAsync(() -> manager.fetchResource(descriptor));
+                TestResource fetched = hit.get(5, TimeUnit.SECONDS);
+                assertSame(original, fetched);
+
+                manager.putResource(descriptor, replacement);
+                assertSame(replacement, manager.fetchResource(descriptor));
+                release.countDown();
+                close.get(5, TimeUnit.SECONDS);
+                assertFalse(fetched.isInMemory());
+                assertEquals(0, manager.getTotalMemorySize());
+
+                assertTrue(fetched.load());
+                assertTrue(manager.fetchResource(descriptor).load());
+                assertEquals(96, manager.getTotalMemorySize());
+                assertSame(replacement, manager.fetchResource(descriptor));
+                manager.close();
+                assertFalse(fetched.isInMemory());
+                assertFalse(replacement.isInMemory());
+                assertEquals(0, manager.getTotalMemorySize());
+            } finally {
+                release.countDown();
+                close.get(5, TimeUnit.SECONDS);
+            }
+        }
+    }
+
+    @Test
     void reportsUnexpectedFailuresDuringEviction() {
         var game = new GameManager();
         var resource = new TestResource(game, 4L * 1024 * 1024 * 1024, () -> true);

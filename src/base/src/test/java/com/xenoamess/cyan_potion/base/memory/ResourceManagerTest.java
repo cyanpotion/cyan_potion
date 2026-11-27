@@ -37,6 +37,10 @@ import org.junit.jupiter.api.io.TempDir;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -47,6 +51,68 @@ import static org.junit.jupiter.api.Assertions.*;
  * @version 0.167.4
  */
 public class ResourceManagerTest {
+
+    @Test
+    void cachedResourcesAreAvailableWhileAnUnrelatedDescriptorIsBeingConstructed() throws Exception {
+        var callers = Executors.newFixedThreadPool(3);
+        try (var manager = new ConstructorGate()) {
+            try {
+                var cached = ResourceInfo.of(Font.class, Font.STRING_TTF_FILE, "cached-font.ttc");
+                Font font = manager.fetchResource(cached);
+                assertNotNull(font);
+                var missing = ResourceInfo.of(GatedResource.class, "test", "gated-resource");
+                var first = callers.submit(() -> manager.fetchResource(missing));
+                assertTrue(manager.constructing.await(5, TimeUnit.SECONDS));
+                var fetchingSecond = new CountDownLatch(1);
+                var second = callers.submit(() -> {
+                    fetchingSecond.countDown();
+                    return manager.fetchResource(missing);
+                });
+                assertTrue(fetchingSecond.await(5, TimeUnit.SECONDS));
+
+                var hit = callers.submit(() -> manager.fetchResource(cached));
+                assertSame(font, hit.get(2, TimeUnit.SECONDS));
+                assertFalse(second.isDone());
+                manager.release.countDown();
+
+                GatedResource created = first.get(5, TimeUnit.SECONDS);
+                assertNotNull(created);
+                assertSame(created, second.get(5, TimeUnit.SECONDS));
+                assertEquals(1, manager.constructions.get());
+            } finally {
+                manager.release.countDown();
+            }
+        } finally {
+            callers.shutdownNow();
+        }
+    }
+
+    private static final class ConstructorGate extends ResourceManager {
+        private final CountDownLatch constructing = new CountDownLatch(1);
+        private final CountDownLatch release = new CountDownLatch(1);
+        private final AtomicInteger constructions = new AtomicInteger();
+
+        private ConstructorGate() {
+            super(null);
+        }
+    }
+
+    public static final class GatedResource extends NormalResource {
+        public GatedResource(ResourceManager manager, ResourceInfo<GatedResource> descriptor)
+                throws InterruptedException {
+            super(manager, descriptor);
+            ConstructorGate gate = (ConstructorGate) manager;
+            gate.constructions.incrementAndGet();
+            gate.constructing.countDown();
+            if (!gate.release.await(10, TimeUnit.SECONDS)) {
+                throw new IllegalStateException("Resource construction was not released");
+            }
+        }
+
+        @Override
+        protected void forceClose() {
+        }
+    }
 
     @Test
     void storesAnImplementationUsingTheDescriptorType() {

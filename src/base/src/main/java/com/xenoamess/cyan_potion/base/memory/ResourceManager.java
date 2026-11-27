@@ -485,7 +485,7 @@ public class ResourceManager extends SubManager {
 
 
     /**
-     * <p>fetchResource.</p>
+     * Gets a cached resource or creates it on first use.
      *
      * @param <T>          resource class
      * @param tClass       resource class
@@ -493,23 +493,27 @@ public class ResourceManager extends SubManager {
      * @return resource
      * @throws IllegalArgumentException if the requested class differs from the descriptor class
      */
-    public synchronized <T extends AbstractResource> T fetchResource(Class<T> tClass, ResourceInfo<T> resourceInfo) {
-        requireMatchingResourceClass(tClass, resourceInfo);
-        T res = null;
-        if (this.ifExistResource(resourceInfo)) {
-            res = this.getResource(tClass, resourceInfo);
-        } else {
+    public <T extends AbstractResource> T fetchResource(Class<T> tClass, ResourceInfo<T> resourceInfo) {
+        T resource = getResource(tClass, resourceInfo);
+        if (resource != null) {
+            return resource;
+        }
+        synchronized (this) {
+            resource = getResource(tClass, resourceInfo);
+            if (resource != null) {
+                return resource;
+            }
+
             try {
-                res = tClass.getDeclaredConstructor(ResourceManager.class,
-                        resourceInfo.getClass()).newInstance(this,
-                        resourceInfo);
-                this.putResource(resourceInfo, res);
+                resource = tClass.getDeclaredConstructor(ResourceManager.class, resourceInfo.getClass())
+                        .newInstance(this, resourceInfo);
+                putResource(resourceInfo, resource);
             } catch (NoSuchMethodException | IllegalAccessException | InstantiationException | InvocationTargetException e) {
                 LOGGER.debug("ResourceManager.fetchResource(Class<T> tClass, ResourceInfo resourceInfo)" +
                         " fails:{},{}", tClass, resourceInfo, e);
             }
+            return resource;
         }
-        return res;
     }
 
     /**
