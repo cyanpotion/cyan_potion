@@ -289,7 +289,13 @@ fi
 
 verbose "Found extracted Maven distribution directory: $actualDistributionDir"
 printf %s\\n "$distributionUrl" >"$TMP_DOWNLOAD_DIR/$actualDistributionDir/mvnw.url"
-mv -- "$TMP_DOWNLOAD_DIR/$actualDistributionDir" "$MAVEN_HOME" || [ -d "$MAVEN_HOME" ] || die "fail to move MAVEN_HOME"
+# Move a cache-named directory into the parent so a racing move cannot nest it.
+installDir="$(mktemp -d "$TMP_DOWNLOAD_DIR/mvnw-install.XXXXXX")" || die "cannot create Maven install staging directory"
+stagedHome="$installDir/${MAVEN_HOME##*/}"
+mv -- "$TMP_DOWNLOAD_DIR/$actualDistributionDir" "$stagedHome" || die "fail to stage MAVEN_HOME"
+if ! moveError="$(mv -- "$stagedHome" "${MAVEN_HOME%/*}" 2>&1)" && [ ! -f "$MAVEN_HOME/bin/$MVN_CMD" ]; then
+  die "fail to move MAVEN_HOME: $moveError"
+fi
 
 clean || :
 exec_maven "$@"
