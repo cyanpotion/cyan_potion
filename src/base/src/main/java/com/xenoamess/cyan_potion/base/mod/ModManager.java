@@ -236,7 +236,7 @@ public class ModManager implements AutoCloseable {
         }, "Failed to load mod: " + modId);
     }
 
-    private static void requireDependencyVersion(String modId, String dependency, String installedVersion)
+    private static void requireDependencyVersion(String modId, String dependency, String candidateVersion)
             throws ModLoadException {
         int separator = dependency.indexOf('@');
         if (separator < 0) {
@@ -245,14 +245,14 @@ public class ModManager implements AutoCloseable {
 
         String requirement = dependency.substring(separator + 1).strip();
         try {
-            if (matchesDependencyVersion(installedVersion, requirement)) {
+            if (matchesDependencyVersion(candidateVersion, requirement)) {
                 return;
             }
         } catch (IllegalArgumentException invalidVersion) {
             throw new ModLoadException("Invalid dependency version for mod " + modId + ": " + dependency
-                    + " (installed " + installedVersion + ")", invalidVersion);
+                    + " (found " + candidateVersion + ")", invalidVersion);
         }
-        throw new ModLoadException("Mod " + modId + " requires " + dependency + ", installed " + installedVersion);
+        throw new ModLoadException("Mod " + modId + " requires " + dependency + ", found " + candidateVersion);
     }
 
     private static boolean matchesDependencyVersion(String installedVersion, String requirement) {
@@ -514,6 +514,7 @@ public class ModManager implements AutoCloseable {
         var candidates = new HashMap<>(loadedMods);
         candidates.put(modId, newMod);
         resolveLoadOrder(new ArrayList<>(candidates.values()));
+        checkDependentVersions(newMod, candidates.values());
         prepareMod(newMod);
         unloadMod(modId);
         loadedMods.put(modId, newMod);
@@ -523,6 +524,17 @@ public class ModManager implements AutoCloseable {
         }
 
         log.info("Reloaded mod: {}", modId);
+    }
+
+    private void checkDependentVersions(ModContainer replacement, Collection<ModContainer> candidates)
+            throws ModLoadException {
+        for (ModContainer dependent : candidates) {
+            for (String dependency : dependent.getMetadata().getDependencies()) {
+                if (replacement.getId().equals(parseDependencyId(dependency))) {
+                    requireDependencyVersion(dependent.getId(), dependency, replacement.getVersion());
+                }
+            }
+        }
     }
 
     /**
