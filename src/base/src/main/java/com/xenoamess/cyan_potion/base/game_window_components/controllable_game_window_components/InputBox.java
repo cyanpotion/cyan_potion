@@ -40,6 +40,7 @@ import org.joml.Vector2f;
 import org.joml.Vector4f;
 import org.joml.Vector4fc;
 
+import java.awt.HeadlessException;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -311,47 +312,21 @@ public class InputBox extends AbstractControllableGameWindowComponent {
                                             return null;
                                         case GLFW_KEY_C:
                                             if (keyboardEvent.getAction() == GLFW_PRESS && keyboardEvent.getMods() == GLFW_MOD_CONTROL) {
-                                                if (hasSelection()) {
-                                                    if (getNowSelectEndPos() < getNowSelectStartPos()) {
-                                                        int tmpInt = getNowSelectStartPos();
-                                                        setNowSelectStartPos(getNowSelectEndPos());
-                                                        setNowSelectEndPos(tmpInt);
-                                                    }
-                                                    ClipboardUtil.setText(this.getContentString().substring(this.getNowSelectStartPos(),
-                                                            this.getNowSelectEndPos()));
-                                                    setNowSelectStartPos(-1);
-                                                    setNowSelectEndPos(-1);
-                                                } else {
-                                                    ClipboardUtil.setText("");
-                                                }
+                                                copySelection();
                                             }
                                             return null;
                                         case GLFW_KEY_V:
                                             if (keyboardEvent.getAction() == GLFW_PRESS && keyboardEvent.getMods() == GLFW_MOD_CONTROL) {
-                                                if (hasSelection()) {
-                                                    insertStringToBetweenNowSelectStartPosAndNowSelectEndPos(ClipboardUtil.getText());
-                                                } else {
-                                                    insertStringToInsertPos(ClipboardUtil.getText());
-                                                    this.limitNowInsertPos();
+                                                String pasted = ClipboardUtil.getText();
+                                                if (!pasted.isEmpty()) {
+                                                    insertString(pasted);
                                                 }
                                             }
                                             return null;
                                         case GLFW_KEY_X:
-                                            if (keyboardEvent.getAction() == GLFW_PRESS && keyboardEvent.getMods() == GLFW_MOD_CONTROL) {
-                                                if (hasSelection()) {
-                                                    if (getNowSelectEndPos() < getNowSelectStartPos()) {
-                                                        int tmpInt = getNowSelectStartPos();
-                                                        setNowSelectStartPos(getNowSelectEndPos());
-                                                        setNowSelectEndPos(tmpInt);
-                                                    }
-                                                    ClipboardUtil.setText(this.getContentString().substring(this.getNowSelectStartPos(),
-                                                            this.getNowSelectEndPos()));
-                                                    insertStringToBetweenNowSelectStartPosAndNowSelectEndPos("");
-                                                    setNowSelectStartPos(-1);
-                                                    setNowSelectEndPos(-1);
-                                                } else {
-                                                    ClipboardUtil.setText("");
-                                                }
+                                            if (keyboardEvent.getAction() == GLFW_PRESS
+                                                    && keyboardEvent.getMods() == GLFW_MOD_CONTROL && copySelection()) {
+                                                insertStringToBetweenNowSelectStartPosAndNowSelectEndPos("");
                                             }
                                             return null;
                                         default:
@@ -396,6 +371,20 @@ public class InputBox extends AbstractControllableGameWindowComponent {
     private boolean hasSelection() {
         return getNowSelectStartPos() >= 0 && getNowSelectEndPos() >= 0
                 && getNowSelectStartPos() != getNowSelectEndPos();
+    }
+
+    private boolean copySelection() {
+        if (!hasSelection()) {
+            return false;
+        }
+        int start = Math.min(getNowSelectStartPos(), getNowSelectEndPos());
+        int end = Math.max(getNowSelectStartPos(), getNowSelectEndPos());
+        try {
+            ClipboardUtil.setText(getContentString().substring(start, end));
+            return true;
+        } catch (HeadlessException | IllegalStateException | SecurityException unavailable) {
+            return false;
+        }
     }
 
     private void clearSelection() {

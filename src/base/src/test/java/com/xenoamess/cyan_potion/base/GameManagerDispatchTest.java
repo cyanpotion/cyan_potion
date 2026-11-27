@@ -16,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
 
+import java.awt.GraphicsEnvironment;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -25,16 +26,22 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_A;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_BACKSPACE;
+import static org.lwjgl.glfw.GLFW.GLFW_KEY_C;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_D;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_DELETE;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_RIGHT;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_UNKNOWN;
+import static org.lwjgl.glfw.GLFW.GLFW_KEY_V;
+import static org.lwjgl.glfw.GLFW.GLFW_KEY_X;
+import static org.lwjgl.glfw.GLFW.GLFW_MOD_CONTROL;
 import static org.lwjgl.glfw.GLFW.GLFW_PRESS;
 import static org.lwjgl.glfw.GLFW.GLFW_RELEASE;
 
@@ -185,6 +192,28 @@ class GameManagerDispatchTest {
         manager.solveEvents();
 
         assertEquals("b", inputBox.getContentString());
+    }
+
+    @Test
+    void unavailableClipboardDoesNotChangeInputOrSelection() {
+        assumeTrue(GraphicsEnvironment.isHeadless());
+        TestGameManager manager = new TestGameManager();
+        InputBox input = new InputBox(manager.getGameWindow());
+        input.setInFocusNow(true);
+        input.setContentString("keep");
+        manager.getGameWindowComponentTree().getRoot().newNode(input);
+
+        for (int key : List.of(GLFW_KEY_C, GLFW_KEY_X, GLFW_KEY_V)) {
+            assertDoesNotThrow(() -> input.process(new KeyboardEvent(0, key, 0, GLFW_PRESS, GLFW_MOD_CONTROL)));
+        }
+        input.setNowSelectStartPos(1);
+        input.setNowSelectEndPos(4);
+        for (int key : List.of(GLFW_KEY_C, GLFW_KEY_X, GLFW_KEY_V)) {
+            assertDoesNotThrow(() -> input.process(new KeyboardEvent(0, key, 0, GLFW_PRESS, GLFW_MOD_CONTROL)));
+        }
+        assertEquals("keep", input.getContentString());
+        assertEquals(1, input.getNowSelectStartPos());
+        assertEquals(4, input.getNowSelectEndPos());
     }
 
     @Test

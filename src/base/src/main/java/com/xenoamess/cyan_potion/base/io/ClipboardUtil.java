@@ -28,11 +28,14 @@ import com.fasterxml.jackson.annotation.JsonIgnore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.awt.HeadlessException;
 import java.awt.Toolkit;
 import java.awt.datatransfer.Clipboard;
 import java.awt.datatransfer.DataFlavor;
 import java.awt.datatransfer.StringSelection;
 import java.awt.datatransfer.Transferable;
+import java.awt.datatransfer.UnsupportedFlavorException;
+import java.io.IOException;
 
 /**
  * <p>ClipboardUtil class.</p>
@@ -69,17 +72,19 @@ public class ClipboardUtil {
      * @return return
      */
     public static String getText() {
-        Clipboard clipboard = Toolkit.getDefaultToolkit().getSystemClipboard();
-        Transferable trans = clipboard.getContents(null);
-        if (trans != null
-                && trans.isDataFlavorSupported(DataFlavor.stringFlavor)) {
-            String text = "";
-            try {
-                text = (String) trans.getTransferData(DataFlavor.stringFlavor);
-            } catch (Exception e) {
-                LOGGER.warn("ClipboardUtil.getText() fails", e);
+        try {
+            Clipboard clipboard = Toolkit.getDefaultToolkit().getSystemClipboard();
+            Transferable contents = clipboard.getContents(null);
+            if (contents != null && contents.isDataFlavorSupported(DataFlavor.stringFlavor)) {
+                Object data = contents.getTransferData(DataFlavor.stringFlavor);
+                if (data instanceof String text) {
+                    return text;
+                }
             }
-            return text;
+        } catch (HeadlessException | IllegalStateException | SecurityException unavailable) {
+            return "";
+        } catch (UnsupportedFlavorException | IOException failure) {
+            LOGGER.warn("Cannot read clipboard text", failure);
         }
         return "";
     }
