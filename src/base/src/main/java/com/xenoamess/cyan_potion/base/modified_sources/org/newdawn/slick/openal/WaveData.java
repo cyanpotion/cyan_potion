@@ -240,8 +240,7 @@ public class WaveData {
         }
 
         //insert data into ByteBuffer
-        ByteBuffer buffer = convertAudioBytes(buf,
-                audioformat.getSampleSizeInBits() == 16);
+        ByteBuffer buffer = convertAudioBytes(buf, audioformat);
 
         //create our result
         WaveData wavedata =
@@ -261,17 +260,16 @@ public class WaveData {
     /**
      * Convert the audio bytes into the stream
      *
-     * @param audioBytes   The audio bytes
-     * @param twoBytesData True if we using double byte data
+     * @param audioBytes the audio bytes
+     * @param format the input sample width and byte order
      * @return The byte buffer of data
      */
-    private static ByteBuffer convertAudioBytes(byte[] audioBytes,
-                                                boolean twoBytesData) {
+    private static ByteBuffer convertAudioBytes(byte[] audioBytes, AudioFormat format) {
         ByteBuffer dest = ByteBuffer.allocateDirect(audioBytes.length);
         dest.order(ByteOrder.nativeOrder());
         ByteBuffer src = ByteBuffer.wrap(audioBytes);
-        src.order(ByteOrder.LITTLE_ENDIAN);
-        if (twoBytesData) {
+        src.order(format.isBigEndian() ? ByteOrder.BIG_ENDIAN : ByteOrder.LITTLE_ENDIAN);
+        if (format.getSampleSizeInBits() == 16) {
             ShortBuffer destShort = dest.asShortBuffer();
             ShortBuffer srcShort = src.asShortBuffer();
             while (srcShort.hasRemaining()) {
