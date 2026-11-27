@@ -12,6 +12,7 @@ import com.esotericsoftware.spine.SkeletonBinary;
 import com.esotericsoftware.spine.SkeletonData;
 import com.esotericsoftware.spine.SkeletonJson;
 import com.esotericsoftware.spine.Skin;
+import com.esotericsoftware.spine.attachments.HasTextureRegion;
 import com.esotericsoftware.spine.attachments.VertexAttachment;
 
 import java.io.BufferedInputStream;
@@ -164,7 +165,7 @@ final class SpineData {
             if (!names.add(skinName)) {
                 throw new IllegalArgumentException("Duplicate Spine skin name '" + skinName + "' in " + file);
             }
-            requireWeightedBoneReferences(skin, data.getBones().size, checkedWeightedBones, file);
+            requireValidAttachments(skin, data.getBones().size, checkedWeightedBones, file);
         }
         for (var animation : data.getAnimations()) {
             float duration = animation.getDuration();
@@ -245,12 +246,22 @@ final class SpineData {
         }
     }
 
-    private static void requireWeightedBoneReferences(Skin skin, int boneCount, Set<int[]> checked, FileHandle file) {
+    private static void requireValidAttachments(Skin skin, int boneCount, Set<int[]> checked, FileHandle file) {
         for (var entry : skin.getAttachments()) {
-            if (!(entry.getAttachment() instanceof VertexAttachment attachment)) {
+            var attachment = entry.getAttachment();
+            if (attachment instanceof HasTextureRegion textured) {
+                var sequence = textured.getSequence();
+                if (sequence != null && (sequence.getRegions().length == 0 || sequence.getSetupIndex() < 0)) {
+                    throw new IllegalArgumentException("Spine attachment '" + entry.getName() + "' in skin '"
+                        + skin.getName() + "' has invalid sequence setup index " + sequence.getSetupIndex()
+                        + " with " + sequence.getRegions().length + " frames at slot " + entry.getSlotIndex()
+                        + " in " + file);
+                }
+            }
+            if (!(attachment instanceof VertexAttachment vertex)) {
                 continue;
             }
-            int[] references = attachment.getBones();
+            int[] references = vertex.getBones();
             if (references == null || !checked.add(references)) {
                 continue;
             }

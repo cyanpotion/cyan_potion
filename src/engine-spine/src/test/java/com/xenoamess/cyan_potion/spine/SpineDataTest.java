@@ -7,7 +7,9 @@ import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.TextureData;
 import com.badlogic.gdx.graphics.g2d.TextureAtlas;
 import com.badlogic.gdx.graphics.glutils.PixmapTextureData;
+import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.utils.DataOutput;
+import com.badlogic.gdx.utils.FloatArray;
 import com.badlogic.gdx.utils.SerializationException;
 import com.esotericsoftware.spine.AnimationState;
 import com.esotericsoftware.spine.Event;
@@ -77,19 +79,15 @@ class SpineDataTest {
             {
               "skeleton": {"spine": "4.2.43"},
               "bones": [{"name": "root"}],
-              "slots": [{"name": "body", "bone": "root"}, {"name": "effect", "bone": "root"}],
+              "slots": [{"name": "body", "bone": "root"}, {"name": "effect", "bone": "root", "attachment": "pulse"}],
               "skins": [{"name": "default", "attachments": {
                 "body": {"body": {"width": 8, "height": 8}},
                 "effect": {"pulse": {"width": 8, "height": 8,
-                  "sequence": {"count": 2, "start": 1, "digits": 2}}}
+                  "sequence": {"count": 2, "start": 1, "digits": 2, "setup": 5}}}
               }}]
             }
             """);
-        var texture = new Texture(GL20.GL_TEXTURE_2D, 0, new PixmapTextureData(null, Pixmap.Format.RGBA8888, false, false)) {
-            @Override public void load(TextureData data) { }
-            @Override public int getWidth() { return 32; }
-            @Override public int getHeight() { return 32; }
-        };
+        var texture = headlessAtlasTexture();
         var atlas = new TextureAtlas();
         var body = atlas.addRegion("body", texture, 0, 0, 8, 8);
         atlas.addRegion("body", texture, 8, 0, 8, 8);
@@ -97,11 +95,80 @@ class SpineDataTest {
         atlas.addRegion("pulse01", texture, 8, 8, 8, 8);
         var secondFrame = atlas.addRegion("pulse02", texture, 0, 16, 8, 8);
 
-        var skin = SpineData.read(new FileHandle(export.toFile()), atlas, 1).getDefaultSkin();
+        var data = SpineData.read(new FileHandle(export.toFile()), atlas, 1);
+        var skin = data.getDefaultSkin();
         var bodyAttachment = assertInstanceOf(RegionAttachment.class, skin.getAttachment(0, "body"));
         var sequenceAttachment = assertInstanceOf(RegionAttachment.class, skin.getAttachment(1, "pulse"));
         assertSame(body, bodyAttachment.getRegion());
         assertArrayEquals(new Object[]{firstFrame, secondFrame}, sequenceAttachment.getSequence().getRegions());
+        new SpinePlayback(data).skeleton().getBounds(new Vector2(), new Vector2(), new FloatArray());
+        assertSame(secondFrame, sequenceAttachment.getRegion());
+    }
+
+    @Test
+    void rejectsJsonSequencesWithNegativeSetupIndices() throws IOException {
+        Path export = Files.writeString(directory.resolve("negative-sequence-setup.json"), """
+            {
+              "skeleton": {"spine": "4.2.43"},
+              "bones": [{"name": "root"}],
+              "slots": [{"name": "effect", "bone": "root", "attachment": "pulse"}],
+              "skins": [{"name": "default", "attachments": {
+                "effect": {"pulse": {"width": 8, "height": 8, "sequence": {"count": 1, "setup": -1}}}
+              }}]
+            }
+            """);
+        var atlas = new TextureAtlas();
+        atlas.addRegion("pulse1", headlessAtlasTexture(), 0, 0, 8, 8);
+
+        assertInvalidSequenceSetup(export, atlas, -1, 1);
+    }
+
+    @Test
+    void rejectsBinarySequencesWithNoFrames() throws IOException {
+        Path export = directory.resolve("empty-sequence.skel");
+        try (var output = new DataOutput(Files.newOutputStream(export))) {
+            writeBinarySkeletonHeader(output, "pulse");
+            output.writeInt(1, true); // Bone count.
+            writeBinaryBone(output, "root", -1, 0);
+            output.writeInt(1, true); // Slot count.
+            writeBinarySlot(output, "effect", 0);
+            for (int section = 0; section < 4; section++) {
+                output.writeInt(0, true); // No IK, transform, path or physics constraints.
+            }
+            output.writeInt(1, true); // One default-skin slot.
+            output.writeInt(0, true); // Slot index.
+            output.writeInt(1, true); // One attachment.
+            output.writeInt(1, true); // Shared name index plus one.
+            output.writeByte(0x40); // Region attachment with a sequence.
+            output.writeInt(0, true); // Frame count.
+            output.writeInt(1, true); // First atlas frame number.
+            output.writeInt(0, true); // Number of padded digits.
+            output.writeInt(0, true); // Setup index.
+            for (float value : new float[]{0, 0, 1, 1, 8, 8}) {
+                output.writeFloat(value); // X, Y, X scale, Y scale, width, height.
+            }
+            output.writeInt(0, true); // No other skins.
+            output.writeInt(0, true); // No events.
+            output.writeInt(0, true); // No animations.
+        }
+
+        assertInvalidSequenceSetup(export, new TextureAtlas(), 0, 0);
+    }
+
+    private static Texture headlessAtlasTexture() {
+        return new Texture(GL20.GL_TEXTURE_2D, 0, new PixmapTextureData(null, Pixmap.Format.RGBA8888, false, false)) {
+            @Override public void load(TextureData data) { }
+            @Override public int getWidth() { return 32; }
+            @Override public int getHeight() { return 32; }
+        };
+    }
+
+    private static void assertInvalidSequenceSetup(Path export, TextureAtlas atlas, int setup, int count) {
+        var failure = assertThrows(IllegalArgumentException.class,
+            () -> SpineData.read(new FileHandle(export.toFile()), atlas, 1));
+        assertTrue(failure.getMessage().contains("Spine attachment 'pulse' in skin 'default' has invalid sequence setup index "
+            + setup + " with " + count + " frames at slot 0"), failure::getMessage);
+        assertSourcePath(failure, export);
     }
 
     @Test
