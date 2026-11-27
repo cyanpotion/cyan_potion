@@ -500,6 +500,67 @@ class DrawTextStructTest {
     }
 
     @Test
+    void aLayoutWithoutAFontCanResolveItsSizeWhenTheFirstFontBecomesAvailable() {
+        Font previous = Font.getCurrentFont();
+        try {
+            Font.setCurrentFont(null);
+            DrawTextStruct pending = new DrawTextStruct();
+            pending.setText(MIXED_TEXT);
+            pending.setHeight(24);
+            pending.setLeftTopPosXY(12, 34);
+            pending.bake();
+            assertNull(pending.getFont());
+
+            Font.setCurrentFont(font);
+            pending.calculateScaleXYFromWidthHeight();
+
+            Font.TextMetrics natural = font.measureText(MIXED_TEXT, 0);
+            assertTrue(pending.getFont() == font, "the layout uses the current font once it becomes available");
+            assertEquals(24 / natural.height(), pending.getScaleY(), TOLERANCE);
+            assertEquals(natural.width() * 24 / natural.height(), pending.getWidth(), TOLERANCE);
+            Font.setCurrentFont(null);
+            pending.bake();
+            assertTrue(pending.getFont() == font, "the layout uses the current font once it becomes available");
+        } finally {
+            Font.setCurrentFont(previous);
+        }
+    }
+
+    @Test
+    void anEarlyWindowLabelDrawsWithTheFontThatBecomesAvailableLater() {
+        GameManager localManager = new GameManager();
+        Font.PUT_FONT_LOADER_TTF_FILE.apply(localManager);
+        GameWindow window = new GameWindow(localManager);
+        window.setLogicWindowSize(240, 160);
+        window.setRealWindowSize(240, 160);
+        List<DrawTextStruct> painted = new ArrayList<>();
+        Font previous = Font.getCurrentFont();
+        try (Font recording = new Font(localManager.getResourceManager(), font.getResourceInfo()) {
+            @Override
+            void paintTextLeftTop(DrawTextStruct prepared) {
+                painted.add(prepared);
+            }
+        }) {
+            Font.setCurrentFont(null);
+            DrawTextStruct pending = window.drawTextCenter(null, 120, 80, 24, 0, Colors.WHITE, MIXED_TEXT);
+            assertTrue(painted.isEmpty());
+
+            Font.setCurrentFont(recording);
+            pending.draw();
+
+            assertEquals(1, painted.size());
+            assertSame(pending, painted.get(0));
+            Font.TextMetrics natural = font.measureText(MIXED_TEXT, 0);
+            float width = natural.width() * 24 / natural.height();
+            assertEquals(width, pending.getWidth(), TOLERANCE);
+            assertEquals(120 - width / 2, pending.getLeftTopPosX(), TOLERANCE);
+            assertEquals(68, pending.getLeftTopPosY(), TOLERANCE);
+        } finally {
+            Font.setCurrentFont(previous);
+        }
+    }
+
+    @Test
     void releasesAndReloadsFontWithoutWindow() {
         Font.TextMetrics beforeClose = font.measureText(MIXED_TEXT, 0);
         font.close();

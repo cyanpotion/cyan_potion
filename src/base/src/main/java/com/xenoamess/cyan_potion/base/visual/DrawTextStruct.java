@@ -279,15 +279,22 @@ public class DrawTextStruct {
         float requestedHeight = explicitValue(height, INFERRED_HEIGHT);
         float requestedScaleX = Float.isFinite(requestedWidth) ? Float.NaN : explicitValue(scaleX, INFERRED_SCALE_X);
         float requestedScaleY = Float.isFinite(requestedHeight) ? Float.NaN : explicitValue(scaleY, INFERRED_SCALE_Y);
-        resolveSize(requestedWidth, requestedHeight, requestedScaleX, requestedScaleY);
+        resolveSize(resolveFont(), requestedWidth, requestedHeight, requestedScaleX, requestedScaleY);
     }
 
     private float explicitValue(float value, int inferredFlag) {
         return (inferredValues & inferredFlag) == 0 ? value : Float.NaN;
     }
 
-    private void resolveSize(float requestedWidth, float requestedHeight, float requestedScaleX, float requestedScaleY) {
-        Font layoutFont = font;
+    private Font resolveFont() {
+        if (font == null) {
+            font = Font.getCurrentFont();
+        }
+        return font;
+    }
+
+    private void resolveSize(Font layoutFont, float requestedWidth, float requestedHeight,
+                             float requestedScaleX, float requestedScaleY) {
         if (layoutFont == null || text == null || !Float.isFinite(characterSpace)) {
             return;
         }
@@ -342,14 +349,15 @@ public class DrawTextStruct {
      * Resolves dimensions, scales, and positions without drawing.
      */
     public void bake() {
-        if ((inferredValues & INFERRED_SIZE) != 0 && font != null) {
-            font.retrySupplementaryIfDue();
-            if (measuredAtlasRevision != font.atlasRevision()) {
+        Font layoutFont = resolveFont();
+        if ((inferredValues & INFERRED_SIZE) != 0 && layoutFont != null) {
+            layoutFont.retrySupplementaryIfDue();
+            if (measuredAtlasRevision != layoutFont.atlasRevision()) {
                 invalidateSize();
             }
         }
         if (!hasResolvedSize()) {
-            resolveSize(width, height, scaleX, scaleY);
+            resolveSize(layoutFont, width, height, scaleX, scaleY);
         }
         bakePosXY();
     }
@@ -363,7 +371,7 @@ public class DrawTextStruct {
      * Draws the text using the resolved geometry.
      */
     public void draw() {
-        Font layoutFont = font;
+        Font layoutFont = resolveFont();
         if (layoutFont == null) {
             bake();
             LOGGER.debug("Cannot draw incomplete text layout {}", this);
