@@ -18,6 +18,7 @@ import org.lwjgl.system.MemoryStack;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
@@ -231,6 +232,30 @@ class GameWindowLifecycleTest {
                 GL30.glDeleteVertexArrays(vao);
                 GL15.glDeleteBuffers(vertexBuffer);
                 GL15.glDeleteBuffers(indexBuffer);
+            }
+        }
+    }
+
+    @Test
+    void rejectsOutOfBoundsModelIndicesBeforePublishingBuffersAndAllowsRetry() {
+        try (GameWindow window = createWindow(); Model model = new Model()) {
+            window.init();
+            float[] positions = Model.getCommonVerticesFloatArray();
+            float[] coordinates = Model.getCommonTextureFloatArray();
+            int unavailableVertex = positions.length / 3;
+
+            assertAll(
+                    () -> assertThrows(IllegalArgumentException.class,
+                            () -> model.init(positions, coordinates, new int[]{0, 1, unavailableVertex})),
+                    () -> assertEquals(Model.INITIALIZED_VALUE, model.getDrawCount(), "draw count after rejected model"),
+                    () -> assertEquals(Model.INITIALIZED_VALUE, model.getIndexObject(), "index buffer after rejected model"));
+
+            model.init(Arrays.copyOf(positions, positions.length + 1),
+                    Arrays.copyOf(coordinates, coordinates.length + 1), Model.getCommonIndicesIntArray());
+            assertDrawsRedPixel(window, model);
+            try (Model empty = new Model(new float[0], new float[0], new int[0])) {
+                assertEquals(0, empty.getDrawCount());
+                assertEquals(GL_NO_ERROR, glGetError());
             }
         }
     }

@@ -115,6 +115,7 @@ public class Model implements Closeable {
      * @param vertices  an array of {@code float} values.
      * @param texCoords an array of {@code float} values.
      * @param indices   an array of {@code int} values.
+     * @throws IllegalArgumentException if an index cannot address both a complete position and texture coordinate
      */
     public Model(float[] vertices, float[] texCoords, int[] indices) {
         this.init(vertices, texCoords, indices);
@@ -126,6 +127,7 @@ public class Model implements Closeable {
      * @param vertices  an array of {@code float} values.
      * @param texCoords an array of {@code float} values.
      * @param indices   an array of {@code int} values.
+     * @throws IllegalArgumentException if an index cannot address both a complete position and texture coordinate
      */
     public void init(float[] vertices, float[] texCoords, int[] indices) {
         if (getDrawCount() != INITIALIZED_VALUE) {
@@ -134,6 +136,12 @@ public class Model implements Closeable {
         Objects.requireNonNull(vertices, "vertices");
         Objects.requireNonNull(texCoords, "texCoords");
         Objects.requireNonNull(indices, "indices");
+        int vertexCount = Math.min(vertices.length / 3, texCoords.length / 2);
+        for (int index : indices) {
+            if (index < 0 || index >= vertexCount) {
+                throw new IllegalArgumentException("2D model vertex index out of range: " + index);
+            }
+        }
 
         var capabilities = GL.getCapabilities();
         boolean supportsVertexArrays = capabilities.OpenGL30 || capabilities.GL_ARB_vertex_array_object;
