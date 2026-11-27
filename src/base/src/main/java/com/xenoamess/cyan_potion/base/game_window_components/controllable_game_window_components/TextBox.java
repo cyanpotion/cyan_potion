@@ -140,16 +140,21 @@ public class TextBox extends AbstractControllableGameWindowComponent {
     void layoutText(String text, Font font, GlyphVisitor visitor) {
         GameWindow window = getGameWindow();
         float left = getLeftTopPosX() / window.getLogicWindowWidth() * window.getRealWindowWidth();
-        float lineTop = getLeftTopPosY() / window.getLogicWindowHeight() * window.getRealWindowHeight();
         float width = getWidth() / window.getLogicWindowWidth() * window.getRealWindowWidth();
-        float lineHeight = getCharHeight() / window.getLogicWindowHeight() * window.getRealWindowHeight();
-        float scale = font.getScale(lineHeight);
+        int logicalHeight = window.getLogicWindowHeight();
+        int realHeight = window.getRealWindowHeight();
+        float charHeight = getCharHeight();
+        float scale = font.getScale(charHeight / logicalHeight * realHeight);
+        double lineHeight = charHeight / (double) logicalHeight * realHeight;
+        double firstBaseline = getLeftTopPosY() / (double) logicalHeight * realHeight + lineHeight * 0.8;
         boolean wordWrap = isWordWrap();
 
         try (MemoryStack stack = MemoryStack.stackPush()) {
             var penX = stack.floats(0);
             var penY = stack.floats(0);
             var quad = STBTTAlignedQuad.malloc(stack);
+            int line = 0;
+            float baseline = (float) firstBaseline;
             boolean hasTextOnLine = false;
 
             for (int offset = 0; offset < text.length();) {
@@ -157,7 +162,8 @@ public class TextBox extends AbstractControllableGameWindowComponent {
                 int firstEnd = offset + Character.charCount(codePoint);
                 int runEnd = firstEnd;
                 if (isExplicitLineBreak(codePoint)) {
-                    lineTop += lineHeight;
+                    line++;
+                    baseline = (float) (firstBaseline + line * lineHeight);
                     penX.put(0, 0);
                     hasTextOnLine = false;
                     offset = firstEnd;
@@ -199,7 +205,8 @@ public class TextBox extends AbstractControllableGameWindowComponent {
                         }
                     }
                     if (hasTextOnLine && runRight * scale > width) {
-                        lineTop += lineHeight;
+                        line++;
+                        baseline = (float) (firstBaseline + line * lineHeight);
                         penX.put(0, 0);
                         preparedPage = -1;
                     } else if (hasTextOnLine && runEnd > firstEnd) {
@@ -209,7 +216,6 @@ public class TextBox extends AbstractControllableGameWindowComponent {
                     hasTextOnLine = true;
                 }
 
-                float baseline = lineTop + lineHeight * 0.8f;
                 if (preparedPage >= 0) {
                     visitor.visit(preparedPage, left, baseline, scale, quad);
                     offset = firstEnd;

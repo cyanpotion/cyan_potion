@@ -399,6 +399,32 @@ class TextBoxLayoutTest {
     }
 
     @Test
+    void keepsTheBaselineAfterThousandsOfExplicitRowsAtFractionalScale() {
+        int rows = 12_000;
+        TextBox box = fractionallyScaledTextBox(rows);
+        box.setWordWrap(false);
+        try (Font font = fixtureFont(box)) {
+            assertVisibleFinalBaseline(layout(box, font, "\n".repeat(rows) + "\uD842\uDFB7"), 1);
+            assertVisibleFinalBaseline(layout(box, font, "Log\n".repeat(rows) + "\uD842\uDFB7"), rows * 3 + 1);
+        }
+    }
+
+    @Test
+    void keepsTheBaselineAfterThousandsOfAutomaticWrapsAtFractionalScale() {
+        int rows = 12_000;
+        TextBox box = fractionallyScaledTextBox(rows);
+        try (Font font = fixtureFont(box)) {
+            box.setWidth(1);
+            box.setWordWrap(false);
+            assertVisibleFinalBaseline(layout(box, font, "H".repeat(rows) + "\uD842\uDFB7"), rows + 1);
+
+            box.setWidth(7);
+            box.setWordWrap(true);
+            assertVisibleFinalBaseline(layout(box, font, "H ".repeat(rows) + "\uD842\uDFB7"), rows * 2 + 1);
+        }
+    }
+
+    @Test
     void drawsBlankTextWithoutUploadingAnAtlas() {
         TextBox box = narrowTextBox();
         box.setContentString("  \n\t ");
@@ -419,6 +445,23 @@ class TextBoxLayoutTest {
         texts.putText(MultiLanguageStructure.SCHINESE, "text-box-test", "\u6587\u672C\u6846");
         texts.setCurrentLanguage(MultiLanguageStructure.ENGLISH);
         return texts;
+    }
+
+    private static TextBox fractionallyScaledTextBox(int rows) {
+        TextBox box = narrowTextBox();
+        box.getGameWindow().setLogicWindowSize(480, 360);
+        box.getGameWindow().setRealWindowSize(800, 677);
+        box.setWidth(160);
+        box.setCharHeight(13);
+        box.setLeftTopPosY(40 - rows * 13);
+        return box;
+    }
+
+    private static void assertVisibleFinalBaseline(List<Glyph> glyphs, int glyphCount) {
+        assertEquals(glyphCount, glyphs.size());
+        Glyph last = glyphs.get(glyphCount - 1);
+        assertEquals(94.78f, last.baseline(), 0.001f);
+        assertTrue(last.page() >= Font.PIC_NUM);
     }
 
     private static TextBox narrowTextBox() {
