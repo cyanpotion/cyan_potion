@@ -81,30 +81,30 @@ class ResourceInfoDeserializer extends JsonDeserializer<ResourceInfo> {
     /**
      * {@inheritDoc}
      */
-    @SuppressWarnings("unchecked")
     @Override
     public ResourceInfo deserialize(JsonParser jp, DeserializationContext deserializationContext)
             throws IOException {
         JsonNode node = jp.getCodec().readTree(jp);
-        if (!node.isArray()) {
+        if (!node.isArray() || node.size() < 3) {
             return null;
         }
         ArrayNode arrayNode = (ArrayNode) node;
 
-        int len = arrayNode.size();
-        if (len == 0) {
+        if (!arrayNode.get(0).isTextual() || !arrayNode.get(1).isTextual() || !arrayNode.get(2).isTextual()) {
             return null;
         }
-        Class resourceInfoResourceClass = null;
         String className = arrayNode.get(0).asText();
+        Class<? extends AbstractResource> resourceInfoResourceClass;
         try {
-            resourceInfoResourceClass = loadResourceClass(className);
-        } catch (ClassNotFoundException e) {
-            LOGGER.error("cannot find class {}", className, e);
+            resourceInfoResourceClass = loadResourceClass(className).asSubclass(AbstractResource.class);
+        } catch (ClassNotFoundException | ClassCastException failure) {
+            LOGGER.error("Cannot use class {} as a resource", className, failure);
+            return null;
         }
 
         String resourceInfoType = arrayNode.get(1).asText();
         String resourceInfoFileString = arrayNode.get(2).asText();
+        int len = arrayNode.size();
         String[] resourceInfoValues = new String[len - 3];
         for (int i = 3; i < len; i++) {
             JsonNode value = arrayNode.get(i);
@@ -138,14 +138,7 @@ class ResourceInfoDeserializer extends JsonDeserializer<ResourceInfo> {
  * ResourceInfo is used as a URL or something.
  * There will be one and only resource instance linked to each ResourceInfo instance.
  * equal ResourceInfo instances are linked to a same resource instance.
- * <p>
- * NOTICE that although we usually make this.resourceClass be a subclass of AbstractResource,
- * actually it is not a MUST.
- * in some very extreme examples,
- * WalkingAnimation4Dirs are also using ResourceInfo,
- * and it is not subclass of AbstractResource.
- * <p>
- * So never thought T MUST be AbstractResource here.
+ * The descriptor declares the resource type used by the cache.
  *
  * @author XenoAmess
  * @version 0.162.3
@@ -253,7 +246,7 @@ public final class ResourceInfo<T extends AbstractResource> {
      * build a ResourceInfo instance from a json String.
      *
      * @param json json String.
-     * @return a {@link com.xenoamess.cyan_potion.base.memory.ResourceInfo} object.
+     * @return the decoded resource descriptor, or null if the JSON is unusable
      */
     @SuppressWarnings("rawtypes")
     public static ResourceInfo of(String json) {

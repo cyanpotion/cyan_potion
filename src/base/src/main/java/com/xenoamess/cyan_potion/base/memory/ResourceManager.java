@@ -344,10 +344,20 @@ public class ResourceManager extends SubManager {
      * @param <T>              resource class
      * @param resourceInfoJson resourceInfo
      * @param t                resource
+     * @throws IllegalArgumentException if the JSON descriptor is invalid or the resource belongs to another manager
      */
-    @SuppressWarnings({"unused", "unchecked"})
+    @SuppressWarnings("unused")
     public <T extends AbstractResource> void putResource(String resourceInfoJson, T t) {
-        this.putResource((ResourceInfo<T>) ResourceInfo.of(resourceInfoJson), t);
+        this.putResource(parseResourceInfo(resourceInfoJson), t);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <T extends AbstractResource> ResourceInfo<T> parseResourceInfo(String json) {
+        ResourceInfo<?> descriptor = json == null ? null : ResourceInfo.of(json);
+        if (descriptor == null) {
+            throw new IllegalArgumentException("Invalid resource descriptor JSON: " + json);
+        }
+        return (ResourceInfo<T>) descriptor;
     }
 
     private void requireOwnedResource(AbstractResource resource) {
@@ -407,12 +417,12 @@ public class ResourceManager extends SubManager {
      * @param tClass           resource class
      * @param resourceInfoJson resourceInfo
      * @return resource
-     * @throws IllegalArgumentException if the requested class differs from the descriptor class
+     * @throws IllegalArgumentException if the JSON descriptor is invalid or declares a different class
      */
-    @SuppressWarnings({"unused", "unchecked"})
+    @SuppressWarnings("unused")
     public <T extends AbstractResource> T getResource(Class<T> tClass,
                                                       String resourceInfoJson) {
-        return this.getResource(tClass, (ResourceInfo<T>) ResourceInfo.of(resourceInfoJson));
+        return this.getResource(tClass, parseResourceInfo(resourceInfoJson));
     }
 
     /**
@@ -437,10 +447,11 @@ public class ResourceManager extends SubManager {
      *
      * @param resourceInfoJson resourceInfoJson
      * @return a boolean.
+     * @throws IllegalArgumentException if the JSON descriptor is invalid
      */
-    @SuppressWarnings({"unused", "unchecked"})
+    @SuppressWarnings("unused")
     public boolean ifExistResource(String resourceInfoJson) {
-        return this.ifExistResource(ResourceInfo.of(resourceInfoJson));
+        return this.ifExistResource(parseResourceInfo(resourceInfoJson));
     }
 
 
@@ -490,11 +501,10 @@ public class ResourceManager extends SubManager {
      * @param tClass           resource class
      * @param resourceInfoJson resource Info Json String
      * @return resource
-     * @throws IllegalArgumentException if the requested class differs from the descriptor class
+     * @throws IllegalArgumentException if the JSON descriptor is invalid or declares a different class
      */
-    @SuppressWarnings("unchecked")
     public <T extends AbstractResource> T fetchResource(Class<T> tClass, String resourceInfoJson) {
-        return this.fetchResource(tClass, (ResourceInfo<T>) ResourceInfo.of(resourceInfoJson));
+        return this.fetchResource(tClass, parseResourceInfo(resourceInfoJson));
     }
 
     /**

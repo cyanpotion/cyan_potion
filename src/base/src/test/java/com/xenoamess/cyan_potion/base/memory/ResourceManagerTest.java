@@ -31,6 +31,9 @@ import com.xenoamess.cyan_potion.base.visual.Font;
 import org.apache.commons.vfs2.FileObject;
 import org.apache.commons.vfs2.FileSystemException;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
+
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -89,6 +92,37 @@ public class ResourceManagerTest {
 
         assertSame(texture, manager.getResource(Texture.class, descriptor));
         assertSame(texture, manager.fetchResource(Texture.class, descriptor));
+    }
+
+    @Test
+    void rejectsUnusableJsonDescriptorsBeforeAccessingTheCache() {
+        String fontClass = Font.class.getName();
+        List<String> invalidDescriptors = List.of(
+                "null", "[]", "[\"" + fontClass + "\"]", "[\"" + fontClass + "\",\"ttfFile\",null]",
+                "[\"no.such.MissingResource\",\"ttfFile\",\"font.ttc\"]",
+                "[\"java.lang.String\",\"ttfFile\",\"font.ttc\"]", "[");
+
+        try (var manager = new ResourceManager(null)) {
+            var descriptor = ResourceInfo.of(Font.class, Font.STRING_TTF_FILE, "font.ttc");
+            Font font = manager.fetchResource(descriptor);
+            assertNotNull(font);
+
+            assertAll(invalidDescriptors.stream().<Executable>map(json -> () -> assertAll(json,
+                    () -> assertNull(ResourceInfo.of(json)),
+                    () -> assertInvalidResourceJson(() -> manager.fetchResource(Font.class, json)),
+                    () -> assertInvalidResourceJson(() -> manager.getResource(Font.class, json)),
+                    () -> assertInvalidResourceJson(() -> manager.ifExistResource(json)),
+                    () -> assertInvalidResourceJson(() -> manager.putResource(json, font)))));
+
+            assertSame(font, manager.fetchResource(Font.class, descriptor.toString()));
+            assertSame(font, manager.getResource(Font.class, descriptor.toString()));
+            assertTrue(manager.ifExistResource(descriptor.toString()));
+        }
+    }
+
+    private static void assertInvalidResourceJson(Executable action) {
+        var failure = assertThrows(IllegalArgumentException.class, action);
+        assertTrue(failure.getMessage().contains("Invalid resource descriptor JSON"));
     }
 
     @Test
