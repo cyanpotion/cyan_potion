@@ -416,6 +416,7 @@ class ParticleWorld2DTest {
             var world = new ParticleWorld2D(1, 0, 0, mode);
             world.setObstacles(List.of(new Obstacle(1, floor, 5, 5)));
             ParticleHandle moving = particle(world, -0.5625, 0.25, 0, 0, 1, 0.25);
+            ParticleHandle pin = particle(world, -5, 5, 0, 0, 0, 0.25);
             world.step();
             assertEquals(-0.5625, world.state(moving).x());
             assertEquals(0.25, world.state(moving).y());
@@ -425,6 +426,7 @@ class ParticleWorld2DTest {
 
             assertEquals(-0.125, world.state(moving).x());
             assertEquals(0.375, world.state(moving).y());
+            assertEquals(new ParticleState(pin, -5, 5, 0, 0, 0, 0.25), world.state(pin));
             assertEquals(2, world.tick());
         }
     }

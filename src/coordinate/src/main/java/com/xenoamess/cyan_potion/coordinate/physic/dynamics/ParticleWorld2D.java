@@ -305,24 +305,27 @@ public final class ParticleWorld2D {
         long nextTick = Math.incrementExact(tick);
         boolean hasObstacles = !obstacles.isEmpty();
         boolean sweep = collisionDetection == CollisionDetection.CONTINUOUS && hasObstacles;
+        boolean needsProjection = hasObstacles && !sweep;
         for (Particle particle : particles.values()) {
             particle.predict(stepSeconds, gravityX, gravityY);
             if (sweep) {
                 particle.lastProjectionX = particle.x;
                 particle.lastProjectionY = particle.y;
-                projectObstacles(particle, true);
+                needsProjection |= projectObstacles(particle, true);
             }
         }
         for (DistanceConstraint constraint : constraints.values()) {
             constraint.multiplier = 0;
         }
-        for (int iteration = 0; iteration < ITERATIONS; iteration++) {
+        boolean hasConstraints = !constraints.isEmpty();
+        for (int iteration = 0; iteration < ITERATIONS && (hasConstraints || needsProjection); iteration++) {
             for (DistanceConstraint constraint : constraints.values()) {
                 constraint.project();
             }
             if (hasObstacles) {
+                needsProjection = false;
                 for (Particle particle : particles.values()) {
-                    projectObstacles(particle, sweep);
+                    needsProjection |= projectObstacles(particle, sweep);
                 }
             }
         }
@@ -358,11 +361,11 @@ public final class ParticleWorld2D {
         return particle;
     }
 
-    private void projectObstacles(Particle particle, boolean sweep) {
+    private boolean projectObstacles(Particle particle, boolean sweep) {
         if (particle.inverseMass == 0 || (particle.obstacleProjectionComplete
                 && Double.doubleToRawLongBits(particle.nextX) == Double.doubleToRawLongBits(particle.lastProjectionX)
                 && Double.doubleToRawLongBits(particle.nextY) == Double.doubleToRawLongBits(particle.lastProjectionY))) {
-            return;
+            return false;
         }
         if (sweep && (particle.nextX != particle.lastProjectionX || particle.nextY != particle.lastProjectionY)) {
             double dx = particle.nextX - particle.lastProjectionX;
@@ -402,6 +405,7 @@ public final class ParticleWorld2D {
         particle.obstacleProjectionComplete = !corrected;
         particle.lastProjectionX = particle.nextX;
         particle.lastProjectionY = particle.nextY;
+        return corrected;
     }
 
     private boolean sweepMayMeetObstacle(Particle particle) {
