@@ -20,6 +20,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class WorldMapSwitchTest {
@@ -36,16 +37,50 @@ class WorldMapSwitchTest {
         checkUnloadingAfterListEdit(true);
     }
 
+    @Test
+    void rejectsForeignMapsAndEventsBeforeChangingEitherWorld() throws IOException {
+        writeMaps();
+        try (GameManager sourceManager = new GameManager(); GameManager targetManager = new GameManager()) {
+            World source = openWorld(sourceManager);
+            World target = openWorld(targetManager);
+            GameMap sourceMap = source.getRpgModuleDataCenter().getGameMaps().get(2);
+            source.loadGameMap(sourceMap);
+            GameMap targetMap = target.getGameMap();
+            GameMap targetNext = target.getRpgModuleDataCenter().getGameMaps().get(2);
+            EventUnit sourceEvent = sourceMap.getEventUnits().get(0);
+            EventUnit targetEvent = targetMap.getEventUnits().get(0);
+
+            assertThrows(IllegalArgumentException.class, () -> target.loadGameMap(sourceMap));
+            targetNext.getEventUnits().add(sourceEvent);
+            assertThrows(IllegalArgumentException.class, () -> target.loadGameMap(targetNext));
+            targetNext.getEventUnits().remove(1);
+
+            assertSame(sourceMap, source.getGameMap());
+            assertSame(targetMap, target.getGameMap());
+            assertEquals(2, source.getDynamicEntityList().size());
+            assertSame(sourceEvent, source.getDynamicEntityList().get(1));
+            assertEquals(2, target.getDynamicEntityList().size());
+            assertSame(targetEvent, target.getDynamicEntityList().get(0));
+            assertTrue(isIndexed(source, sourceEvent.getShape()));
+            assertTrue(isIndexed(target, targetEvent.getShape()));
+            assertFalse(source.getPlayer().canMove(160, 0));
+            assertFalse(target.getPlayer().canMove(64, 0));
+
+            target.loadGameMap(targetNext);
+
+            assertSame(targetNext, target.getGameMap());
+            assertTrue(target.getPlayer().canMove(64, 0));
+            assertFalse(target.getPlayer().canMove(160, 0));
+            assertFalse(source.getPlayer().canMove(160, 0));
+            assertTrue(isIndexed(source, sourceEvent.getShape()));
+            assertFalse(isIndexed(target, sourceEvent.getShape()));
+        }
+    }
+
     private void checkUnloadingAfterListEdit(boolean replaceShape) throws IOException {
         writeMaps();
         try (GameManager manager = new GameManager()) {
-            GameSettings settings = new GameSettings(null);
-            settings.setDefaultResourcesFolderPath(root.toUri().toString());
-            settings.getViews().put(World.STRING_SCALE, "2");
-            manager.getDataCenter().setGameSettings(settings);
-            GameWindow window = new GameWindow(manager);
-            window.setLogicWindowSize(320, 240);
-            World world = new World(window);
+            World world = openWorld(manager);
             GameMap previous = world.getGameMap();
             GameMap next = world.getRpgModuleDataCenter().getGameMaps().get(2);
             EventUnit previousEvent = previous.getEventUnits().get(0);
@@ -79,6 +114,16 @@ class WorldMapSwitchTest {
             assertFalse(isIndexed(world, nextEvent.getShape()));
             assertTrue(player.canMove(96, 0));
         }
+    }
+
+    private World openWorld(GameManager manager) {
+        GameSettings settings = new GameSettings(null);
+        settings.setDefaultResourcesFolderPath(root.toUri().toString());
+        settings.getViews().put(World.STRING_SCALE, "2");
+        manager.getDataCenter().setGameSettings(settings);
+        GameWindow window = new GameWindow(manager);
+        window.setLogicWindowSize(320, 240);
+        return new World(window);
     }
 
     private static boolean isIndexed(World world, AbstractShape shape) {
