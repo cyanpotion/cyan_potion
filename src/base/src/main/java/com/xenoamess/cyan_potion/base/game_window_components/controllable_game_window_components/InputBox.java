@@ -216,7 +216,11 @@ public class InputBox extends AbstractControllableGameWindowComponent {
                         this,
                         (MouseButtonEvent event) -> {
                             if (mouseSelecting && getNowSelectStartPos() >= 0) {
-                                setNowSelectEndPos(indexAtMouse(event));
+                                int end = indexAtMouse(event);
+                                setNowSelectEndPos(end);
+                                if (getNowInsertPos() != end) {
+                                    setNowInsertPos(end);
+                                }
                             }
                             return null;
                         }

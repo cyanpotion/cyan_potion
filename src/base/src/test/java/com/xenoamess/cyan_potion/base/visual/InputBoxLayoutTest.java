@@ -57,6 +57,39 @@ class InputBoxLayoutTest {
     }
 
     @Test
+    void caretFollowsTheActiveSelectionEndBeforeMouseRelease() {
+        input.setContentString("A\uD842\uDFB7B");
+        Vector2f anchor = new Vector2f();
+        input.setNowInsertPos(1);
+        input.drawTextGivenHeightLeftTopAndGetIndex(Float.NaN, Float.NaN, false, anchor);
+        Vector2f end = new Vector2f();
+        input.setNowInsertPos(3);
+        input.drawTextGivenHeightLeftTopAndGetIndex(Float.NaN, Float.NaN, false, end);
+        GameWindow window = input.getGameWindow();
+        float toLogicalX = (float) window.getLogicWindowWidth() / window.getRealWindowWidth();
+
+        input.process(new MouseButtonEvent(0, GLFW_MOUSE_BUTTON_LEFT, GLFW_PRESS, 0, anchor.x * toLogicalX, 30));
+        assertSelection(1, 1, 1);
+
+        window.setMousePosX(end.x * toLogicalX);
+        window.setMousePosY(30);
+        input.update();
+
+        assertEquals(3, input.getNowSelectEndPos());
+        Vector2f liveCaret = new Vector2f();
+        input.drawTextGivenHeightLeftTopAndGetIndex(Float.NaN, Float.NaN, false, liveCaret);
+        assertEquals(end, liveCaret);
+        assertSelection(3, 1, 3);
+
+        window.setMousePosX(20);
+        input.update();
+        assertSelection(0, 1, 0);
+
+        input.process(new MouseButtonEvent(0, GLFW_MOUSE_BUTTON_LEFT, GLFW_RELEASE, 0, 20, 30));
+        assertSelection(0, 0, 1);
+    }
+
+    @Test
     void clickingTheFirstRowMeasuresOnlyItsCodePoints() {
         input.setContentString("A\uD842\uDFB7B\n" + LONG_TAIL);
 
