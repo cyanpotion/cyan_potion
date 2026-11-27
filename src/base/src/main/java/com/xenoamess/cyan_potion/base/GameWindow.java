@@ -75,6 +75,7 @@ import static org.lwjgl.glfw.GLFW.glfwCreateWindow;
 import static org.lwjgl.glfw.GLFW.glfwDefaultWindowHints;
 import static org.lwjgl.glfw.GLFW.glfwDestroyWindow;
 import static org.lwjgl.glfw.GLFW.glfwFocusWindow;
+import static org.lwjgl.glfw.GLFW.glfwGetCurrentContext;
 import static org.lwjgl.glfw.GLFW.glfwGetCursorPos;
 import static org.lwjgl.glfw.GLFW.glfwGetPrimaryMonitor;
 import static org.lwjgl.glfw.GLFW.glfwGetVideoMode;
@@ -618,13 +619,23 @@ public class GameWindow extends SubManager implements AbstractMutableArea {
     }
 
     /**
+     * Checks whether this window's framebuffer is available for drawing and readback.
+     * Call on the window's game thread, where its OpenGL context is normally current.
+     *
+     * @return whether the visible, non-iconified window has a drawable framebuffer and a current context
+     */
+    public boolean isFramebufferDrawable() {
+        long windowHandle = getWindow();
+        return windowHandle != NULL && isShowing()
+                && framebufferWidth > 0 && framebufferHeight > 0
+                && glfwGetCurrentContext() == windowHandle && !isIconified();
+    }
+
+    /**
      * <p>draw.</p>
      */
     public void draw() {
-        if (!this.isShowing()) {
-            return;
-        }
-        if (isIconified() || framebufferWidth <= 0 || framebufferHeight <= 0) {
+        if (!isFramebufferDrawable()) {
             return;
         }
         glClearColor(0, 0, 0, 1);
