@@ -34,7 +34,12 @@ public final class AutomationBridge implements AutoCloseable {
     private long sequence;
     private boolean closed;
 
-    private record Job(JsonNode request, CompletableFuture<JsonNode> result) { }
+    private record Job(JsonNode request, CompletableFuture<PreparedResponse> result) { }
+
+    @FunctionalInterface
+    private interface PreparedResponse {
+        Object body() throws Exception;
+    }
 
     public AutomationBridge(AutomationTarget target, Path sessionFile, int port) throws IOException {
         this.target = target;
@@ -76,18 +81,29 @@ public final class AutomationBridge implements AutoCloseable {
             if (request == null || !request.isObject() || !request.path("operation").isTextual()) {
                 reply(exchange, 400, Map.of("error", "An operation is required")); return;
             }
-            CompletableFuture<JsonNode> result = new CompletableFuture<>();
+            CompletableFuture<PreparedResponse> result = new CompletableFuture<>();
             Job job = new Job(request, result);
             if (!enqueue(job)) { reply(exchange, 503, Map.of("error", "Automation queue unavailable")); return; }
+            PreparedResponse prepared;
             try {
-                reply(exchange, 200, result.get(10, TimeUnit.SECONDS));
+                prepared = result.get(10, TimeUnit.SECONDS);
             } catch (java.util.concurrent.TimeoutException timeout) {
                 result.cancel(false);
                 jobs.remove(job);
                 reply(exchange, 504, Map.of("error", "Game thread did not service the request; inspect the game log"));
+                return;
             } catch (Exception failure) {
                 reply(exchange, 400, Map.of("error", failure.getCause() == null ? failure.toString() : failure.getCause().toString()));
+                return;
             }
+            Object response;
+            try {
+                response = prepared.body();
+            } catch (Exception failure) {
+                reply(exchange, 400, Map.of("error", failure.toString()));
+                return;
+            }
+            reply(exchange, 200, response);
         } catch (com.fasterxml.jackson.core.JsonProcessingException invalid) {
             reply(exchange, 400, Map.of("error", "Invalid JSON"));
         } finally { exchange.close(); }
@@ -119,8 +135,14 @@ public final class AutomationBridge implements AutoCloseable {
         }
     }
 
-    private JsonNode dispatch(JsonNode request) throws Exception {
-        return switch (request.path("operation").asText()) {
+    private PreparedResponse dispatch(JsonNode request) throws Exception {
+        String operation = request.path("operation").asText();
+        if ("screenshot".equals(operation)) {
+            AutomationTarget.PreparedScreenshot frame = target.prepareScreenshot();
+            return () -> Map.of("mimeType", "image/png", "data", Base64.getEncoder().encodeToString(frame.encodePng()));
+        }
+
+        JsonNode response = switch (operation) {
             case "status" -> target.state();
             case "commands" -> JSON.valueToTree(target.commands());
             case "command" -> {
@@ -134,10 +156,10 @@ public final class AutomationBridge implements AutoCloseable {
                 record(name, arguments, result);
                 yield result;
             }
-            case "screenshot" -> JSON.valueToTree(Map.of("mimeType", "image/png", "data", Base64.getEncoder().encodeToString(target.screenshot())));
             case "events" -> eventsAfter(request.path("after").asLong(0));
             default -> throw new IllegalArgumentException("Unknown automation operation");
         };
+        return () -> response;
     }
 
     private ArrayNode eventsAfter(long cursor) {

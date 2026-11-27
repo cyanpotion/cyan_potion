@@ -1,14 +1,22 @@
 package com.xenoamess.cyan_potion.mcp;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Base64;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+import javax.imageio.ImageIO;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import static org.junit.jupiter.api.Assertions.*;
 
 class McpServerTest {
@@ -84,7 +92,10 @@ class McpServerTest {
             JsonNode exhausted = readEvents(server, Long.MAX_VALUE).path("structuredContent").path("data");
             assertTrue(exhausted.isArray());
             assertEquals(0, exhausted.size());
-            assertEquals("image", server.process(rpc(4, "tools/call", Map.of("name", "engine_screenshot"))).path("result").path("content").get(0).path("type").asText());
+            JsonNode image = server.process(rpc(4, "tools/call", Map.of("name", "engine_screenshot")))
+                    .path("result").path("content").get(0);
+            assertEquals("image", image.path("type").asText());
+            assertEquals("AQID", image.path("data").asText());
             JsonNode credentials = AutomationBridge.JSON.readTree(session.toFile());
             var response = java.net.http.HttpClient.newHttpClient().send(java.net.http.HttpRequest.newBuilder(java.net.URI.create(credentials.path("url").asText()))
                     .POST(java.net.http.HttpRequest.BodyPublishers.ofString("{}" )).build(), java.net.http.HttpResponse.BodyHandlers.ofString());
@@ -93,5 +104,83 @@ class McpServerTest {
             assertFalse(Files.exists(session));
             assertDoesNotThrow(bridge::close);
         } finally { owner.shutdownNow(); Files.deleteIfExists(session); Files.deleteIfExists(directory); }
+    }
+
+    @Test void commandRunsWhileAnEarlierScreenshotIsEncoding(@TempDir Path directory) throws Exception {
+        Path session = directory.resolve("session.json");
+        var encodingStarted = new CountDownLatch(1);
+        var allowEncoding = new CountDownLatch(1);
+        var captureThread = new AtomicReference<Thread>();
+        var encodeThread = new AtomicReference<Thread>();
+        var commandThread = new AtomicReference<Thread>();
+        int originalColor = 0xff123456;
+        int updatedColor = 0xff285eac;
+        AutomationTarget target = new AutomationTarget() {
+            private int color = originalColor;
+
+            @Override public JsonNode state() {
+                return AutomationBridge.JSON.createObjectNode().put("color", color);
+            }
+
+            @Override public List<Command> commands() {
+                return List.of(new Command("recolor", "Recolor frame", AutomationBridge.JSON.createObjectNode().put("type", "object")));
+            }
+
+            @Override public JsonNode execute(String command, JsonNode arguments) {
+                commandThread.set(Thread.currentThread());
+                color = updatedColor;
+                return state();
+            }
+
+            @Override public byte[] screenshot() {
+                throw new UnsupportedOperationException("Bridge must use the prepared screenshot");
+            }
+
+            @Override public PreparedScreenshot prepareScreenshot() {
+                captureThread.set(Thread.currentThread());
+                var frame = new BufferedImage(1, 1, BufferedImage.TYPE_INT_RGB);
+                frame.setRGB(0, 0, color);
+                return () -> {
+                    encodeThread.set(Thread.currentThread());
+                    encodingStarted.countDown();
+                    allowEncoding.await();
+                    var png = new ByteArrayOutputStream();
+                    ImageIO.write(frame, "png", png);
+                    return png.toByteArray();
+                };
+            }
+        };
+
+        var owner = Executors.newSingleThreadScheduledExecutor();
+        var callers = Executors.newFixedThreadPool(2);
+        try (AutomationBridge bridge = new AutomationBridge(target, session, 0)) {
+            owner.scheduleAtFixedRate(bridge::drain, 0, 5, TimeUnit.MILLISECONDS);
+            var screenshotClient = new McpServer(session);
+            var commandClient = new McpServer(session);
+            initialize(screenshotClient);
+            initialize(commandClient);
+            var screenshot = callers.submit(() -> screenshotClient.process(rpc(2, "tools/call", Map.of("name", "engine_screenshot"))));
+            try {
+                assertTrue(encodingStarted.await(5, TimeUnit.SECONDS));
+                var command = callers.submit(() -> commandClient.process(rpc(2, "tools/call", Map.of("name", "engine_command",
+                        "arguments", Map.of("name", "recolor", "arguments", Map.of())))));
+                JsonNode commandResult = command.get(5, TimeUnit.SECONDS).path("result");
+                assertFalse(commandResult.path("isError").asBoolean());
+                assertEquals(updatedColor, commandResult.path("structuredContent").path("data").path("color").asInt());
+                assertSame(captureThread.get(), commandThread.get());
+                assertNotSame(captureThread.get(), encodeThread.get());
+                assertFalse(screenshot.isDone());
+            } finally {
+                allowEncoding.countDown();
+            }
+            JsonNode image = screenshot.get(5, TimeUnit.SECONDS).path("result").path("content").get(0);
+            assertEquals("image", image.path("type").asText());
+            assertEquals("image/png", image.path("mimeType").asText());
+            byte[] bytes = Base64.getDecoder().decode(image.path("data").asText());
+            assertEquals(originalColor, ImageIO.read(new ByteArrayInputStream(bytes)).getRGB(0, 0));
+        } finally {
+            owner.shutdownNow();
+            callers.shutdownNow();
+        }
     }
 }

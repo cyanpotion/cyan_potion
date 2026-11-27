@@ -14,6 +14,8 @@
 | `engine_screenshot` | 返回 PNG 图像内容 |
 | `engine_events` | 最近 256 次命令及结果，可按 sequence 增量读取 |
 
+游戏线程按队列顺序执行游戏命令和截图取帧。游戏可以通过 `AutomationTarget.prepareScreenshot()` 读回当前帧并交出独立的像素快照。HTTP 工作线程调用 `PreparedScreenshot.encodePng()` 并生成 Base64 响应，编码期间游戏线程可以处理后续命令。原生快照在拥有图形上下文的线程读回，无窗口快照来自离屏画面。只实现 `screenshot()` 的游戏继续在游戏线程生成 PNG，桥接复制该结果后在 HTTP 工作线程转换为 Base64。
+
 本地桥只监听 `127.0.0.1`，每次启动生成随机令牌，写入目标游戏的 `target/automation-session.json`。会话文件不应进入 Git。请求须使用该令牌；不接收浏览器 Origin。队列有数量上限，请求超时后尚未执行的任务会取消。
 
 ## 维护要求
