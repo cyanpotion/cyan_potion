@@ -321,12 +321,7 @@ public class Texture extends NormalResource implements Bindable {
                 || startWidth > entireWidth - singleWidth || startHeight > entireHeight - singleHeight) {
             throw new IllegalArgumentException("Texture region must fit inside the source image");
         }
-        long pixelCount = (long) singleWidth * singleHeight;
-        if (pixelCount > Integer.MAX_VALUE / 4) {
-            throw new IllegalArgumentException("Texture region exceeds the RGBA buffer limit");
-        }
-
-        ByteBuffer byteBuffer = MemoryUtil.memAlloc((int) pixelCount * 4);
+        ByteBuffer byteBuffer = MemoryUtil.memAlloc(rgbaByteCount(singleWidth, singleHeight));
         try {
             for (int y = 0; y < singleHeight; y++) {
                 int rowStart = (startHeight + y) * entireWidth + startWidth;
@@ -342,6 +337,14 @@ public class Texture extends NormalResource implements Bindable {
         } finally {
             MemoryUtil.memFree(byteBuffer);
         }
+    }
+
+    private static int rgbaByteCount(int width, int height) {
+        long pixelCount = (long) width * height;
+        if (pixelCount > Integer.MAX_VALUE / 4) {
+            throw new IllegalArgumentException("Texture region exceeds the RGBA buffer limit");
+        }
+        return (int) pixelCount * 4;
     }
 
     @MainThreadOnly
@@ -488,12 +491,35 @@ public class Texture extends NormalResource implements Bindable {
         IllegalArgumentExceptionUtilsx.isAnyNullInParamsThenThrowIllegalArgumentException(bufferedImage);
         final int entireWidth = bufferedImage.getWidth();
         final int entireHeight = bufferedImage.getHeight();
+        // Subclasses may override the public ARGB crop upload.
+        if (texture.getClass() == Texture.class && bufferedImage.getType() == BufferedImage.TYPE_4BYTE_ABGR
+                && bufferedImage.getColorModel().getColorSpace().isCS_sRGB()) {
+            ByteBuffer pixels = MemoryUtil.memAlloc(rgbaByteCount(entireWidth, entireHeight));
+            try {
+                copyAbgrImageAsRgba(bufferedImage, pixels);
+                texture.bake(entireWidth, entireHeight, pixels.flip());
+            } finally {
+                MemoryUtil.memFree(pixels);
+            }
+            return true;
+        }
         final int[] pixelsRaw = bufferedImage.getRGB(0, 0, entireWidth,
                 entireHeight, null, 0, entireWidth);
         texture.bake(entireWidth, entireHeight, entireWidth, entireHeight, 0, 0,
                 pixelsRaw);
 
         return true;
+    }
+
+    static void copyAbgrImageAsRgba(BufferedImage image, ByteBuffer pixels) {
+        var raster = image.getRaster();
+        int width = image.getWidth();
+        byte[] row = new byte[width * 4];
+        for (int y = 0; y < image.getHeight(); y++) {
+            // The raster returns components in RGBA order, independently of the backing offsets.
+            row = (byte[]) raster.getDataElements(0, y, width, 1, row);
+            pixels.put(row);
+        }
     }
 
     /**

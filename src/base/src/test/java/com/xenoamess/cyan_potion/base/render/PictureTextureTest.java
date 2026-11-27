@@ -1,0 +1,72 @@
+package com.xenoamess.cyan_potion.base.render;
+
+import com.xenoamess.cyan_potion.base.memory.ResourceInfo;
+import com.xenoamess.cyan_potion.base.memory.ResourceManager;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.file.Path;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class PictureTextureTest {
+    @Test
+    void copiesRgbaInOrderFromAChildRasterWithPaddedRows() {
+        var image = new BufferedImage(5, 4, BufferedImage.TYPE_4BYTE_ABGR);
+        int[] argb = {0x10203040, 0x50607080, 0x90A0B0C0, 0xD0E0F000};
+        image.setRGB(1, 1, 2, 2, argb, 0, 2);
+        BufferedImage child = image.getSubimage(1, 1, 2, 2);
+        ByteBuffer pixels = ByteBuffer.allocate(17).position(1);
+
+        Texture.copyAbgrImageAsRgba(child, pixels);
+
+        assertEquals(17, pixels.position());
+        assertArrayEquals(new byte[]{0,
+                0x20, 0x30, 0x40, 0x10,
+                0x60, 0x70, (byte) 0x80, 0x50,
+                (byte) 0xA0, (byte) 0xB0, (byte) 0xC0, (byte) 0x90,
+                (byte) 0xE0, (byte) 0xF0, 0, (byte) 0xD0
+        }, pixels.array());
+    }
+
+    @Test
+    void pictureSubclassesStillReceiveThePublicArgbUpload(@TempDir Path directory) throws IOException {
+        Path png = directory.resolve("picture.png");
+        var image = new BufferedImage(2, 1, BufferedImage.TYPE_4BYTE_ABGR);
+        int[] argb = {0x10203040, 0xC0A09080};
+        image.setRGB(0, 0, 2, 1, argb, 0, 2);
+        assertTrue(ImageIO.write(image, "png", png.toFile()));
+        assertEquals(BufferedImage.TYPE_4BYTE_ABGR, ImageIO.read(png.toFile()).getType());
+        var texture = new CapturingTexture(png);
+
+        assertTrue(Texture.loadAsPictureTexture(texture));
+
+        assertArrayEquals(argb, texture.argb);
+    }
+
+    private static final class CapturingTexture extends Texture {
+        private int[] argb;
+
+        private CapturingTexture(Path path) {
+            super(new ResourceManager(null), ResourceInfo.of(Texture.class, STRING_PICTURE, path.toUri().toString()));
+        }
+
+        @Override
+        public synchronized void bake(int width, int height, int sourceWidth, int sourceHeight, int x, int y,
+                                      int[] pixels) {
+            assertEquals(2, width);
+            assertEquals(1, height);
+            assertEquals(width, sourceWidth);
+            assertEquals(height, sourceHeight);
+            assertEquals(0, x);
+            assertEquals(0, y);
+            argb = pixels;
+        }
+    }
+}

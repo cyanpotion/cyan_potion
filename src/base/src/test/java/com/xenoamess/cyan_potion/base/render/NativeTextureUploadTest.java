@@ -1,16 +1,22 @@
 package com.xenoamess.cyan_potion.base.render;
 
 import com.xenoamess.cyan_potion.base.GameManager;
+import com.xenoamess.cyan_potion.base.memory.ResourceManager;
 import com.xenoamess.cyan_potion.base.steam.SteamTextureUtils;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.junit.jupiter.api.io.TempDir;
 import org.lwjgl.opengl.GL;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
 
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
+import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.IntBuffer;
+import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.lwjgl.glfw.GLFW.*;
@@ -18,6 +24,42 @@ import static org.lwjgl.opengl.GL30.*;
 
 @EnabledIfEnvironmentVariable(named = "CYAN_POTION_NATIVE_TESTS", matches = "true")
 class NativeTextureUploadTest {
+    @Test
+    void loadsRgbaAndOpaquePictureFilesWithTheirExactPixels(@TempDir Path directory) throws IOException {
+        int[] argb = {0x10203040, 0x50607080, 0x90A0B0C0, 0x00E0F000};
+        Path rgbaFile = directory.resolve("rgba.png");
+        Path rgbFile = directory.resolve("rgb.png");
+        writePicture(rgbaFile, BufferedImage.TYPE_4BYTE_ABGR, argb);
+        writePicture(rgbFile, BufferedImage.TYPE_3BYTE_BGR, argb);
+
+        withContext(() -> {
+            try (ResourceManager resources = new ResourceManager(null); MemoryStack stack = MemoryStack.stackPush()) {
+                resources.putResourceLoader(Texture.class, Texture.STRING_PICTURE, Texture::loadAsPictureTexture);
+                for (Path file : new Path[]{rgbaFile, rgbFile}) {
+                    try (Texture texture = resources.fetchResource(Texture.class, Texture.STRING_PICTURE,
+                            file.toUri().toString())) {
+                        ByteBuffer rgba = stack.malloc(16);
+                        for (int pixel : argb) {
+                            rgba.put((byte) (pixel >>> 16)).put((byte) (pixel >>> 8)).put((byte) pixel)
+                                    .put((byte) (file.equals(rgbaFile) ? pixel >>> 24 : 255));
+                        }
+                        assertTrue(texture.load());
+                        assertEquals(16L, resources.getTotalMemorySize());
+                        assertTexturePixels(2, 2, rgba.flip(), stack);
+                    }
+                    assertEquals(0L, resources.getTotalMemorySize());
+                }
+            }
+        });
+    }
+
+    private static void writePicture(Path path, int type, int[] argb) throws IOException {
+        BufferedImage image = new BufferedImage(2, 2, type);
+        image.setRGB(0, 0, 2, 2, argb, 0, 2);
+        assertTrue(ImageIO.write(image, "png", path.toFile()));
+        assertEquals(type, ImageIO.read(path.toFile()).getType());
+    }
+
     @Test
     void uploadsAnOpaqueWhitePixelForTheSteamAvatarFallback() {
         withContext(() -> {
