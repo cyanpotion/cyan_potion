@@ -6,6 +6,7 @@ import com.badlogic.gdx.utils.DataInput;
 import com.badlogic.gdx.utils.JsonReader;
 import com.badlogic.gdx.utils.JsonValue;
 import com.badlogic.gdx.utils.SerializationException;
+import com.esotericsoftware.spine.Animation;
 import com.esotericsoftware.spine.SkeletonBinary;
 import com.esotericsoftware.spine.SkeletonData;
 import com.esotericsoftware.spine.SkeletonJson;
@@ -120,9 +121,28 @@ final class SpineData {
                 throw new IllegalArgumentException("Spine animation '" + animation.getName()
                     + "' has a nonfinite duration " + duration + " in " + file);
             }
+            requireOrderedKeyframes(animation, file);
         }
         data.setName(file.nameWithoutExtension());
         return data;
+    }
+
+    private static void requireOrderedKeyframes(Animation animation, FileHandle file) {
+        for (var timeline : animation.getTimelines()) {
+            float[] frames = timeline.getFrames();
+            int frameEntries = timeline.getFrameEntries();
+            for (int offset = frameEntries; offset < frames.length; offset += frameEntries) {
+                float previousTime = frames[offset - frameEntries];
+                float time = frames[offset];
+                if (time < previousTime) {
+                    int previousFrame = offset / frameEntries;
+                    throw new IllegalArgumentException("Spine animation '" + animation.getName()
+                        + "' has out-of-order " + timeline.getClass().getSimpleName() + " keyframes "
+                        + previousFrame + " and " + (previousFrame + 1)
+                        + " (" + previousTime + " > " + time + ") in " + file);
+                }
+            }
+        }
     }
 
     private static void requireVersion(String version, FileHandle file) {

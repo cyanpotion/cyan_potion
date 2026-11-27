@@ -4,6 +4,8 @@ import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.graphics.g2d.TextureAtlas;
 import com.badlogic.gdx.utils.DataOutput;
 import com.badlogic.gdx.utils.SerializationException;
+import com.esotericsoftware.spine.AnimationState;
+import com.esotericsoftware.spine.Event;
 import com.esotericsoftware.spine.SkeletonData;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -13,6 +15,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -173,6 +177,65 @@ class SpineDataTest {
     @Test
     void rejectsNonfiniteBinaryAnimationDuration() throws IOException {
         Path export = directory.resolve("overflowing-animation.skel");
+        writeBinaryTranslation(export, 0, Float.POSITIVE_INFINITY);
+
+        assertDurationFailure(export, Float.POSITIVE_INFINITY);
+    }
+
+    @Test
+    void rejectsOutOfOrderJsonAnimationKeyframes() throws IOException {
+        Path export = Files.writeString(directory.resolve("out-of-order.json"), """
+            {
+              "skeleton": {"spine": "4.2.43"},
+              "bones": [{"name": "root"}],
+              "animations": {"slide": {"bones": {"root": {"translate": [
+                {"x": 0}, {"time": 0.75, "x": 50}, {"time": 0.25, "x": 100}, {"time": 1, "x": 10}
+              ]}}}}
+            }
+            """);
+
+        assertFrameOrderFailure(export);
+    }
+
+    @Test
+    void rejectsOutOfOrderBinaryAnimationKeyframes() throws IOException {
+        Path export = directory.resolve("out-of-order.skel");
+        writeBinaryTranslation(export, 0, 0.75f, 0.25f, 1);
+
+        assertFrameOrderFailure(export);
+    }
+
+    @Test
+    void preservesOrderedPosesAndEventsAtTheSameTime() throws IOException {
+        Path export = Files.writeString(directory.resolve("ordered.json"), """
+            {
+              "skeleton": {"spine": "4.2.43"},
+              "bones": [{"name": "root"}],
+              "events": {"one": {}, "two": {}},
+              "animations": {"slide": {
+                "bones": {"root": {"translate": [
+                  {"x": 0}, {"time": 0.25, "x": 100}, {"time": 0.75, "x": 50}, {"time": 1, "x": 10}
+                ]}},
+                "events": [{"time": 0.25, "name": "one"}, {"time": 0.25, "name": "two"}]
+              }}
+            }
+            """);
+        var playback = new SpinePlayback(SpineData.read(new FileHandle(export.toFile()), new TextureAtlas(), 1));
+        var events = new ArrayList<String>();
+        playback.animationState().addListener(new AnimationState.AnimationStateAdapter() {
+            @Override
+            public void event(AnimationState.TrackEntry entry, Event event) {
+                events.add(event.getData().getName());
+            }
+        });
+
+        playback.play("slide", false);
+        playback.update(0.25f);
+        assertEquals(100, playback.skeleton().getRootBone().getWorldX(), 0.001f);
+        assertEquals(List.of("one", "two"), events);
+    }
+
+    private static void writeBinaryTranslation(Path export, float... frameTimes) throws IOException {
         try (var output = new DataOutput(Files.newOutputStream(export))) {
             writeBinarySkeletonHeader(output);
             output.writeInt(1, true); // Bone count.
@@ -189,19 +252,21 @@ class SpineDataTest {
             output.writeInt(0, true); // Root index.
             output.writeInt(1, true); // One timeline on the root.
             output.writeByte(1); // Translate timeline.
-            output.writeInt(2, true); // Two keyframes.
+            output.writeInt(frameTimes.length, true);
             output.writeInt(0, true); // No Bezier control points.
-            for (float value : new float[]{0, 5, 0, Float.POSITIVE_INFINITY, 10, 0}) {
-                output.writeFloat(value);
+            for (int frame = 0; frame < frameTimes.length; frame++) {
+                output.writeFloat(frameTimes[frame]);
+                output.writeFloat(5 + 5 * frame); // X.
+                output.writeFloat(0); // Y.
+                if (frame > 0) {
+                    output.writeByte(0); // Linear interpolation from the previous keyframe.
+                }
             }
-            output.writeByte(0); // Linear interpolation between keyframes.
             // Empty constraint, attachment, draw order and event timelines.
             for (int section = 0; section < 7; section++) {
                 output.writeInt(0, true);
             }
         }
-
-        assertDurationFailure(export, Float.POSITIVE_INFINITY);
     }
 
     @Test
@@ -319,6 +384,14 @@ class SpineDataTest {
         var failure = assertThrows(IllegalArgumentException.class, () -> read(export));
         assertTrue(failure.getMessage().contains("Spine animation 'slide' has a nonfinite duration " + duration),
             failure::getMessage);
+        assertSourcePath(failure, export);
+    }
+
+    private static void assertFrameOrderFailure(Path export) {
+        var failure = assertThrows(IllegalArgumentException.class, () -> read(export));
+        assertTrue(failure.getMessage().contains("Spine animation 'slide' has out-of-order TranslateTimeline keyframes"),
+            failure::getMessage);
+        assertTrue(failure.getMessage().contains("2 and 3 (0.75 > 0.25)"), failure::getMessage);
         assertSourcePath(failure, export);
     }
 
