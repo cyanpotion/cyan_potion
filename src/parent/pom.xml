@@ -25,7 +25,8 @@
 
 <project xmlns="http://maven.apache.org/POM/4.0.0"
          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
-         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd"
+         child.project.url.inherit.append.path="false">
     <modelVersion>4.0.0</modelVersion>
     <groupId>com.xenoamess.cyan_potion</groupId>
     <artifactId>parent</artifactId>
@@ -33,7 +34,7 @@
     <packaging>pom</packaging>
     <name>${project.artifactId}</name>
     <description>parent of cyan_potion modules poms</description>
-    <url>https://github.com/cyanpotion/cyan_potion/tree/master/src/parent</url>
+    <url>${project.scm.url}</url>
     <developers>
         <developer>
             <name>XenoAmess</name>
@@ -52,7 +53,7 @@
     <licenses>
         <license>
             <name>MIT</name>
-            <url>${project.url}/blob/master/LICENSE</url>
+            <url>https://github.com/cyanpotion/cyan_potion/blob/master/LICENSE</url>
         </license>
     </licenses>
     <repositories>

@@ -38,7 +38,6 @@
     <name>${project.artifactId}</name>
     <description>a demo of cyan_potion game engine.
     </description>
-    <url>https://github.com/cyanpotion/cyan_potion/tree/master/src/demo</url>
     <dependencies>
         <dependency>
             <groupId>${project.groupId}</groupId>
