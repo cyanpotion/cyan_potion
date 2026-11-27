@@ -79,8 +79,8 @@ public class EventUnit extends Unit {
     public EventUnit(AbstractEntityScene scene, EventUnitJson eventUnitJson, GameTileset tileset) {
         //todo
         super(scene,
-                eventUnitJson.x * RpgModuleDataCenter.TILE_SIZE,
-                eventUnitJson.y * RpgModuleDataCenter.TILE_SIZE,
+                (long) eventUnitJson.x * RpgModuleDataCenter.TILE_SIZE,
+                (long) eventUnitJson.y * RpgModuleDataCenter.TILE_SIZE,
                 RpgModuleDataCenter.TILE_SIZE,
                 RpgModuleDataCenter.TILE_SIZE,
                 Unit.DEFAULT_UNIT_LAYER,
