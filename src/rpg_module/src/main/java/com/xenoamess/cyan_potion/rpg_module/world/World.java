@@ -95,6 +95,14 @@ public class World extends AbstractEntityScene {
     @Setter
     private int viewY;
 
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    private int viewLogicalWidth;
+
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    private int viewLogicalHeight;
+
     @Getter
     @Setter
     private Player player;
@@ -270,8 +278,13 @@ public class World extends AbstractEntityScene {
      * @param gameWindow gameWindow
      */
     public void calculateView(GameWindow gameWindow) {
-        setViewX((int) Math.ceil((gameWindow.getLogicWindowWidth() / (RpgModuleDataCenter.TILE_SIZE * this.getScale())) + 4));
-        setViewY((int) Math.ceil((gameWindow.getLogicWindowHeight() / (RpgModuleDataCenter.TILE_SIZE * this.getScale())) + 4));
+        int logicalWidth = gameWindow.getLogicWindowWidth();
+        int logicalHeight = gameWindow.getLogicWindowHeight();
+        float scaledTileSize = RpgModuleDataCenter.TILE_SIZE * this.getScale();
+        setViewX((int) Math.ceil(logicalWidth / scaledTileSize + 4));
+        setViewY((int) Math.ceil(logicalHeight / scaledTileSize + 4));
+        viewLogicalWidth = logicalWidth;
+        viewLogicalHeight = logicalHeight;
     }
 
 
@@ -374,6 +387,10 @@ public class World extends AbstractEntityScene {
      */
     @Override
     public boolean draw() {
+        GameWindow window = this.getGameWindow();
+        if (window.getLogicWindowWidth() != viewLogicalWidth || window.getLogicWindowHeight() != viewLogicalHeight) {
+            calculateView(window);
+        }
         int tileSize = RpgModuleDataCenter.TILE_SIZE;
         var camera = getCamera();
         float scale = getScale();

@@ -43,6 +43,40 @@ class WorldViewportInitializationTest {
     }
 
     @Test
+    void redrawsTheTileRangeFollowingLogicalWindowSizeChanges() throws IOException {
+        writeMap(30, 20);
+        try (GameManager manager = new GameManager()) {
+            configureSettings(manager, "2");
+            RecordingWindow window = createWindow(manager);
+            World world = new World(window);
+            world.getPlayer().setPicture(new Picture());
+
+            drawMap(world, window);
+            assertEquals(9 * 8, window.draws.size());
+
+            assertAll(
+                    () -> {
+                        window.setLogicWindowSize(896, 704);
+                        drawMap(world, window);
+                        assertAll(
+                                () -> assertEquals(18 * 15, window.draws.size()),
+                                () -> assertTrue(window.draws.stream().anyMatch(draw -> draw.covers(895, 703)),
+                                        "The bottom-right pixel should be covered by a tile"));
+                    },
+                    () -> {
+                        window.setLogicWindowSize(160, 128);
+                        drawMap(world, window);
+                        assertEquals(7 * 6, window.draws.size());
+                    });
+
+            world.setViewX(4);
+            world.setViewY(3);
+            drawMap(world, window);
+            assertEquals(4 * 3, window.draws.size());
+        }
+    }
+
+    @Test
     void rejectsInvalidRuntimeScalesAndKeepsTheViewportUsable() throws IOException {
         writeMap();
         try (GameManager manager = new GameManager()) {
@@ -135,9 +169,7 @@ class WorldViewportInitializationTest {
         // Keep the headless fixture focused on map drawing, without uploading the player atlas.
         world.getPlayer().setPicture(new Picture());
         Texture tile = assertInstanceOf(Texture.class, world.getTile(0, 0).getBindables().get(0));
-        window.draws.clear();
-
-        world.draw();
+        drawMap(world, window);
 
         assertEquals(15, window.draws.size());
         float tileSize = 32 * expectedScale;
@@ -150,21 +182,30 @@ class WorldViewportInitializationTest {
         assertEquals(expectedScale, world.getScaleMatrix4f().m00());
     }
 
+    private static void drawMap(World world, RecordingWindow window) {
+        window.draws.clear();
+        world.draw();
+    }
+
     private void writeMap() throws IOException {
+        writeMap(5, 3);
+    }
+
+    private void writeMap(int width, int height) throws IOException {
         Path data = Files.createDirectories(root.resolve("www/data"));
         Files.writeString(data.resolve("System.json"), """
-                {"startMapId":1,"startX":2,"startY":1}
-                """);
+                {"startMapId":1,"startX":%d,"startY":%d}
+                """.formatted(width / 2, height / 2));
         Files.writeString(data.resolve("MapInfos.json"), """
                 [null,{"id":1,"name":"Field"}]
                 """);
         Files.writeString(data.resolve("Tilesets.json"), """
                 [null,{"id":1,"tilesetNames":["","","","","field","","","",""]}]
                 """);
-        String tiles = String.join(",", Collections.nCopies(15, "1536"));
+        String tiles = String.join(",", Collections.nCopies(width * height, "1536"));
         Files.writeString(data.resolve("Map001.json"), """
-                {"width":5,"height":3,"tilesetId":1,"data":[%s],"events":[null]}
-                """.formatted(tiles));
+                {"width":%d,"height":%d,"tilesetId":1,"data":[%s],"events":[null]}
+                """.formatted(width, height, tiles));
         Path atlas = Files.createDirectories(root.resolve("www/img/tilesets")).resolve("field.png");
         BufferedImage image = new BufferedImage(8, 1, BufferedImage.TYPE_INT_ARGB);
         for (int x = 0; x < image.getWidth(); x++) {
@@ -173,7 +214,10 @@ class WorldViewportInitializationTest {
         assertTrue(ImageIO.write(image, "png", atlas.toFile()));
     }
 
-    private record TileDraw(Texture texture, float width, float height) {
+    private record TileDraw(Texture texture, float centerX, float centerY, float width, float height) {
+        private boolean covers(float x, float y) {
+            return Math.abs(x - centerX) < width / 2 && Math.abs(y - centerY) < height / 2;
+        }
     }
 
     private static final class RecordingWindow extends GameWindow {
@@ -188,7 +232,7 @@ class WorldViewportInitializationTest {
                                                float width, float height, Model model, Vector4fc colorScale,
                                                float rotateRadius) {
             if (bindable instanceof Texture texture) {
-                draws.add(new TileDraw(texture, width, height));
+                draws.add(new TileDraw(texture, centerPosX, centerPosY, width, height));
             }
         }
     }
