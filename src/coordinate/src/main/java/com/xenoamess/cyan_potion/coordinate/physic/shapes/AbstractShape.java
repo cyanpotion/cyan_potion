@@ -324,7 +324,14 @@ public abstract class AbstractShape implements AbstractMutableArea {
         return new IllegalArgumentException("Shape covers more than " + MAX_ENUMERATED_BOXES + " spatial index cells");
     }
 
-    private static int boxIndex(float position) {
+    /**
+     * Determines the spatial cell for a world coordinate on either axis.
+     *
+     * @param position the world coordinate
+     * @return the cell index
+     * @throws IllegalArgumentException if the coordinate is outside the spatial index range
+     */
+    public static int boxIndex(float position) {
         double cell = Math.ceil(position / AbstractEntityScene.BOX_SIZE);
         if (!Double.isFinite(cell) || cell < Integer.MIN_VALUE || cell > Integer.MAX_VALUE) {
             throw new IllegalArgumentException("Shape coordinate is outside the spatial index range: " + position);

@@ -51,6 +51,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.lwjgl.glfw.GLFW.GLFW_KEY_DOWN;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_RIGHT;
 import static org.lwjgl.glfw.GLFW.GLFW_PRESS;
@@ -803,6 +804,53 @@ class RpgStartupMapTest {
             assertNotSame(middle, reloaded);
             assertSame(middle.getBindable(), reloaded.getBindable());
             assertSame(reloaded, animation.getCurrentPicture(manager));
+        }
+    }
+
+    @Test
+    void blocksShortDiagonalMotionThroughTheBuiltInEventCorner() throws IOException {
+        copyBuiltInMapAssets();
+        try (GameManager manager = new GameManager() {
+            private final GameWindow window = new GameWindow(this);
+
+            @Override
+            public GameWindow getGameWindow() {
+                return window;
+            }
+        }) {
+            configureSettingsAndSaves(manager);
+            GameWindow window = manager.getGameWindow();
+            window.setLogicWindowSize(640, 480);
+            World world = new World(window);
+            var player = world.getPlayer();
+            var event = world.getGameMap().getEventUnits().get(0);
+            assertEquals("EV001", event.getEventUnitJson().name);
+            assertTrue(event.getShape().isRegistered());
+            assertTrue(player.tryMove(450 - player.getCenterPosX(), 381 - player.getCenterPosY()));
+            assertFalse(player.canMove(-4, 4));
+            assertFalse(player.tryMove(-4, 4));
+
+            manager.getGameWindowComponentTree().init();
+            manager.getGameWindowComponentTree().getRoot().newNode(world);
+            manager.getKeymap().put(new Key(Key.TYPE_KEY, GLFW_KEY_LEFT), new Key(Keymap.XENOAMESS_KEY_LEFT));
+            manager.getKeymap().put(new Key(Key.TYPE_KEY, GLFW_KEY_DOWN), new Key(Keymap.XENOAMESS_KEY_DOWN));
+            manager.setTimeToLastUpdate(0.06);
+            new KeyboardEvent(0, GLFW_KEY_LEFT, 0, GLFW_PRESS, 0).apply(manager);
+            new KeyboardEvent(0, GLFW_KEY_DOWN, 0, GLFW_PRESS, 0).apply(manager);
+            manager.getGameWindowComponentTree().update();
+            new KeyboardEvent(0, GLFW_KEY_LEFT, 0, GLFW_RELEASE, 0).apply(manager);
+            new KeyboardEvent(0, GLFW_KEY_DOWN, 0, GLFW_RELEASE, 0).apply(manager);
+            assertAll(
+                    () -> assertEquals(450, player.getCenterPosX()),
+                    () -> assertEquals(381, player.getCenterPosY()),
+                    () -> assertEquals(450, player.getShape().getCenterPosX()),
+                    () -> assertEquals(381, player.getShape().getCenterPosY()));
+
+            assertTrue(player.tryMove(0, 1));
+            assertTrue(player.canMove(-4, 4));
+            assertTrue(player.tryMove(-4, 4), "Touching only the expanded corner should permit the step");
+            assertEquals(446, player.getCenterPosX());
+            assertEquals(386, player.getCenterPosY());
         }
     }
 

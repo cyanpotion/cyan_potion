@@ -36,6 +36,7 @@ import com.xenoamess.cyan_potion.rpg_module.RpgModuleDataCenter;
 import com.xenoamess.cyan_potion.rpg_module.event_unit.EventUnit;
 import com.xenoamess.cyan_potion.rpg_module.render.WalkingAnimation4DirsResource;
 import com.xenoamess.cyan_potion.rpg_module.world.World;
+import org.apache.commons.lang3.tuple.ImmutablePair;
 import org.joml.Vector3f;
 
 import java.util.Set;
@@ -161,7 +162,7 @@ public class Player extends Unit {
             return true;
         }
         return entersTouchingEvent(world, movementX, movementY)
-                || crossesBlockingEventOnLongStep(world, movementX, movementY);
+                || crossesBlockingEvent(world, movementX, movementY);
     }
 
     private static boolean movesFartherOutsideMap(float position, float movement, int tileCount) {
@@ -171,9 +172,10 @@ public class Player extends Unit {
         return destination < Math.min(0, position) || destination > Math.max(lastTileCenter, position);
     }
 
-    private boolean crossesBlockingEventOnLongStep(World world, float movementX, float movementY) {
+    private boolean crossesBlockingEvent(World world, float movementX, float movementY) {
         int tileSize = RpgModuleDataCenter.TILE_SIZE;
-        if (Math.abs(movementX) <= tileSize && Math.abs(movementY) <= tileSize) {
+        boolean longStep = Math.abs(movementX) > tileSize || Math.abs(movementY) > tileSize;
+        if (!longStep && (movementX == 0 || movementY == 0)) {
             return false;
         }
         AbstractShape playerShape = getShape();
@@ -189,35 +191,66 @@ public class Player extends Unit {
             return false;
         }
         var playerBox = new ColliderShape.Box(size.x / 2.0, size.y / 2.0);
+        var cells = world.getBoxToShapeMap();
+        if (!longStep) {
+            float halfWidth = size.x / 2f;
+            float halfHeight = size.y / 2f;
+            int firstX = AbstractShape.boxIndex(Math.min(start.x, endX) - halfWidth);
+            int lastX = AbstractShape.boxIndex(Math.max(start.x, endX) + halfWidth);
+            int firstY = AbstractShape.boxIndex(Math.min(start.y, endY) - halfHeight);
+            int lastY = AbstractShape.boxIndex(Math.max(start.y, endY) + halfHeight);
+            long rows = (long) lastY - firstY + 1;
+            long columns = (long) lastX - firstX + 1;
+            // Choose the smaller of the covered rectangle and the occupied cells.
+            if (columns <= cells.size() / rows) {
+                for (long y = firstY; y <= lastY; y++) {
+                    for (long x = firstX; x <= lastX; x++) {
+                        var bucket = cells.get(ImmutablePair.of((int) x, (int) y));
+                        if (bucket != null && crossesEventInBucket(bucket, playerBox, start, endX, endY)) {
+                            return true;
+                        }
+                    }
+                }
+                return false;
+            }
+        }
+        for (Set<AbstractShape> bucket : cells.values()) {
+            if (crossesEventInBucket(bucket, playerBox, start, endX, endY)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean crossesEventInBucket(Set<AbstractShape> bucket, ColliderShape.Box playerBox,
+                                                Vector3f start, float endX, float endY) {
         float minX = Math.min(start.x, endX);
         float minY = Math.min(start.y, endY);
         float maxX = Math.max(start.x, endX);
         float maxY = Math.max(start.y, endY);
-        for (Set<AbstractShape> bucket : world.getBoxToShapeMap().values()) {
-            for (AbstractShape candidate : bucket) {
-                if (!(candidate.getEntity() instanceof EventUnit) || candidate.getClass() != HorizontalRectangle.class) {
-                    continue;
-                }
-                Vector3f target = candidate.getCenterPos();
-                Vector3f targetSize = candidate.getSize();
-                if (start.z != target.z || !target.isFinite() || !Float.isFinite(targetSize.x)
-                        || !Float.isFinite(targetSize.y) || targetSize.x <= 0 || targetSize.y <= 0) {
-                    continue;
-                }
-                double halfWidth = targetSize.x / 2.0;
-                double halfHeight = targetSize.y / 2.0;
-                double rangeX = playerBox.halfWidth() + halfWidth;
-                double rangeY = playerBox.halfHeight() + halfHeight;
-                if (target.x + rangeX < minX || target.x - rangeX > maxX
-                        || target.y + rangeY < minY || target.y - rangeY > maxY) {
-                    continue;
-                }
-                var hit = ColliderCast2D.cast(playerBox, start.x, start.y, (double) endX - start.x,
-                        (double) endY - start.y, new ColliderShape.Box(halfWidth, halfHeight), target.x, target.y, 0, 0)
-                        .orElse(null);
-                if (hit != null && !hit.initialOverlap() && hit.fraction() < 1) {
-                    return true;
-                }
+        for (AbstractShape candidate : bucket) {
+            if (!(candidate.getEntity() instanceof EventUnit) || candidate.getClass() != HorizontalRectangle.class) {
+                continue;
+            }
+            Vector3f target = candidate.getCenterPos();
+            Vector3f targetSize = candidate.getSize();
+            if (start.z != target.z || !target.isFinite() || !Float.isFinite(targetSize.x)
+                    || !Float.isFinite(targetSize.y) || targetSize.x <= 0 || targetSize.y <= 0) {
+                continue;
+            }
+            double halfWidth = targetSize.x / 2.0;
+            double halfHeight = targetSize.y / 2.0;
+            double rangeX = playerBox.halfWidth() + halfWidth;
+            double rangeY = playerBox.halfHeight() + halfHeight;
+            if (target.x + rangeX < minX || target.x - rangeX > maxX
+                    || target.y + rangeY < minY || target.y - rangeY > maxY) {
+                continue;
+            }
+            var hit = ColliderCast2D.cast(playerBox, start.x, start.y, (double) endX - start.x,
+                    (double) endY - start.y, new ColliderShape.Box(halfWidth, halfHeight), target.x, target.y, 0, 0)
+                    .orElse(null);
+            if (hit != null && !hit.initialOverlap() && hit.fraction() < 1) {
+                return true;
             }
         }
         return false;
