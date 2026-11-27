@@ -19,6 +19,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_DOWN;
+import static org.lwjgl.glfw.GLFW.GLFW_KEY_HOME;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_UP;
 import static org.lwjgl.glfw.GLFW.GLFW_MOD_SHIFT;
@@ -223,6 +224,44 @@ class InputBoxLayoutTest {
         input.setContentString(text + "!");
         navigate(GLFW_KEY_DOWN);
         assertEquals(8, input.getNowInsertPos());
+    }
+
+    @Test
+    void switchingToSingleLineMovesTheCaretAndReverseSelectionToTheSameCharacters() {
+        input.setContentString("A\r\n\uD842\uDFB7B\rC");
+        input.setNowInsertPos(6);
+        input.setNowSelectStartPos(6);
+        input.setNowSelectEndPos(2);
+        input.setInFocusNow(true);
+        Vector2f caret = new Vector2f();
+        input.drawTextGivenHeightLeftTopAndGetIndex(Float.NaN, Float.NaN, false, caret);
+        assertEquals(70f, caret.y);
+
+        input.setAllowMultiLine(false);
+
+        assertEquals("A\uD842\uDFB7BC", input.getContentString());
+        assertSelection(4, 4, 1);
+        input.drawTextGivenHeightLeftTopAndGetIndex(Float.NaN, Float.NaN, false, caret);
+        assertEquals(30f, caret.y);
+        navigate(GLFW_KEY_HOME);
+        assertSelection(0, -1, -1);
+    }
+
+    @Test
+    void switchingToSingleLineClearsASelectionThatOnlyContainsLineBreaks() {
+        input.setContentString("A\n\nB");
+        input.setNowInsertPos(3);
+        input.setNowSelectStartPos(1);
+        input.setNowSelectEndPos(3);
+        input.setInFocusNow(true);
+
+        input.setAllowMultiLine(false);
+
+        assertEquals("AB", input.getContentString());
+        assertSelection(1, -1, -1);
+        input.process(new TextEvent(0, "x"));
+        assertEquals("AxB", input.getContentString());
+        assertSelection(2, -1, -1);
     }
 
     @Test

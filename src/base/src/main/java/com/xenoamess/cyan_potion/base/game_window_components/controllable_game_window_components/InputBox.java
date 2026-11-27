@@ -904,13 +904,32 @@ public class InputBox extends AbstractControllableGameWindowComponent {
     }
 
     /**
-     * <p>Setter for the field <code>allowMultiLine</code>.</p>
+     * Sets whether the content may contain line breaks. Switching to single-line mode
+     * removes the stored line breaks and moves the caret and selection with the text.
      *
-     * @param allowMultiLine a boolean.
+     * @param allowMultiLine whether line breaks are allowed
      */
     @SuppressWarnings("unused")
-    public void setAllowMultiLine(boolean allowMultiLine) {
+    public synchronized void setAllowMultiLine(boolean allowMultiLine) {
+        String text = getContentString();
+        if (!allowMultiLine && text.indexOf('\n') >= 0) {
+            this.contentString = text.replace(NEXT_LINE_STRING, "");
+            setNowInsertPos(offsetWithoutLineBreaks(text, getNowInsertPos()));
+            setNowSelectStartPos(offsetWithoutLineBreaks(text, getNowSelectStartPos()));
+            setNowSelectEndPos(offsetWithoutLineBreaks(text, getNowSelectEndPos()));
+            limitNowInsertPos();
+            limitSelection();
+        }
         this.allowMultiLine.set(allowMultiLine);
+    }
+
+    private static int offsetWithoutLineBreaks(String text, int offset) {
+        int adjustedOffset = offset;
+        for (int lineBreak = text.indexOf('\n'); lineBreak >= 0 && lineBreak < offset;
+             lineBreak = text.indexOf('\n', lineBreak + 1)) {
+            adjustedOffset--;
+        }
+        return adjustedOffset;
     }
 
     /**
