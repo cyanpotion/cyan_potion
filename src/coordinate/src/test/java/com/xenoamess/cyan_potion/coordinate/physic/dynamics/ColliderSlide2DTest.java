@@ -165,6 +165,19 @@ class ColliderSlide2DTest {
     }
 
     @Test
+    void appliesTheWholeCircleSlideWhenTheActualStepEndIsSeparated() {
+        var moving = new ColliderShape.Circle(0.1);
+        var target = new ColliderShape.Circle(0.2);
+        Motion motion = ColliderSlide2D.moveAndSlide(moving, -1, 0, 0.7, 0,
+                List.of(new Obstacle(8, target, 0, 0)));
+
+        assertEquals(-1 + 0.7, motion.x());
+        assertEquals(0.7, motion.appliedX());
+        assertEquals(Status.RESOLVED, motion.status());
+        assertTrue(motion.touches().isEmpty());
+    }
+
+    @Test
     void reportsTheNearTangentialCircleContactAndSlidesClear() {
         var moving = new ColliderShape.Circle(0.1);
         var target = new ColliderShape.Circle(0.4);

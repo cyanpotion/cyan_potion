@@ -308,17 +308,19 @@ final class ColliderCastMath {
     static Hit circlePair(double movingX, double movingY, double movingDeltaX, double movingDeltaY,
                           double movingRadius, double targetX, double targetY,
                           double targetDeltaX, double targetDeltaY, double targetRadius) {
+        if (movingDeltaX == targetDeltaX) {
+            return axialCirclePair(movingY, movingX, movingDeltaY, movingRadius,
+                    targetY, targetX, targetDeltaY, targetRadius, false);
+        }
+        if (movingDeltaY == targetDeltaY) {
+            return axialCirclePair(movingX, movingY, movingDeltaX, movingRadius,
+                    targetX, targetY, targetDeltaX, targetRadius, true);
+        }
         double px = movingX - targetX;
         double py = movingY - targetY;
         double dx = movingDeltaX - targetDeltaX;
         double dy = movingDeltaY - targetDeltaY;
         double radius = movingRadius + targetRadius;
-        if (dx == 0) {
-            return axialCircle(py, px, dy, radius, false);
-        }
-        if (dy == 0) {
-            return axialCircle(px, py, dx, radius, true);
-        }
         CircleRay ray = CircleRay.scaled(px, py, dx, dy, radius);
         if (ray != null && ray.nearTangency()
                 && (axisInputsRounded(movingX, movingDeltaX, movingRadius, targetX, targetDeltaX, targetRadius)
@@ -327,6 +329,33 @@ final class ColliderCastMath {
                     targetX, targetY, targetDeltaX, targetDeltaY, targetRadius);
         }
         return relativeObliqueHit(px, py, dx, dy, radius, ray);
+    }
+
+    private static Hit axialCirclePair(double movingAlong, double movingAcross, double movingTravel,
+                                        double movingRadius, double targetAlong, double targetAcross,
+                                        double targetTravel, double targetRadius, boolean xAxis) {
+        double along = movingAlong - targetAlong;
+        double across = movingAcross - targetAcross;
+        double motion = movingTravel - targetTravel;
+        double radius = movingRadius + targetRadius;
+        double absoluteAcross = Math.abs(across);
+        if (motion == 0 || absoluteAcross >= radius) {
+            return null;
+        }
+        double sine = across / radius;
+        double cosine = axialChordCosine(absoluteAcross, radius, sine);
+        double direction = motion > 0 ? -1 : 1;
+        double fraction = fractionTo(direction * radius * cosine, along, motion);
+        if (nearCircleStepEnd(fraction)) {
+            if (across == 0 || axisInputsRounded(movingAlong, movingTravel, movingRadius,
+                    targetAlong, targetTravel, targetRadius)
+                    || CollisionGeometry.additionError(movingAcross, -targetAcross, across) != 0) {
+                return axialCirclePairAtStepEnd(movingAlong, movingAcross, movingTravel, movingRadius,
+                        targetAlong, targetAcross, targetTravel, targetRadius, xAxis);
+            }
+            fraction = verifyCircleEndpoint(fraction, along, across, motion, 0, radius);
+        }
+        return axialCircleHit(fraction, direction * cosine, sine, xAxis);
     }
 
     private static Hit relativeObliqueHit(double px, double py, double dx, double dy, double radius,
@@ -445,11 +474,15 @@ final class ColliderCastMath {
 
     private static double verifyCircleEndpoint(double fraction, double px, double py,
                                                double dx, double dy, double radius) {
-        if (Math.abs(fraction - 1) <= 4 * Math.ulp(1.0)) {
+        if (nearCircleStepEnd(fraction)) {
             // A rounded entry time can lie just inside or outside the step.
             return circleEntersByEndpoint(px, py, dx, dy, radius) ? Math.min(1, fraction) : Double.NaN;
         }
         return fraction;
+    }
+
+    private static boolean nearCircleStepEnd(double fraction) {
+        return Math.abs(fraction - 1) <= 4 * Math.ulp(1.0);
     }
 
     private static boolean circleEntersByEndpoint(double px, double py, double dx, double dy, double radius) {
@@ -473,7 +506,33 @@ final class ColliderCastMath {
         if (CollisionGeometry.axisOverlap(movingRadius, movingAcross, targetRadius, targetAcross) <= 0) {
             return null;
         }
+        return exactAxialCirclePair(movingAlong, movingAcross, movingTravel, movingRadius,
+                targetAlong, targetAcross, targetTravel, targetRadius, xAxis, true);
+    }
 
+    private static Hit axialCirclePairAtStepEnd(double movingAlong, double movingAcross, double movingTravel,
+                                                double movingRadius, double targetAlong, double targetAcross,
+                                                double targetTravel, double targetRadius, boolean xAxis) {
+        if (movingAcross == targetAcross) {
+            // The centerline entry is exactly the same plane as the corresponding slab face.
+            int endOrder = compareBoxEndpoint(movingAlong, movingTravel, movingRadius,
+                    targetAlong, targetTravel, targetRadius, false);
+            if (endOrder > 0) {
+                return null;
+            }
+            if (endOrder == 0) {
+                double normal = movingTravel > targetTravel ? -1 : 1;
+                return xAxis ? hit(1, normal, 0) : hit(1, 0, normal);
+            }
+        }
+        return exactAxialCirclePair(movingAlong, movingAcross, movingTravel, movingRadius,
+                targetAlong, targetAcross, targetTravel, targetRadius, xAxis, false);
+    }
+
+    private static Hit exactAxialCirclePair(double movingAlong, double movingAcross, double movingTravel,
+                                            double movingRadius, double targetAlong, double targetAcross,
+                                            double targetTravel, double targetRadius, boolean xAxis,
+                                            boolean roundedTangency) {
         BigDecimal travel = exactSum(movingTravel, -targetTravel);
         double normal = travel.signum() > 0 ? -1 : 1;
         BigDecimal start = exactSum(movingAlong, -targetAlong);
@@ -486,9 +545,17 @@ final class ColliderCastMath {
 
         BigDecimal radius = exactSum(movingRadius, targetRadius);
         BigDecimal across = exactSum(movingAcross, -targetAcross);
+        BigDecimal speed = travel.abs();
+        if (across.signum() == 0) {
+            BigDecimal distance = start.subtract(radius);
+            return distance.signum() >= 0 && distance.compareTo(speed) <= 0
+                    ? exactAxialCircleHit(distance, speed, normal, across, radius, xAxis) : null;
+        }
         BigDecimal absoluteAcross = across.abs();
         BigDecimal chordSquared = radius.subtract(absoluteAcross).multiply(radius.add(absoluteAcross));
-        BigDecimal speed = travel.abs();
+        if (chordSquared.signum() <= 0) {
+            return null;
+        }
         BigDecimal end = start.subtract(speed);
         if (end.signum() > 0 && (end.compareTo(radius) >= 0 || end.multiply(end).compareTo(chordSquared) > 0)) {
             return null;
@@ -496,7 +563,7 @@ final class ColliderCastMath {
 
         MathContext precision = MathContext.DECIMAL128;
         boolean distantStart = start.compareTo(radius) >= 0;
-        if (distantStart) {
+        if (roundedTangency && distantStart) {
             double cosineSquared = chordSquared.divide(radius.multiply(radius), precision).doubleValue();
             // The entry distance cannot suffer cancellation here because the rounded-tangent chord is short.
             if (cosineSquared >= Double.MIN_NORMAL) {
@@ -504,7 +571,7 @@ final class ColliderCastMath {
                 double chord = cosine * radius.doubleValue();
                 if (chord >= Double.MIN_NORMAL) {
                     BigDecimal distance = start.subtract(new BigDecimal(chord), precision);
-                    return roundedTangentHit(distance, speed, normal * cosine, across, radius, xAxis);
+                    return exactAxialCircleHit(distance, speed, normal * cosine, across, radius, xAxis);
                 }
             }
         }
@@ -521,11 +588,11 @@ final class ColliderCastMath {
             // Rationalize the entry distance to retain precision when the start is close to the chord.
             distance = startExcess.divide(start.add(chord, precision), precision);
         }
-        return roundedTangentHit(distance, speed, normal * chord.divide(radius, precision).doubleValue(),
+        return exactAxialCircleHit(distance, speed, normal * chord.divide(radius, precision).doubleValue(),
                 across, radius, xAxis);
     }
 
-    private static Hit roundedTangentHit(BigDecimal distance, BigDecimal speed, double normalAlong,
+    private static Hit exactAxialCircleHit(BigDecimal distance, BigDecimal speed, double normalAlong,
                                          BigDecimal across, BigDecimal radius, boolean xAxis) {
         MathContext precision = MathContext.DECIMAL128;
         double fraction = Math.min(1, distance.divide(speed, precision).doubleValue());
@@ -539,16 +606,24 @@ final class ColliderCastMath {
             return null;
         }
         double sine = across / radius;
-        // Preserve the gap between the offset and the radius before division near tangency.
-        double cosine = absoluteAcross < radius * 0.5 ? chordCosine(sine)
-                : Math.sqrt(((radius - absoluteAcross) / radius) * (1 + Math.abs(sine)));
+        double cosine = axialChordCosine(absoluteAcross, radius, sine);
         double direction = movement > 0 ? -1 : 1;
         double fraction = fractionTo(direction * radius * cosine, along, movement);
         fraction = verifyCircleEndpoint(fraction, along, across, movement, 0, radius);
+        return axialCircleHit(fraction, direction * cosine, sine, xAxis);
+    }
+
+    private static double axialChordCosine(double absoluteAcross, double radius, double sine) {
+        // Preserve the gap between the offset and the radius before division near tangency.
+        return absoluteAcross < radius * 0.5 ? chordCosine(sine)
+                : Math.sqrt(((radius - absoluteAcross) / radius) * (1 + Math.abs(sine)));
+    }
+
+    private static Hit axialCircleHit(double fraction, double normalAlong, double normalAcross, boolean xAxis) {
         if (!withinStep(fraction)) {
             return null;
         }
-        return xAxis ? hit(fraction, direction * cosine, sine) : hit(fraction, sine, direction * cosine);
+        return xAxis ? hit(fraction, normalAlong, normalAcross) : hit(fraction, normalAcross, normalAlong);
     }
 
     private static double chordCosine(double sine) {

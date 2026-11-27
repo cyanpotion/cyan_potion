@@ -535,6 +535,61 @@ class ColliderCast2DTest {
     }
 
     @Test
+    void axialCircleCastRejectsTheEndingContactOnTheRoundedRadiusOnly() {
+        var moving = new ColliderShape.Circle(0.1);
+        var target = new ColliderShape.Circle(0.2);
+        BigDecimal radius = new BigDecimal(moving.radius()).add(new BigDecimal(target.radius()));
+        BigDecimal endGap = BigDecimal.ONE.subtract(new BigDecimal(0.7)).subtract(radius);
+        assertEquals(0, endGap.compareTo(new BigDecimal(0x1p-55)));
+
+        assertTrue(ColliderCast2D.cast(moving, -1, 0, 0.7, 0,
+                target, 0, 0, 0, 0).isEmpty());
+    }
+
+    @Test
+    void axialCircleCastChecksTheOriginalStepEndWithAMovingTarget() {
+        var moving = new ColliderShape.Circle(0.1);
+        var target = new ColliderShape.Circle(0.2);
+
+        assertTrue(ColliderCast2D.cast(moving, 0, 1, 0.125, -0.3,
+                target, 0, -0x1p-54, 0.125, 0.4).isEmpty());
+        var touch = ColliderCast2D.cast(moving, 0, 1, 0.125, -0.3,
+                target, 0, -0x1p-55, 0.125, 0.4).orElseThrow();
+        assertEquals(1, touch.fraction());
+        assertHit(touch, 1, 0, 1, false);
+    }
+
+    @Test
+    void axialCircleCastRecoversATerminalTouchFromARoundedTimeOverOne() {
+        var circle = new ColliderShape.Circle(0.25);
+        double travel = Math.nextDown(0.5);
+
+        var touch = ColliderCast2D.cast(circle, -1, 0, travel, 0,
+                circle, -0x1p-54, 0, 0, 0).orElseThrow();
+        assertEquals(1, touch.fraction());
+        assertHit(touch, 1, -1, 0, false);
+        assertTrue(ColliderCast2D.cast(circle, -1, 0, travel, 0,
+                circle, 0, 0, 0, 0).isEmpty());
+    }
+
+    @Test
+    void axialCircleCastRecoversTheOriginalOffCenterChordAtStepEnd() {
+        var moving = new ColliderShape.Circle(0.1);
+        var target = new ColliderShape.Circle(0.4);
+        BigDecimal radius = new BigDecimal(moving.radius()).add(new BigDecimal(target.radius()));
+        BigDecimal across = new BigDecimal(0.3);
+        BigDecimal chordSquared = radius.multiply(radius).subtract(across.multiply(across));
+        BigDecimal end = BigDecimal.ONE.subtract(new BigDecimal(0.6));
+        assertTrue(end.multiply(end).compareTo(chordSquared) < 0);
+
+        var contact = ColliderCast2D.cast(moving, -1, 0.3, 0.6, 0,
+                target, 0, 0, 0, 0).orElseThrow();
+        assertHit(contact, 1, -0.8, 0.6, false);
+        assertTrue(ColliderCast2D.cast(moving, -1, 0.3, Math.nextDown(0.6), 0,
+                target, 0, 0, 0, 0).isEmpty());
+    }
+
+    @Test
     void axialCircleCastRejectsRoundedEndAgainstStationaryTarget() {
         ColliderShape.Circle moving = new ColliderShape.Circle(0.625);
         ColliderShape.Circle target = new ColliderShape.Circle(0.5);
