@@ -6,7 +6,10 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
@@ -53,6 +56,73 @@ class ModManagerUnloadTest {
         }
 
         assertUnloaded(manager, mod, instance);
+    }
+
+    @Test
+    void shutdownKeepsServicesAvailableWhileTheirDependentsCleanUp(@TempDir Path directory) throws Exception {
+        writeShutdownEntry(directory, "provider", "ServiceEntry", "[]", "");
+        writeShutdownEntry(directory, "bridge", "BridgeEntry", "[\"provider@1.0.0\"]",
+                "cleanupResult = dependency.readService()");
+        writeShutdownEntry(directory, "consumer", "ConsumerEntry", "[\"bridge\"]",
+                "cleanupResult = dependency.readService()");
+        writeShutdownEntry(directory, "solo-b", "FailingEntry", "[]",
+                "throw new IllegalStateException('cleanup rejected')");
+        writeShutdownEntry(directory, "solo-a", "SoloEntry", "[]", "");
+
+        List<String> dependentFirst = List.of("consumer", "bridge", "provider");
+        List<String> cleanupOrder = new ArrayList<>();
+        try (var manager = new ModManager(directory)) {
+            manager.initialize();
+            manager.loadAllMods();
+            List<ModContainer> loaded = List.copyOf(manager.getAllMods());
+            List<String> independentOrder = loaded.stream().map(ModContainer::getId)
+                    .filter(id -> !dependentFirst.contains(id)).toList();
+            for (ModContainer mod : loaded) {
+                manager.enableMod(mod.getId());
+                shutdownInstance(mod).setProperty("cleanupOrder", cleanupOrder);
+            }
+            GroovyObject service = shutdownInstance(manager.getMod("provider"));
+            GroovyObject bridge = shutdownInstance(manager.getMod("bridge"));
+            GroovyObject consumer = shutdownInstance(manager.getMod("consumer"));
+            bridge.setProperty("dependency", service);
+            consumer.setProperty("dependency", bridge);
+
+            manager.shutdown();
+            assertAll(
+                    () -> assertEquals(dependentFirst, cleanupOrder.stream().filter(dependentFirst::contains).toList()),
+                    () -> assertEquals("provider", bridge.getProperty("cleanupResult")),
+                    () -> assertEquals("bridge", consumer.getProperty("cleanupResult")),
+                    () -> assertEquals(independentOrder,
+                            cleanupOrder.stream().filter(id -> !dependentFirst.contains(id)).toList()),
+                    () -> assertTrue(manager.getAllMods().isEmpty()),
+                    () -> assertTrue(loaded.stream().allMatch(mod -> mod.getState() == ModState.UNLOADED)),
+                    () -> assertFalse(manager.isInitialized()));
+            manager.shutdown();
+            assertEquals(loaded.size(), cleanupOrder.size());
+        }
+    }
+
+    @Test
+    void shutdownStillCleansUpWhenLoadedMetadataFormsACycle(@TempDir Path directory) throws Exception {
+        writeShutdownEntry(directory, "provider", "ServiceEntry", "[]", "");
+        writeShutdownEntry(directory, "consumer", "ConsumerEntry", "[\"provider\"]", "");
+        List<String> cleanupOrder = new ArrayList<>();
+
+        try (var manager = new ModManager(directory)) {
+            manager.initialize();
+            manager.loadAllMods();
+            List<ModContainer> loaded = List.copyOf(manager.getAllMods());
+            for (ModContainer mod : loaded) {
+                manager.enableMod(mod.getId());
+                shutdownInstance(mod).setProperty("cleanupOrder", cleanupOrder);
+            }
+            manager.getMod("provider").getMetadata().setDependencies(List.of("consumer"));
+
+            manager.shutdown();
+
+            assertEquals(loaded.stream().map(ModContainer::getId).toList(), cleanupOrder);
+            assertTrue(manager.getAllMods().isEmpty());
+        }
     }
 
     @Test
@@ -109,6 +179,46 @@ class ModManagerUnloadTest {
 
     private static GroovyObject entryInstance(ModContainer mod) {
         return (GroovyObject) mod.getInstances().get("CleanupEntry");
+    }
+
+    private static GroovyObject shutdownInstance(ModContainer mod) {
+        return (GroovyObject) mod.getInstances().get(mod.getMetadata().getEntryPoint());
+    }
+
+    private static void writeShutdownEntry(Path root, String id, String className, String dependencies, String cleanup)
+            throws Exception {
+        Path directory = Files.createDirectories(root.resolve(id));
+        Files.writeString(directory.resolve("mod.json"), """
+                {"id":"%s","version":"1.0.0","entryPoint":"%s","dependencies":%s}
+                """.formatted(id, className, dependencies));
+        Files.writeString(directory.resolve(className + ".groovy"), """
+                import com.xenoamess.cyan_potion.base.mod.annotation.Mod
+
+                @Mod(id = '%s', version = '1.0.0')
+                class %s {
+                    List<String> cleanupOrder
+                    Object dependency
+                    String cleanupResult
+                    boolean running
+
+                    void init() {
+                        running = true
+                    }
+
+                    String readService() {
+                        if (!running) {
+                            throw new IllegalStateException('service closed')
+                        }
+                        return '%s'
+                    }
+
+                    void cleanup() {
+                        cleanupOrder.add('%s')
+                        running = false
+                        %s
+                    }
+                }
+                """.formatted(id, className, id, id, cleanup));
     }
 
     private static void assertUnloaded(ModManager manager, ModContainer mod, GroovyObject instance) {

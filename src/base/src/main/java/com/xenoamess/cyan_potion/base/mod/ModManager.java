@@ -543,15 +543,22 @@ public class ModManager implements AutoCloseable {
     }
 
     /**
-     * Shuts down all mods and cleans up resources.
+     * Shuts down all mods and cleans up dependents before their loaded dependencies.
      */
     public void shutdown() {
         log.info("Shutting down ModManager");
 
-        // Unload all mods
-        List<String> modIds = new ArrayList<>(loadedMods.keySet());
-        for (String modId : modIds) {
-            unloadMod(modId);
+        List<ModContainer> mods = new ArrayList<>(loadedMods.values());
+        // Reverse both sides of the sort to preserve the snapshot order of independent mods.
+        Collections.reverse(mods);
+        try {
+            mods = resolveLoadOrder(mods);
+        } catch (ModLoadException failure) {
+            log.warn("Cannot resolve mod shutdown order, unloading the current snapshot", failure);
+        }
+        Collections.reverse(mods);
+        for (ModContainer mod : mods) {
+            unloadMod(mod.getId());
         }
 
         // Clear the map
