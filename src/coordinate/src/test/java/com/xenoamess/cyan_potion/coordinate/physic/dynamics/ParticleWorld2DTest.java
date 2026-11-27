@@ -336,6 +336,50 @@ class ParticleWorld2DTest {
     }
 
     @Test
+    void recoversBothVelocitiesWhenTheDisplacementsOverflow() {
+        double max = Double.MAX_VALUE;
+        for (var mode : ParticleWorld2D.CollisionDetection.values()) {
+            for (double step : new double[]{2, max}) {
+                var world = new ParticleWorld2D(step, 0, 0, mode);
+                double speed = step == 2 ? max : 2;
+                var mover = particle(world, -max, max, speed, -speed, 1, 0.125);
+
+                world.step();
+
+                ParticleState state = world.state(mover);
+                assertEquals(1, world.tick());
+                assertEquals(max, state.x());
+                assertEquals(-max, state.y());
+                assertEquals(speed, state.velocityX());
+                assertEquals(-speed, state.velocityY());
+            }
+        }
+    }
+
+    @Test
+    void unrepresentableReconstructedVelocityRollsBackAndRetainsForce() {
+        var world = new ParticleWorld2D(1.5, 0, 0);
+        var witness = particle(world, 0, 0, 0, 0, 1, 0.125);
+        var mover = particle(world, -0x1.8p1023, 0, 0x1p1023, 0, 1, 0.125);
+        var pin = particle(world, Double.MAX_VALUE, 0, 0, 0, 0, 0.125);
+        var constraint = world.createDistanceConstraint(mover, pin, 0x1p1020, 0);
+        world.applyForce(witness, 0.5, 0);
+        List<ParticleState> before = world.particles();
+
+        var failure = assertThrows(ArithmeticException.class, world::step);
+        assertEquals("Reconstructed particle velocity exceeds the finite range", failure.getMessage());
+        assertEquals(0, world.tick());
+        assertEquals(before, world.particles());
+
+        world.removeDistanceConstraint(constraint);
+        world.step();
+        assertEquals(1, world.tick());
+        assertEquals(0, world.state(mover).x());
+        assertEquals(0.75, world.state(witness).velocityX());
+        assertEquals(1.125, world.state(witness).x());
+    }
+
+    @Test
     void failedProjectionLeavesTickParticleStatesAndPendingForceAvailableForRetry() {
         ParticleWorld2D world = new ParticleWorld2D(STEP, 0, 0);
         ParticleHandle moving = particle(world, 0, 0, 0, 0, 1, 0.125);

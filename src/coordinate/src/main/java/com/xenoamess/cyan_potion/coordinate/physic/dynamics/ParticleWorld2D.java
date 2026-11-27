@@ -436,6 +436,10 @@ public final class ParticleWorld2D {
     }
 
     private static final class Particle {
+        // A displacement below 2^1025 can differ from a rounding midpoint times the step
+        // by as little as 2^-1074. Use enough digits to keep those cases distinct.
+        private static final MathContext VELOCITY_RECOVERY_PRECISION = new MathContext(640);
+
         private final ParticleHandle handle;
         private final ColliderShape.Circle shape;
         private final double mass;
@@ -492,7 +496,28 @@ public final class ParticleWorld2D {
         private void rebuildVelocity(double h) {
             nextVelocityX = (nextX - x) / h;
             nextVelocityY = (nextY - y) / h;
+            if (!Double.isFinite(nextVelocityX) || !Double.isFinite(nextVelocityY)) {
+                recoverVelocity(h);
+            }
+        }
+
+        private void recoverVelocity(double h) {
+            // Dividing a finite displacement by a long step cannot overflow.
+            if (h > 1) {
+                BigDecimal step = new BigDecimal(h);
+                if (!Double.isFinite(nextVelocityX)) {
+                    nextVelocityX = exactVelocity(x, nextX, step);
+                }
+                if (!Double.isFinite(nextVelocityY)) {
+                    nextVelocityY = exactVelocity(y, nextY, step);
+                }
+            }
             checkFinite(nextVelocityX, nextVelocityY, "Reconstructed particle velocity");
+        }
+
+        private static double exactVelocity(double start, double end, BigDecimal step) {
+            return new BigDecimal(end).subtract(new BigDecimal(start))
+                    .divide(step, VELOCITY_RECOVERY_PRECISION).doubleValue();
         }
 
         private void commit() {
