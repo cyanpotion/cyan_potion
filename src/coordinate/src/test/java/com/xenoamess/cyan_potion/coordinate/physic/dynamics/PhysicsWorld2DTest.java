@@ -362,6 +362,50 @@ class PhysicsWorld2DTest {
     }
 
     @Test
+    void diagonalContactHandlesAnOverflowingAxisDifferenceWithFiniteProjection() {
+        PhysicsWorld2D world = new PhysicsWorld2D(Double.MIN_VALUE, 0, 0);
+        BodyHandle first = world.createBody(dynamicCircle(0, 0, 1e308));
+        BodyHandle second = world.createBody(dynamicCircle(0.5, 0.5, -1e308));
+
+        assertEquals(List.of(new ContactEvent(1, ContactEvent.Type.BEGIN, first, second, false)), world.step());
+        double expected = 5e307;
+        double tolerance = 8 * Math.ulp(expected);
+        assertEquals(expected, world.state(first).velocityX(), tolerance);
+        assertEquals(-expected, world.state(first).velocityY(), tolerance);
+        assertEquals(-expected, world.state(second).velocityX(), tolerance);
+        assertEquals(expected, world.state(second).velocityY(), tolerance);
+    }
+
+    @Test
+    void diagonalContactCombinesOppositeOverflowingTermsBeforeRounding() {
+        PhysicsWorld2D world = new PhysicsWorld2D(Double.MIN_VALUE, 0, 0);
+        BodyHandle first = world.createBody(new BodyDefinition(BodyType.DYNAMIC, CIRCLE, 0, 0, 1e308, -1e308, 1,
+                PhysicsMaterial.DEFAULT, false));
+        BodyHandle second = world.createBody(new BodyDefinition(BodyType.DYNAMIC, CIRCLE, 0.5, 0.5, -1e308, 1e308, 1,
+                PhysicsMaterial.DEFAULT, false));
+
+        assertEquals(List.of(new ContactEvent(1, ContactEvent.Type.BEGIN, first, second, false)), world.step());
+        assertEquals(1e308, world.state(first).velocityX());
+        assertEquals(-1e308, world.state(first).velocityY());
+        assertEquals(-1e308, world.state(second).velocityX());
+        assertEquals(1e308, world.state(second).velocityY());
+    }
+
+    @Test
+    void unrepresentableContactResponseRetainsTheCommittedState() {
+        PhysicsWorld2D world = new PhysicsWorld2D(Double.MIN_VALUE, 0, 0);
+        world.createBody(new BodyDefinition(BodyType.DYNAMIC, CIRCLE, 0, 0, 1e308, 1e308, 1,
+                PhysicsMaterial.DEFAULT, false));
+        world.createBody(new BodyDefinition(BodyType.DYNAMIC, CIRCLE, 0.5, 0.5, -1e308, -1e308, 1,
+                PhysicsMaterial.DEFAULT, false));
+        List<BodyState> original = world.bodies();
+
+        assertThrows(ArithmeticException.class, world::step);
+        assertEquals(original, world.bodies());
+        assertEquals(0, world.tick());
+    }
+
+    @Test
     void overflowingStepDoesNotCommitEarlierBodyUpdatesOrConsumeQueuedForce() {
         PhysicsWorld2D world = new PhysicsWorld2D(2, 0, 0);
         BodyHandle first = world.createBody(dynamicCircle(-10, 0, 1));

@@ -27,6 +27,8 @@ package com.xenoamess.cyan_potion.coordinate.physic.dynamics;
 import com.xenoamess.cyan_potion.coordinate.physic.dynamics.CollisionGeometry.Contact;
 import com.xenoamess.cyan_potion.coordinate.physic.dynamics.DistanceJoint.VelocityRow;
 import com.xenoamess.cyan_potion.coordinate.physic.dynamics.PhysicsWorld2D.Body;
+
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
@@ -336,14 +338,29 @@ final class ContactSolver {
         }
 
         private double relativeSpeed(double axisX, double axisY) {
-            double speed = 0;
-            if (axisX != 0) {
-                speed += (b.nextVelocityX - a.nextVelocityX) * axisX;
+            // An axis-aligned unit normal or tangent uses the full difference on one axis.
+            if (axisX == 0) {
+                return axisY == 0 ? 0 : (b.nextVelocityY - a.nextVelocityY) * axisY + 0.0;
             }
-            if (axisY != 0) {
-                speed += (b.nextVelocityY - a.nextVelocityY) * axisY;
+            double speed = (b.nextVelocityX - a.nextVelocityX) * axisX + 0.0;
+            if (axisY == 0) {
+                return speed;
             }
-            return speed;
+            speed += (b.nextVelocityY - a.nextVelocityY) * axisY;
+            return Double.isFinite(speed) ? speed : exactRelativeSpeed(axisX, axisY);
+        }
+
+        private double exactRelativeSpeed(double axisX, double axisY) {
+            // The component differences can overflow even when their projection fits in a double.
+            return exactProjectedDifference(a.nextVelocityX, b.nextVelocityX, axisX)
+                    .add(exactProjectedDifference(a.nextVelocityY, b.nextVelocityY, axisY)).doubleValue();
+        }
+
+        private static BigDecimal exactProjectedDifference(double a, double b, double axis) {
+            if (!Double.isFinite(a) || !Double.isFinite(b) || !Double.isFinite(axis)) {
+                throw new ArithmeticException("Contact velocity projection requires finite inputs");
+            }
+            return new BigDecimal(b).subtract(new BigDecimal(a)).multiply(new BigDecimal(axis));
         }
 
         private void apply(double relativeChange, double axisX, double axisY) {
