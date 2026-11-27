@@ -9,6 +9,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.lwjgl.glfw.GLFWErrorCallback;
 import org.lwjgl.opengl.GL;
+import org.lwjgl.opengl.GL15;
+import org.lwjgl.opengl.GL20;
+import org.lwjgl.opengl.GL30;
 import org.lwjgl.system.MemoryStack;
 
 import java.nio.file.Files;
@@ -21,11 +24,13 @@ import java.util.concurrent.atomic.AtomicReference;
 import static com.xenoamess.multi_language.MultiLanguageStructure.ENGLISH;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.lwjgl.glfw.GLFW.GLFW_FALSE;
 import static org.lwjgl.glfw.GLFW.GLFW_INVALID_VALUE;
 import static org.lwjgl.glfw.GLFW.GLFW_NOT_INITIALIZED;
@@ -51,6 +56,7 @@ import static org.lwjgl.opengl.GL11.GL_VIEWPORT;
 import static org.lwjgl.opengl.GL11.glClear;
 import static org.lwjgl.opengl.GL11.glClearColor;
 import static org.lwjgl.opengl.GL11.glGetError;
+import static org.lwjgl.opengl.GL11.glGetInteger;
 import static org.lwjgl.opengl.GL11.glGetIntegerv;
 import static org.lwjgl.opengl.GL11.glReadPixels;
 
@@ -86,6 +92,63 @@ class GameWindowLifecycleTest {
         } finally {
             window.close();
         }
+    }
+
+    @Test
+    void modelUploadAndDrawPreserveTheCallerVertexArray() {
+        try (GameWindow window = createWindow(); Model model = new Model()) {
+            window.init();
+            var capabilities = GL.getCapabilities();
+            assumeTrue(capabilities.OpenGL30 || capabilities.GL_ARB_vertex_array_object);
+
+            int vao = GL30.glGenVertexArrays();
+            int vertexBuffer = GL15.glGenBuffers();
+            int indexBuffer = GL15.glGenBuffers();
+            try {
+                GL30.glBindVertexArray(vao);
+                GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, vertexBuffer);
+                GL15.glBufferData(GL15.GL_ARRAY_BUFFER, new float[]{0, 0, 1, 1}, GL15.GL_STATIC_DRAW);
+                GL20.glVertexAttribPointer(0, 2, GL20.GL_FLOAT, false, 0, 0);
+                GL20.glEnableVertexAttribArray(0);
+                GL15.glBindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, indexBuffer);
+                GL15.glBufferData(GL15.GL_ELEMENT_ARRAY_BUFFER, new int[]{0, 1}, GL15.GL_STATIC_DRAW);
+
+                float[] vertices = Model.getCommonVerticesFloatArray();
+                float[] uv = Model.getCommonTextureFloatArray();
+                int[] indices = Model.getCommonIndicesIntArray();
+                model.init(vertices, uv, indices);
+                assertVertexArray(vao, vertexBuffer, indexBuffer);
+                assertDrawsRedPixel(window, model);
+                assertVertexArray(vao, vertexBuffer, indexBuffer);
+
+                int modelVertexBuffer = model.getVertexObject();
+                int modelIndexBuffer = model.getIndexObject();
+                model.close();
+                assertFalse(GL15.glIsBuffer(modelVertexBuffer));
+                assertFalse(GL15.glIsBuffer(modelIndexBuffer));
+                assertThrows(NullPointerException.class, () -> model.init(null, uv, indices));
+                assertEquals(Model.INITIALIZED_VALUE, model.getDrawCount());
+                model.init(vertices, uv, indices);
+                assertDrawsRedPixel(window, model);
+                assertVertexArray(vao, vertexBuffer, indexBuffer);
+            } finally {
+                GL30.glBindVertexArray(0);
+                GL30.glDeleteVertexArrays(vao);
+                GL15.glDeleteBuffers(vertexBuffer);
+                GL15.glDeleteBuffers(indexBuffer);
+            }
+        }
+    }
+
+    private static void assertVertexArray(int vao, int vertexBuffer, int indexBuffer) {
+        assertEquals(vao, glGetInteger(GL30.GL_VERTEX_ARRAY_BINDING));
+        assertEquals(vertexBuffer, glGetInteger(GL15.GL_ARRAY_BUFFER_BINDING));
+        assertEquals(indexBuffer, glGetInteger(GL15.GL_ELEMENT_ARRAY_BUFFER_BINDING));
+        assertEquals(vertexBuffer, GL20.glGetVertexAttribi(0, GL15.GL_VERTEX_ATTRIB_ARRAY_BUFFER_BINDING));
+        assertEquals(2, GL20.glGetVertexAttribi(0, GL20.GL_VERTEX_ATTRIB_ARRAY_SIZE));
+        assertEquals(1, GL20.glGetVertexAttribi(0, GL20.GL_VERTEX_ATTRIB_ARRAY_ENABLED));
+        assertEquals(0, GL20.glGetVertexAttribi(1, GL20.GL_VERTEX_ATTRIB_ARRAY_ENABLED));
+        assertEquals(GL_NO_ERROR, glGetError());
     }
 
     @Test
@@ -236,6 +299,10 @@ class GameWindowLifecycleTest {
     }
 
     private static void assertDrawsRedPixel(GameWindow window) {
+        assertDrawsRedPixel(window, null);
+    }
+
+    private static void assertDrawsRedPixel(GameWindow window, Model model) {
         int width = window.getFramebufferWidth();
         int height = window.getFramebufferHeight();
         assertTrue(width > 0 && height > 0);
@@ -250,7 +317,7 @@ class GameWindowLifecycleTest {
             texture.bake(1, 1, stack.bytes((byte) 255, (byte) 0, (byte) 0, (byte) 255));
             glClearColor(0, 0, 0, 1);
             glClear(GL_COLOR_BUFFER_BIT);
-            window.drawBindableRelativeCenter(texture, 160, 90, 100, 36, null, null, 0.4f);
+            window.drawBindableRelativeCenter(texture, 160, 90, 100, 36, model, null, 0.4f);
             var pixel = stack.malloc(4);
             glReadPixels(width / 2, height / 2, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel);
             assertEquals(255, Byte.toUnsignedInt(pixel.get(0)));

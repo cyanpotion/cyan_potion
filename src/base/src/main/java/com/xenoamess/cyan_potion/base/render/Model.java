@@ -29,12 +29,15 @@ import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import lombok.Setter;
 import lombok.ToString;
+import org.lwjgl.opengl.GL;
 import org.lwjgl.opengl.GL15;
 import org.lwjgl.system.MemoryStack;
 
 import java.io.Closeable;
+import java.util.Objects;
 
 import static org.lwjgl.opengl.GL20.GL_ARRAY_BUFFER;
+import static org.lwjgl.opengl.GL20.GL_ARRAY_BUFFER_BINDING;
 import static org.lwjgl.opengl.GL20.GL_ELEMENT_ARRAY_BUFFER;
 import static org.lwjgl.opengl.GL20.GL_FLOAT;
 import static org.lwjgl.opengl.GL20.GL_STATIC_DRAW;
@@ -46,7 +49,12 @@ import static org.lwjgl.opengl.GL20.glDeleteBuffers;
 import static org.lwjgl.opengl.GL20.glDisableVertexAttribArray;
 import static org.lwjgl.opengl.GL20.glDrawElements;
 import static org.lwjgl.opengl.GL20.glEnableVertexAttribArray;
+import static org.lwjgl.opengl.GL20.glGetInteger;
 import static org.lwjgl.opengl.GL20.glVertexAttribPointer;
+import static org.lwjgl.opengl.GL30.GL_VERTEX_ARRAY_BINDING;
+import static org.lwjgl.opengl.GL30.glBindVertexArray;
+import static org.lwjgl.opengl.GL30.glDeleteVertexArrays;
+import static org.lwjgl.opengl.GL30.glGenVertexArrays;
 
 /**
  * <p>Model class.</p>
@@ -92,6 +100,7 @@ public class Model implements Closeable {
     @Getter
     @Setter(AccessLevel.PRIVATE)
     private int indexObject = INITIALIZED_VALUE;
+    private int vertexArray;
 
     /**
      * <p>Constructor for Model.</p>
@@ -119,29 +128,58 @@ public class Model implements Closeable {
      * @param indices   an array of {@code int} values.
      */
     public void init(float[] vertices, float[] texCoords, int[] indices) {
-        if (this.getDrawCount() == INITIALIZED_VALUE) {
-            setDrawCount(indices.length);
-
-            try (MemoryStack stack = MemoryStack.stackPush()) {
-                int[] intArray = new int[3];
-                GL15.glGenBuffers(intArray);
-
-                setVertexObject(intArray[0]);
-                glBindBuffer(GL_ARRAY_BUFFER, getVertexObject());
-                glBufferData(GL_ARRAY_BUFFER, stack.floats(vertices), GL_STATIC_DRAW);
-                glBindBuffer(GL_ARRAY_BUFFER, 0);
-
-                setTextureCoordObject(intArray[1]);
-                glBindBuffer(GL_ARRAY_BUFFER, getTextureCoordObject());
-                glBufferData(GL_ARRAY_BUFFER, stack.floats(texCoords), GL_STATIC_DRAW);
-                glBindBuffer(GL_ARRAY_BUFFER, 0);
-
-                setIndexObject(intArray[2]);
-                glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, getIndexObject());
-                glBufferData(GL_ELEMENT_ARRAY_BUFFER, stack.ints(indices), GL_STATIC_DRAW);
-                glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
-            }
+        if (getDrawCount() != INITIALIZED_VALUE) {
+            return;
         }
+        Objects.requireNonNull(vertices, "vertices");
+        Objects.requireNonNull(texCoords, "texCoords");
+        Objects.requireNonNull(indices, "indices");
+
+        var capabilities = GL.getCapabilities();
+        boolean supportsVertexArrays = capabilities.OpenGL30 || capabilities.GL_ARB_vertex_array_object;
+        int previousArrayBuffer = glGetInteger(GL_ARRAY_BUFFER_BINDING);
+        int previousVertexArray = supportsVertexArrays ? glGetInteger(GL_VERTEX_ARRAY_BINDING) : 0;
+        int[] buffers = new int[3];
+        int array = 0;
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            GL15.glGenBuffers(buffers);
+            if (buffers[0] == 0 || buffers[1] == 0 || buffers[2] == 0) {
+                throw new IllegalStateException("Cannot create buffers for the model");
+            }
+
+            glBindBuffer(GL_ARRAY_BUFFER, buffers[0]);
+            glBufferData(GL_ARRAY_BUFFER, stack.floats(vertices), GL_STATIC_DRAW);
+            glBindBuffer(GL_ARRAY_BUFFER, buffers[1]);
+            glBufferData(GL_ARRAY_BUFFER, stack.floats(texCoords), GL_STATIC_DRAW);
+            // Upload index data without touching the caller's VAO element binding.
+            glBindBuffer(GL_ARRAY_BUFFER, buffers[2]);
+            glBufferData(GL_ARRAY_BUFFER, stack.ints(indices), GL_STATIC_DRAW);
+
+            if (supportsVertexArrays) {
+                array = glGenVertexArrays();
+                if (array == 0) {
+                    throw new IllegalStateException("Cannot create a vertex array for the model");
+                }
+                glBindVertexArray(array);
+                bindLayout(buffers[0], buffers[1], buffers[2]);
+            }
+        } catch (RuntimeException | Error failure) {
+            if (array != 0) {
+                glDeleteVertexArrays(array);
+            }
+            glDeleteBuffers(buffers);
+            throw failure;
+        } finally {
+            if (array != 0) {
+                glBindVertexArray(previousVertexArray);
+            }
+            glBindBuffer(GL_ARRAY_BUFFER, previousArrayBuffer);
+        }
+        setVertexObject(buffers[0]);
+        setTextureCoordObject(buffers[1]);
+        setIndexObject(buffers[2]);
+        vertexArray = array;
+        setDrawCount(indices.length);
     }
 
     /**
@@ -151,6 +189,10 @@ public class Model implements Closeable {
     public void close() {
         if (getDrawCount() == INITIALIZED_VALUE) {
             return;
+        }
+        if (vertexArray != 0) {
+            glDeleteVertexArrays(vertexArray);
+            vertexArray = 0;
         }
         glDeleteBuffers(new int[]{getVertexObject(), getTextureCoordObject(), getIndexObject()});
         setDrawCount(INITIALIZED_VALUE);
@@ -163,24 +205,37 @@ public class Model implements Closeable {
      * <p>render.</p>
      */
     public void render() {
-        glEnableVertexAttribArray(0);
-        glEnableVertexAttribArray(1);
+        if (vertexArray != 0) {
+            int previous = glGetInteger(GL_VERTEX_ARRAY_BINDING);
+            glBindVertexArray(vertexArray);
+            try {
+                glDrawElements(GL_TRIANGLES, getDrawCount(), GL_UNSIGNED_INT, 0);
+            } finally {
+                glBindVertexArray(previous);
+            }
+            return;
+        }
 
-        glBindBuffer(GL_ARRAY_BUFFER, getVertexObject());
-        glVertexAttribPointer(0, 3, GL_FLOAT, false, 0, 0);
-
-        glBindBuffer(GL_ARRAY_BUFFER, getTextureCoordObject());
-        glVertexAttribPointer(1, 2, GL_FLOAT, false, 0, 0);
-
-        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, getIndexObject());
+        bindLayout(getVertexObject(), getTextureCoordObject(), getIndexObject());
         glDrawElements(GL_TRIANGLES, getDrawCount(), GL_UNSIGNED_INT, 0);
 
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
         glBindBuffer(GL_ARRAY_BUFFER, 0);
-
         glDisableVertexAttribArray(0);
         glDisableVertexAttribArray(1);
+    }
 
+    private static void bindLayout(int vertices, int texCoords, int indices) {
+        glEnableVertexAttribArray(0);
+        glEnableVertexAttribArray(1);
+
+        glBindBuffer(GL_ARRAY_BUFFER, vertices);
+        glVertexAttribPointer(0, 3, GL_FLOAT, false, 0, 0);
+
+        glBindBuffer(GL_ARRAY_BUFFER, texCoords);
+        glVertexAttribPointer(1, 2, GL_FLOAT, false, 0, 0);
+
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, indices);
     }
 
 
