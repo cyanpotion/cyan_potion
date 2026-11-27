@@ -12,6 +12,19 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class TextureContextTest {
     @Test
+    void rejectsHeapPixelsBeforeLookingUpOpenGlCapabilities() {
+        var game = new GameManager();
+        Texture texture = texture(game);
+        ByteBuffer pixels = ByteBuffer.allocate(4);
+
+        assertThrows(IllegalArgumentException.class, () -> texture.bake(1, 1, pixels));
+
+        assertEquals(-1, texture.getGlTexture2DInt());
+        assertEquals(0, game.getResourceManager().getTotalMemorySize());
+        assertFalse(texture.isInMemory());
+    }
+
+    @Test
     void uploadWithoutOpenGlCapabilitiesLeavesTextureUnallocated() {
         var game = new GameManager();
         Texture texture = texture(game);

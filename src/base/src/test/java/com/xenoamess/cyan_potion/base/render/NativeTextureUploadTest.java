@@ -21,19 +21,42 @@ class NativeTextureUploadTest {
             int unpackBuffer = glGenBuffers();
             try (Texture texture = texture(); MemoryStack stack = MemoryStack.stackPush()) {
                 setUnpackState(unpackBuffer);
-                ByteBuffer pixels = stack.bytes((byte) 255, (byte) 0, (byte) 0, (byte) 255,
+                ByteBuffer pixels = stack.bytes((byte) 13, (byte) 255, (byte) 0, (byte) 0, (byte) 255,
                         (byte) 0, (byte) 255, (byte) 0, (byte) 255,
                         (byte) 0, (byte) 0, (byte) 255, (byte) 255,
-                        (byte) 255, (byte) 255, (byte) 255, (byte) 255);
+                        (byte) 255, (byte) 255, (byte) 255, (byte) 255).position(1);
 
                 texture.bake(2, 2, pixels);
 
                 assertEquals(GL_NO_ERROR, glGetError());
                 assertUnpackState(unpackBuffer);
                 assertEquals(texture.getGlTexture2DInt(), glGetInteger(GL_TEXTURE_BINDING_2D));
+                assertEquals(1, pixels.position());
                 assertTexturePixels(2, 2, pixels, stack);
                 assertTrue(texture.isInMemory());
                 assertEquals(16L, texture.getResourceManager().getTotalMemorySize());
+            } finally {
+                glDeleteBuffers(unpackBuffer);
+            }
+        });
+    }
+
+    @Test
+    void allocatesTextureStorageWithoutPixelsWhileAnUnpackBufferIsBound() {
+        withContext(() -> {
+            int unpackBuffer = glGenBuffers();
+            try (Texture texture = texture()) {
+                setUnpackState(unpackBuffer);
+
+                texture.bake(2, 3, null);
+
+                assertEquals(GL_NO_ERROR, glGetError());
+                assertUnpackState(unpackBuffer);
+                assertEquals(texture.getGlTexture2DInt(), glGetInteger(GL_TEXTURE_BINDING_2D));
+                assertEquals(2, glGetTexLevelParameteri(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH));
+                assertEquals(3, glGetTexLevelParameteri(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT));
+                assertTrue(texture.isInMemory());
+                assertEquals(24L, texture.getResourceManager().getTotalMemorySize());
             } finally {
                 glDeleteBuffers(unpackBuffer);
             }

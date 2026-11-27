@@ -214,7 +214,9 @@ public class Texture extends NormalResource implements Bindable {
      *
      * @param width      a int.
      * @param height     a int.
-     * @param byteBuffer tightly packed RGBA pixels, or null to allocate texture storage
+     * @param byteBuffer direct buffer containing tightly packed RGBA pixels starting at its current position,
+     *                   or null to allocate texture storage
+     * @throws IllegalArgumentException if dimensions are invalid or the buffer is on the heap or has too few bytes
      */
     @MainThreadOnly
     public synchronized void bake(int width, int height, ByteBuffer byteBuffer) {
@@ -273,8 +275,13 @@ public class Texture extends NormalResource implements Bindable {
         if (width <= 0 || height <= 0) {
             throw new IllegalArgumentException("Texture dimensions must be positive");
         }
-        if (byteBuffer != null && (long) width * height > byteBuffer.remaining() / 4) {
-            throw new IllegalArgumentException("Not enough bytes for the RGBA texture");
+        if (byteBuffer != null) {
+            if (!byteBuffer.isDirect()) {
+                throw new IllegalArgumentException("RGBA texture pixels must be in a direct ByteBuffer");
+            }
+            if ((long) width * height > byteBuffer.remaining() / 4) {
+                throw new IllegalArgumentException("Not enough bytes for the RGBA texture");
+            }
         }
 
         GLCapabilities capabilities = GL.getCapabilities();
