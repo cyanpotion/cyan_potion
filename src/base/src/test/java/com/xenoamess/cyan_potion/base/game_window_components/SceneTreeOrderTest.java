@@ -38,12 +38,14 @@ class SceneTreeOrderTest {
         Probe front = new Probe(window, "front", 2, calls);
         Probe back = new Probe(window, "back", -2, calls);
         Probe tied = new Probe(window, "tied", 2, calls);
-        root.newNode(front);
+        var frontNode = root.newNode(front);
         var backNode = root.newNode(back);
-        root.newNode(tied);
+        var tiedNode = root.newNode(tied);
 
         assertSame(root.getChildren(), root.getChildren());
-        assertSame(root.getSortedChildren(), root.getSortedChildren());
+        var firstDrawOrder = root.getSortedChildren();
+        assertSame(firstDrawOrder, root.getSortedChildren());
+        assertThrows(UnsupportedOperationException.class, firstDrawOrder::clear);
         tree.draw();
         tree.process(new Pulse());
         assertEquals(List.of("draw back", "draw front", "draw tied", "input front"), calls);
@@ -53,6 +55,8 @@ class SceneTreeOrderTest {
         tree.draw();
         tree.process(new Pulse());
         assertEquals(List.of("draw front", "draw tied", "draw back", "input back"), calls);
+        assertEquals(List.of(backNode, frontNode, tiedNode), firstDrawOrder);
+        assertEquals(List.of(frontNode, tiedNode, backNode), root.getSortedChildren());
 
         calls.clear();
         backNode.close();

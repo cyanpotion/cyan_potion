@@ -543,9 +543,10 @@ public class GameWindowComponentTreeNode implements Closeable {
         synchronized (children) {
             if (zOrder == null) {
                 List<GameWindowComponentTreeNode> snapshot = getChildren();
+                // Stream.toList avoids the extra array copy of List.copyOf on a sorted ArrayList.
                 zOrder = snapshot.size() < 2 ? new ZOrder(snapshot, snapshot) : new ZOrder(
-                    List.copyOf(ZIndexSorter.sortByZ(snapshot)),
-                    List.copyOf(ZIndexSorter.sortByZDescending(snapshot)));
+                        ZIndexSorter.sortByZ(snapshot).stream().toList(),
+                        ZIndexSorter.sortByZDescending(snapshot).stream().toList());
             }
             return zOrder;
         }
