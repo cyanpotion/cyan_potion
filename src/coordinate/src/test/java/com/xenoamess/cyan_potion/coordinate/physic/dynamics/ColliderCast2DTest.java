@@ -112,6 +112,55 @@ class ColliderCast2DTest {
     }
 
     @Test
+    void boxCastRejectsUnderflowedEntryWhileMovingAwayFromTangency() {
+        double halfExtent = Double.MIN_VALUE;
+        double travel = Double.MAX_VALUE;
+        ColliderShape.Box box = new ColliderShape.Box(halfExtent, halfExtent);
+
+        assertFalse(ColliderCast2D.cast(box, 2 * halfExtent, 0, travel, 0,
+                box, 0, 0, 0, 0).isPresent());
+
+        var touching = ColliderCast2D.cast(box, 2 * halfExtent, 0, -travel, 0,
+                box, 0, 0, 0, 0).orElseThrow();
+        assertHit(touching, 0, 1, 0, false);
+
+        var gap = ColliderCast2D.cast(box, 3 * halfExtent, 0, -travel, 0,
+                box, 0, 0, 0, 0).orElseThrow();
+        assertHit(gap, 0, 1, 0, false);
+    }
+
+    @Test
+    void boxCastPreservesUnderflowedEntrySignForMovingTargets() {
+        double halfExtent = Double.MIN_VALUE;
+        double halfTravel = Double.MAX_VALUE * 0.5;
+        ColliderShape.Box box = new ColliderShape.Box(halfExtent, halfExtent);
+
+        assertFalse(ColliderCast2D.cast(box, 0, -2 * halfExtent, 0, -halfTravel,
+                box, 0, 0, 0, halfTravel).isPresent());
+
+        var approaching = ColliderCast2D.cast(box, 0, -2 * halfExtent, 0, halfTravel,
+                box, 0, 0, 0, -halfTravel).orElseThrow();
+        assertHit(approaching, 0, 0, -1, false);
+    }
+
+    @Test
+    void axialCircleAndFlatBoxFaceRejectUnderflowedOutwardEntry() {
+        double radius = Double.MIN_VALUE;
+        double travel = Double.MAX_VALUE;
+        ColliderShape.Circle circle = new ColliderShape.Circle(radius);
+        ColliderShape.Box face = new ColliderShape.Box(radius, 4 * radius);
+
+        assertFalse(ColliderCast2D.cast(circle, 2 * radius, 0, travel, 0,
+                circle, 0, 0, 0, 0).isPresent());
+        assertFalse(ColliderCast2D.cast(circle, 2 * radius, 0, travel, 0,
+                face, 0, 0, 0, 0).isPresent());
+
+        var touching = ColliderCast2D.cast(circle, 2 * radius, 0, -travel, 0,
+                face, 0, 0, 0, 0).orElseThrow();
+        assertHit(touching, 0, 1, 0, false);
+    }
+
+    @Test
     void positiveInitialOverlapTakesPrecedenceOverSeparatingMotion() {
         var initial = ColliderCast2D.cast(CIRCLE, -1.5, 0, -3, 0, CIRCLE, 0, 0, 0, 0).orElseThrow();
 

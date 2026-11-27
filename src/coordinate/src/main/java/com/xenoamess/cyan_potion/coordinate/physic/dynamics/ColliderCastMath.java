@@ -221,8 +221,13 @@ final class ColliderCastMath {
     private static double fractionTo(double boundary, double position, double movement) {
         double distance = boundary - position;
         // A delta can overflow even when the quotient is in range.
-        return Double.isFinite(distance) ? distance / movement
+        double fraction = Double.isFinite(distance) ? distance / movement
                 : (boundary * 0.5 - position * 0.5) / (movement * 0.5);
+        // A boundary reached before the step must remain outside [0, 1] after underflow.
+        if (fraction == 0 && distance != 0 && Math.copySign(1.0, fraction) < 0) {
+            return -Double.MIN_VALUE;
+        }
+        return fraction;
     }
 
     private static boolean reachesBoundary(double boundary, double position, double movement) {
