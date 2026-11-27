@@ -361,12 +361,15 @@ public final class TitleExample extends AbstractGameWindowComponent {
 
         this.registerProcessor(MouseScrollEvent.class,
                 (MouseScrollEvent mouseScrollEvent) -> {
-                    if (mouseScrollEvent.getYoffset() < 0) {
+                    double verticalOffset = mouseScrollEvent.getYoffset();
+                    if (verticalOffset == 0 || !Double.isFinite(verticalOffset)) {
+                        return mouseScrollEvent;
+                    }
+                    if (verticalOffset < 0) {
                         nextState();
                     } else {
                         lastState();
                     }
-                    this.setAlive(false);
                     return null;
                 }
         );
