@@ -589,16 +589,15 @@ public class AudioManager extends SubManager {
     /**
      * <p>generatePlayAudioEvent.</p>
      *
-     * @param waveDatas the WaveData List you wanna play, one by one
-     * @return the generated {@link com.xenoamess.cyan_potion.base.audio.PlayAudioEvent} object.
+     * @param waveDatas the audio clips to play in order
+     * @return the first playback event, or null for a missing or empty playlist
      */
     @SuppressWarnings("unused")
     public PlayAudioEvent generatePlayAudioEvent(List<WaveData> waveDatas) {
-        if (waveDatas == null || waveDatas.isEmpty()) {
+        if (waveDatas == null) {
             return null;
         }
-        WaveData[] waveDatasArray = new WaveData[waveDatas.size()];
-        waveDatas.toArray(waveDatasArray);
+        WaveData[] waveDatasArray = waveDatas.toArray(WaveData[]::new);
         PlayAudioEvent playAudioEvent = null;
         for (int i = waveDatasArray.length - 1; i >= 0; i--) {
             playAudioEvent = new PlayAudioEvent(this, waveDatasArray[i], playAudioEvent);

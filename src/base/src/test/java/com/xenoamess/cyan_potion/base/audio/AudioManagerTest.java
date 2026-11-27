@@ -54,6 +54,9 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
@@ -116,6 +119,52 @@ public class AudioManagerTest {
     public void testSourceCloseable() {
         // Source should implement Closeable
         assertTrue(java.io.Closeable.class.isAssignableFrom(Source.class));
+    }
+
+    @Test
+    void playlistUsesTheTracksPresentAtTheSnapshot(@TempDir Path directory) {
+        try (var game = new GameManager()) {
+            AudioManager audio = game.getAudioManager();
+            WaveData first = lookupWave(game, directory.resolve("first"));
+            WaveData second = lookupWave(game, directory.resolve("second"));
+
+            assertAll(
+                    () -> {
+                        PlayAudioEvent event = snapshotChangedPlaylist(audio, List.of(first), clips -> clips.add(second));
+                        assertSame(first, event.getWaveData());
+                        var next = assertInstanceOf(PlayAudioEvent.class, event.getPlayOverEvent());
+                        assertSame(second, next.getWaveData());
+                        assertNull(next.getPlayOverEvent());
+                    },
+                    () -> {
+                        PlayAudioEvent event = snapshotChangedPlaylist(audio, List.of(first, second),
+                                clips -> clips.remove(second));
+                        assertSame(first, event.getWaveData());
+                        assertNull(event.getPlayOverEvent());
+                    },
+                    () -> assertNull(audio.generatePlayAudioEvent(List.of())));
+        }
+    }
+
+    private static PlayAudioEvent snapshotChangedPlaylist(AudioManager audio, List<WaveData> initial,
+                                                          Consumer<List<WaveData>> change) {
+        var copying = new CompletableFuture<Void>();
+        var changed = new CompletableFuture<Void>();
+        List<WaveData> playlist = new CopyOnWriteArrayList<>(initial) {
+            @Override
+            public <T> T[] toArray(T[] destination) {
+                copying.complete(null);
+                changed.orTimeout(10, TimeUnit.SECONDS).join();
+                return super.toArray(destination);
+            }
+        };
+        var writer = copying.thenRunAsync(() -> {
+            change.accept(playlist);
+            changed.complete(null);
+        });
+        PlayAudioEvent event = audio.generatePlayAudioEvent(playlist);
+        writer.orTimeout(10, TimeUnit.SECONDS).join();
+        return event;
     }
 
     @Test
