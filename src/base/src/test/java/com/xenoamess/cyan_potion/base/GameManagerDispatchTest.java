@@ -45,6 +45,8 @@ import static org.lwjgl.glfw.GLFW.GLFW_KEY_C;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_D;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_DELETE;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_DOWN;
+import static org.lwjgl.glfw.GLFW.GLFW_KEY_END;
+import static org.lwjgl.glfw.GLFW.GLFW_KEY_HOME;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_RIGHT;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_UNKNOWN;
@@ -576,21 +578,71 @@ class GameManagerDispatchTest {
         input.setNowInsertPos(1);
         manager.getGameWindowComponentTree().getRoot().newNode(input);
 
-        dispatchShiftArrow(manager, GLFW_KEY_RIGHT, GLFW_PRESS);
+        dispatchKey(manager, GLFW_KEY_RIGHT, GLFW_PRESS, GLFW_MOD_SHIFT);
         assertInputSelection(input, 1, 2, 2);
-        dispatchShiftArrow(manager, GLFW_KEY_RIGHT, GLFW_REPEAT);
+        dispatchKey(manager, GLFW_KEY_RIGHT, GLFW_REPEAT, GLFW_MOD_SHIFT);
         assertInputSelection(input, 1, 3, 3);
-        dispatchShiftArrow(manager, GLFW_KEY_LEFT, GLFW_PRESS);
+        dispatchKey(manager, GLFW_KEY_LEFT, GLFW_PRESS, GLFW_MOD_SHIFT);
         assertInputSelection(input, 1, 2, 2);
-        dispatchShiftArrow(manager, GLFW_KEY_LEFT, GLFW_REPEAT);
+        dispatchKey(manager, GLFW_KEY_LEFT, GLFW_REPEAT, GLFW_MOD_SHIFT);
         assertInputSelection(input, -1, -1, 1);
-        dispatchShiftArrow(manager, GLFW_KEY_LEFT, GLFW_REPEAT);
+        dispatchKey(manager, GLFW_KEY_LEFT, GLFW_REPEAT, GLFW_MOD_SHIFT);
         assertInputSelection(input, 0, 1, 0);
     }
 
-    private static void dispatchShiftArrow(TestGameManager manager, int key, int action) {
+    @Test
+    void homeAndEndMoveToLineOrDocumentBoundaries() {
+        TestGameManager manager = new TestGameManager();
+        InputBox input = new InputBox(manager.getGameWindow());
+        input.setInFocusNow(true);
+        input.setContentString("A\uD842\uDFB7B\nxy\n\nZ");
+        input.setNowInsertPos(6);
+        input.setNowSelectStartPos(5);
+        input.setNowSelectEndPos(7);
+        manager.getGameWindowComponentTree().getRoot().newNode(input);
+
+        dispatchKey(manager, GLFW_KEY_HOME, GLFW_PRESS, 0);
+        assertInputSelection(input, -1, -1, 5);
+        dispatchKey(manager, GLFW_KEY_END, GLFW_PRESS, 0);
+        assertInputSelection(input, -1, -1, 7);
+        dispatchKey(manager, GLFW_KEY_HOME, GLFW_PRESS, GLFW_MOD_CONTROL);
+        assertInputSelection(input, -1, -1, 0);
+        dispatchKey(manager, GLFW_KEY_END, GLFW_PRESS, GLFW_MOD_CONTROL);
+        assertInputSelection(input, -1, -1, 10);
+
+        input.setNowInsertPos(8);
+        dispatchKey(manager, GLFW_KEY_HOME, GLFW_PRESS, 0);
+        assertInputSelection(input, -1, -1, 8);
+        dispatchKey(manager, GLFW_KEY_END, GLFW_PRESS, 0);
+        assertInputSelection(input, -1, -1, 8);
+    }
+
+    @Test
+    void shiftEndSelectsTheCurrentLineSuffixForReplacement() {
+        TestGameManager manager = new TestGameManager();
+        InputBox input = new InputBox(manager.getGameWindow());
+        input.setInFocusNow(true);
+        input.setContentString("A\uD842\uDFB7B\nZ");
+        input.setNowInsertPos(1);
+        manager.getGameWindowComponentTree().getRoot().newNode(input);
+
+        manager.poll = () -> {
+            manager.getCallbackManager().getKeyCallback().invoke(0, GLFW_KEY_END, 0, GLFW_PRESS, GLFW_MOD_SHIFT);
+            manager.getCallbackManager().getCharCallback().invoke(0, 'x');
+        };
+        manager.solveEvents();
+
+        assertEquals("Ax\nZ", input.getContentString());
+        assertInputSelection(input, -1, -1, 2);
+
+        input.setNowInsertPos(input.getContentString().length());
+        dispatchKey(manager, GLFW_KEY_HOME, GLFW_PRESS, GLFW_MOD_CONTROL | GLFW_MOD_SHIFT);
+        assertInputSelection(input, 0, 4, 0);
+    }
+
+    private static void dispatchKey(TestGameManager manager, int key, int action, int mods) {
         manager.poll = () -> manager.getCallbackManager().getKeyCallback()
-                .invoke(0, key, 0, action, GLFW_MOD_SHIFT);
+                .invoke(0, key, 0, action, mods);
         manager.solveEvents();
     }
 

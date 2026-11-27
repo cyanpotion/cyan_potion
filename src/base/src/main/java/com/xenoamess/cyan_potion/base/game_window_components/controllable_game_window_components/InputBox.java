@@ -51,8 +51,10 @@ import static org.lwjgl.glfw.GLFW.GLFW_KEY_BACKSPACE;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_C;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_DELETE;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_DOWN;
+import static org.lwjgl.glfw.GLFW.GLFW_KEY_END;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_ENTER;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE;
+import static org.lwjgl.glfw.GLFW.GLFW_KEY_HOME;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_RIGHT;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_TAB;
@@ -271,6 +273,12 @@ public class InputBox extends AbstractControllableGameWindowComponent {
                                             moveInsertPos(key == GLFW_KEY_LEFT ? -1 : 1,
                                                     keyboardEvent.checkMods(GLFW_MOD_SHIFT));
                                             return null;
+                                        case GLFW_KEY_HOME:
+                                        case GLFW_KEY_END:
+                                            moveInsertToBoundary(key == GLFW_KEY_HOME,
+                                                    keyboardEvent.checkMods(GLFW_MOD_CONTROL),
+                                                    keyboardEvent.checkMods(GLFW_MOD_SHIFT));
+                                            return null;
                                         case GLFW_KEY_UP:
                                         case GLFW_KEY_DOWN:
                                             moveInsertVertically(key == GLFW_KEY_UP ? -1 : 1,
@@ -372,6 +380,28 @@ public class InputBox extends AbstractControllableGameWindowComponent {
         preferredVerticalColumn = column;
         if (extendSelection) {
             selectBetween(anchor, caret);
+        } else {
+            clearSelection();
+        }
+    }
+
+    private void moveInsertToBoundary(boolean toStart, boolean wholeText, boolean extendSelection) {
+        String text = getContentString();
+        int position = getNowInsertPos();
+        int target;
+        if (wholeText) {
+            target = toStart ? 0 : text.length();
+        } else if (toStart) {
+            target = text.lastIndexOf('\n', position - 1) + 1;
+        } else {
+            int newline = text.indexOf('\n', position);
+            target = newline < 0 ? text.length() : newline;
+        }
+
+        int anchor = extendSelection ? selectionAnchor(position) : -1;
+        setNowInsertPos(target);
+        if (extendSelection) {
+            selectBetween(anchor, target);
         } else {
             clearSelection();
         }
