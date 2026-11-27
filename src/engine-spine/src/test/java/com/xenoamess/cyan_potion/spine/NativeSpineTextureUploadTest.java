@@ -43,12 +43,32 @@ class NativeSpineTextureUploadTest {
     }
 
     @Test
+    void rejectsNewPlaybackAfterTheAssetOrItsRendererCloses() throws IOException {
+        AssetFiles files = createAssetFiles();
+        withRenderer(renderer -> {
+            SpineAsset explicit = renderer.load(files.skeleton(), files.atlas(), 1, false);
+            SkeletonData metadata = explicit.data();
+            SpinePlayback playback = explicit.newPlayback();
+            explicit.close();
+            assertThrows(IllegalStateException.class, () -> renderer.draw(explicit, playback));
+            assertSame(metadata, explicit.data());
+            assertDoesNotThrow(() -> playback.update(0));
+
+            SpineAsset owned = renderer.load(files.skeleton(), files.atlas(), 1, false);
+            renderer.close();
+            assertAll(
+                () -> assertThrows(IllegalStateException.class, explicit::newPlayback),
+                () -> assertThrows(IllegalStateException.class, owned::newPlayback));
+        });
+    }
+
+    @Test
     void closesRemainingAssetsAfterADisposalFailure() throws IOException {
         AssetFiles files = createAssetFiles();
         withRenderer(renderer -> {
             var firstFailure = new IllegalStateException("first atlas failure");
             var lastFailure = new IllegalArgumentException("last atlas failure");
-            addFailingAtlas(renderer, firstFailure);
+            SpineAsset failing = addFailingAtlas(renderer, firstFailure);
             SpineAsset healthy = renderer.load(files.skeleton(), files.atlas(), 1, false);
             var attachment = (RegionAttachment) healthy.newPlayback().skeleton().findSlot("image").getAttachment();
             int healthyTexture = attachment.getRegion().getTexture().getTextureObjectHandle();
@@ -62,6 +82,7 @@ class NativeSpineTextureUploadTest {
             assertArrayEquals(new Throwable[]{lastFailure}, thrown.getSuppressed());
             assertEquals(GL_NO_ERROR, glGetError());
             assertDoesNotThrow(renderer::close);
+            assertThrows(IllegalStateException.class, failing::newPlayback);
         });
     }
 
@@ -105,14 +126,16 @@ class NativeSpineTextureUploadTest {
         });
     }
 
-    private static void addFailingAtlas(SpineRenderer renderer, RuntimeException failure) {
+    private static SpineAsset addFailingAtlas(SpineRenderer renderer, RuntimeException failure) {
         TextureAtlas atlas = new TextureAtlas() {
             @Override
             public void dispose() {
                 throw failure;
             }
         };
-        addTestResource(renderer, "assets", new SpineAsset(renderer, atlas, new SkeletonData(), false));
+        SpineAsset asset = new SpineAsset(renderer, atlas, new SkeletonData(), false);
+        addTestResource(renderer, "assets", asset);
+        return asset;
     }
 
     @SuppressWarnings("unchecked")

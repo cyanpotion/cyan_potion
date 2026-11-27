@@ -17,6 +17,7 @@ public final class SpineAsset implements AutoCloseable {
     private final SkeletonData data;
     private final boolean premultipliedAlpha;
     private final List<Texture> additionalTextures = new ArrayList<>();
+    private volatile boolean closed;
 
     SpineAsset(SpineRenderer owner, TextureAtlas atlas, SkeletonData data, boolean premultipliedAlpha) {
         this.owner = owner;
@@ -30,8 +31,14 @@ public final class SpineAsset implements AutoCloseable {
         return data;
     }
 
-    /** @return an independent playback instance backed by this asset */
+    /**
+     * @return an independent playback instance backed by this asset
+     * @throws IllegalStateException if this asset has entered disposal
+     */
     public SpinePlayback newPlayback() {
+        if (closed) {
+            throw new IllegalStateException("The Spine asset is closed");
+        }
         return new SpinePlayback(data);
     }
 
@@ -55,6 +62,7 @@ public final class SpineAsset implements AutoCloseable {
     }
 
     void dispose() {
+        closed = true;
         Throwable failure = null;
         for (Texture texture : additionalTextures) {
             failure = SpineRenderer.closeResource(texture::dispose, failure);
