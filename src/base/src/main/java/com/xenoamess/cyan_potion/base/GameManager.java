@@ -72,8 +72,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
-import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.LongConsumer;
@@ -232,9 +232,11 @@ public class GameManager implements Closeable {
     @Getter
     private final SteamManager steamManager = new SteamManager(this);
 
+    /**
+     * Runs game worker tasks. Timers that are still waiting for their delay are cancelled on close.
+     */
     @Getter
-    private final ScheduledExecutorService scheduledExecutorService =
-            Executors.newScheduledThreadPool(10);
+    private final ScheduledExecutorService scheduledExecutorService = createWorkerExecutor();
 
     @Getter
     @Setter
@@ -247,6 +249,12 @@ public class GameManager implements Closeable {
     @Getter
     @Setter
     private boolean canRender = false;
+
+    private static ScheduledExecutorService createWorkerExecutor() {
+        var executor = new ScheduledThreadPoolExecutor(10);
+        executor.setExecuteExistingDelayedTasksAfterShutdownPolicy(false);
+        return executor;
+    }
 
     /**
      * <p>generateArgsMap.</p>
@@ -567,6 +575,7 @@ public class GameManager implements Closeable {
     @Override
     public void close() {
         closeStep("running state", () -> setAlive(false));
+        closeStep("worker executor", () -> getScheduledExecutorService().shutdown());
         closeStep("component tree", () -> getGameWindowComponentTree().close());
         closeStep("callbacks", () -> getCallbackManager().close());
         closeStep("console", () -> {
@@ -601,7 +610,6 @@ public class GameManager implements Closeable {
         closeStep("runtime manager", () -> getRuntimeManager().close());
         closeStep("save manager", () -> getSaveManager().close());
         closeStep("Steam manager", () -> getSteamManager().close());
-        closeStep("worker executor", () -> getScheduledExecutorService().shutdown());
     }
 
     private boolean ownsAudio(AudioManager audio) {

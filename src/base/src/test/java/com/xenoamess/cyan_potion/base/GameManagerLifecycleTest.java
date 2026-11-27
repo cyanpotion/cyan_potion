@@ -27,11 +27,14 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static com.xenoamess.commons.as_final_field.AsFinalFieldUtils.asFinalFieldSet;
 import static com.xenoamess.multi_language.MultiLanguageStructure.ENGLISH;
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -199,6 +202,48 @@ class GameManagerLifecycleTest {
         assertEquals(1, freshManager.stages.stream().filter("resources close"::equals).count());
         assertFalse(freshManager.isAlive());
         assertTrue(freshManager.getScheduledExecutorService().isShutdown());
+    }
+
+    @Test
+    void cancelsFutureTimersBeforeResourceCleanupAndLetsActiveWorkersFinish() throws Exception {
+        var shutdownAtCleanup = new AtomicBoolean();
+        var manager = new GameManager() {
+            private final ResourceManager resources = new ResourceManager(this) {
+                @Override
+                public void close() {
+                    shutdownAtCleanup.set(getGameManager().getScheduledExecutorService().isShutdown());
+                    super.close();
+                }
+            };
+
+            @Override
+            public ResourceManager getResourceManager() {
+                return resources;
+            }
+        };
+        var executor = manager.getScheduledExecutorService();
+        var started = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        try {
+            var active = executor.submit(() -> {
+                started.countDown();
+                return release.await(10, TimeUnit.SECONDS);
+            });
+            assertTrue(started.await(5, TimeUnit.SECONDS));
+            var delayed = executor.schedule(() -> { }, 1, TimeUnit.DAYS);
+
+            manager.close();
+            release.countDown();
+
+            assertAll(
+                    () -> assertTrue(shutdownAtCleanup.get()),
+                    () -> assertTrue(delayed.isCancelled()),
+                    () -> assertTrue(active.get(5, TimeUnit.SECONDS)),
+                    () -> assertTrue(executor.awaitTermination(2, TimeUnit.SECONDS)));
+        } finally {
+            release.countDown();
+            executor.shutdownNow();
+        }
     }
 
     @Test
