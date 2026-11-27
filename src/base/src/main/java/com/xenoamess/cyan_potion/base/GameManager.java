@@ -835,11 +835,13 @@ public class GameManager implements Closeable {
      * stay in the queue for the next batch.
      */
     public void solveEvents() {
+        Thread dispatcher = Thread.currentThread();
         synchronized (eventList) {
-            if (eventDispatchThread != null) {
+            Thread owner = gameThread;
+            if (eventDispatchThread != null || (owner != null && owner != dispatcher)) {
                 return;
             }
-            eventDispatchThread = Thread.currentThread();
+            eventDispatchThread = dispatcher;
         }
         Set<Event> followUps = new LinkedHashSet<>();
         try {

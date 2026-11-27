@@ -27,6 +27,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_A;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_BACKSPACE;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_D;
@@ -68,6 +69,33 @@ class GameManagerDispatchTest {
         manager.solveEvents();
         assertEquals(List.of("ordinary", "native-input", "main-thread", "deferred",
                 "worker", "follow-up", "later-deferred"), calls);
+    }
+
+    @Test
+    void doesNotPollOrConsumeEventsFromAWorkerDuringStartup() {
+        Thread owner = Thread.currentThread();
+        var endStartup = new IllegalStateException("fixture completed");
+        List<Thread> polls = new ArrayList<>();
+        List<Thread> events = new ArrayList<>();
+        TestGameManager manager = new TestGameManager() {
+            @Override
+            protected void initGameSettings() {
+                CompletableFuture.runAsync(this::solveEvents).orTimeout(3, TimeUnit.SECONDS).join();
+                assertEquals(List.of(), polls);
+                assertEquals(List.of(), events);
+                solveEvents();
+                throw endStartup;
+            }
+        };
+        manager.poll = () -> polls.add(Thread.currentThread());
+        manager.eventListAdd(ignored -> {
+            events.add(Thread.currentThread());
+            return Set.of();
+        });
+
+        assertSame(endStartup, assertThrows(IllegalStateException.class, manager::startup));
+        assertEquals(List.of(owner), polls);
+        assertEquals(List.of(owner), events);
     }
 
     @Test
