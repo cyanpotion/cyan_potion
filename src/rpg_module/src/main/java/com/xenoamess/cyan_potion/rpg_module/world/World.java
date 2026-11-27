@@ -36,8 +36,6 @@ import com.xenoamess.cyan_potion.base.memory.ResourceManager;
 import com.xenoamess.cyan_potion.base.render.Bindable;
 import com.xenoamess.cyan_potion.coordinate.AbstractEntityScene;
 import com.xenoamess.cyan_potion.coordinate.entity.AbstractDynamicEntity;
-import com.xenoamess.cyan_potion.coordinate.entity.AbstractEntity;
-import com.xenoamess.cyan_potion.coordinate.entity.StaticEntity;
 import com.xenoamess.cyan_potion.rpg_module.GameRuntime;
 import com.xenoamess.cyan_potion.rpg_module.RpgModuleDataCenter;
 import com.xenoamess.cyan_potion.rpg_module.game_map.GameMap;
@@ -57,13 +55,10 @@ import org.joml.Vector3f;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.TreeMap;
 
 import static com.xenoamess.cyan_potion.rpg_module.render.TextureUtils.STRING_CHARACTER;
 
@@ -78,6 +73,11 @@ import static com.xenoamess.cyan_potion.rpg_module.render.TextureUtils.STRING_CH
 public class World extends AbstractEntityScene {
     @JsonIgnore
     private static final transient Logger LOGGER = LoggerFactory.getLogger(World.class);
+
+    @JsonIgnore
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    private final EntityDrawOrder entityDrawOrder = new EntityDrawOrder();
 
     /**
      * "scale"
@@ -375,27 +375,7 @@ public class World extends AbstractEntityScene {
             }
         }
 
-        TreeMap<Integer, ArrayList<AbstractEntity>> layerToEntities =
-                new TreeMap<>();
-
-        for (StaticEntity staticEntity : this.getStaticEntitySetList()) {
-            ArrayList<AbstractEntity> entities =
-                    layerToEntities.computeIfAbsent(staticEntity.getLayer(), k -> new ArrayList<>());
-            entities.add(staticEntity);
-        }
-        for (AbstractDynamicEntity dynamicEntity : this.getDynamicEntityList()) {
-            ArrayList<AbstractEntity> entities =
-                    layerToEntities.computeIfAbsent(dynamicEntity.getLayer(), k -> new ArrayList<>());
-            entities.add(dynamicEntity);
-        }
-
-        for (Map.Entry<Integer, ArrayList<AbstractEntity>> entry :
-                layerToEntities.entrySet()) {
-            ArrayList<AbstractEntity> entities = entry.getValue();
-            for (AbstractEntity entity : entities) {
-                entity.draw(this);
-            }
-        }
+        entityDrawOrder.draw(this);
         return true;
     }
 }
