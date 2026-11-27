@@ -27,7 +27,6 @@ package com.xenoamess.cyan_potion.base.runtime;
 import com.xenoamess.cyan_potion.base.GameManager;
 import com.xenoamess.cyan_potion.base.SubManager;
 import lombok.AccessLevel;
-import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import lombok.Setter;
 import lombok.ToString;
@@ -48,7 +47,6 @@ import java.nio.file.Path;
  * @author XenoAmess
  * @version 0.162.3
  */
-@EqualsAndHashCode(callSuper = true)
 @ToString
 public class SaveManager extends SubManager {
     /**
@@ -188,4 +186,18 @@ public class SaveManager extends SubManager {
         return result;
     }
 
+    @Override
+    public boolean equals(Object object) {
+        return this == object;
+    }
+
+    @Override
+    public int hashCode() {
+        return System.identityHashCode(this);
+    }
+
+    @Override
+    protected boolean canEqual(Object other) {
+        return this == other;
+    }
 }

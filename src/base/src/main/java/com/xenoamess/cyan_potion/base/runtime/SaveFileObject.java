@@ -31,7 +31,6 @@ import com.xenoamess.cyan_potion.base.DataCenter;
 import com.xenoamess.cyan_potion.base.io.AtomicFile;
 import com.xenoamess.cyan_potion.base.memory.ResourceManager;
 import lombok.AccessLevel;
-import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import lombok.ToString;
 import org.apache.commons.vfs2.FileObject;
@@ -71,7 +70,6 @@ import java.util.Objects;
  * @see SaveFileObjectStatus
  * @see SaveFileContent
  */
-@EqualsAndHashCode
 @ToString
 public class SaveFileObject {
     @JsonIgnore
@@ -469,6 +467,26 @@ public class SaveFileObject {
                 throw new IllegalStateException("Cannot check save slot " + path, failure);
             }
         }
+    }
+
+    @Override
+    public boolean equals(Object object) {
+        if (this == object) {
+            return true;
+        }
+        return object instanceof SaveFileObject other
+                && other.canEqual(this)
+                && saveManager == other.saveManager
+                && directory.equals(other.directory);
+    }
+
+    @Override
+    public int hashCode() {
+        return 31 * System.identityHashCode(saveManager) + directory.hashCode();
+    }
+
+    protected boolean canEqual(Object other) {
+        return other instanceof SaveFileObject;
     }
 
 }

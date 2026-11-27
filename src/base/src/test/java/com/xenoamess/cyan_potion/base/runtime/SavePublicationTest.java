@@ -31,6 +31,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -44,6 +45,7 @@ import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -121,6 +123,70 @@ class SavePublicationTest {
         }
 
         assertEquals(payload.text, ((TextPayload) slot.load().get(0)).text);
+    }
+
+    @Test
+    void saveSlotKeysUseTheOwnerAndRealDirectory() throws Exception {
+        SaveManager saves = manager().getSaveManager();
+        saves.setCurrentSaveFilePath(temp + "/");
+        saves.init();
+        SaveFileObject original = saves.getCurrentSaveFileObject();
+        original.save(List.of(new Payload(7)));
+        SaveFileObject alias = new SaveFileObject(saves, temp.resolve("save-test/0").toUri().toString());
+        SaveFileObject anotherSlot = saves.getSaveFileObject(1);
+        SaveManager otherSession = manager().getSaveManager();
+        otherSession.setCurrentSaveFilePath(temp + "/");
+        otherSession.init();
+        SaveFileObject otherOwner = otherSession.getCurrentSaveFileObject();
+
+        assertAll(
+                () -> assertEquals(original, alias),
+                () -> assertEquals(alias, original),
+                () -> assertNotEquals(original, anotherSlot),
+                () -> assertNotEquals(original, otherOwner),
+                () -> {
+                    var keys = new HashMap<SaveFileObject, String>();
+                    keys.put(original, "original");
+                    keys.put(otherOwner, "other owner");
+                    assertEquals("original", keys.get(alias));
+                    assertEquals("other owner", keys.get(otherOwner));
+                    assertEquals(2, keys.size());
+
+                    saves.pickCurrentSaveFileObject(1);
+                    assertEquals("original", keys.get(alias));
+                    saves.setCurrentSaveFilePath(temp.resolve("replacement root") + "/");
+                    saves.init();
+                    assertEquals("original", keys.get(alias));
+                    assertEquals(7, loadValue(original));
+                }
+        );
+    }
+
+    @Test
+    void saveManagerKeysSurviveConfiguringAndSelectingSlots() {
+        SaveManager saves = manager().getSaveManager();
+        saves.setCurrentSaveFilePath(temp + "/");
+        var keys = new HashMap<SaveManager, String>();
+        keys.put(saves, "manager");
+        saves.setCurrentSaveFilePath(temp.resolve("configured root") + "/");
+
+        assertAll(
+                () -> assertEquals("manager", keys.get(saves)),
+                () -> {
+                    saves.init();
+                    saves.getCurrentSaveFileObject().save(List.of(new Payload(7)));
+                    assertEquals("manager", keys.get(saves));
+                    saves.pickCurrentSaveFileObject(1);
+                    assertEquals("manager", keys.get(saves));
+                },
+                () -> {
+                    SaveManager otherSession = manager().getSaveManager();
+                    otherSession.setCurrentSaveFilePath(saves.getCurrentSaveFilePath());
+                    otherSession.pickCurrentSaveFileObject(1);
+                    assertNotEquals(saves, otherSession);
+                    assertFalse(keys.containsKey(otherSession));
+                }
+        );
     }
 
     @Test
