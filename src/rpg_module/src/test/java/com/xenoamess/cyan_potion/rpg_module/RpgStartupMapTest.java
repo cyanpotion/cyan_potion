@@ -827,6 +827,50 @@ class RpgStartupMapTest {
     }
 
     @Test
+    void keepsTheLatestExplicitFacingWithoutAWorldUpdate() throws IOException {
+        copyBuiltInMapAssets();
+        try (GameManager manager = new GameManager()) {
+            configureSettingsAndSaves(manager);
+            WalkingAnimation4DirsResource.PUT_WALKING_ANIMATION_4_DIRS_RESOURCE_LOADERS.apply(manager);
+            var window = new GameWindow(manager) {
+                private Bindable last;
+
+                @Override
+                public void drawBindableRelativeCenter(Bindable bindable, float centerPosX, float centerPosY,
+                                                       float width, float height, Model model, Vector4fc colorScale,
+                                                       float rotateRadius) {
+                    last = bindable;
+                }
+            };
+            window.setLogicWindowSize(640, 480);
+            World world = new World(window);
+            Unit player = world.getPlayer();
+            var animation = assertInstanceOf(WalkingAnimation4Dirs.class, player.getPicture());
+            animation.setTexturePointer(2.25f);
+            for (int[] facingAndFrame : new int[][]{{270, 4}, {225, 4}, {90, 7}, {315, 7}}) {
+                player.setFaceDir(facingAndFrame[0]);
+                world.draw();
+                var texture = assertInstanceOf(Texture.class, window.last);
+                assertArrayEquals(new String[]{"0", Integer.toString(facingAndFrame[1])},
+                        texture.getResourceInfo().getValues());
+            }
+
+            Path atlas = root.resolve("www/img/characters/r2c_male_test.png");
+            Texture customFrame = manager.getResourceManager().fetchResource(
+                    Texture.class, TextureUtils.STRING_CHARACTER, atlas.toUri().toString(), "0", "9");
+            animation.getFaceDirFrameMap().put(135,
+                    List.of(new Picture(customFrame), new Picture(customFrame), new Picture(customFrame)));
+            player.setFaceDir(135);
+            world.draw();
+            assertSame(customFrame, window.last);
+            player.setFaceDir(225);
+            world.draw();
+            assertSame(customFrame, window.last);
+            assertEquals(2.25f, animation.getTexturePointer());
+        }
+    }
+
+    @Test
     void fillsMissingDefaultWalkingTracksAfterDrawingAnEarlyExtension() throws IOException {
         copyBuiltInMapAssets();
         try (GameManager manager = new GameManager()) {
@@ -880,6 +924,8 @@ class RpgStartupMapTest {
             player.update();
             world.draw();
             assertSame(customFrame, window.last);
+            player.setFaceDir(135);
+            player.setFaceDir(225);
             animation.close();
             assertSame(down, assertInstanceOf(Picture.class, animation.getFrame(1)).getBindable());
         }

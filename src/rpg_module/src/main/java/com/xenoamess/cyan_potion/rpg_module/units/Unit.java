@@ -74,8 +74,20 @@ public class Unit extends AbstractDynamicEntity {
     private final FrameFloat moveSpeed;
 
     @Getter
-    @Setter
     private int faceDir = 180;
+
+    /**
+     * Sets the unit's facing and updates the walking direction when a track is available.
+     *
+     * @param faceDir the new facing in degrees
+     */
+    public void setFaceDir(int faceDir) {
+        int previousFacing = this.faceDir;
+        this.faceDir = faceDir;
+        if (previousFacing != faceDir && getPicture() instanceof WalkingAnimation4Dirs walking) {
+            walking.setFaceDir(faceDir);
+        }
+    }
 
     /**
      * <p>Constructor for Unit.</p>
