@@ -668,8 +668,11 @@ public final class ParticleWorld2D {
                 }
             }
             double delta = -Math.fma(scaledAlpha, multiplier, error) / denominator;
-            multiplier += delta;
-            if (!Double.isFinite(multiplier)) {
+            double accumulated = multiplier + delta;
+            // A hard constraint can keep the last finite multiplier because its weight is zero.
+            if (Double.isFinite(accumulated)) {
+                multiplier = accumulated;
+            } else if (scaledAlpha != 0 || !Double.isFinite(delta)) {
                 throw new ArithmeticException("Particle distance constraint exceeds the finite range");
             }
             if (scaledA > 0) {

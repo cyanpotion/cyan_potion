@@ -647,6 +647,56 @@ class ParticleWorld2DTest {
     }
 
     @Test
+    void appliesFiniteHardProjectionsWhenTheAccumulatedMultiplierOverflows() {
+        double unit = 0x1p1022;
+        for (boolean vertical : new boolean[]{false, true}) {
+            var world = new ParticleWorld2D(2, 0, 0, ParticleWorld2D.CollisionDetection.CONTINUOUS);
+            world.setObstacles(List.of(new Obstacle(1, new ColliderShape.Circle(0.25),
+                    vertical ? 2 : 0, vertical ? 0 : 2)));
+            double right = vertical ? -2.75 * unit : 2.75 * unit;
+            double initial = vertical ? 3 * unit : -3 * unit;
+            var middle = particle(world, 0, 0, 0, 0, 0, 0.125);
+            var anchor = particle(world, vertical ? 0 : right, vertical ? right : 0, 0, 0, 0, 0.125);
+            var mover = particle(world, vertical ? 0 : initial, vertical ? initial : 0, 0, 0, 1, 0.125);
+            world.createDistanceConstraint(middle, mover, unit, 0);
+            world.createDistanceConstraint(vertical ? mover : anchor, vertical ? anchor : mover, 0.5 * unit, 0);
+
+            world.step();
+
+            assertEquals(new ParticleState(mover, vertical ? 0 : 2.25 * unit, vertical ? -2.25 * unit : 0,
+                    vertical ? 0 : 2.625 * unit, vertical ? -2.625 * unit : 0, 1, 0.125), world.state(mover));
+        }
+    }
+
+    @Test
+    void overflowingCompliantMultiplierPreservesTheStateAndForcesOnRetry() {
+        double unit = 0x1p1022;
+        var world = new ParticleWorld2D(2, 0, 0);
+        var middle = particle(world, 0, 0, 0, 0, 0, 0.125);
+        var right = particle(world, 2.75 * unit, 0, 0, 0, 0, 0.125);
+        var mover = particle(world, -3 * unit, 0, 0, 0, 1, 0.125);
+        var witness = particle(world, 0, 0, 0, 0, 1, 0.125);
+        world.createDistanceConstraint(middle, mover, unit, 0);
+        var soft = world.createDistanceConstraint(right, mover, 0.5 * unit, 0x1p-100);
+        var before = world.particles();
+        world.applyForce(witness, 0.125, 0);
+
+        var failure = assertThrows(ArithmeticException.class, world::step);
+        assertEquals("Particle distance constraint exceeds the finite range", failure.getMessage());
+        assertEquals(0, world.tick());
+        assertEquals(before, world.particles());
+
+        world.removeDistanceConstraint(soft);
+        world.createDistanceConstraint(right, mover, 0.5 * unit, 0);
+        world.step();
+
+        assertEquals(1, world.tick());
+        assertEquals(2.25 * unit, world.state(mover).x());
+        assertEquals(0.5, world.state(witness).x());
+        assertEquals(0.25, world.state(witness).velocityX());
+    }
+
+    @Test
     void failedProjectionLeavesTickParticleStatesAndPendingForceAvailableForRetry() {
         ParticleWorld2D world = new ParticleWorld2D(STEP, 0, 0);
         ParticleHandle moving = particle(world, 0, 0, 0, 0, 1, 0.125);
