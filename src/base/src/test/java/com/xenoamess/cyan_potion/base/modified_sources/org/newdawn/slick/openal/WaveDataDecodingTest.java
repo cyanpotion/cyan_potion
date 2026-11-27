@@ -32,25 +32,54 @@ class WaveDataDecodingTest {
         assertNativePcm(directory.resolve("stereo.aiff"), AudioFileFormat.Type.AIFF, ByteOrder.BIG_ENDIAN, 2);
     }
 
+    @Test
+    void preservesUnsignedEightBitWavSamples(@TempDir Path directory) throws IOException {
+        assertUnsignedPcm(directory.resolve("mono8.wav"), AudioFileFormat.Type.WAVE, false, 1);
+        assertUnsignedPcm(directory.resolve("stereo8.wav"), AudioFileFormat.Type.WAVE, false, 2);
+    }
+
+    @Test
+    void normalizesSignedEightBitAiffSamples(@TempDir Path directory) throws IOException {
+        assertUnsignedPcm(directory.resolve("mono8.aiff"), AudioFileFormat.Type.AIFF, true, 1);
+        assertUnsignedPcm(directory.resolve("stereo8.aiff"), AudioFileFormat.Type.AIFF, true, 2);
+    }
+
+    private static void assertUnsignedPcm(Path file, AudioFileFormat.Type fileType, boolean signed, int channels)
+            throws IOException {
+        byte[] expected = {(byte) 128, 0, 64, 127, (byte) 129, (byte) 192, (byte) 255, (byte) 128};
+        byte[] input = signed ? new byte[]{0, -128, -64, -1, 1, 64, 127, 0} : expected;
+        AudioFormat format = new AudioFormat(48_000, 8, channels, signed, false);
+        WaveData decoded = writeAndDecode(file, fileType, format, input);
+        assertEquals(channels == 1 ? AL10.AL_FORMAT_MONO8 : AL10.AL_FORMAT_STEREO8, decoded.format);
+        byte[] actual = new byte[decoded.data.remaining()];
+        decoded.data.get(actual);
+        assertArrayEquals(expected, actual);
+    }
+
     private static void assertNativePcm(Path file, AudioFileFormat.Type fileType, ByteOrder sourceOrder, int channels)
             throws IOException {
         short[] expected = {0x1234, (short) 0xdcbb, 0x2103, (short) 0xb001};
         ByteBuffer bytes = ByteBuffer.allocate(expected.length * Short.BYTES).order(sourceOrder);
         bytes.asShortBuffer().put(expected);
         AudioFormat format = new AudioFormat(48_000, 16, channels, true, sourceOrder == ByteOrder.BIG_ENDIAN);
-        try (var stream = new AudioInputStream(
-                new ByteArrayInputStream(bytes.array()), format, expected.length / channels)) {
-            assertTrue(AudioSystem.write(stream, fileType, file.toFile()) > 0);
-        }
-
-        WaveData decoded = WaveData.create(file.toUri().toURL());
-        assertNotNull(decoded);
+        WaveData decoded = writeAndDecode(file, fileType, format, bytes.array());
         assertEquals(channels == 1 ? AL10.AL_FORMAT_MONO16 : AL10.AL_FORMAT_STEREO16, decoded.format);
-        assertEquals(48_000, decoded.sampleRate);
         assertEquals(ByteOrder.nativeOrder(), decoded.data.order());
         var pcm = decoded.data.asShortBuffer();
         short[] actual = new short[pcm.remaining()];
         pcm.get(actual);
         assertArrayEquals(expected, actual);
+    }
+
+    private static WaveData writeAndDecode(Path file, AudioFileFormat.Type fileType, AudioFormat format, byte[] input)
+            throws IOException {
+        try (var stream = new AudioInputStream(
+                new ByteArrayInputStream(input), format, input.length / format.getFrameSize())) {
+            assertTrue(AudioSystem.write(stream, fileType, file.toFile()) > 0);
+        }
+        WaveData decoded = WaveData.create(file.toUri().toURL());
+        assertNotNull(decoded);
+        assertEquals(48_000, decoded.sampleRate);
+        return decoded;
     }
 }

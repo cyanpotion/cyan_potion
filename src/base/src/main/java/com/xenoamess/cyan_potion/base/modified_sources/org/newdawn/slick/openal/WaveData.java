@@ -257,24 +257,27 @@ public class WaveData {
      * Convert the audio bytes into the stream
      *
      * @param audioBytes the audio bytes
-     * @param format the input sample width and byte order
+     * @param format the input sample width, byte order, and encoding
      * @return The byte buffer of data
      */
     private static ByteBuffer convertAudioBytes(byte[] audioBytes, AudioFormat format) {
         ByteBuffer dest = ByteBuffer.allocateDirect(audioBytes.length);
         dest.order(ByteOrder.nativeOrder());
-        ByteBuffer src = ByteBuffer.wrap(audioBytes);
-        src.order(format.isBigEndian() ? ByteOrder.BIG_ENDIAN : ByteOrder.LITTLE_ENDIAN);
         if (format.getSampleSizeInBits() == 16) {
+            ByteBuffer src = ByteBuffer.wrap(audioBytes);
+            src.order(format.isBigEndian() ? ByteOrder.BIG_ENDIAN : ByteOrder.LITTLE_ENDIAN);
             ShortBuffer destShort = dest.asShortBuffer();
             ShortBuffer srcShort = src.asShortBuffer();
             while (srcShort.hasRemaining()) {
                 destShort.put(srcShort.get());
             }
-        } else {
-            while (src.hasRemaining()) {
-                dest.put(src.get());
+        } else if (AudioFormat.Encoding.PCM_SIGNED.equals(format.getEncoding())) {
+            // OpenAL's 8-bit buffer formats store silence at 128.
+            for (byte sample : audioBytes) {
+                dest.put((byte) (sample ^ 0x80));
             }
+        } else {
+            dest.put(audioBytes);
         }
         dest.rewind();
         return dest;
