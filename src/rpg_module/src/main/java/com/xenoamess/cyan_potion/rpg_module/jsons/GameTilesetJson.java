@@ -24,14 +24,12 @@
 
 package com.xenoamess.cyan_potion.rpg_module.jsons;
 
-import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.xenoamess.commons.primitive.collections.lists.array_lists.IntArrayList;
 import lombok.Data;
 import org.apache.commons.vfs2.FileObject;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -47,10 +45,6 @@ import java.util.List;
  */
 @Data
 public class GameTilesetJson implements Serializable {
-    @JsonIgnore
-    private static final transient Logger LOGGER =
-            LoggerFactory.getLogger(GameTilesetJson.class);
-
     public int id;
     public IntArrayList flags;
     public int mode;
@@ -60,31 +54,30 @@ public class GameTilesetJson implements Serializable {
 
 
     /**
-     * <p>getGameTileSetJsons.</p>
+     * Reads the tileset table, preserving empty slots.
      *
      * @param objectMapper           a {@link com.fasterxml.jackson.databind.ObjectMapper} object.
      * @param gameTileSetsFileObject gameTileSetsFileObject
-     * @return return
+     * @return the tileset rows
+     * @throws IllegalStateException if the source cannot be resolved or read as an array
      */
     public static List<GameTilesetJson> getGameTileSetJsons(
             ObjectMapper objectMapper,
             FileObject gameTileSetsFileObject
     ) {
-        List<GameTilesetJson> res = new ArrayList<>();
-        try (InputStream inputStream = gameTileSetsFileObject.getContent().getInputStream()) {
-            res = objectMapper.readValue(inputStream,
-                    new TypeReference<List<GameTilesetJson>>() {
-                        //do nothing
-                    }
-            );
-        } catch (IOException e) {
-            LOGGER.warn("GameTilesetJson.getGameTileSetJsons(" +
-                            "ObjectMapper objectMapper," +
-                            " FileObject gameTileSetsFileObject" +
-                            ") " +
-                            "fails:{},{}",
-                    objectMapper, gameTileSetsFileObject, e);
+        if (gameTileSetsFileObject == null) {
+            throw new IllegalStateException("Cannot resolve RPG Tilesets.json location");
         }
-        return res;
+        try (InputStream inputStream = gameTileSetsFileObject.getContent().getInputStream()) {
+            List<GameTilesetJson> rows = objectMapper.readerFor(new TypeReference<List<GameTilesetJson>>() {})
+                    .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).readValue(inputStream);
+            if (rows == null) {
+                throw new IOException("Expected a tileset array");
+            }
+            return rows;
+        } catch (IOException failure) {
+            throw new IllegalStateException("Cannot load RPG tilesets " + gameTileSetsFileObject.getName().getURI(),
+                    failure);
+        }
     }
 }

@@ -26,6 +26,7 @@ package com.xenoamess.cyan_potion.rpg_module.game_map;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.xenoamess.cyan_potion.base.DataCenter;
 import com.xenoamess.cyan_potion.base.memory.ResourceManager;
@@ -124,24 +125,28 @@ public class GameMap {
     }
 
     /**
-     * <p>getGameMapInfoJsons.</p>
+     * Reads the map index, preserving empty slots.
      *
      * @param objectMapper     a {@link com.fasterxml.jackson.databind.ObjectMapper} object.
      * @param gameMapInfosFile gameMapInfosFile
-     * @return return
+     * @return the map index rows
+     * @throws IllegalStateException if the source cannot be resolved or read as an array
      */
     public static List<GameMapInfoJson> getGameMapInfoJsons(ObjectMapper objectMapper, FileObject gameMapInfosFile) {
-        List<GameMapInfoJson> res = null;
-        try (InputStream inputStream = gameMapInfosFile.getContent().getInputStream()) {
-            res = objectMapper.readValue(inputStream,
-                    new TypeReference<List<GameMapInfoJson>>() {
-                        //do nothing
-                    });
-        } catch (IOException e) {
-            LOGGER.error("GameMap.getGameMapInfoJsons(ObjectMapper objectMapper, FileObject gameMapInfosFile):{},{}",
-                    objectMapper, gameMapInfosFile, e);
+        if (gameMapInfosFile == null) {
+            throw new IllegalStateException("Cannot resolve RPG MapInfos.json location");
         }
-        return res;
+        try (InputStream inputStream = gameMapInfosFile.getContent().getInputStream()) {
+            List<GameMapInfoJson> rows = objectMapper.readerFor(new TypeReference<List<GameMapInfoJson>>() {})
+                    .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).readValue(inputStream);
+            if (rows == null) {
+                throw new IOException("Expected a map index array");
+            }
+            return rows;
+        } catch (IOException failure) {
+            throw new IllegalStateException("Cannot load RPG map index " + gameMapInfosFile.getName().getURI(),
+                    failure);
+        }
     }
 
     static List<GameMap> getGameMaps(World world) {
