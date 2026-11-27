@@ -388,6 +388,72 @@ final class ColliderCastMath {
         return x.multiply(x).add(y.multiply(y));
     }
 
+    static Hit axialCirclesAtRoundedTangent(double movingAlong, double movingAcross, double movingTravel,
+                                            double movingRadius, double targetAlong, double targetAcross,
+                                            double targetTravel, double targetRadius, boolean xAxis) {
+        if (CollisionGeometry.axisOverlap(movingRadius, movingAcross, targetRadius, targetAcross) <= 0) {
+            return null;
+        }
+
+        BigDecimal travel = exactSum(movingTravel, -targetTravel);
+        double normal = travel.signum() > 0 ? -1 : 1;
+        BigDecimal start = exactSum(movingAlong, -targetAlong);
+        if (normal < 0) {
+            start = start.negate();
+        }
+        if (start.signum() <= 0) {
+            return null;
+        }
+
+        BigDecimal radius = exactSum(movingRadius, targetRadius);
+        BigDecimal across = exactSum(movingAcross, -targetAcross);
+        BigDecimal absoluteAcross = across.abs();
+        BigDecimal chordSquared = radius.subtract(absoluteAcross).multiply(radius.add(absoluteAcross));
+        BigDecimal speed = travel.abs();
+        BigDecimal end = start.subtract(speed);
+        if (end.signum() > 0 && (end.compareTo(radius) >= 0 || end.multiply(end).compareTo(chordSquared) > 0)) {
+            return null;
+        }
+
+        MathContext precision = MathContext.DECIMAL128;
+        boolean distantStart = start.compareTo(radius) >= 0;
+        if (distantStart) {
+            double cosineSquared = chordSquared.divide(radius.multiply(radius), precision).doubleValue();
+            // The entry distance cannot suffer cancellation here because the rounded-tangent chord is short.
+            if (cosineSquared >= Double.MIN_NORMAL) {
+                double cosine = Math.sqrt(cosineSquared);
+                double chord = cosine * radius.doubleValue();
+                if (chord >= Double.MIN_NORMAL) {
+                    BigDecimal distance = start.subtract(new BigDecimal(chord), precision);
+                    return roundedTangentHit(distance, speed, normal * cosine, across, radius, xAxis);
+                }
+            }
+        }
+
+        BigDecimal chord = chordSquared.sqrt(precision);
+        BigDecimal distance;
+        if (distantStart) {
+            distance = start.subtract(chord, precision);
+        } else {
+            BigDecimal startExcess = start.multiply(start).subtract(chordSquared);
+            if (startExcess.signum() < 0) {
+                return null;
+            }
+            // Rationalize the entry distance to retain precision when the start is close to the chord.
+            distance = startExcess.divide(start.add(chord, precision), precision);
+        }
+        return roundedTangentHit(distance, speed, normal * chord.divide(radius, precision).doubleValue(),
+                across, radius, xAxis);
+    }
+
+    private static Hit roundedTangentHit(BigDecimal distance, BigDecimal speed, double normalAlong,
+                                         BigDecimal across, BigDecimal radius, boolean xAxis) {
+        MathContext precision = MathContext.DECIMAL128;
+        double fraction = Math.min(1, distance.divide(speed, precision).doubleValue());
+        double normalAcross = across.divide(radius, precision).doubleValue();
+        return xAxis ? hit(fraction, normalAlong, normalAcross) : hit(fraction, normalAcross, normalAlong);
+    }
+
     private static Hit axialCircle(double along, double across, double movement, double radius, boolean xAxis) {
         double absoluteAcross = Math.abs(across);
         if (movement == 0 || absoluteAcross >= radius) {

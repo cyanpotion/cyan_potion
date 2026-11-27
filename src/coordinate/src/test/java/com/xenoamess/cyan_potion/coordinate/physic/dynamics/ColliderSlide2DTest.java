@@ -165,6 +165,23 @@ class ColliderSlide2DTest {
     }
 
     @Test
+    void reportsTheNearTangentialCircleContactAndSlidesClear() {
+        var moving = new ColliderShape.Circle(0.1);
+        var target = new ColliderShape.Circle(0.4);
+        Motion motion = ColliderSlide2D.moveAndSlide(moving, -1, 0.5, 2, 0,
+                List.of(new Obstacle(7, target, 0, 0)));
+
+        assertEquals(Status.RESOLVED, motion.status());
+        assertEquals(1, motion.x(), EPSILON);
+        assertTrue(motion.y() > 0.5);
+        assertEquals(1, motion.touches().size());
+        assertEquals(7, motion.touches().get(0).obstacleId());
+        assertTrue(motion.touches().get(0).normalX() < 0);
+        assertTrue(motion.touches().get(0).normalY() > 0);
+        assertNull(CollisionGeometry.between(moving, motion.x(), motion.y(), target, 0, 0));
+    }
+
+    @Test
     void curvedProjectionSearchesASecondObstacleOutsideTheOriginalSweep() {
         Obstacle curve = new Obstacle(9, CIRCLE, 2, -0.6);
         Obstacle ceiling = new Obstacle(2, new ColliderShape.Box(2, 0.1), 2, 1.5);

@@ -128,6 +128,18 @@ public final class ColliderCast2D {
             return Optional.ofNullable(ColliderCastMath.roundedBox(px, py, dx, dy,
                     targetBox.halfWidth(), targetBox.halfHeight(), radius));
         }
+        ColliderShape.Circle movingCircle = (ColliderShape.Circle) moving;
+        ColliderShape.Circle targetCircle = (ColliderShape.Circle) target;
+        if (dy == 0 && Math.abs(py) == combinedHalfWidth) {
+            return Optional.ofNullable(ColliderCastMath.axialCirclesAtRoundedTangent(
+                    movingX, movingY, movingDeltaX, movingCircle.radius(),
+                    targetX, targetY, targetDeltaX, targetCircle.radius(), true));
+        }
+        if (dx == 0 && Math.abs(px) == combinedHalfWidth) {
+            return Optional.ofNullable(ColliderCastMath.axialCirclesAtRoundedTangent(
+                    movingY, movingX, movingDeltaY, movingCircle.radius(),
+                    targetY, targetX, targetDeltaY, targetCircle.radius(), false));
+        }
         return Optional.ofNullable(ColliderCastMath.circle(px, py, dx, dy, combinedHalfWidth));
     }
 
