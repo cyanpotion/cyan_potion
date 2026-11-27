@@ -588,7 +588,7 @@ public class InputBox extends AbstractControllableGameWindowComponent {
 
     private boolean replaceRange(int start, int end, String replacement) {
         String text = getContentString();
-        int requiredStart = start != end && !replacement.isEmpty() ? start : -1;
+        int requiredStart = replacement.isEmpty() ? -1 : start;
         return setContentString(text.substring(0, start) + replacement + text.substring(end),
                 start + replacement.length(), requiredStart, replacement);
     }
@@ -747,8 +747,8 @@ public class InputBox extends AbstractControllableGameWindowComponent {
         setContentString(contentString, -1, -1, contentString);
     }
 
-    // A negative caret keeps the existing cursor. A nonnegative requiredStart marks the start of a
-    // replacement that must retain some of the text up to caret before it can remove the old selection.
+    // A negative caret keeps the existing cursor. A nonnegative requiredStart marks the start of inserted
+    // text that must retain some content up to caret before the edit can change the existing text.
     private boolean setContentString(String text, int caret, int requiredStart, String incomingText) {
         boolean multiLine = isAllowMultiLine();
         // Stored text already matches the current mode. If needed, normalize the whole splice to merge CR with LF.

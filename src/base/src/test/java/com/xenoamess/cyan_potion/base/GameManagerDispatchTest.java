@@ -882,6 +882,40 @@ class GameManagerDispatchTest {
     }
 
     @Test
+    void supplementaryInsertionThatCannotFitKeepsTheExistingSuffix() {
+        verifyRejectedSupplementaryInsertionKeepsSuffix(false, 3, "ABCx");
+    }
+
+    @Test
+    void filteredSupplementaryInsertionKeepsTheExistingSuffix() {
+        verifyRejectedSupplementaryInsertionKeepsSuffix(true, 1, "AxBC");
+    }
+
+    private static void verifyRejectedSupplementaryInsertionKeepsSuffix(boolean filter, int caret, String afterTyping) {
+        try (TestGameManager manager = new TestGameManager()) {
+            InputBox input = new InputBox(manager.getGameWindow());
+            input.setContentString("ABCD");
+            input.setContentStringLengthLimit(4);
+            input.setNowInsertPos(caret);
+            input.setInFocusNow(true);
+            if (filter) {
+                input.getDisallowCharSet().add('\uDFB7');
+            }
+            manager.getGameWindowComponentTree().getRoot().newNode(input);
+
+            manager.poll = () -> manager.getCallbackManager().getCharCallback().invoke(0, 0x20BB7);
+            manager.solveEvents();
+            assertEquals("ABCD", input.getContentString());
+            assertInputSelection(input, -1, -1, caret);
+
+            manager.poll = () -> manager.getCallbackManager().getCharCallback().invoke(0, 'x');
+            manager.solveEvents();
+            assertEquals(afterTyping, input.getContentString());
+            assertInputSelection(input, -1, -1, caret + 1);
+        }
+    }
+
+    @Test
     void filteredSelectionReplacementKeepsTheCaretAfterTheRetainedCodePoint() {
         TestGameManager manager = new TestGameManager();
         InputBox input = new InputBox(manager.getGameWindow());
