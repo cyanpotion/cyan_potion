@@ -105,8 +105,10 @@ class McpServerTest {
                 """;
         JsonNode fullList = server.process(omitted.formatted(id++)).path("result");
         assertEquals(5, fullList.path("tools").size());
-        assertEquals(fullList, server.process(rpc(id++, "tools/list", Map.of())).path("result"));
-        assertEquals(fullList, server.process(rpc(id, "tools/list",
+        JsonNode expected = fullList.deepCopy();
+        ((ObjectNode) fullList.at("/tools/0/inputSchema")).put("type", "array");
+        assertEquals(expected, server.process(rpc(id++, "tools/list", Map.of())).path("result"));
+        assertEquals(expected, server.process(rpc(id, "tools/list",
                 Map.of("_meta", Map.of("progressToken", "discovery")))).path("result"));
     }
 

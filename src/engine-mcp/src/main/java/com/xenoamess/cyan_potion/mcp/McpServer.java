@@ -43,6 +43,8 @@ public final class McpServer {
                     List.of(), true));
     private static final List<Map<String, Object>> TOOL_DEFINITIONS =
             TOOL_SPECS.stream().map(ToolSpec::definition).toList();
+    private static final ObjectNode TOOL_LIST_RESULT =
+            AutomationBridge.JSON.valueToTree(Map.of("tools", TOOL_DEFINITIONS));
 
     private record ToolSpec(String name, Map<String, Object> definition, Set<String> argumentNames) { }
 
@@ -133,7 +135,7 @@ public final class McpServer {
                     if (listParams.has("cursor")) {
                         yield error(id, -32602, "Invalid tools/list cursor. Retry without a cursor.");
                     }
-                    yield result(id, Map.of("tools", tools()));
+                    yield result(id, TOOL_LIST_RESULT.deepCopy());
                 }
                 case "tools/call" -> call(id, request.path("params"));
                 default -> error(id, -32601, "Method not found: " + method);
