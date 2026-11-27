@@ -103,7 +103,7 @@ public class WalkingAnimation4DirsResource extends NormalResource {
     @Override
     protected void forceClose() {
         if (this.walkingTextures != null) {
-            this.walkingTextures.clear();
+            this.walkingTextures = List.of();
         }
     }
 

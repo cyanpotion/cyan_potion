@@ -886,6 +886,50 @@ class RpgStartupMapTest {
     }
 
     @Test
+    void closesWalkingResourcesWithoutClearingThePublishedFrames() throws IOException {
+        copyBuiltInMapAssets();
+        for (boolean immutable : new boolean[]{false, true}) {
+            try (GameManager manager = new GameManager()) {
+                configureSettingsAndSaves(manager);
+                var resources = manager.getResourceManager();
+                resources.putResourceLoader(WalkingAnimation4DirsResource.class, TextureUtils.STRING_CHARACTER,
+                        resource -> {
+                            boolean loaded = WalkingAnimation4DirsResource.loadAsWalkingAnimation4DirsResource(resource);
+                            if (loaded && immutable) {
+                                resource.setWalkingTextures(List.copyOf(resource.getWalkingTextures()));
+                            }
+                            return loaded;
+                        });
+                World world = new World(new GameWindow(manager));
+                var animation = assertInstanceOf(WalkingAnimation4Dirs.class, world.getPlayer().getPicture());
+                var firstPicture = assertInstanceOf(Picture.class, animation.getFrame(1));
+                var firstTexture = assertInstanceOf(Texture.class, firstPicture.getBindable());
+                assertTextureFile(root.resolve("www/img/characters/r2c_male_test.png"), firstTexture);
+                var resource = animation.getResourceInfo().fetchResource(resources);
+                List<Texture> publishedFrames = resource.getWalkingTextures();
+                assertEquals(12, publishedFrames.size());
+
+                resource.close();
+
+                assertFalse(resource.isInMemory());
+                assertTrue(resource.getWalkingTextures().isEmpty());
+                assertEquals(12, publishedFrames.size());
+                animation.close();
+                var reloadedPicture = assertInstanceOf(Picture.class, animation.getFrame(1));
+                assertSame(firstTexture, reloadedPicture.getBindable());
+                assertTrue(resource.isInMemory());
+                List<Texture> reloadedFrames = resource.getWalkingTextures();
+
+                resources.close();
+
+                assertFalse(resource.isInMemory());
+                assertTrue(resource.getWalkingTextures().isEmpty());
+                assertEquals(12, reloadedFrames.size());
+            }
+        }
+    }
+
+    @Test
     void readsWalkingFramesBeforeDrawingAndAfterClosingTheAnimation() throws IOException {
         copyBuiltInMapAssets();
         try (GameManager manager = new GameManager()) {
