@@ -24,19 +24,12 @@
 
 package com.xenoamess.cyan_potion.base.io.input.gamepad;
 
-import com.fasterxml.jackson.annotation.JsonIgnore;
-import com.github.strikerx3.jxinput.XInputAxes;
-import com.github.strikerx3.jxinput.XInputButtons;
-import com.github.strikerx3.jxinput.XInputComponents;
 import com.github.strikerx3.jxinput.XInputDevice;
 import com.github.strikerx3.jxinput.exceptions.XInputNotLoadedException;
 import com.xenoamess.cyan_potion.base.GameManager;
-import org.apache.commons.lang3.SystemUtils;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledOnOs;
 import org.junit.jupiter.api.condition.OS;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 import java.util.List;
 
@@ -46,16 +39,13 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * @author XenoAmess
  */
 public class GamepadInputManagerTest {
-    @JsonIgnore
-    private static final transient Logger LOGGER =
-            LoggerFactory.getLogger(GamepadInputManagerTest.class);
-
     @Test
     @EnabledOnOs(OS.WINDOWS)
     void repeatedJamepadInitializationKeepsTheBackendAndSlotsUntilClose() {
@@ -122,95 +112,31 @@ public class GamepadInputManagerTest {
     }
 
     @Test
-    public void testXInput() {
-        if (!SystemUtils.IS_OS_WINDOWS) {
-            return;
+    @EnabledOnOs(OS.WINDOWS)
+    void pollsEachXInputSlot() throws XInputNotLoadedException {
+        var slots = XInputDevice.getAllDevices();
+        assertEquals(4, slots.length);
+        assertThrows(IllegalArgumentException.class, () -> XInputDevice.getDeviceFor(-1));
+        assertThrows(IllegalArgumentException.class, () -> XInputDevice.getDeviceFor(slots.length));
+
+        for (int index = 0; index < slots.length; index++) {
+            var device = XInputDevice.getDeviceFor(index);
+            assertSame(slots[index], device);
+            assertEquals(index, device.getPlayerNum());
+            boolean connected = device.poll();
+            assertEquals(connected, device.isConnected());
+            var components = device.getComponents();
+            assertNotNull(components.getButtons());
+            assertNotNull(components.getAxes());
         }
+    }
 
-        XInputDevice[] devices = null;
-        try {
-            devices = XInputDevice.getAllDevices();
-        } catch (XInputNotLoadedException e) {
-            LOGGER.error("XInputDevice.getAllDevices() fails", e);
-        }
-        assertNotNull(devices);
-        LOGGER.debug("devices count : " + devices.length);
-        int nowI = 0;
-        for (int i = 0; i < devices.length; i++) {
-            if (devices[i].isConnected()) {
-                nowI = i;
-            }
-        }
-
-        XInputDevice device = null;
-
-        // Retrieve the device for player 1
-
-        try {
-            device = XInputDevice.getDeviceFor(nowI);
-        } catch (XInputNotLoadedException e) {
-            LOGGER.error("XInputDevice.getDeviceFor(nowI) returns null:{}", nowI, e);
-        }
-        assertNotNull(device);
-
-        int nxt = 0;
-
-        // Whenever the device is polled, listener events will be fired as long as
-        // there are changes
-
-        int loopTime = 100000;
-        while (--loopTime >= 0) {
-            device.setVibration(65535, 65535);
-            device.setVibration(0, 0);
-            device.poll();
-
-            nxt++;
-            if (nxt == 100000) {
-                nxt = 0;
-            } else {
-                continue;
-            }
-            // Retrieve the components
-            XInputComponents components = device.getComponents();
-            XInputButtons buttons = components.getButtons();
-
-            XInputAxes axes = components.getAxes();
-
-            LOGGER.debug("print start");
-            LOGGER.debug("" + buttons.a);
-            LOGGER.debug("" + buttons.b);
-            LOGGER.debug("" + buttons.x);
-            LOGGER.debug("" + buttons.y);
-            LOGGER.debug("" + buttons.back);
-            LOGGER.debug("" + buttons.start);
-            LOGGER.debug("" + buttons.lShoulder);
-            LOGGER.debug("" + buttons.rShoulder);
-            LOGGER.debug("" + buttons.lThumb);
-            LOGGER.debug("" + buttons.rThumb);
-            LOGGER.debug("" + buttons.up);
-            LOGGER.debug("" + buttons.down);
-            LOGGER.debug("" + buttons.left);
-            LOGGER.debug("" + buttons.right);
-            LOGGER.debug("" + buttons.guide);
-            LOGGER.debug("" + buttons.unknown);
-            LOGGER.debug("");
-
-            LOGGER.debug("" + axes.lxRaw);
-            LOGGER.debug("" + axes.lyRaw);
-            LOGGER.debug("" + axes.rxRaw);
-            LOGGER.debug("" + axes.ryRaw);
-            LOGGER.debug("" + axes.ltRaw);
-            LOGGER.debug("" + axes.rtRaw);
-
-            LOGGER.debug("");
-
-            LOGGER.debug("" + axes.lx);
-            LOGGER.debug("" + axes.ly);
-            LOGGER.debug("" + axes.rx);
-            LOGGER.debug("" + axes.ry);
-            LOGGER.debug("" + axes.lt);
-            LOGGER.debug("" + axes.rt);
-            LOGGER.debug("" + axes.dpad);
-        }
+    @Test
+    void clampsVibrationPowerAtTheUnsignedSixteenBitBoundaries() {
+        assertEquals(0, AbstractGamepadDevice.fixVibrationPower(-1));
+        assertEquals(0, AbstractGamepadDevice.fixVibrationPower(0));
+        assertEquals(32768, AbstractGamepadDevice.fixVibrationPower(32768));
+        assertEquals(65535, AbstractGamepadDevice.fixVibrationPower(65535));
+        assertEquals(65535, AbstractGamepadDevice.fixVibrationPower(65536));
     }
 }
