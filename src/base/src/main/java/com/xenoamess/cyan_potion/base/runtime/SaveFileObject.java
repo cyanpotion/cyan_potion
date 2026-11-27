@@ -77,6 +77,7 @@ public class SaveFileObject {
      * Constant <code>saveFileObjectNum=10</code>
      */
     public static final int SAVE_FILE_OBJECT_NUM = 10;
+    static final String STATUS_FILE_NAME = "status";
     private static final int VALID_ALTERNATE_GENERATION_MASK = (1 << SAVE_FILE_OBJECT_NUM) - 1;
 
     // A fixed set of locks stays valid for every open handle without retaining slot paths.
@@ -105,12 +106,8 @@ public class SaveFileObject {
         this.saveManager = saveManager;
         this.path = path;
         try {
-            FileObject location = ResourceManager.resolveFile(path);
-            if (location == null || !"file".equals(location.getName().getScheme())) {
-                throw new IOException("A local save directory is required");
-            }
-            directory = Files.createDirectories(Path.of(location.getURL().toURI())).toRealPath();
-            statusPath = directory.resolve("status");
+            directory = Files.createDirectories(resolveLocalSavePath(path)).toRealPath();
+            statusPath = directory.resolve(STATUS_FILE_NAME);
             synchronized (slotLock()) {
                 long now = System.currentTimeMillis();
                 if (Files.notExists(statusPath)) {
@@ -128,6 +125,14 @@ public class SaveFileObject {
         } catch (IOException | URISyntaxException failure) {
             throw new IllegalStateException("Cannot open save slot " + path, failure);
         }
+    }
+
+    static Path resolveLocalSavePath(String path) throws IOException, URISyntaxException {
+        FileObject location = ResourceManager.resolveFile(path);
+        if (location == null || !"file".equals(location.getName().getScheme())) {
+            throw new IOException("A local save directory is required");
+        }
+        return Path.of(location.getURL().toURI());
     }
 
     private void initializeEmptyStatus(long now) throws IOException {

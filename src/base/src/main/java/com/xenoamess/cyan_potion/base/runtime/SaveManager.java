@@ -32,6 +32,12 @@ import lombok.Getter;
 import lombok.Setter;
 import lombok.ToString;
 
+import java.io.File;
+import java.io.IOException;
+import java.net.URISyntaxException;
+import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
+
 /**
  * SaveManager
  * A manager class for saving and loading, and other save file operations.
@@ -87,9 +93,33 @@ public class SaveManager extends SubManager {
      * @return a {@link com.xenoamess.cyan_potion.base.runtime.SaveFileObject} object.
      */
     public SaveFileObject getSaveFileObject(int index) {
-        String saveFolderPath =
-                currentSaveFilePath + this.getGameManager().getDataCenter().getGameSettings().getGameName() + "/" + index + "/";
-        return new SaveFileObject(this, saveFolderPath);
+        String root = currentSaveFilePath;
+        String relativeSlot = getGameManager().getDataCenter().getGameSettings().getGameName() + "/" + index + "/";
+        String concatenated = root + relativeSlot;
+        if (root == null || root.isEmpty() || root.endsWith("/") || root.endsWith(File.separator)) {
+            return new SaveFileObject(this, concatenated);
+        }
+        return new SaveFileObject(this, chooseSlotPath(root + "/" + relativeSlot, concatenated));
+    }
+
+    private static String chooseSlotPath(String configured, String legacy) {
+        try {
+            if (Files.notExists(SaveFileObject.resolveLocalSavePath(configured)) && hasLegacyStatus(legacy)) {
+                return legacy;
+            }
+            return configured;
+        } catch (IOException | URISyntaxException failure) {
+            throw new IllegalStateException("Cannot resolve save slot " + configured, failure);
+        }
+    }
+
+    private static boolean hasLegacyStatus(String legacy) {
+        try {
+            return Files.isRegularFile(SaveFileObject.resolveLocalSavePath(legacy)
+                    .resolve(SaveFileObject.STATUS_FILE_NAME));
+        } catch (IOException | URISyntaxException | InvalidPathException ignored) {
+            return false;
+        }
     }
 
     /**

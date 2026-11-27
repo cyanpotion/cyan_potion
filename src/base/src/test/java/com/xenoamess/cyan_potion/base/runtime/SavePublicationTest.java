@@ -20,6 +20,7 @@ import org.junit.jupiter.api.condition.EnabledOnOs;
 import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -516,6 +517,37 @@ class SavePublicationTest {
     }
 
     @Test
+    void saveRootWithoutSeparatorIsSharedAcrossPathAndUriSessions() throws Exception {
+        Path saveRoot = Files.createDirectory(temp.resolve("custom save directory"));
+        openSaveRoot(saveRoot.toString()).save(List.of(new Payload(7)));
+
+        assertTrue(Files.isRegularFile(saveRoot.resolve("save-test/0/status")));
+        assertTrue(Files.notExists(temp.resolve("custom save directorysave-test")));
+        String rootUri = saveRoot.toUri().toString();
+        assertEquals(7, loadValue(openSaveRoot(rootUri.substring(0, rootUri.length() - 1))));
+        assertEquals(7, loadValue(openSaveRoot(saveRoot.toString() + File.separator)));
+    }
+
+    @Test
+    void oldConcatenatedSlotRemainsUsableUntilConfiguredSlotExists() throws Exception {
+        Path saveRoot = Files.createDirectory(temp.resolve("legacy root"));
+        SaveFileObject legacy = open(temp.resolve("legacy rootsave-test/0"));
+        legacy.save(List.of(new Payload(7)));
+
+        SaveFileObject reopened = openSaveRoot(saveRoot.toString());
+        assertEquals(7, loadValue(reopened));
+        assertTrue(Files.notExists(saveRoot.resolve("save-test/0")));
+        reopened.save(List.of(new Payload(8)));
+        assertEquals(8, loadValue(legacy));
+
+        SaveFileObject intended = open(saveRoot.resolve("save-test/0"));
+        intended.save(List.of(new Payload(9)));
+
+        assertEquals(9, loadValue(openSaveRoot(saveRoot.toString())));
+        assertEquals(8, loadValue(legacy));
+    }
+
+    @Test
     void loadUsesRegisteredRuntimeTypeFromTheNewGameSession() throws Exception {
         String source = """
                 package gameextension
@@ -591,6 +623,13 @@ class SavePublicationTest {
 
     private static SaveFileObject open(String location) {
         return new SaveFileObject(manager().getSaveManager(), location);
+    }
+
+    private static SaveFileObject openSaveRoot(String root) {
+        SaveManager saves = manager().getSaveManager();
+        saves.setCurrentSaveFilePath(root);
+        saves.init();
+        return saves.getCurrentSaveFileObject();
     }
 
     private static GameManager manager() {
