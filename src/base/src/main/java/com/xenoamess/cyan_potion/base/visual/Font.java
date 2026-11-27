@@ -784,7 +784,7 @@ public class Font extends NormalResource {
             for (int i = 0; i < text.length();) {
                 int character = text.codePointAt(i);
                 i += Character.charCount(character);
-                if (character < ' ') {
+                if (character < ' ' || isVariationSelector(character)) {
                     continue;
                 }
                 int page = writeGlyphQuad(character, penX, penY, quad);
@@ -818,6 +818,23 @@ public class Font extends NormalResource {
                 glEnd();
             }
         }
+    }
+
+    /**
+     * Returns whether the code point has Unicode's Variation_Selector property.
+     *
+     * @param codePoint the Unicode code point
+     * @return whether the character selects a variant of a preceding base glyph
+     */
+    public static boolean isVariationSelector(int codePoint) {
+        if (codePoint < 0x180B) {
+            return false;
+        }
+        if (codePoint <= 0x180F) {
+            return codePoint != 0x180E;
+        }
+        return (codePoint >= 0xFE00 && codePoint <= 0xFE0F)
+                || (codePoint >= 0xE0100 && codePoint <= 0xE01EF);
     }
 
     /**
@@ -919,7 +936,7 @@ public class Font extends NormalResource {
             for (int i = 0; i < text.length();) {
                 int character = text.codePointAt(i);
                 i += Character.charCount(character);
-                if (character < ' ') {
+                if (character < ' ' || isVariationSelector(character)) {
                     continue;
                 }
                 writeGlyphQuad(character, penX, penY, quad);

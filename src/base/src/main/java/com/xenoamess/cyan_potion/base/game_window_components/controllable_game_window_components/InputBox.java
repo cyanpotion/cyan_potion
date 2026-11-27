@@ -635,7 +635,7 @@ public class InputBox extends AbstractControllableGameWindowComponent {
                     }
                     int codePoint = text.codePointAt(offset);
                     int next = offset + Character.charCount(codePoint);
-                    if (codePoint >= ' ') {
+                    if (codePoint >= ' ' && !Font.isVariationSelector(codePoint)) {
                         int page = font.writeGlyphQuad(codePoint, penX, penY, quad);
                         if (ifDraw) {
                             if (page != activePage) {

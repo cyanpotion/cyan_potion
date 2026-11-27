@@ -20,6 +20,19 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class TextBoxLayoutTest {
     @Test
+    void variationSelectorsDoNotDrawOrChangeEitherWrappingMode() {
+        TextBox box = narrowTextBox();
+        box.setWidth(80);
+        try (Font font = fixtureFont(box)) {
+            for (boolean wordWrap : List.of(false, true)) {
+                box.setWordWrap(wordWrap);
+                assertEquals(layout(box, font, "A \u2665\u845BH"),
+                        layout(box, font, "A \u2665\uFE0F\u845B\uDB40\uDD00H"));
+            }
+        }
+    }
+
+    @Test
     void recognizesCarriageReturnsAndPreservesEmptyLines() {
         TextBox box = narrowTextBox();
         box.setWidth(160);

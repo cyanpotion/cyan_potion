@@ -14,6 +14,7 @@ import org.junit.jupiter.api.Test;
 import org.lwjgl.stb.STBTTAlignedQuad;
 
 import java.nio.FloatBuffer;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -53,6 +54,23 @@ class InputBoxLayoutTest {
         Font.setCurrentFont(previousFont);
         if (font != null) {
             font.close();
+        }
+    }
+
+    @Test
+    void preservesVariationSelectorsAtTheSameCaretPositionAsTheirBaseGlyph() {
+        for (String variant : List.of("\u2665\uFE0F", "\u845B\uDB40\uDD00")) {
+            String text = "A" + variant + "B";
+            input.setContentString(text);
+            Vector2f afterBase = new Vector2f();
+            input.setNowInsertPos(2);
+            input.drawTextGivenHeightLeftTopAndGetIndex(Float.NaN, Float.NaN, false, afterBase);
+            Vector2f afterSelector = new Vector2f();
+            input.setNowInsertPos(1 + variant.length());
+            input.drawTextGivenHeightLeftTopAndGetIndex(Float.NaN, Float.NaN, false, afterSelector);
+
+            assertEquals(afterBase, afterSelector);
+            assertEquals(text, input.getContentString());
         }
     }
 

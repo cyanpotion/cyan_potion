@@ -51,6 +51,17 @@ class DrawTextStructTest {
     }
 
     @Test
+    void variationSelectorsDoNotAddGlyphMetricsOrCharacterSpacing() {
+        for (String variant : List.of("\u2665\uFE0F", "\u845B\uDB40\uDD00", "\u1820\u180B", "\u1820\u180F")) {
+            String base = variant.substring(0, variant.offsetByCodePoints(0, 1));
+            for (float spacing : new float[]{0, -3}) {
+                assertEquals(font.measureText(base + "H", spacing), font.measureText(variant + "H", spacing),
+                        () -> "variant U+" + Integer.toHexString(variant.codePointAt(base.length())));
+            }
+        }
+    }
+
+    @Test
     void laysOutBlankLabelsWithoutStartingGraphics() {
         GameWindow window = new GameWindow(manager);
         window.setLogicWindowSize(320, 180);

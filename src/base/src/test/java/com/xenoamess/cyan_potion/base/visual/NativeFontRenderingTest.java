@@ -50,6 +50,31 @@ import static org.lwjgl.opengl.GL11.glReadPixels;
 @EnabledIfEnvironmentVariable(named = "CYAN_POTION_NATIVE_TESTS", matches = "true")
 class NativeFontRenderingTest {
     @Test
+    void unshapedVariationSequencesDrawOnlyTheBaseGlyphs() {
+        GameManager manager = createManager();
+        GameWindow window = manager.getGameWindow();
+        try (window) {
+            window.init();
+            window.showWindow();
+            try (Font font = DrawTextStructTest.fixtureFont(manager)) {
+                glClearColor(0, 0, 0, 1);
+                glClear(GL_COLOR_BUFFER_BIT);
+                window.drawTextCenter(font, 160, 80, 30, -3, Colors.WHITE, "\u2665 \u845BH");
+                int[] expected = capturePixels(window);
+
+                glClear(GL_COLOR_BUFFER_BIT);
+                window.drawTextCenter(font, 160, 80, 30, -3, Colors.WHITE,
+                        "\u2665\uFE0F \u845B\uDB40\uDD00H");
+                int[] observed = capturePixels(window);
+
+                assertTrue(Arrays.stream(expected).anyMatch(pixel -> (pixel & 0xffffff) != 0));
+                assertTrue(Arrays.equals(expected, observed), () -> "variation selectors changed the rendered frame ("
+                        + Arrays.hashCode(expected) + " vs " + Arrays.hashCode(observed) + ")");
+            }
+        }
+    }
+
+    @Test
     void blankGlyphsKeepVisibleGlyphPositionsAndDoNotSplitAtlasBatches() {
         GameManager manager = createManager();
         GameWindow window = manager.getGameWindow();

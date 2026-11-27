@@ -172,7 +172,7 @@ public class TextBox extends AbstractControllableGameWindowComponent {
                     }
                     continue;
                 }
-                if (codePoint < ' ') {
+                if (codePoint < ' ' || Font.isVariationSelector(codePoint)) {
                     offset = runEnd;
                     continue;
                 }
@@ -192,7 +192,7 @@ public class TextBox extends AbstractControllableGameWindowComponent {
                             if (Character.isWhitespace(next) || next == NEXT_LINE) {
                                 break;
                             }
-                            if (measureRun && next >= ' ') {
+                            if (measureRun && next >= ' ' && !Font.isVariationSelector(next)) {
                                 // The accumulated right edge cannot shrink at a nonnegative scale.
                                 if (scale >= 0 && runRight * scale > width) {
                                     measureRun = false;
@@ -224,7 +224,7 @@ public class TextBox extends AbstractControllableGameWindowComponent {
                 while (offset < runEnd) {
                     int character = text.codePointAt(offset);
                     offset += Character.charCount(character);
-                    if (character < ' ') {
+                    if (character < ' ' || Font.isVariationSelector(character)) {
                         continue;
                     }
                     int page = font.writeGlyphQuad(character, penX, penY, quad);
