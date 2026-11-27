@@ -41,6 +41,9 @@ import lombok.ToString;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -59,6 +62,10 @@ public class Panel extends AbstractControllableGameWindowComponent {
 
     @Getter
     private final List<AbstractGameWindowComponent> contents = new Vector<>();
+
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    private boolean closeStarted;
 
     @Getter
     private final Picture backgroundPicture = new Picture();
@@ -140,6 +147,9 @@ public class Panel extends AbstractControllableGameWindowComponent {
      */
     public boolean addContent(AbstractGameWindowComponent gameWindowComponent) {
         synchronized (this.contents) {
+            if (closeStarted) {
+                throw new IllegalStateException("Cannot add content to a closing or closed panel");
+            }
             boolean result = this.contents.add(gameWindowComponent);
             if (getSubGameWindowComponentTree().getRoot() != null) {
                 gameWindowComponent.addToGameWindowComponentTree(getSubGameWindowComponentTree().getRoot());
@@ -240,8 +250,48 @@ public class Panel extends AbstractControllableGameWindowComponent {
      */
     @Override
     public void close() {
-        getSubGameWindowComponentTree().getRoot().close();
-        this.clearContents();
-        super.close();
+        List<Runnable> steps = new ArrayList<>();
+        synchronized (contents) {
+            if (closeStarted) {
+                return;
+            }
+            closeStarted = true;
+            GameWindowComponentTree subtree = getSubGameWindowComponentTree();
+            steps.add(subtree::close);
+            Set<AbstractGameWindowComponent> scheduled = Collections.newSetFromMap(new IdentityHashMap<>());
+            for (AbstractGameWindowComponent member : contents) {
+                if (member == null) {
+                    continue;
+                }
+                var node = member.getGameWindowComponentTreeNode();
+                if (node != null && (!node.isAlive() || node.getGameWindowComponentTree() == subtree)) {
+                    continue;
+                }
+                if (scheduled.add(member)) {
+                    steps.add(member::close);
+                }
+            }
+            contents.clear();
+        }
+        steps.add(super::close);
+
+        Throwable failure = null;
+        for (Runnable step : steps) {
+            try {
+                step.run();
+            } catch (RuntimeException | Error closeFailure) {
+                if (failure == null) {
+                    failure = closeFailure;
+                } else if (failure != closeFailure) {
+                    failure.addSuppressed(closeFailure);
+                }
+            }
+        }
+        if (failure instanceof RuntimeException runtimeFailure) {
+            throw runtimeFailure;
+        }
+        if (failure instanceof Error error) {
+            throw error;
+        }
     }
 }

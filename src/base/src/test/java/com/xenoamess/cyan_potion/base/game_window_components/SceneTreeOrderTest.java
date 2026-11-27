@@ -3,6 +3,7 @@ package com.xenoamess.cyan_potion.base.game_window_components;
 import com.xenoamess.cyan_potion.base.GameManager;
 import com.xenoamess.cyan_potion.base.GameWindow;
 import com.xenoamess.cyan_potion.base.events.Event;
+import com.xenoamess.cyan_potion.base.game_window_components.controllable_game_window_components.Panel;
 import com.xenoamess.cyan_potion.base.game_window_components.zsupport.CoordinateSystemMode;
 import org.junit.jupiter.api.Test;
 
@@ -10,6 +11,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -126,6 +128,74 @@ class SceneTreeOrderTest {
         tree.close();
         assertEquals(List.of("grandchild", "first", "second", "parent"), calls);
         assertNull(tree.leafNodesFirst());
+    }
+
+    @Test
+    void closingAPanelClosesMountedAndUnattachedContentOnce() {
+        try (var manager = new GameManager()) {
+            var window = new GameWindow(manager);
+            try (var tree = new GameWindowComponentTree(manager, new TestComponent(window))) {
+                List<String> calls = new ArrayList<>();
+                var panel = new Panel(window);
+                var panelNode = tree.getRoot().newNode(panel);
+                var mounted = closeProbe(window, calls, "mounted", () -> { });
+                var unattached = closeProbe(window, calls, "unattached", () -> { });
+                panel.addContent(mounted);
+                panel.getContents().add(unattached);
+                panel.getContents().add(unattached);
+
+                panel.close();
+                panel.close();
+                assertThrows(IllegalStateException.class, () -> panel.addContent(new TestComponent(window)));
+
+                assertAll(
+                        () -> assertEquals(List.of("mounted", "unattached"), calls),
+                        () -> assertEquals(List.of(), panel.getContents()),
+                        () -> assertFalse(panel.isAlive()),
+                        () -> assertFalse(panelNode.isAlive()),
+                        () -> assertEquals(List.of(tree.getRoot()), tree.getAllNodes()));
+            }
+        }
+    }
+
+    @Test
+    void closingAPanelContinuesAcrossSubtreeAndUnattachedFailures() {
+        try (var manager = new GameManager()) {
+            var window = new GameWindow(manager);
+            try (var tree = new GameWindowComponentTree(manager, new TestComponent(window))) {
+                var primary = new IllegalStateException("mounted close failed");
+                var secondary = new AssertionError("unattached close failed");
+                List<String> calls = new ArrayList<>();
+                var panel = new Panel(window);
+                var panelNode = tree.getRoot().newNode(panel);
+                panel.addContent(closeProbe(window, calls, "failing mounted", () -> { throw primary; }));
+                panel.addContent(closeProbe(window, calls, "healthy mounted", () -> { }));
+                panel.getContents().add(closeProbe(window, calls, "failing unattached", () -> { throw secondary; }));
+                panel.getContents().add(closeProbe(window, calls, "healthy unattached", () -> { }));
+
+                assertSame(primary, assertThrows(IllegalStateException.class, panel::close));
+
+                assertAll(
+                        () -> assertEquals(List.of(secondary), List.of(primary.getSuppressed())),
+                        () -> assertEquals(List.of("failing mounted", "healthy mounted",
+                                "failing unattached", "healthy unattached"), calls),
+                        () -> assertEquals(List.of(), panel.getContents()),
+                        () -> assertFalse(panel.isAlive()),
+                        () -> assertFalse(panelNode.isAlive()),
+                        () -> assertEquals(List.of(tree.getRoot()), tree.getAllNodes()));
+            }
+        }
+    }
+
+    private static TestComponent closeProbe(GameWindow window, List<String> calls, String name, Runnable cleanup) {
+        return new TestComponent(window) {
+            @Override
+            public void close() {
+                calls.add(name);
+                cleanup.run();
+                super.close();
+            }
+        };
     }
 
     @Test
