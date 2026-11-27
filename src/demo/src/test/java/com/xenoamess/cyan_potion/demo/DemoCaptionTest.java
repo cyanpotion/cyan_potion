@@ -8,9 +8,41 @@ import com.xenoamess.cyan_potion.base.visual.Font;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 
 class DemoCaptionTest {
+    @Test
+    void doesNotReuseThePreviousCenterWhenTheCurrentViewportHasNoValidAnchor() {
+        try (var manager = new GameManager(); var font = new MeasuringFont(manager, 8)) {
+            var window = new GameWindow(manager);
+            window.setLogicWindowSize(800, 600);
+            window.setRealWindowSize(800, 600);
+            var caption = new DemoCaption(32, 26, 20, Colors.WHITE, "Tick 0");
+            var layout = caption.prepare(window, font);
+            layout.bake();
+            assertEquals(32, layout.getLeftTopPosX(), 0.001f);
+
+            window.setLogicWindowSize(0, 600);
+            caption.prepare(window, font).bake();
+            assertFalse(Float.isFinite(layout.getLeftTopPosX()));
+            assertFalse(Float.isFinite(layout.getCenterPosX()));
+
+            window.setLogicWindowSize(800, 600);
+            window.setRealWindowSize(1000, 600);
+            assertSame(layout, caption.prepare(window, font));
+            layout.bake();
+            assertEquals(40, layout.getLeftTopPosX(), 0.001f);
+            assertEquals(26, layout.getLeftTopPosY(), 0.001f);
+            assertEquals(1, font.measurements);
+
+            window.setLogicWindowSize(800, 0);
+            caption.prepare(window, font).bake();
+            assertFalse(Float.isFinite(layout.getLeftTopPosY()));
+            assertFalse(Float.isFinite(layout.getCenterPosY()));
+        }
+    }
+
     @Test
     void keepsOneLayoutAndMeasuresWhenItsInputsChange() {
         try (var manager = new GameManager(); var font = new MeasuringFont(manager, 8);

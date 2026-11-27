@@ -34,6 +34,8 @@ public final class DemoCaption {
             layout.setHeight(realHeight);
         }
         layout.setFont(font);
+        // The current left-top coordinates are this caption's only anchor.
+        layout.setCenterPosXY(Float.NaN, Float.NaN);
         layout.setLeftTopPosXY(x / (float) window.getLogicWindowWidth() * window.getRealWindowWidth(),
                 y / (float) window.getLogicWindowHeight() * window.getRealWindowHeight());
         return layout;
