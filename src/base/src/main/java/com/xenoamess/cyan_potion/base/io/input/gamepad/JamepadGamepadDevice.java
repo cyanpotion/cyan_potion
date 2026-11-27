@@ -84,11 +84,12 @@ public class JamepadGamepadDevice extends AbstractGamepadDevice {
     /**
      * {@inheritDoc}
      *
-     * <p>isConnected.</p>
+     * <p>A slot reports disconnected until its first controller sample.</p>
      */
     @Override
     public boolean isConnected() {
-        return this.getJamepadControllerState().isConnected;
+        ControllerState state = getJamepadControllerState();
+        return state != null && state.isConnected;
     }
 
     /**

@@ -199,6 +199,13 @@ class GamepadButtonOwnershipTest {
                 manager.getGameWindowComponentTree().getRoot().newNode(listener);
 
                 input.init();
+                assertEquals(4, input.getGamepadDatas().size());
+                for (var slot : input.getGamepadDatas()) {
+                    assertFalse(slot.getGamepadDevice().isConnected());
+                }
+                assertTrue(backend.snapshotReads.isEmpty());
+                var hotPluggedDevice = input.getGamepadDatas().get(3).getGamepadDevice();
+
                 input.update();
                 manager.solveEvents();
                 assertTrue(events.isEmpty());
@@ -206,6 +213,7 @@ class GamepadButtonOwnershipTest {
                 for (boolean connected : List.of(true, false, true)) {
                     backend.pendingConnection = connected;
                     input.update();
+                    assertEquals(connected, hotPluggedDevice.isConnected());
                     manager.solveEvents();
                 }
 
