@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.lang.ref.ReferenceQueue;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -18,6 +19,7 @@ import static com.xenoamess.cyan_potion.base.DataCenter.getObjectMapper;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -98,9 +100,13 @@ class ResourceInfoTest {
         String json = isolatedDescriptor.toString();
         assertNotSame(WaveData.class.getClassLoader(), isolatedType.getClassLoader());
         assertEquals(engineDescriptor.toString(), json);
+        var descriptorOwners = new HashMap<ResourceInfo<?>, String>();
+        descriptorOwners.put(engineDescriptor, "engine");
+        descriptorOwners.put(isolatedDescriptor, "extension");
 
         try (var manager = new ResourceManager(null)) {
-            var engineResource = manager.fetchResource(engineDescriptor);
+            var engineResource = ResourceInfo.fetchResource(manager, WaveData.class,
+                    WaveData.STRING_MUSIC, "shared.ogg");
             var isolatedResource = manager.fetchResource(isolatedDescriptor);
             assertNotNull(engineResource);
             assertNotNull(isolatedResource);
@@ -108,6 +114,11 @@ class ResourceInfoTest {
             assertNotSame(engineResource, isolatedResource);
 
             assertAll(
+                    () -> assertNotEquals(engineDescriptor, isolatedDescriptor),
+                    () -> assertEquals(2, descriptorOwners.size()),
+                    () -> assertEquals("engine", descriptorOwners.get(engineResource.getResourceInfo())),
+                    () -> assertEquals("extension", descriptorOwners.get(isolatedResource.getResourceInfo())),
+                    () -> assertEquals(engineDescriptor, engineResource.getResourceInfo()),
                     () -> assertSame(isolatedResource, manager.getResource(isolatedType, json)),
                     () -> assertSame(isolatedResource, manager.fetchResource(isolatedType, json)),
                     () -> assertSame(engineResource, manager.getResource(WaveData.class, json)),

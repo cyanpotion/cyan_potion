@@ -141,11 +141,9 @@ class ResourceInfoDeserializer extends JsonDeserializer<ResourceInfo> {
 }
 
 /**
- * ResourceInfo class.
- * ResourceInfo is used as a URL or something.
- * There will be one and only resource instance linked to each ResourceInfo instance.
- * equal ResourceInfo instances are linked to a same resource instance.
- * The descriptor declares the resource type used by the cache.
+ * Identifies a resource class, loader type, path and arguments.
+ * Within a resource manager, equal descriptors identify the same cached resource.
+ * Equality includes the actual class, including its defining class loader.
  *
  * @author XenoAmess
  * @version 0.162.3
@@ -308,13 +306,9 @@ public final class ResourceInfo<T extends AbstractResource> {
         if (this == obj) {
             return true;
         }
-        if (obj == null) {
-            return false;
-        }
-        if (!(obj instanceof ResourceInfo)) {
-            return false;
-        }
-        return toString.equals(obj.toString());
+        return obj instanceof ResourceInfo<?> other
+                && resourceClass == other.resourceClass
+                && toString.equals(other.toString);
     }
 
     /**
@@ -322,7 +316,7 @@ public final class ResourceInfo<T extends AbstractResource> {
      */
     @Override
     public int hashCode() {
-        return this.toString().hashCode();
+        return 31 * resourceClass.hashCode() + toString.hashCode();
     }
 
     /**
