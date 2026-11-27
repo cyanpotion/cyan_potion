@@ -286,12 +286,13 @@ public final class ParticleWorld2D {
      */
     public void step() {
         long nextTick = Math.incrementExact(tick);
-        boolean sweep = collisionDetection == CollisionDetection.CONTINUOUS && !obstacles.isEmpty();
+        boolean hasObstacles = !obstacles.isEmpty();
+        boolean sweep = collisionDetection == CollisionDetection.CONTINUOUS && hasObstacles;
         for (Particle particle : particles.values()) {
             particle.predict(stepSeconds, gravityX, gravityY);
             if (sweep) {
-                particle.sweepX = particle.x;
-                particle.sweepY = particle.y;
+                particle.lastProjectionX = particle.x;
+                particle.lastProjectionY = particle.y;
                 projectObstacles(particle, true);
             }
         }
@@ -302,14 +303,18 @@ public final class ParticleWorld2D {
             for (DistanceConstraint constraint : constraints.values()) {
                 constraint.project();
             }
-            for (Particle particle : particles.values()) {
-                projectObstacles(particle, sweep);
+            if (hasObstacles) {
+                for (Particle particle : particles.values()) {
+                    projectObstacles(particle, sweep);
+                }
             }
         }
         for (Particle particle : particles.values()) {
             if (particle.inverseMass > 0) {
                 particle.rebuildVelocity(stepSeconds);
-                clipObstacleVelocities(particle);
+                if (hasObstacles) {
+                    clipObstacleVelocities(particle);
+                }
             }
         }
         for (Particle particle : particles.values()) {
@@ -333,15 +338,17 @@ public final class ParticleWorld2D {
     }
 
     private void projectObstacles(Particle particle, boolean sweep) {
-        if (particle.inverseMass == 0) {
+        if (particle.inverseMass == 0 || (particle.obstacleProjectionComplete
+                && Double.doubleToRawLongBits(particle.nextX) == Double.doubleToRawLongBits(particle.lastProjectionX)
+                && Double.doubleToRawLongBits(particle.nextY) == Double.doubleToRawLongBits(particle.lastProjectionY))) {
             return;
         }
-        if (sweep && (particle.nextX != particle.sweepX || particle.nextY != particle.sweepY)) {
-            double dx = particle.nextX - particle.sweepX;
-            double dy = particle.nextY - particle.sweepY;
+        if (sweep && (particle.nextX != particle.lastProjectionX || particle.nextY != particle.lastProjectionY)) {
+            double dx = particle.nextX - particle.lastProjectionX;
+            double dy = particle.nextY - particle.lastProjectionY;
             checkFinite(dx, dy, "Particle sweep displacement");
             Motion motion = ColliderSlide2D.moveAndSlideOrdered(particle.shape,
-                    particle.sweepX, particle.sweepY, dx, dy, obstacles);
+                    particle.lastProjectionX, particle.lastProjectionY, dx, dy, obstacles);
             // A newly added obstacle may overlap a particle. Let the penetration solver handle the exit.
             if (motion.status() != ColliderSlide2D.Status.INITIAL_OVERLAP) {
                 particle.nextX = motion.x();
@@ -355,16 +362,18 @@ public final class ParticleWorld2D {
                 particle.sweepTouches = List.of();
             }
         }
+        boolean corrected = false;
         for (Obstacle obstacle : obstacles) {
             Contact contact = contactBetween(obstacle, particle, particle.shape);
             if (contact != null && contact.depth() > 0) {
                 particle.move(contact.normalX() * contact.depth(), contact.normalY() * contact.depth());
+                corrected = true;
             }
         }
-        if (sweep) {
-            particle.sweepX = particle.nextX;
-            particle.sweepY = particle.nextY;
-        }
+        // A correction can move the particle into an obstacle that was already checked.
+        particle.obstacleProjectionComplete = !corrected;
+        particle.lastProjectionX = particle.nextX;
+        particle.lastProjectionY = particle.nextY;
     }
 
     private void clipObstacleVelocities(Particle particle) {
@@ -441,8 +450,9 @@ public final class ParticleWorld2D {
         private double nextY;
         private double nextVelocityX;
         private double nextVelocityY;
-        private double sweepX;
-        private double sweepY;
+        private double lastProjectionX;
+        private double lastProjectionY;
+        private boolean obstacleProjectionComplete;
         private List<Touch> sweepTouches = List.of();
 
         private Particle(ParticleHandle handle, ParticleDefinition definition) {
@@ -465,6 +475,7 @@ public final class ParticleWorld2D {
                 nextVelocityY = velocityY;
                 return;
             }
+            obstacleProjectionComplete = false;
             double vx = Math.fma(Math.fma(forceX, inverseMass, gravityX), h, velocityX);
             double vy = Math.fma(Math.fma(forceY, inverseMass, gravityY), h, velocityY);
             nextX = Math.fma(vx, h, x);

@@ -250,6 +250,27 @@ class ParticleWorld2DTest {
     }
 
     @Test
+    void checksNewObstaclesAndRevisitsAnEarlierObstacleAfterACorrection() {
+        var floor = new ColliderShape.Box(0.25, 0.125);
+        var pushRight = new Obstacle(2, new ColliderShape.Box(0.375, 3), -0.75, 0);
+        for (var mode : ParticleWorld2D.CollisionDetection.values()) {
+            var world = new ParticleWorld2D(1, 0, 0, mode);
+            world.setObstacles(List.of(new Obstacle(1, floor, 5, 5)));
+            ParticleHandle moving = particle(world, -0.5625, 0.25, 0, 0, 1, 0.25);
+            world.step();
+            assertEquals(-0.5625, world.state(moving).x());
+            assertEquals(0.25, world.state(moving).y());
+
+            world.setObstacles(List.of(pushRight, new Obstacle(1, floor, 0, 0)));
+            world.step();
+
+            assertEquals(-0.125, world.state(moving).x());
+            assertEquals(0.375, world.state(moving).y());
+            assertEquals(2, world.tick());
+        }
+    }
+
+    @Test
     void validatesWorldOwnershipDefinitionsAndConstraintLifetimes() {
         assertThrows(IllegalArgumentException.class, () -> new ParticleWorld2D(0, 0, 0));
         assertThrows(IllegalArgumentException.class, () -> new ParticleWorld2D(STEP, Double.NaN, 0));
