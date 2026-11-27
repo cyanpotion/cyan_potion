@@ -30,6 +30,7 @@ import com.xenoamess.cyan_potion.base.render.Bindable;
 import com.xenoamess.cyan_potion.coordinate.AbstractEntityScene;
 import com.xenoamess.cyan_potion.coordinate.physic.shapes.AbstractShape;
 import com.xenoamess.cyan_potion.coordinate.physic.shapes.HorizontalRectangle;
+import com.xenoamess.cyan_potion.rpg_module.RpgModuleDataCenter;
 import com.xenoamess.cyan_potion.rpg_module.event_unit.EventUnit;
 import com.xenoamess.cyan_potion.rpg_module.render.WalkingAnimation4DirsResource;
 import com.xenoamess.cyan_potion.rpg_module.world.World;
@@ -134,7 +135,7 @@ public class Player extends Unit {
     public boolean canMove(float movementX, float movementY) {
         if (getScene() instanceof World world) {
             synchronized (world) {
-                return !entersTouchingEvent(world, movementX, movementY) && super.canMove(movementX, movementY);
+                return !violatesRpgMovementRules(world, movementX, movementY) && super.canMove(movementX, movementY);
             }
         }
         return super.canMove(movementX, movementY);
@@ -144,10 +145,27 @@ public class Player extends Unit {
     public boolean tryMove(float movementX, float movementY) {
         if (getScene() instanceof World world) {
             synchronized (world) {
-                return !entersTouchingEvent(world, movementX, movementY) && super.tryMove(movementX, movementY);
+                return !violatesRpgMovementRules(world, movementX, movementY) && super.tryMove(movementX, movementY);
             }
         }
         return super.tryMove(movementX, movementY);
+    }
+
+    private boolean violatesRpgMovementRules(World world, float movementX, float movementY) {
+        var map = world.getGameMap();
+        if (world.getPlayer() == this && map != null && map.getGameMapJson().scrollType == 0
+                && (movesFartherOutsideMap(getCenterPosX(), movementX, map.getWidth())
+                || movesFartherOutsideMap(getCenterPosY(), movementY, map.getHeight()))) {
+            return true;
+        }
+        return entersTouchingEvent(world, movementX, movementY);
+    }
+
+    private static boolean movesFartherOutsideMap(float position, float movement, int tileCount) {
+        float destination = position + movement;
+        float lastTileCenter = (tileCount - 1) * (float) RpgModuleDataCenter.TILE_SIZE;
+        // A map switch can leave the player outside the new map while they move back in.
+        return destination < Math.min(0, position) || destination > Math.max(lastTileCenter, position);
     }
 
     private boolean entersTouchingEvent(World world, float movementX, float movementY) {

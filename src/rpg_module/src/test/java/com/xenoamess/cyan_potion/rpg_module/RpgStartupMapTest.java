@@ -5,6 +5,9 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.xenoamess.cyan_potion.base.DataCenter;
 import com.xenoamess.cyan_potion.base.GameManager;
 import com.xenoamess.cyan_potion.base.GameWindow;
+import com.xenoamess.cyan_potion.base.io.input.key.Key;
+import com.xenoamess.cyan_potion.base.io.input.key.Keymap;
+import com.xenoamess.cyan_potion.base.io.input.keyboard.KeyboardEvent;
 import com.xenoamess.cyan_potion.base.memory.ResourceManager;
 import com.xenoamess.cyan_potion.base.render.Bindable;
 import com.xenoamess.cyan_potion.base.render.Model;
@@ -42,6 +45,10 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT;
+import static org.lwjgl.glfw.GLFW.GLFW_KEY_RIGHT;
+import static org.lwjgl.glfw.GLFW.GLFW_PRESS;
+import static org.lwjgl.glfw.GLFW.GLFW_RELEASE;
 
 class RpgStartupMapTest {
     @TempDir
@@ -291,6 +298,75 @@ class RpgStartupMapTest {
                     () -> assertEquals(16, cameraY),
                     () -> assertEquals(544, world.getPlayer().getCenterPosX()),
                     () -> assertEquals(416, world.getPlayer().getCenterPosY()));
+        }
+    }
+
+    @Test
+    void rejectsMovesBeyondTheNonloopingMapAndAllowsRecoveryAfterSwitching() throws IOException {
+        copyBuiltInMapAssets();
+        Path data = root.resolve("www/data");
+        Files.writeString(data.resolve("MapInfos.json"), """
+                [null,{"id":1,"name":"Field"},{"id":2,"name":"Small room"},{"id":3,"name":"Looping room"}]
+                """);
+        writeMap(data.resolve("Map002.json"), 2, 2);
+        Files.writeString(data.resolve("Map003.json"), """
+                {"width":2,"height":2,"tilesetId":1,"scrollType":2,"data":[0,0,0,0]}
+                """);
+        try (GameManager manager = new GameManager() {
+            private final GameWindow window = new GameWindow(this);
+
+            @Override
+            public GameWindow getGameWindow() {
+                return window;
+            }
+        }) {
+            configureSettingsAndSaves(manager);
+            manager.getGameWindow().setLogicWindowSize(320, 240);
+            var componentTree = manager.getGameWindowComponentTree();
+            componentTree.init();
+            World world = new World(manager.getGameWindow());
+            componentTree.getRoot().newNode(world);
+            var player = world.getPlayer();
+            assertTrue(player.tryMove(-player.getCenterPosX(), 0));
+            assertEquals(0, player.getCenterPosX());
+            boolean canCrossLeft = player.canMove(-1, 0);
+            boolean canCrossRight = player.canMove(3169, 0);
+            boolean canCrossTop = player.canMove(0, -417);
+            boolean canCrossBottom = player.canMove(0, 2753);
+
+            manager.getKeymap().put(new Key(Key.TYPE_KEY, GLFW_KEY_LEFT), new Key(Keymap.XENOAMESS_KEY_LEFT));
+            manager.getKeymap().put(new Key(Key.TYPE_KEY, GLFW_KEY_RIGHT), new Key(Keymap.XENOAMESS_KEY_RIGHT));
+            manager.setTimeToLastUpdate(0.02);
+            new KeyboardEvent(0, GLFW_KEY_LEFT, 0, GLFW_PRESS, 0).apply(manager);
+            componentTree.update();
+            float positionAfterLeft = player.getCenterPosX();
+            boolean crossedDirectly = player.tryMove(-1, 0);
+            float shapeAfterDirectMove = player.getShape().getCenterPosX();
+
+            new KeyboardEvent(0, GLFW_KEY_LEFT, 0, GLFW_RELEASE, 0).apply(manager);
+            new KeyboardEvent(0, GLFW_KEY_RIGHT, 0, GLFW_PRESS, 0).apply(manager);
+            componentTree.update();
+            assertAll(
+                    () -> assertFalse(canCrossLeft),
+                    () -> assertFalse(canCrossRight),
+                    () -> assertFalse(canCrossTop),
+                    () -> assertFalse(canCrossBottom),
+                    () -> assertEquals(0, positionAfterLeft),
+                    () -> assertFalse(crossedDirectly),
+                    () -> assertEquals(0, shapeAfterDirectMove),
+                    () -> assertEquals(2, player.getCenterPosX()));
+
+            world.loadGameMap(world.getRpgModuleDataCenter().getGameMaps().get(2));
+            assertEquals(416, player.getCenterPosY());
+            assertFalse(player.canMove(0, 1));
+            assertTrue(player.tryMove(0, -1));
+            assertEquals(415, player.getCenterPosY());
+            assertTrue(player.tryMove(0, 32 - 415));
+            assertFalse(player.tryMove(0, 1));
+
+            world.loadGameMap(world.getRpgModuleDataCenter().getGameMaps().get(3));
+            assertTrue(player.tryMove(-3, 0));
+            assertEquals(-1, player.getCenterPosX());
         }
     }
 
