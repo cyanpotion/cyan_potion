@@ -1,6 +1,9 @@
 package com.xenoamess.cyan_potion.base.runtime;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.DoubleNode;
+import com.fasterxml.jackson.databind.node.NullNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.sun.nio.file.ExtendedOpenOption;
 import com.xenoamess.cyan_potion.base.DataCenter;
@@ -250,6 +253,38 @@ class SavePublicationTest {
         ((ObjectNode) json).remove("saveTime");
         entry.put("runtimeVariableStruct", "{\"value\":7} \n");
         Files.writeString(generation, mapper.writeValueAsString(json) + " \n");
+        assertEquals(7, loadValue(slot));
+    }
+
+    @Test
+    void rejectsFractionalRotationSelectors() throws Exception {
+        assertInvalidRotationSelector("nowIndex", DoubleNode.valueOf(0.9));
+        assertInvalidRotationSelector("alternateGenerationMask", DoubleNode.valueOf(0.9));
+    }
+
+    @Test
+    void rejectsNullRotationSelectors() throws Exception {
+        assertInvalidRotationSelector("nowIndex", NullNode.getInstance());
+        assertInvalidRotationSelector("alternateGenerationMask", NullNode.getInstance());
+    }
+
+    private void assertInvalidRotationSelector(String field, JsonNode value) throws Exception {
+        Path directory = temp.resolve(field);
+        SaveFileObject slot = open(directory);
+        slot.save(List.of(new Payload(7)));
+        Path status = directory.resolve("status");
+        String valid = Files.readString(status);
+        var mapper = DataCenter.getObjectMapper();
+        var malformed = (ObjectNode) mapper.readTree(valid);
+        malformed.set(field, value);
+        String invalid = mapper.writeValueAsString(malformed);
+        Files.writeString(status, invalid);
+
+        assertThrows(IllegalStateException.class, slot::load);
+        assertThrows(IllegalStateException.class, () -> open(directory));
+        assertEquals(invalid, Files.readString(status));
+
+        Files.writeString(status, valid);
         assertEquals(7, loadValue(slot));
     }
 

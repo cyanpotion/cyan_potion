@@ -237,7 +237,10 @@ public class SaveFileObject {
     private SaveFileObjectStatus readStatus() throws IOException {
         try (InputStream input = Files.newInputStream(statusPath)) {
             SaveFileObjectStatus status = DataCenter.getObjectMapper().readerFor(SaveFileObjectStatus.class)
-                    .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).readValue(input);
+                    .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS,
+                            DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES)
+                    .without(DeserializationFeature.ACCEPT_FLOAT_AS_INT)
+                    .readValue(input);
             if (status == null || status.getNowIndex() < -1 || status.getNowIndex() >= SAVE_FILE_OBJECT_NUM
                     || (status.getAlternateGenerationMask() & ~VALID_ALTERNATE_GENERATION_MASK) != 0) {
                 throw new IOException("Invalid rotating save index");
