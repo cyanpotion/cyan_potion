@@ -309,11 +309,15 @@ public final class ParticleWorld2D {
                 }
             }
         }
+        List<Contact> endpointContacts = null;
         for (Particle particle : particles.values()) {
             if (particle.inverseMass > 0) {
                 particle.rebuildVelocity(stepSeconds);
                 if (hasObstacles) {
-                    clipObstacleVelocities(particle);
+                    if (endpointContacts == null) {
+                        endpointContacts = new ArrayList<>();
+                    }
+                    clipObstacleVelocities(particle, endpointContacts);
                 }
             }
         }
@@ -377,45 +381,52 @@ public final class ParticleWorld2D {
         particle.lastProjectionY = particle.nextY;
     }
 
-    private void clipObstacleVelocities(Particle particle) {
-        if (obstacles.isEmpty()) {
-            return;
-        }
+    private void clipObstacleVelocities(Particle particle, List<Contact> endpointContacts) {
+        endpointContacts.clear();
         // A projection onto a curved surface can round the center slightly outside it.
         double radius = particle.shape.radius();
         double magnitude = Math.max(radius, Math.max(Math.abs(particle.nextX), Math.abs(particle.nextY)));
         double padding = Math.min(radius * 1e-9, 4 * Math.ulp(magnitude));
         double paddedRadius = Math.min(Double.MAX_VALUE, radius + padding);
-        List<Contact> contacts = new ArrayList<>();
-        // A verified sweep may have backed off farther than the endpoint probe can reach.
-        for (Touch touch : particle.sweepTouches) {
-            contacts.add(new Contact(touch.normalX(), touch.normalY(), 0));
-        }
         for (Obstacle obstacle : obstacles) {
             Contact contact = contactBetween(obstacle, particle, paddedRadius);
             if (contact != null) {
-                contacts.add(contact);
+                endpointContacts.add(contact);
             }
+        }
+        List<Touch> sweepTouches = particle.sweepTouches;
+        if (endpointContacts.isEmpty() && sweepTouches.isEmpty()) {
+            return;
         }
         for (int iteration = 0; iteration < ITERATIONS; iteration++) {
             boolean clipped = false;
-            for (Contact contact : contacts) {
-                double speed = Math.fma(particle.nextVelocityX, contact.normalX(),
-                        particle.nextVelocityY * contact.normalY());
-                if (!Double.isFinite(speed)) {
-                    throw new ArithmeticException("Particle contact speed exceeds the finite range");
-                }
-                if (speed < 0) {
-                    particle.nextVelocityX = Math.fma(-speed, contact.normalX(), particle.nextVelocityX);
-                    particle.nextVelocityY = Math.fma(-speed, contact.normalY(), particle.nextVelocityY);
-                    checkFinite(particle.nextVelocityX, particle.nextVelocityY, "Particle contact velocity");
-                    clipped = true;
-                }
+            // A verified sweep may have backed off farther than the endpoint probe can reach.
+            for (int i = 0; i < sweepTouches.size(); i++) {
+                Touch touch = sweepTouches.get(i);
+                clipped |= clipObstacleVelocity(particle, touch.normalX(), touch.normalY());
+            }
+            for (int i = 0; i < endpointContacts.size(); i++) {
+                Contact contact = endpointContacts.get(i);
+                clipped |= clipObstacleVelocity(particle, contact.normalX(), contact.normalY());
             }
             if (!clipped) {
                 return;
             }
         }
+    }
+
+    private static boolean clipObstacleVelocity(Particle particle, double normalX, double normalY) {
+        double speed = Math.fma(particle.nextVelocityX, normalX, particle.nextVelocityY * normalY);
+        if (!Double.isFinite(speed)) {
+            throw new ArithmeticException("Particle contact speed exceeds the finite range");
+        }
+        if (speed >= 0) {
+            return false;
+        }
+        particle.nextVelocityX = Math.fma(-speed, normalX, particle.nextVelocityX);
+        particle.nextVelocityY = Math.fma(-speed, normalY, particle.nextVelocityY);
+        checkFinite(particle.nextVelocityX, particle.nextVelocityY, "Particle contact velocity");
+        return true;
     }
 
     private static Contact contactBetween(Obstacle obstacle, Particle particle, double radius) {

@@ -250,6 +250,28 @@ class ParticleWorld2DTest {
     }
 
     @Test
+    void clipsBothCornerContactsAndLeavesFreeParticleVelocityAlone() {
+        var floor = new Obstacle(1, new ColliderShape.Box(8, 0.125), 0, 0);
+        var wall = new Obstacle(2, new ColliderShape.Box(0.125, 8), 0, 0);
+        var world = new ParticleWorld2D(1, 0, 0, ParticleWorld2D.CollisionDetection.CONTINUOUS);
+        world.setObstacles(List.of(wall, floor));
+        var moving = particle(world, -1, 1, 2, -2, 1, 0.125);
+        var free = particle(world, -16, 16, 1, 1, 1, 0.125);
+
+        world.step();
+
+        assertEquals(new ParticleState(moving, -0.25, 0.25, 0, 0, 1, 0.125), world.state(moving));
+        assertEquals(new ParticleState(free, -15, 17, 1, 1, 1, 0.125), world.state(free));
+
+        world.setObstacles(List.of(floor));
+        world.applyForce(moving, 0.5, -0.5);
+        world.step();
+
+        assertEquals(new ParticleState(moving, 0.25, 0.25, 0.5, 0, 1, 0.125), world.state(moving));
+        assertEquals(new ParticleState(free, -14, 18, 1, 1, 1, 0.125), world.state(free));
+    }
+
+    @Test
     void resolvesExistingOverlapAndSweepsTheNextStep() {
         ParticleWorld2D world = new ParticleWorld2D(1, 0, 0,
                 ParticleWorld2D.CollisionDetection.CONTINUOUS);
