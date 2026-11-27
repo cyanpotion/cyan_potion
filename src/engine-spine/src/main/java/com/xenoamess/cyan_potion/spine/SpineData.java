@@ -21,6 +21,7 @@ import java.io.PushbackReader;
 import java.io.Reader;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Locale;
 import java.util.Set;
@@ -40,7 +41,7 @@ final class SpineData {
                 var header = root.get("skeleton");
                 requireVersion(header == null ? null : header.getString("spine", null), file);
 
-                var reader = new SkeletonJson(atlas);
+                var reader = new SkeletonJson(indexAtlasRegions(atlas));
                 reader.setScale(scale);
                 return finishImport(reader.readSkeletonData(root), file);
             }
@@ -95,7 +96,7 @@ final class SpineData {
             stream.reset();
             stream.mark(0); // Stream the body without retaining the decoded bytes behind the mark.
 
-            var reader = new SkeletonBinary(atlas);
+            var reader = new SkeletonBinary(indexAtlasRegions(atlas));
             reader.setScale(scale);
             SkeletonData data = reader.readSkeletonData(stream);
             requireVersion(data.getVersion(), file);
@@ -103,6 +104,24 @@ final class SpineData {
         } catch (IOException failure) {
             throw new IllegalArgumentException("Cannot read the Spine binary header in " + file, failure);
         }
+    }
+
+    private static TextureAtlas indexAtlasRegions(TextureAtlas atlas) {
+        var regions = atlas.getRegions();
+        if (regions.isEmpty()) {
+            return atlas;
+        }
+        var firstByName = new HashMap<String, TextureAtlas.AtlasRegion>(regions.size);
+        for (var region : regions) {
+            firstByName.putIfAbsent(region.name, region);
+        }
+        // The attachment loader only looks up names. The original atlas owns all textures.
+        return new TextureAtlas() {
+            @Override
+            public AtlasRegion findRegion(String name) {
+                return firstByName.get(name);
+            }
+        };
     }
 
     private static SkeletonData finishImport(SkeletonData data, FileHandle file) {

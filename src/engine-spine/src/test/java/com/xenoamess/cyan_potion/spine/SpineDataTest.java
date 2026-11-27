@@ -1,13 +1,19 @@
 package com.xenoamess.cyan_potion.spine;
 
 import com.badlogic.gdx.files.FileHandle;
+import com.badlogic.gdx.graphics.GL20;
+import com.badlogic.gdx.graphics.Pixmap;
+import com.badlogic.gdx.graphics.Texture;
+import com.badlogic.gdx.graphics.TextureData;
 import com.badlogic.gdx.graphics.g2d.TextureAtlas;
+import com.badlogic.gdx.graphics.glutils.PixmapTextureData;
 import com.badlogic.gdx.utils.DataOutput;
 import com.badlogic.gdx.utils.SerializationException;
 import com.esotericsoftware.spine.AnimationState;
 import com.esotericsoftware.spine.Event;
 import com.esotericsoftware.spine.SkeletonData;
 import com.esotericsoftware.spine.attachments.BoundingBoxAttachment;
+import com.esotericsoftware.spine.attachments.RegionAttachment;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -63,6 +69,39 @@ class SpineDataTest {
         var cause = assertInstanceOf(RuntimeException.class, failure.getCause());
         assertTrue(cause.getMessage().contains("Region not found in atlas"), cause::getMessage);
         assertSourcePath(failure, export);
+    }
+
+    @Test
+    void importsTheFirstMatchingAtlasRegionForAttachmentsAndSequenceFrames() throws IOException {
+        Path export = Files.writeString(directory.resolve("region-sequence.json"), """
+            {
+              "skeleton": {"spine": "4.2.43"},
+              "bones": [{"name": "root"}],
+              "slots": [{"name": "body", "bone": "root"}, {"name": "effect", "bone": "root"}],
+              "skins": [{"name": "default", "attachments": {
+                "body": {"body": {"width": 8, "height": 8}},
+                "effect": {"pulse": {"width": 8, "height": 8,
+                  "sequence": {"count": 2, "start": 1, "digits": 2}}}
+              }}]
+            }
+            """);
+        var texture = new Texture(GL20.GL_TEXTURE_2D, 0, new PixmapTextureData(null, Pixmap.Format.RGBA8888, false, false)) {
+            @Override public void load(TextureData data) { }
+            @Override public int getWidth() { return 32; }
+            @Override public int getHeight() { return 32; }
+        };
+        var atlas = new TextureAtlas();
+        var body = atlas.addRegion("body", texture, 0, 0, 8, 8);
+        atlas.addRegion("body", texture, 8, 0, 8, 8);
+        var firstFrame = atlas.addRegion("pulse01", texture, 0, 8, 8, 8);
+        atlas.addRegion("pulse01", texture, 8, 8, 8, 8);
+        var secondFrame = atlas.addRegion("pulse02", texture, 0, 16, 8, 8);
+
+        var skin = SpineData.read(new FileHandle(export.toFile()), atlas, 1).getDefaultSkin();
+        var bodyAttachment = assertInstanceOf(RegionAttachment.class, skin.getAttachment(0, "body"));
+        var sequenceAttachment = assertInstanceOf(RegionAttachment.class, skin.getAttachment(1, "pulse"));
+        assertSame(body, bodyAttachment.getRegion());
+        assertArrayEquals(new Object[]{firstFrame, secondFrame}, sequenceAttachment.getSequence().getRegions());
     }
 
     @Test
