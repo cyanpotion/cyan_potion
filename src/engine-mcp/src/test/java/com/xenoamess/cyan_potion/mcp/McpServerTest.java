@@ -453,11 +453,12 @@ class McpServerTest {
 
     @Test void commandHistoryCapturesParametersBeforeTheGameNormalizesThem(@TempDir Path directory) throws Exception {
         Path session = directory.resolve("session.json");
+        String statusLabel = "已选中𠮷";
         AutomationTarget target = new AutomationTarget() {
             private int position;
 
             @Override public JsonNode state() {
-                return AutomationBridge.JSON.createObjectNode().put("position", position);
+                return AutomationBridge.JSON.createObjectNode().put("position", position).put("label", statusLabel);
             }
 
             @Override public List<Command> commands() {
@@ -492,6 +493,7 @@ class McpServerTest {
             assertEquals(5, result.at("/structuredContent/data/position").asInt());
             JsonNode status = server.process(rpc(3, "tools/call", Map.of("name", "engine_status")));
             assertEquals(5, status.at("/result/structuredContent/data/position").asInt());
+            assertEquals(statusLabel, status.at("/result/structuredContent/data/label").asText());
 
             JsonNode history = readEvents(server, 0);
             JsonNode events = history.at("/structuredContent/data");
