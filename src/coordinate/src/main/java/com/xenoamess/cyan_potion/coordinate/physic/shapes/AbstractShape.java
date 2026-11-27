@@ -411,11 +411,25 @@ public abstract class AbstractShape implements AbstractMutableArea {
         return checkMovement(movementX, movementY, false);
     }
 
+    private AbstractShape projectMovement(float movementX, float movementY) {
+        AbstractShape projected;
+        if (getClass() == HorizontalRectangle.class) {
+            try {
+                projected = new HorizontalRectangle((HorizontalRectangle) this);
+            } catch (RuntimeException | Error failure) {
+                throw new NotImplementedException("Cannot copy a rectangle for movement", failure);
+            }
+        } else {
+            projected = copy();
+        }
+        projected.move(movementX, movementY);
+        return projected;
+    }
+
     private boolean checkMovement(float movementX, float movementY, boolean commit) {
         AbstractEntityScene scene = getEntity().getScene();
         synchronized (scene) {
-            AbstractShape projected = copy();
-            projected.move(movementX, movementY);
+            AbstractShape projected = projectMovement(movementX, movementY);
             Set<ImmutablePair<Integer, Integer>> boxes = projected.getBoxes();
             Set<AbstractShape> collisions = findCollisions(scene, projected, boxes);
             if (!scene.getShapeCollisionSet().getOrDefault(this, Set.of()).containsAll(collisions)) {
@@ -499,8 +513,7 @@ public abstract class AbstractShape implements AbstractMutableArea {
             return;
         }
         synchronized (scene) {
-            AbstractShape projected = copy();
-            projected.move(movementX, movementY);
+            AbstractShape projected = projectMovement(movementX, movementY);
             Set<ImmutablePair<Integer, Integer>> boxes = projected.getBoxes();
             Set<AbstractShape> collisions = findCollisions(scene, projected, boxes);
             move(movementX, movementY);

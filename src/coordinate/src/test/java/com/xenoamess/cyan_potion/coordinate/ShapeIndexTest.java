@@ -4,6 +4,7 @@ import com.xenoamess.cyan_potion.base.GameManager;
 import com.xenoamess.cyan_potion.base.GameWindow;
 import com.xenoamess.cyan_potion.coordinate.entity.StaticEntity;
 import com.xenoamess.cyan_potion.coordinate.physic.shapes.HorizontalRectangle;
+import org.apache.commons.lang3.NotImplementedException;
 import org.joml.Vector3f;
 import org.junit.jupiter.api.Test;
 
@@ -85,6 +86,35 @@ class ShapeIndexTest {
         assertEquals(Set.of(mover), scene.getShapeCollisionSet().get(obstacle));
     }
 
+    @Test
+    void movementPredictionStillUsesACustomRectangleCopy() {
+        AbstractEntityScene scene = scene();
+        var mover = new CopyTrackingRectangle();
+        var owner = new StaticEntity(scene, 10, 0, 24, 24, 0, null, mover);
+        owner.registerShape();
+
+        assertTrue(mover.canMove(140, 0));
+        assertEquals(10f, mover.getCenterPosX());
+        assertTrue(mover.tryMove(140, 0));
+        mover.forceMove(160, 0);
+
+        assertEquals(3, mover.copies);
+        assertEquals(310f, mover.getCenterPosX());
+        assertEquals(mover.getBoxes(), scene.getBoxToShapeMap().keySet());
+    }
+
+    @Test
+    void failedRectangleProjectionKeepsTheRegisteredBoxes() {
+        AbstractEntityScene scene = scene();
+        var mover = rectangle(scene, 10, 24);
+        assertTrue(mover.register());
+        var boxes = mover.getBoxes();
+        mover.setCenterPos(null);
+
+        assertThrows(NotImplementedException.class, () -> mover.forceMove(1, 0));
+        assertEquals(boxes, scene.getBoxToShapeMap().keySet());
+    }
+
     private static AbstractEntityScene scene() {
         return new AbstractEntityScene(new GameWindow(new GameManager())) {
             @Override
@@ -97,5 +127,23 @@ class ShapeIndexTest {
         HorizontalRectangle shape = new HorizontalRectangle(null, new Vector3f(x, 0, 0), new Vector3f(width, 24, 0));
         new StaticEntity(scene, x, 0, width, 24, 0, null, shape);
         return shape;
+    }
+
+    private static final class CopyTrackingRectangle extends HorizontalRectangle {
+        private int copies;
+
+        private CopyTrackingRectangle() {
+            super(null, new Vector3f(10, 0, 0), new Vector3f(24, 24, 0));
+        }
+
+        private CopyTrackingRectangle(CopyTrackingRectangle source) {
+            super(source);
+        }
+
+        @Override
+        public CopyTrackingRectangle copy() {
+            copies++;
+            return new CopyTrackingRectangle(this);
+        }
     }
 }
