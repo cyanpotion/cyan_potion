@@ -557,13 +557,6 @@ public class GameManager implements Closeable {
     public void close() {
         closeStep("running state", () -> setAlive(false));
         closeStep("component tree", () -> getGameWindowComponentTree().close());
-        closeStep("audio manager", () -> {
-            AudioManager audio = getAudioManager();
-            if (audioInitializationStarted || audio.getOpenalDevice() != -1 || audio.getOpenalContext() != -1) {
-                audioInitializationStarted = false;
-                audio.close();
-            }
-        });
         closeStep("callbacks", () -> getCallbackManager().close());
         closeStep("console", () -> {
             ConsoleTalkThreadManager console = getConsoleTalkThreadManager();
@@ -571,8 +564,21 @@ public class GameManager implements Closeable {
                 console.close();
             }
         });
+        closeStep("audio sources", () -> {
+            AudioManager audio = getAudioManager();
+            if (ownsAudio(audio)) {
+                audio.closeSources();
+            }
+        });
         closeStep("data center", () -> getDataCenter().close());
         closeStep("resources", () -> getResourceManager().close());
+        closeStep("audio manager", () -> {
+            AudioManager audio = getAudioManager();
+            if (ownsAudio(audio)) {
+                audioInitializationStarted = false;
+                audio.close();
+            }
+        });
         closeStep("default font references", this::clearStartupFont);
         closeStep("window", () -> {
             GameWindow window = getGameWindow();
@@ -585,6 +591,10 @@ public class GameManager implements Closeable {
         closeStep("save manager", () -> getSaveManager().close());
         closeStep("Steam manager", () -> getSteamManager().close());
         closeStep("worker executor", () -> getScheduledExecutorService().shutdown());
+    }
+
+    private boolean ownsAudio(AudioManager audio) {
+        return audioInitializationStarted || audio.getOpenalDevice() != -1 || audio.getOpenalContext() != -1;
     }
 
     private void clearStartupFont() {

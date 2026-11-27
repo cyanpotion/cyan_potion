@@ -34,6 +34,7 @@ import org.lwjgl.openal.AL;
 import org.lwjgl.openal.AL10;
 import org.lwjgl.openal.ALC;
 import org.lwjgl.openal.ALC10;
+import org.lwjgl.openal.EXTThreadLocalContext;
 import org.lwjgl.openal.SOFTLoopback;
 import org.lwjgl.system.MemoryStack;
 
@@ -41,6 +42,7 @@ import java.nio.ByteBuffer;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.LongSupplier;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -187,6 +189,79 @@ public class AudioManagerTest {
         } finally {
             waveData.close();
             game.getScheduledExecutorService().shutdownNow();
+        }
+    }
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "CYAN_POTION_NATIVE_AUDIO_TESTS", matches = "true")
+    void closesPlayingSourcesAndBuffersBeforeDestroyingTheirContext(@TempDir Path directory) {
+        checkShutdownOrder(directory, false);
+        checkShutdownOrder(directory, true);
+    }
+
+    private void checkShutdownOrder(Path directory, boolean threadLocal) {
+        GameManager game = new GameManager();
+        AudioManager audio = game.getAudioManager();
+        long device = SOFTLoopback.alcLoopbackOpenDeviceSOFT((ByteBuffer) null);
+        assertNotEquals(0L, device);
+        var library = ALC.getFunctionProvider();
+        audio.setOpenalDevice(device);
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            var deviceCapabilities = ALC.createCapabilities(device);
+            long context = ALC10.alcCreateContext(device, stack.ints(
+                    SOFTLoopback.ALC_FORMAT_CHANNELS_SOFT, SOFTLoopback.ALC_STEREO_SOFT,
+                    SOFTLoopback.ALC_FORMAT_TYPE_SOFT, SOFTLoopback.ALC_SHORT_SOFT,
+                    ALC10.ALC_FREQUENCY, 48000, 0));
+            assertNotEquals(0L, context);
+            audio.setOpenalContext(context);
+            assertTrue(threadLocal ? EXTThreadLocalContext.alcSetThreadContext(context)
+                    : ALC10.alcMakeContextCurrent(context));
+            AL.createCapabilities(deviceCapabilities);
+            LongSupplier currentContext = threadLocal ? EXTThreadLocalContext::alcGetThreadContext
+                    : ALC10::alcGetCurrentContext;
+
+            var resources = game.getResourceManager();
+            var key = ResourceInfo.of(WaveData.class, WaveData.STRING_MUSIC,
+                    directory.resolve("playing.wav").toUri().toString());
+            int[] releaseEvidence = {0, -1, -1};
+            WaveData waveData = new WaveData(resources, key) {
+                @Override
+                public void forceClose() {
+                    releaseEvidence[0]++;
+                    if (currentContext.getAsLong() == context) {
+                        int buffer = getAlBufferInt();
+                        super.forceClose();
+                        releaseEvidence[1] = AL10.alGetError();
+                        releaseEvidence[2] = AL10.alIsBuffer(buffer) ? 1 : 0;
+                    }
+                }
+            };
+            resources.putResource(key, waveData);
+            waveData.bake(stack.shorts((short) 300, (short) 400), AL10.AL_FORMAT_MONO16, 48000);
+            Source source = audio.useSource(waveData);
+            source.setLooping(true);
+            source.play();
+            assertTrue(source.isPlaying());
+            Source idle = audio.useSource();
+            audio.gc();
+
+            game.close();
+
+            assertEquals(AL10.AL_NO_ERROR, releaseEvidence[1], "buffer must be deleted while its context is current");
+            assertEquals(0, releaseEvidence[2], "the OpenAL buffer must no longer exist");
+            assertEquals(1, releaseEvidence[0]);
+            assertEquals(-1, source.getAlSourceInt());
+            assertEquals(-1, idle.getAlSourceInt());
+            assertEquals(-1, audio.getOpenalContext());
+            assertEquals(-1, audio.getOpenalDevice());
+            assertSame(library, ALC.getFunctionProvider());
+            assertEquals(0, ALC10.alcGetCurrentContext());
+            assertThrows(IllegalStateException.class, AL::getCapabilities);
+        } finally {
+            if (audio.getOpenalDevice() != -1) {
+                game.close();
+            }
+            AL.setCurrentProcess(null);
         }
     }
 }

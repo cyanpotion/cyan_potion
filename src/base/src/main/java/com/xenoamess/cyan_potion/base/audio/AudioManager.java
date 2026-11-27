@@ -48,6 +48,7 @@ import org.slf4j.LoggerFactory;
 import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
@@ -56,7 +57,10 @@ import java.util.concurrent.ConcurrentHashMap;
 
 import static org.lwjgl.openal.ALC10.alcCloseDevice;
 import static org.lwjgl.openal.ALC10.alcDestroyContext;
+import static org.lwjgl.openal.ALC10.alcGetCurrentContext;
+import static org.lwjgl.openal.ALC10.alcMakeContextCurrent;
 import static org.lwjgl.openal.ALC10.alcOpenDevice;
+import static org.lwjgl.openal.EXTThreadLocalContext.alcGetThreadContext;
 import static org.lwjgl.openal.EXTThreadLocalContext.alcSetThreadContext;
 
 /**
@@ -137,7 +141,7 @@ public class AudioManager extends SubManager {
     public void init() {
         this.close();
 
-        ALC.create();
+        ensureOpenAlLibrary();
         this.setOpenalDevice(alcOpenDevice((ByteBuffer) null));
         if (this.getOpenalDevice() == MemoryUtil.NULL) {
             throw new IllegalStateException("Failed to open the default " +
@@ -147,12 +151,24 @@ public class AudioManager extends SubManager {
                 ALC.createCapabilities(this.getOpenalDevice());
         this.setOpenalContext(ALC10.alcCreateContext(this.getOpenalDevice(),
                 (IntBuffer) null));
-        alcSetThreadContext(this.getOpenalContext());
+        if (this.getOpenalContext() == MemoryUtil.NULL || !alcSetThreadContext(this.getOpenalContext())) {
+            throw new IllegalStateException("Failed to activate the OpenAL context");
+        }
         AL.createCapabilities(deviceCaps);
         this.setListenerPosition(new Vector3f(0, 0, 0));
         this.setListenerVelocity(new Vector3f(0, 0, 0));
 
         this.getUnusedSources().addAll(Arrays.asList(Arraysx.fillNewSelf(new Source[INITIAL_TEMP_SOURCES_NUM])));
+    }
+
+    private static void ensureOpenAlLibrary() {
+        synchronized (ALC.class) {
+            try {
+                ALC.getFunctionProvider();
+            } catch (IllegalStateException uninitialized) {
+                ALC.create();
+            }
+        }
     }
 
     /**
@@ -168,23 +184,55 @@ public class AudioManager extends SubManager {
      */
     @Override
     @MainThreadOnly
-    public void close() {
-        getUnusedSources().clear();
-        getUsedSources().clear();
-
-        for (Map.Entry<String, Source> entry : getSpecialSources().entrySet()) {
-            entry.getValue().close();
-        }
-        getSpecialSources().clear();
-        if (getOpenalContext() != -1) {
-            alcDestroyContext(getOpenalContext());
+    public synchronized void close() {
+        try {
+            closeSources();
+        } finally {
+            long context = getOpenalContext();
+            long device = getOpenalDevice();
             setOpenalContext(-1);
-        }
-        if (getOpenalDevice() != -1) {
-            alcCloseDevice(getOpenalDevice());
             setOpenalDevice(-1);
+            try {
+                if (context != -1 && context != MemoryUtil.NULL) {
+                    if (ALC.getCapabilities().ALC_EXT_thread_local_context && alcGetThreadContext() == context) {
+                        alcSetThreadContext(MemoryUtil.NULL);
+                        AL.setCurrentThread(null);
+                    }
+                    if (alcGetCurrentContext() == context) {
+                        alcMakeContextCurrent(MemoryUtil.NULL);
+                        AL.setCurrentProcess(null);
+                    }
+                    alcDestroyContext(context);
+                }
+            } finally {
+                if (device != -1 && device != MemoryUtil.NULL) {
+                    try {
+                        alcCloseDevice(device);
+                    } finally {
+                        ALC.setCapabilities(null);
+                    }
+                }
+            }
         }
-        ALC.destroy();
+    }
+
+    /** Releases managed sources while their context is current, before the game closes audio buffers. */
+    @MainThreadOnly
+    public synchronized void closeSources() {
+        closeSources(getUsedSources());
+        closeSources(getUnusedSources());
+        closeSources(getSpecialSources().values());
+    }
+
+    private static void closeSources(Collection<Source> sources) {
+        for (Source source : sources) {
+            try {
+                source.close();
+            } catch (RuntimeException failure) {
+                LOGGER.error("Error closing OpenAL source {}", source.getAlSourceInt(), failure);
+            }
+        }
+        sources.clear();
     }
 
     /**

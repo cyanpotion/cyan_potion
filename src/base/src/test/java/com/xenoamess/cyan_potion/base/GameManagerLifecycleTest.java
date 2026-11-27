@@ -166,7 +166,8 @@ class GameManagerLifecycleTest {
 
         assertSame(primary, assertThrows(IllegalArgumentException.class, manager::startup));
         assertEquals(List.of("Steam init", "resources init", "window init", "audio init", "gamepad init",
-                "component close", "audio close", "resources close", "window close", "gamepad close", "Steam close"),
+                "component close", "audio sources close", "resources close", "audio close", "window close",
+                "gamepad close", "Steam close"),
                 manager.stages);
         assertFalse(manager.isAlive());
         assertTrue(manager.getScheduledExecutorService().isShutdown());
@@ -348,6 +349,11 @@ class GameManagerLifecycleTest {
             @Override
             public void init() {
                 stages.add("audio init");
+            }
+
+            @Override
+            public void closeSources() {
+                stages.add("audio sources close");
             }
 
             @Override
