@@ -170,6 +170,16 @@ public final class McpServer {
         return new ToolSpec(name, definition, properties.keySet());
     }
 
+    private static ToolSpec findTool(String name) {
+        for (int index = 0; index < TOOL_SPECS.size(); index++) {
+            ToolSpec specification = TOOL_SPECS.get(index);
+            if (specification.name().equals(name)) {
+                return specification;
+            }
+        }
+        return null;
+    }
+
     private JsonNode call(JsonNode id, JsonNode parameters) {
         if (!parameters.isObject()) {
             return error(id, -32602, "tools/call params must be an object.");
@@ -192,7 +202,7 @@ public final class McpServer {
             return error(id, -32602, "tools/call params.name must be a string.");
         }
         String tool = toolName.textValue();
-        ToolSpec specification = TOOL_SPECS.stream().filter(spec -> spec.name().equals(tool)).findFirst().orElse(null);
+        ToolSpec specification = findTool(tool);
         if (specification == null) return error(id, -32602, "Unknown tool: " + tool);
         JsonNode arguments = parameters.path("arguments");
         if (arguments.isMissingNode()) arguments = AutomationBridge.JSON.createObjectNode();
