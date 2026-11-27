@@ -120,7 +120,7 @@ public final class TitleExample extends AbstractGameWindowComponent {
 
                 this.registerOnMouseLeaveAreaCallback(
                         event -> {
-                            if (getState() >= 0 && getState() <= 4) {
+                            if (getState() == INDEX) {
                                 setState(0);
                             }
                             return null;
@@ -161,7 +161,7 @@ public final class TitleExample extends AbstractGameWindowComponent {
 
                         this.registerOnMouseLeaveAreaCallback(
                                 event -> {
-                                    if (getState() >= 0 && getState() <= 4) {
+                                    if (getState() == INDEX) {
                                         setState(0);
                                     }
                                     return null;
@@ -200,7 +200,7 @@ public final class TitleExample extends AbstractGameWindowComponent {
 
                         this.registerOnMouseLeaveAreaCallback(
                                 event -> {
-                                    if (getState() >= 0 && getState() <= 4) {
+                                    if (getState() == INDEX) {
                                         setState(0);
                                     }
                                     return null;
@@ -239,7 +239,7 @@ public final class TitleExample extends AbstractGameWindowComponent {
 
                         this.registerOnMouseLeaveAreaCallback(
                                 event -> {
-                                    if (getState() >= 0 && getState() <= 4) {
+                                    if (getState() == INDEX) {
                                         setState(0);
                                     }
                                     return null;
