@@ -384,6 +384,69 @@ class ResourceLifecycleTest {
     }
 
     @Test
+    void evictionSkipsTheLockedRecentResourceAndRechecksThePressureThreshold() throws Exception {
+        try (var game = new GameManager()) {
+            var manager = game.getResourceManager();
+            long gibibyte = 1024L * 1024 * 1024;
+            var oldest = new TestResource(game, 3 * gibibyte, () -> true);
+            var warm = new TestResource(game, 3 * gibibyte, () -> true);
+            var recent = new TestResource(game, 4 * gibibyte, () -> true);
+            assertTrue(oldest.load());
+            game.setNowFrameIndex(2950);
+            assertTrue(warm.load());
+            game.setNowFrameIndex(2951);
+            assertTrue(recent.load());
+            game.setNowFrameIndex(3000);
+
+            var startEviction = new CompletableFuture<Void>();
+            var eviction = startEviction.thenRunAsync(manager::forceGc);
+            try {
+                synchronized (recent) {
+                    startEviction.complete(null);
+                    eviction.get(5, TimeUnit.SECONDS);
+                }
+            } finally {
+                eviction.get(5, TimeUnit.SECONDS);
+            }
+            assertFalse(oldest.isInMemory());
+            assertTrue(warm.isInMemory());
+            assertTrue(recent.isInMemory());
+            assertEquals(7 * gibibyte, manager.getTotalMemorySize());
+
+            var pressure = new TestResource(game, 2 * gibibyte, () -> true);
+            assertTrue(pressure.load());
+            manager.forceGc();
+            assertFalse(warm.isInMemory());
+            assertTrue(recent.isInMemory());
+            assertEquals(6 * gibibyte, manager.getTotalMemorySize());
+        }
+    }
+
+    @Test
+    void evictionKeepsACandidateUsedAfterTheTimestampSnapshot() {
+        try (var game = new GameManager()) {
+            var manager = game.getResourceManager();
+            long gibibyte = 1024L * 1024 * 1024;
+            var oldest = new TestResource(game, 3 * gibibyte, () -> true);
+            var touchedDuringEviction = new TestResource(game, 4 * gibibyte, () -> true);
+            var recent = new TestResource(game, 6 * gibibyte, () -> true);
+            oldest.onRelease = () -> assertTrue(touchedDuringEviction.load());
+            assertTrue(oldest.load());
+            game.setNowFrameIndex(50);
+            assertTrue(touchedDuringEviction.load());
+            game.setNowFrameIndex(100);
+            assertTrue(recent.load());
+
+            manager.forceGc();
+
+            assertFalse(oldest.isInMemory());
+            assertTrue(touchedDuringEviction.isInMemory());
+            assertEquals(100L, touchedDuringEviction.getLastUsedFrameIndex());
+            assertEquals(10 * gibibyte, manager.getTotalMemorySize());
+        }
+    }
+
+    @Test
     void attemptsEveryResourceOnceAndRetainsFailedResidencyForRetry() {
         var game = new GameManager();
         var manager = game.getResourceManager();

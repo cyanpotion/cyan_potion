@@ -209,6 +209,8 @@ public class ResourceManager extends SubManager {
     public static final long TOTAL_MEMORY_SIZE_DIST_POINT =
             2L * 1024 * 1024 * 1024;
 
+    private static final long MIN_RETENTION_FRAMES = 50;
+
     @Getter
     private final GameManager gameManager;
 
@@ -736,18 +738,24 @@ public class ResourceManager extends SubManager {
      */
     public void forceGc() {
         ArrayList<AbstractResource> resources = getInMemoryResources();
-        // Usage can change on a loader thread. Sort by a stable snapshot of the timestamp.
-        Map<AbstractResource, Long> lastUsed = new IdentityHashMap<>();
-        resources.forEach(resource -> lastUsed.put(resource, resource.getLastUsedFrameIndex()));
-        resources.sort(Comparator.comparingLong(lastUsed::get));
         long frame = currentFrameIndex();
+        List<EvictionCandidate> candidates = new ArrayList<>();
         for (AbstractResource resource : resources) {
+            long lastUsed = resource.getLastUsedFrameIndex();
+            if (frame - lastUsed >= MIN_RETENTION_FRAMES) {
+                candidates.add(new EvictionCandidate(resource, lastUsed));
+            }
+        }
+        // Usage can change on a loader thread. Sort by the captured timestamps.
+        candidates.sort(Comparator.comparingLong(EvictionCandidate::lastUsed));
+        for (EvictionCandidate candidate : candidates) {
             long bytes = getTotalMemorySize();
             if (bytes <= TOTAL_MEMORY_SIZE_DIST_POINT) {
                 break;
             }
+            AbstractResource resource = candidate.resource();
             synchronized (resource) {
-                long retentionFrames = bytes <= TOTAL_MEMORY_SIZE_LIMIT_POINT ? 3000 : 50;
+                long retentionFrames = bytes <= TOTAL_MEMORY_SIZE_LIMIT_POINT ? 3000 : MIN_RETENTION_FRAMES;
                 if (frame - resource.getLastUsedFrameIndex() >= retentionFrames) {
                     try {
                         resource.close();
@@ -757,5 +765,8 @@ public class ResourceManager extends SubManager {
                 }
             }
         }
+    }
+
+    private record EvictionCandidate(AbstractResource resource, long lastUsed) {
     }
 }
