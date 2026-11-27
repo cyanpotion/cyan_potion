@@ -1,5 +1,6 @@
 package com.xenoamess.cyan_potion.rpg_module;
 
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.xenoamess.cyan_potion.base.DataCenter;
 import com.xenoamess.cyan_potion.base.memory.ResourceManager;
 import com.xenoamess.cyan_potion.rpg_module.jsons.GameMapJson;
@@ -21,7 +22,7 @@ class GameMapJsonTest {
     Path temp;
 
     @Test
-    void rejectsInvalidDimensionsAndPartialLayersAtTheReadEntry() throws Exception {
+    void rejectsInvalidMapDataAtTheReadEntry() throws Exception {
         Path file = temp.resolve("Map001.json");
         for (String invalid : List.of(
                 "{\"width\":0,\"height\":2,\"data\":[1]}",
@@ -30,6 +31,9 @@ class GameMapJsonTest {
                 "{\"width\":2,\"height\":2,\"data\":[1,2,3,4,5]}",
                 "{\"width\":2,\"height\":2,\"data\":[]}",
                 "{\"width\":2,\"height\":2}",
+                "{\"width\":1,\"height\":1,\"data\":[null]}",
+                "{\"width\":1,\"height\":1,\"data\":[\"\"]}",
+                "{\"width\":1,\"height\":1,\"data\":[2147483648]}",
                 "null",
                 "{\"width\":1,\"height\":1,\"data\":[1]} {}")) {
             Files.writeString(file, invalid);
@@ -41,6 +45,21 @@ class GameMapJsonTest {
         var missing = assertThrows(IllegalStateException.class, () -> read(temp.resolve("Map002.json")));
         assertTrue(missing.getMessage().contains("Map002.json"));
         assertNotNull(missing.getCause());
+    }
+
+    @Test
+    void preservesTileIdCoercionAndReaderSettings() throws Exception {
+        Path file = temp.resolve("Map001.json");
+        Files.writeString(file, "{\"width\":2,\"height\":1,\"data\":[2147483647,-2147483648,\"004\",1.75]}");
+        assertEquals(List.of(Integer.MAX_VALUE, Integer.MIN_VALUE, 4, 1), read(file).data);
+        var mapFile = ResourceManager.resolveFile(file.toUri().toString());
+        var mapper = DataCenter.getObjectMapper().copy().disable(DeserializationFeature.ACCEPT_FLOAT_AS_INT);
+        assertThrows(IllegalStateException.class, () -> GameMapJson.getGameMapJson(mapper, mapFile));
+
+        Files.writeString(file, "{\"width\":1,\"height\":1,\"data\":2048}");
+        assertThrows(IllegalStateException.class, () -> read(file));
+        mapper.enable(DeserializationFeature.ACCEPT_SINGLE_VALUE_AS_ARRAY);
+        assertEquals(List.of(2048), GameMapJson.getGameMapJson(mapper, mapFile).data);
     }
 
     @Test

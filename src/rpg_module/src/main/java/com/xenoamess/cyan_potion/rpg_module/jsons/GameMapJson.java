@@ -24,8 +24,14 @@
 
 package com.xenoamess.cyan_potion.rpg_module.jsons;
 
+import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.core.JsonToken;
+import com.fasterxml.jackson.databind.DeserializationContext;
 import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.JsonDeserializer;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
+import com.fasterxml.jackson.databind.deser.std.NumberDeserializers;
 import com.xenoamess.commons.primitive.collections.lists.array_lists.IntArrayList;
 import lombok.Data;
 import org.apache.commons.vfs2.FileObject;
@@ -94,9 +100,44 @@ public class GameMapJson implements Serializable {
      * content
      */
 
+    @JsonDeserialize(using = TileDataDeserializer.class)
     public IntArrayList data;
     public ArrayList<EventUnitJson> events;
 
+    private static final class TileDataDeserializer extends JsonDeserializer<IntArrayList> {
+        @Override
+        public IntArrayList deserialize(JsonParser parser, DeserializationContext context) throws IOException {
+            boolean array = parser.isExpectedStartArrayToken();
+            if (!array && !context.isEnabled(DeserializationFeature.ACCEPT_SINGLE_VALUE_AS_ARRAY)) {
+                return (IntArrayList) context.handleUnexpectedToken(IntArrayList.class, parser);
+            }
+            var integerReader = context.findContextualValueDeserializer(context.constructType(Integer.class), null);
+            IntArrayList tiles = new IntArrayList();
+            if (array) {
+                while (parser.nextToken() != JsonToken.END_ARRAY) {
+                    tiles.addPrimitive(readTileId(parser, context, integerReader));
+                }
+            } else {
+                tiles.addPrimitive(readTileId(parser, context, integerReader));
+            }
+            return tiles;
+        }
+
+        private int readTileId(JsonParser parser, DeserializationContext context,
+                               JsonDeserializer<Object> integerReader) throws IOException {
+            if (parser.hasToken(JsonToken.VALUE_NUMBER_INT)
+                    && integerReader.getClass() == NumberDeserializers.IntegerDeserializer.class) {
+                return parser.getIntValue();
+            }
+            Integer value = (Integer) (parser.hasToken(JsonToken.VALUE_NULL)
+                    ? integerReader.getNullValue(context)
+                    : integerReader.deserialize(parser, context));
+            if (value == null) {
+                return context.reportInputMismatch(IntArrayList.class, "RPG tile IDs cannot be null");
+            }
+            return value;
+        }
+    }
 
     /**
      * Reads an RPG map with positive dimensions and complete tile layers.
