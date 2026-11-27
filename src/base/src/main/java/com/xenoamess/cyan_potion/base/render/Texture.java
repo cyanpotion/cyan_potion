@@ -38,7 +38,9 @@ import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import lombok.Setter;
 import lombok.ToString;
+import org.lwjgl.opengl.GL;
 import org.lwjgl.opengl.GL13;
+import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -60,15 +62,28 @@ import java.util.function.Function;
 import static org.lwjgl.opengl.GL11.GL_NEAREST;
 import static org.lwjgl.opengl.GL11.GL_RGBA;
 import static org.lwjgl.opengl.GL11.GL_TEXTURE_2D;
+import static org.lwjgl.opengl.GL11.GL_TEXTURE_BINDING_2D;
+import static org.lwjgl.opengl.GL11.GL_TEXTURE_HEIGHT;
 import static org.lwjgl.opengl.GL11.GL_TEXTURE_MAG_FILTER;
 import static org.lwjgl.opengl.GL11.GL_TEXTURE_MIN_FILTER;
+import static org.lwjgl.opengl.GL11.GL_TEXTURE_WIDTH;
+import static org.lwjgl.opengl.GL11.GL_UNPACK_ALIGNMENT;
+import static org.lwjgl.opengl.GL11.GL_UNPACK_ROW_LENGTH;
+import static org.lwjgl.opengl.GL11.GL_UNPACK_SKIP_PIXELS;
+import static org.lwjgl.opengl.GL11.GL_UNPACK_SKIP_ROWS;
 import static org.lwjgl.opengl.GL11.GL_UNSIGNED_BYTE;
 import static org.lwjgl.opengl.GL11.glBindTexture;
 import static org.lwjgl.opengl.GL11.glDeleteTextures;
 import static org.lwjgl.opengl.GL11.glGenTextures;
+import static org.lwjgl.opengl.GL11.glGetInteger;
+import static org.lwjgl.opengl.GL11.glGetTexLevelParameteri;
+import static org.lwjgl.opengl.GL11.glPixelStorei;
 import static org.lwjgl.opengl.GL11.glTexImage2D;
 import static org.lwjgl.opengl.GL11.glTexParameterf;
 import static org.lwjgl.opengl.GL13.glActiveTexture;
+import static org.lwjgl.opengl.GL15.glBindBuffer;
+import static org.lwjgl.opengl.GL21.GL_PIXEL_UNPACK_BUFFER;
+import static org.lwjgl.opengl.GL21.GL_PIXEL_UNPACK_BUFFER_BINDING;
 
 
 /**
@@ -193,7 +208,7 @@ public class Texture extends NormalResource implements Bindable {
      *
      * @param width      a int.
      * @param height     a int.
-     * @param byteBuffer byteBuffer
+     * @param byteBuffer tightly packed RGBA pixels, or null to allocate texture storage
      */
     @MainThreadOnly
     public synchronized void bake(int width, int height, ByteBuffer byteBuffer) {
@@ -235,14 +250,31 @@ public class Texture extends NormalResource implements Bindable {
 
     @MainThreadOnly
     private void generate(int width, int height, ByteBuffer byteBuffer) {
+        if (width <= 0 || height <= 0) {
+            throw new IllegalArgumentException("Texture dimensions must be positive");
+        }
+        if (byteBuffer != null && (long) width * height > byteBuffer.remaining() / 4) {
+            throw new IllegalArgumentException("Not enough bytes for the RGBA texture");
+        }
+
+        int previousBinding = glGetInteger(GL_TEXTURE_BINDING_2D);
         int texture = glGenTextures();
-        try {
+        if (texture == 0) {
+            throw new IllegalStateException("Cannot create an OpenGL texture");
+        }
+        try (PixelUnpackState unpack = PixelUnpackState.capture()) {
+            unpack.usePackedPixels();
             glBindTexture(GL_TEXTURE_2D, texture);
             glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
             glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
             glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0,
                     GL_RGBA, GL_UNSIGNED_BYTE, byteBuffer);
+            if (glGetTexLevelParameteri(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH) != width
+                    || glGetTexLevelParameteri(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT) != height) {
+                throw new IllegalStateException("Cannot upload OpenGL texture " + width + "x" + height);
+            }
         } catch (RuntimeException | Error failure) {
+            glBindTexture(GL_TEXTURE_2D, previousBinding);
             glDeleteTextures(texture);
             throw failure;
         }
@@ -255,6 +287,39 @@ public class Texture extends NormalResource implements Bindable {
         }
         setMemorySize(1L * width * height * 4);
         getResourceManager().load(this);
+    }
+
+    private record PixelUnpackState(int buffer, int alignment, int rowLength, int skipRows, int skipPixels)
+            implements AutoCloseable {
+        static PixelUnpackState capture() {
+            var capabilities = GL.getCapabilities();
+            boolean pixelBufferSupported = capabilities.OpenGL21
+                    || (capabilities.OpenGL15 && capabilities.GL_ARB_pixel_buffer_object);
+            int buffer = pixelBufferSupported ? glGetInteger(GL_PIXEL_UNPACK_BUFFER_BINDING) : 0;
+            return new PixelUnpackState(buffer, glGetInteger(GL_UNPACK_ALIGNMENT), glGetInteger(GL_UNPACK_ROW_LENGTH),
+                    glGetInteger(GL_UNPACK_SKIP_ROWS), glGetInteger(GL_UNPACK_SKIP_PIXELS));
+        }
+
+        void usePackedPixels() {
+            if (buffer != 0) {
+                glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+            }
+            glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+            glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+            glPixelStorei(GL_UNPACK_SKIP_ROWS, 0);
+            glPixelStorei(GL_UNPACK_SKIP_PIXELS, 0);
+        }
+
+        @Override
+        public void close() {
+            glPixelStorei(GL_UNPACK_ALIGNMENT, alignment);
+            glPixelStorei(GL_UNPACK_ROW_LENGTH, rowLength);
+            glPixelStorei(GL_UNPACK_SKIP_ROWS, skipRows);
+            glPixelStorei(GL_UNPACK_SKIP_PIXELS, skipPixels);
+            if (buffer != 0) {
+                glBindBuffer(GL_PIXEL_UNPACK_BUFFER, buffer);
+            }
+        }
     }
 
     /**
@@ -310,18 +375,10 @@ public class Texture extends NormalResource implements Bindable {
         assert (values.length >= 1);
         Color colorAwt = Colors.colorStringToColorAwt(values[0]);
 
-        int width = 1;
-        int height = 1;
-        ByteBuffer byteBuffer = MemoryUtil.memAlloc(width * height * 4);
-        for (int i = 0; i < width * height; i++) {
-            byteBuffer.put((byte) colorAwt.getRed());
-            byteBuffer.put((byte) colorAwt.getGreen());
-            byteBuffer.put((byte) colorAwt.getBlue());
-            byteBuffer.put((byte) colorAwt.getAlpha());
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            texture.bake(1, 1, stack.bytes((byte) colorAwt.getRed(), (byte) colorAwt.getGreen(),
+                    (byte) colorAwt.getBlue(), (byte) colorAwt.getAlpha()));
         }
-        byteBuffer.flip();
-        texture.bake(width, height, byteBuffer);
-        MemoryUtil.memFree(byteBuffer);
         return true;
     }
 
