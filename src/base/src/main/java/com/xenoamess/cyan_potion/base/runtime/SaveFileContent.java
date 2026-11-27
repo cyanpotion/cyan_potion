@@ -26,6 +26,7 @@ package com.xenoamess.cyan_potion.base.runtime;
 
 import com.fasterxml.jackson.core.JsonGenerator;
 import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.core.JsonToken;
 import com.fasterxml.jackson.databind.DeserializationContext;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonDeserializer;
@@ -55,19 +56,30 @@ class SaveFileContentSerializer extends JsonSerializer<SaveFileContent> {
         jsonGenerator.writeNumberField(SaveFileContent.STRING_SAVE_TIME, value.getSaveTime());
         jsonGenerator.writeArrayFieldStart(SaveFileContent.STRING_RUNTIME_VARIABLE_STRUCT_LIST);
         for (RuntimeVariableStruct runtimeVariableStruct : value.getRuntimeVariableStructList()) {
+            String className = runtimeVariableStruct.getClass().getName();
+            String contents = runtimeWriter.writeValueAsString(runtimeVariableStruct);
+            validateRuntimeDocument(className, contents);
             jsonGenerator.writeStartObject();
-            jsonGenerator.writeStringField(
-                    SaveFileContent.STRING_CLASS_NAME,
-                    runtimeVariableStruct.getClass().getName()
-            );
-            jsonGenerator.writeStringField(
-                    SaveFileContent.STRING_RUNTIME_VARIABLE_STRUCT,
-                    runtimeWriter.writeValueAsString(runtimeVariableStruct)
-            );
+            jsonGenerator.writeStringField(SaveFileContent.STRING_CLASS_NAME, className);
+            jsonGenerator.writeStringField(SaveFileContent.STRING_RUNTIME_VARIABLE_STRUCT, contents);
             jsonGenerator.writeEndObject();
         }
         jsonGenerator.writeEndArray();
         jsonGenerator.writeEndObject();
+    }
+
+    private static void validateRuntimeDocument(String className, String contents) throws IOException {
+        try (JsonParser parser = DataCenter.getObjectMapper().getFactory().createParser(contents)) {
+            parser.enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION);
+            JsonToken root = parser.nextToken();
+            if (root == null || root == JsonToken.VALUE_NULL) {
+                throw new IOException("Missing serialized runtime data for " + className);
+            }
+            parser.skipChildren();
+            if (parser.nextToken() != null) {
+                throw new IOException("Multiple root values in serialized runtime data for " + className);
+            }
+        }
     }
 }
 

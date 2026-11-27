@@ -1,5 +1,6 @@
 package com.xenoamess.cyan_potion.base.runtime;
 
+import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.core.JsonGenerator;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -592,6 +593,40 @@ class SavePublicationTest {
         assertTrue(Files.notExists(directory.resolve("1")));
     }
 
+    @Test
+    void serializerWritingNullCannotPublishGeneration() throws Exception {
+        assertInvalidSerializedRuntimeCannotPublish("null");
+    }
+
+    @Test
+    void serializerWritingMoreThanOneRootCannotPublishGeneration() throws Exception {
+        assertInvalidSerializedRuntimeCannotPublish("8 9");
+    }
+
+    @Test
+    void serializerWritingIncompleteJsonCannotPublishGeneration() throws Exception {
+        assertInvalidSerializedRuntimeCannotPublish("{\"value\":");
+    }
+
+    private void assertInvalidSerializedRuntimeCannotPublish(String document) throws Exception {
+        Path directory = temp.resolve("custom runtime serializer");
+        SaveFileObject slot = open(directory);
+        slot.save(List.of(new Payload(7)));
+        Path status = directory.resolve("status");
+        String published = Files.readString(status);
+
+        assertAll(
+                () -> assertThrows(IllegalStateException.class, () -> slot.save(List.of(new RawPayload(document)))),
+                () -> assertEquals(published, Files.readString(status)),
+                () -> assertTrue(Files.notExists(directory.resolve("1"))),
+                () -> assertEquals(7, loadValue(slot))
+        );
+
+        slot.save(List.of(new RawPayload(8)));
+        assertEquals(1, slot.getNowIndex());
+        assertEquals(8, loadValue(slot));
+    }
+
     private static String appendField(String document, String field) {
         return document.substring(0, document.lastIndexOf('}')) + "," + field + "}";
     }
@@ -1077,6 +1112,29 @@ class SavePublicationTest {
             generator.writeNumberField("value", value.value);
             generator.writeNumberField("value", 8);
             generator.writeEndObject();
+        }
+    }
+
+    @JsonSerialize(using = RawPayloadSerializer.class)
+    public static final class RawPayload extends Payload {
+        private final String document;
+
+        @JsonCreator(mode = JsonCreator.Mode.DELEGATING)
+        public RawPayload(int value) {
+            super(value);
+            document = Integer.toString(value);
+        }
+
+        private RawPayload(String document) {
+            this.document = document;
+        }
+    }
+
+    public static final class RawPayloadSerializer extends JsonSerializer<RawPayload> {
+        @Override
+        public void serialize(RawPayload value, JsonGenerator generator, SerializerProvider serializers)
+                throws IOException {
+            generator.writeRawValue(value.document);
         }
     }
 
