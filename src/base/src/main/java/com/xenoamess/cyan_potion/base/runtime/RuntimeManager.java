@@ -126,7 +126,7 @@ public class RuntimeManager extends SubManager {
     public synchronized void load(int index) {
         requireCanLoad();
         SaveManager saveManager = getGameManager().getSaveManager();
-        SaveFileObject slot = saveManager.getSaveFileObject(index);
+        SaveFileObject slot = saveManager.openExistingSaveFileObject(index);
         if (slot.getNowIndex() == -1) {
             throw new IllegalStateException("Cannot load unpublished save slot " + index);
         }

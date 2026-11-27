@@ -1153,7 +1153,53 @@ class SavePublicationTest {
         assertEquals(8, loadValue(original));
         assertNotNull(rejected);
         assertSame(original, saves.getCurrentSaveFileObject());
+        assertTrue(Files.notExists(legacySlot.resolve(".save-slot.lock")));
         assertFalse(saves.getSaveFileObject(1).exist());
+    }
+
+    @Test
+    void loadingAnAbsentOrIncompleteSlotLeavesItsFilesUntouched() throws Exception {
+        GameManager manager = manager();
+        SaveManager saves = manager.getSaveManager();
+        saves.setCurrentSaveFilePath(temp + "/");
+        saves.init();
+        SaveFileObject original = saves.getCurrentSaveFileObject();
+        RuntimeManager runtime = manager.getRuntimeManager();
+        Payload payload = new Payload(7);
+        payload.registerTo(runtime);
+        runtime.save();
+
+        Path absent = temp.resolve("save-test/1");
+        Path empty = Files.createDirectories(temp.resolve("save-test/2"));
+        Path orphaned = Files.createDirectories(temp.resolve("save-test/3"));
+        Files.copy(temp.resolve("save-test/0/0"), orphaned.resolve("0"));
+
+        assertAll(
+                () -> assertThrows(IllegalStateException.class, () -> runtime.load(1)),
+                () -> assertTrue(Files.notExists(absent)),
+                () -> assertThrows(IllegalStateException.class, () -> runtime.load(2)),
+                () -> {
+                    try (var entries = Files.list(empty)) {
+                        assertEquals(0, entries.count());
+                    }
+                },
+                () -> {
+                    var failure = assertThrows(IllegalStateException.class, () -> runtime.load(3));
+                    assertTrue(failure.getCause().getMessage().contains("Save status is missing"));
+                },
+                () -> assertTrue(Files.notExists(orphaned.resolve(".save-slot.lock"))),
+                () -> assertEquals(7, readGeneration(orphaned, 0)),
+                () -> assertEquals(7, payload.value),
+                () -> assertSame(original, saves.getCurrentSaveFileObject())
+        );
+
+        payload.value = 8;
+        runtime.save(1);
+        assertTrue(Files.isRegularFile(absent.resolve("status")));
+        payload.value = 9;
+        runtime.load(1);
+        assertEquals(8, payload.value);
+        assertEquals(7, loadValue(original));
     }
 
     @Test

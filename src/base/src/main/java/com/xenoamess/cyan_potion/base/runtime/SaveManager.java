@@ -96,13 +96,21 @@ public class SaveManager extends SubManager {
      * @return a {@link com.xenoamess.cyan_potion.base.runtime.SaveFileObject} object.
      */
     public SaveFileObject getSaveFileObject(int index) {
+        return new SaveFileObject(this, resolveSlotPath(index));
+    }
+
+    SaveFileObject openExistingSaveFileObject(int index) {
+        return new SaveFileObject(this, resolveSlotPath(index), false);
+    }
+
+    private String resolveSlotPath(int index) {
         String root = currentSaveFilePath;
         String relativeSlot = getGameManager().getDataCenter().getGameSettings().getGameName() + "/" + index + "/";
         String concatenated = root + relativeSlot;
         if (root == null || root.isEmpty() || root.endsWith("/") || root.endsWith(File.separator)) {
-            return new SaveFileObject(this, concatenated);
+            return concatenated;
         }
-        return new SaveFileObject(this, chooseSlotPath(root + "/" + relativeSlot, concatenated));
+        return chooseSlotPath(root + "/" + relativeSlot, concatenated);
     }
 
     private static String chooseSlotPath(String configured, String legacy) {

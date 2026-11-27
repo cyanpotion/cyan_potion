@@ -109,11 +109,22 @@ public class SaveFileObject {
      * @param path        path
      */
     public SaveFileObject(SaveManager saveManager, String path) {
+        this(saveManager, path, true);
+    }
+
+    SaveFileObject(SaveManager saveManager, String path, boolean initialize) {
         this.saveManager = saveManager;
         this.path = path;
         try {
-            directory = Files.createDirectories(resolveLocalSavePath(path)).toRealPath();
+            Path location = resolveLocalSavePath(path);
+            directory = (initialize ? Files.createDirectories(location) : location).toRealPath();
             statusPath = directory.resolve(STATUS_FILE_NAME);
+            if (!initialize) {
+                if (Files.notExists(statusPath)) {
+                    requireNoGenerationFiles("Save status is missing");
+                }
+                return;
+            }
             synchronized (slotLock()) {
                 try (var channel = openSlotLockForReading();
                      var access = channel == null ? null : channel.lock()) {
