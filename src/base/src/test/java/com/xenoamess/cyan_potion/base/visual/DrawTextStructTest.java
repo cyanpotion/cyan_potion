@@ -221,6 +221,9 @@ class DrawTextStructTest {
         long sourceMemory = font.getMemorySize();
         assertTrue(sourceMemory > bmpMemory);
         assertEquals(replacementPage, glyphPage(0x20000));
+        // A miss with the same low byte cannot suppress a supported code point.
+        assertEquals(replacementPage, glyphPage(0x1F6B7));
+        assertEquals(replacementPage, glyphPage(0x1F6B7));
         assertEquals(sourceMemory, font.getMemorySize());
 
         int page = glyphPage(0x20BB7);
@@ -236,6 +239,7 @@ class DrawTextStructTest {
         font.close();
         assertEquals(0, manager.getResourceManager().getTotalMemorySize());
         assertEquals(beforeClose, font.measureText("\uD842\uDFB7", 0));
+        assertEquals(replacementPage, glyphPage(0x1F6B7));
         assertTrue(font.getFontTextures().isEmpty());
     }
 

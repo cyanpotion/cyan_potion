@@ -287,6 +287,7 @@ public class Font extends NormalResource {
 
     private final class SupplementaryAtlas {
         private final Map<Integer, SupplementaryPage> pages = new HashMap<>();
+        private final int[] missingCodePoints = new int[256];
         private FileObject source;
         private long sourceChecksum;
         private ByteBuffer data;
@@ -338,7 +339,12 @@ public class Font extends NormalResource {
         SupplementaryPage lookup(int pageNumber, int codePoint) {
             SupplementaryPage page = pages.get(pageNumber);
             if (page == null) {
-                if (!loadFace() || stbtt_FindGlyphIndex(face, codePoint) == 0) {
+                int missSlot = codePoint & (missingCodePoints.length - 1);
+                if (missingCodePoints[missSlot] == codePoint || !loadFace()) {
+                    return null;
+                }
+                if (stbtt_FindGlyphIndex(face, codePoint) == 0) {
+                    missingCodePoints[missSlot] = codePoint;
                     return null;
                 }
                 AtlasPage packed = packPage(data, pageNumber, SUPPLEMENTARY_PAGE_GLYPHS, SUPPLEMENTARY_PAGE_SIZE, true);
@@ -371,6 +377,7 @@ public class Font extends NormalResource {
                 page.characters.free();
             }
             pages.clear();
+            Arrays.fill(missingCodePoints, 0);
             if (face != null) {
                 face.free();
                 face = null;
