@@ -166,7 +166,7 @@ public class Colors {
      * The color (0,0,0,0)
      */
     @SuppressWarnings("unused")
-    public static final Vector4fc empty = colorAwtToColorVector4f(Color.white);
+    public static final Vector4fc empty = new Vector4f(0, 0, 0, 0);
 
     /**
      * The color (0,0,0,0)
