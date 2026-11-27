@@ -72,7 +72,7 @@ public class Button extends AbstractControllableGameWindowComponent {
             return new Updater<Button>(superUpdater) {
                 @Override
                 public boolean thisUpdate(Button button) {
-                    button.getButtonPicture().cover(button);
+                    button.syncButtonPictureBounds();
                     return true;
                 }
             };
@@ -132,7 +132,7 @@ public class Button extends AbstractControllableGameWindowComponent {
      */
     @Override
     public boolean ifVisibleThenDraw() {
-        this.getButtonPicture().draw(this.getGameWindow());
+        this.syncButtonPictureBounds().draw(this.getGameWindow());
         if (this.getButtonText() != null) {
             this.getGameWindow().drawTextFillAreaCenter(Font.getCurrentFont(),
                     this.getCenterPosX(),
@@ -141,6 +141,17 @@ public class Button extends AbstractControllableGameWindowComponent {
                     0, this.getTextColor(), this.getButtonText());
         }
         return true;
+    }
+
+    private Picture syncButtonPictureBounds() {
+        var picture = getButtonPicture();
+        if (Float.compare(picture.getWidth(), getWidth()) != 0
+                || Float.compare(picture.getHeight(), getHeight()) != 0
+                || Float.compare(picture.getCenterPosX(), getCenterPosX()) != 0
+                || Float.compare(picture.getCenterPosY(), getCenterPosY()) != 0) {
+            picture.cover(this);
+        }
+        return picture;
     }
 
     /**
