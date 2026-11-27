@@ -9,6 +9,7 @@ import com.esotericsoftware.spine.SkeletonBinary;
 import com.esotericsoftware.spine.SkeletonData;
 import com.esotericsoftware.spine.SkeletonJson;
 
+import java.io.BufferedInputStream;
 import java.io.IOException;
 import java.util.Locale;
 
@@ -34,13 +35,7 @@ final class SpineData {
                 return data;
             }
             if (name.endsWith(".skel") || name.endsWith(".skel.bytes")) {
-                requireVersion(readBinaryVersion(file), file);
-
-                var reader = new SkeletonBinary(atlas);
-                reader.setScale(scale);
-                SkeletonData data = reader.readSkeletonData(file);
-                requireVersion(data.getVersion(), file);
-                return data;
+                return readBinary(file, atlas, scale);
             }
         } catch (SerializationException failure) {
             String source = file.path();
@@ -53,11 +48,22 @@ final class SpineData {
         throw new IllegalArgumentException("Expected a Spine .skel or .json export: " + file);
     }
 
-    private static String readBinaryVersion(FileHandle file) {
-        // The 4.x binary header stores the version string after an eight-byte hash.
-        try (var input = new DataInput(file.read(64))) {
-            input.readLong();
-            return input.readString();
+    private static SkeletonData readBinary(FileHandle file, TextureAtlas atlas, float scale) {
+        try (var stream = new BufferedInputStream(file.read())) {
+            stream.mark(Integer.MAX_VALUE);
+            // The 4.x binary header stores the version string after an eight-byte hash.
+            var header = new DataInput(stream);
+            header.readLong();
+            requireVersion(header.readString(), file);
+            stream.reset();
+            stream.mark(0); // Stream the body without retaining the decoded bytes behind the mark.
+
+            var reader = new SkeletonBinary(atlas);
+            reader.setScale(scale);
+            SkeletonData data = reader.readSkeletonData(stream);
+            requireVersion(data.getVersion(), file);
+            data.setName(file.nameWithoutExtension());
+            return data;
         } catch (IOException failure) {
             throw new IllegalArgumentException("Cannot read the Spine binary header in " + file, failure);
         }

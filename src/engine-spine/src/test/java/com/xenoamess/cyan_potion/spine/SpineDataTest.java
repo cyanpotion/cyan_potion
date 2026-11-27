@@ -10,6 +10,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.io.EOFException;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
@@ -89,8 +90,10 @@ class SpineDataTest {
             }
         }
 
-        assertSupportedExport(json, "example");
-        assertSupportedExport(binary, "example.skel");
+        assertSupportedExport(read(json), "example");
+        var binaryFile = new CountingFileHandle(binary);
+        assertSupportedExport(SpineData.read(binaryFile, new TextureAtlas(), 2), "example.skel");
+        assertEquals(1, binaryFile.opens);
     }
 
     private static void writeBinaryHeader(DataOutput output, String version) throws IOException {
@@ -123,8 +126,7 @@ class SpineDataTest {
         assertTrue(failure.getMessage().contains(export.getFileName().toString()), failure::getMessage);
     }
 
-    private static void assertSupportedExport(Path export, String name) {
-        SkeletonData data = read(export);
+    private static void assertSupportedExport(SkeletonData data, String name) {
         assertEquals("4.2.43", data.getVersion());
         assertEquals(name, data.getName());
         assertEquals(8, data.findBone("root").getX());
@@ -132,5 +134,19 @@ class SpineDataTest {
 
     private static SkeletonData read(Path export) {
         return SpineData.read(new FileHandle(export.toFile()), new TextureAtlas(), 2);
+    }
+
+    private static final class CountingFileHandle extends FileHandle {
+        private int opens;
+
+        private CountingFileHandle(Path file) {
+            super(file.toFile());
+        }
+
+        @Override
+        public InputStream read() {
+            opens++;
+            return super.read();
+        }
     }
 }
