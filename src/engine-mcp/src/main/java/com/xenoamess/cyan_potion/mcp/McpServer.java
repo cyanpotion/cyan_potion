@@ -17,6 +17,8 @@ import java.net.http.HttpConnectTimeoutException;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
@@ -26,6 +28,7 @@ import java.util.Set;
 /** MCP stdio transport pinned to the 2025-11-25 handshake protocol. */
 public final class McpServer {
     private static final String EVENT_STREAM_METADATA = "com.xenoamess.cyan-potion/eventStreamId";
+    private static final String SESSION_RECOVERY = ". Start the game or select its current session file.";
     private static final ObjectReader GAME_RESPONSES = AutomationBridge.JSON.reader()
             .with(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS);
     private static final ObjectWriter STDIO_RESPONSES = AutomationBridge.JSON.writer()
@@ -246,7 +249,13 @@ public final class McpServer {
     }
 
     private HttpResponse<byte[]> request(JsonNode operation) throws Exception {
-        JsonNode session = AutomationBridge.JSON.readTree(sessionFile.toFile());
+        JsonNode session;
+        try (var input = Files.newInputStream(sessionFile)) {
+            session = AutomationBridge.JSON.readTree(input);
+        } catch (NoSuchFileException missing) {
+            throw new IOException("Local engine session file does not exist: " + sessionFile + SESSION_RECOVERY,
+                    missing);
+        }
         URI uri = URI.create(session.path("url").asText());
         if (!"http".equals(uri.getScheme()) || !"127.0.0.1".equals(uri.getHost()) || !"/automation".equals(uri.getPath())) throw new IllegalArgumentException("Session endpoint must be the local engine bridge");
         HttpRequest request = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(12)).header("Content-Type", "application/json")
@@ -256,7 +265,7 @@ public final class McpServer {
             return client.send(request, HttpResponse.BodyHandlers.ofByteArray());
         } catch (ConnectException | HttpConnectTimeoutException failure) {
             throw new IOException("Cannot connect to the local engine using session file " + sessionFile
-                    + ". Start the game or select its current session file. " + failure, failure);
+                    + SESSION_RECOVERY + " " + failure, failure);
         } catch (IOException failure) {
             if ("command".equals(operationName)) {
                 throw new IOException("Command outcome is unknown. Check engine_status or engine_events before retrying. "

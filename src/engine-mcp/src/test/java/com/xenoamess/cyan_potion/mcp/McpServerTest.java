@@ -463,6 +463,32 @@ class McpServerTest {
         };
     }
 
+    @Test void missingDescriptorReportsRecoveryBeforeAndAfterTheGameRuns(@TempDir Path directory) throws Exception {
+        Path session = directory.resolve("game").resolve("session.json");
+        var caller = new McpServer(session);
+        initialize(caller);
+        var statusTool = Map.of("name", "engine_status");
+        var commandTool = Map.of("name", "engine_command", "arguments", Map.of("name", "apply", "arguments", Map.of()));
+        String missing = "Local engine session file does not exist: " + session
+                + ". Start the game or select its current session file.";
+        assertEquals(5, caller.process(rpc(2, "tools/list", Map.of())).at("/result/tools").size());
+        assertToolError(caller.process(rpc(3, "tools/call", statusTool)).path("result"), missing);
+        assertToolError(caller.process(rpc(4, "tools/call", commandTool)).path("result"), missing);
+        assertFalse(Files.exists(session.getParent()));
+
+        var owner = Executors.newSingleThreadScheduledExecutor();
+        try (var bridge = new AutomationBridge(targetWithValue(34), session, 0)) {
+            owner.scheduleAtFixedRate(bridge::drain, 0, 5, TimeUnit.MILLISECONDS);
+            JsonNode recovered = caller.process(rpc(5, "tools/call", statusTool)).path("result");
+            assertFalse(recovered.path("isError").asBoolean(true), recovered::toString);
+            assertEquals(34, recovered.at("/structuredContent/data/value").asInt(-1));
+        } finally {
+            owner.shutdownNow();
+        }
+        assertFalse(Files.exists(session));
+        assertToolError(caller.process(rpc(6, "tools/call", statusTool)).path("result"), missing);
+    }
+
     @Test void staleDescriptorReportsConnectionFailureAndCanBeReplaced(@TempDir Path directory) throws Exception {
         Path session = directory.resolve("session.json");
         String staleDescriptor;
