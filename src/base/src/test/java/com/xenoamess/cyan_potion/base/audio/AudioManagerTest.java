@@ -24,7 +24,23 @@
 
 package com.xenoamess.cyan_potion.base.audio;
 
+import com.xenoamess.cyan_potion.base.GameManager;
+import com.xenoamess.cyan_potion.base.events.Event;
+import com.xenoamess.cyan_potion.base.memory.ResourceInfo;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.junit.jupiter.api.io.TempDir;
+import org.lwjgl.openal.AL;
+import org.lwjgl.openal.AL10;
+import org.lwjgl.openal.ALC;
+import org.lwjgl.openal.ALC10;
+import org.lwjgl.openal.SOFTLoopback;
+import org.lwjgl.system.MemoryStack;
+
+import java.nio.ByteBuffer;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -83,5 +99,94 @@ public class AudioManagerTest {
     public void testSourceCloseable() {
         // Source should implement Closeable
         assertTrue(java.io.Closeable.class.isAssignableFrom(Source.class));
+    }
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "CYAN_POTION_NATIVE_AUDIO_TESTS", matches = "true")
+    void recyclesSourcesAndDetachesTheirBuffers(@TempDir Path directory) {
+        long device = SOFTLoopback.alcLoopbackOpenDeviceSOFT((ByteBuffer) null);
+        assertNotEquals(0L, device);
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            var deviceCapabilities = ALC.createCapabilities(device);
+            long context = ALC10.alcCreateContext(device, stack.ints(
+                    SOFTLoopback.ALC_FORMAT_CHANNELS_SOFT, SOFTLoopback.ALC_STEREO_SOFT,
+                    SOFTLoopback.ALC_FORMAT_TYPE_SOFT, SOFTLoopback.ALC_SHORT_SOFT,
+                    ALC10.ALC_FREQUENCY, 48000, 0));
+            assertNotEquals(0L, context);
+            try {
+                assertTrue(ALC10.alcMakeContextCurrent(context));
+                AL.createCapabilities(deviceCapabilities);
+                checkSourceRecycling(directory, stack);
+            } finally {
+                ALC10.alcMakeContextCurrent(0L);
+                AL.setCurrentProcess(null);
+                ALC10.alcDestroyContext(context);
+            }
+        } finally {
+            boolean closed = ALC10.alcCloseDevice(device);
+            ALC.setCapabilities(null);
+            assertTrue(closed);
+        }
+    }
+
+    private void checkSourceRecycling(Path directory, MemoryStack stack) {
+        List<Event> completions = new ArrayList<>();
+        GameManager game = new GameManager() {
+            @Override
+            public void eventListAdd(Event event) {
+                if (event != null) {
+                    completions.add(event);
+                }
+            }
+        };
+        AudioManager audio = game.getAudioManager();
+        Event completion = ignored -> null;
+        var resources = game.getResourceManager();
+        WaveData waveData = resources.fetchResource(WaveData.class, ResourceInfo.of(WaveData.class,
+                WaveData.STRING_MUSIC, directory.resolve("clip.wav").toUri().toString()));
+        waveData.bake(stack.shorts((short) 300, (short) 400), AL10.AL_FORMAT_MONO16, 48000);
+        int buffer = waveData.getAlBufferInt();
+        try (Source source = audio.useSource()) {
+            source.setPlayOverEvent(completion);
+            assertTrue(source.isInitial());
+            audio.gc();
+            assertTrue(completions.isEmpty());
+            assertNull(source.getPlayOverEvent());
+
+            assertSame(source, audio.useSource(waveData));
+            source.setPlayOverEvent(completion);
+            source.play();
+            assertTrue(source.isPlaying());
+            audio.pauseAll();
+            assertTrue(source.isPaused());
+            waveData.setLastUsedFrameIndex(Long.MIN_VALUE);
+            audio.gc();
+            assertEquals(game.getNowFrameIndex(), waveData.getLastUsedFrameIndex());
+            assertTrue(completions.isEmpty());
+            audio.resumeAll();
+            assertTrue(source.isPlaying());
+            assertEquals(buffer, AL10.alGetSourcei(source.getAlSourceInt(), AL10.AL_BUFFER));
+            assertEquals(AL10.AL_NO_ERROR, AL10.alGetError());
+
+            audio.stopAll();
+            audio.gc();
+            assertEquals(0, AL10.alGetSourcei(source.getAlSourceInt(), AL10.AL_BUFFER));
+            assertNull(source.getCurrentWaveData());
+            assertNull(source.getPlayOverEvent());
+            assertEquals(List.of(completion), completions);
+
+            waveData.close();
+            assertFalse(AL10.alIsBuffer(buffer));
+            assertEquals(AL10.AL_NO_ERROR, AL10.alGetError());
+
+            assertSame(source, audio.useSource());
+            source.setPlayOverEvent(completion);
+            assertTrue(source.isInitial());
+            audio.gc();
+            assertEquals(List.of(completion), completions);
+        } finally {
+            waveData.close();
+            game.getScheduledExecutorService().shutdownNow();
+        }
     }
 }

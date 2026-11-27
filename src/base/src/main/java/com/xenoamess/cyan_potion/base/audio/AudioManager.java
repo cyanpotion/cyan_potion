@@ -47,7 +47,6 @@ import org.slf4j.LoggerFactory;
 
 import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Iterator;
 import java.util.List;
@@ -193,18 +192,23 @@ public class AudioManager extends SubManager {
      * (now we can even do eventListAdd() in solveEvents() so this tip can be just ignored)
      */
     public synchronized void gc() {
-        ArrayList<Source> deletedSource = new ArrayList<>();
-        for (Source au : getUsedSources()) {
-            if (au.isStopped()) {
-                deletedSource.add(au);
-            } else {
-                au.getCurrentWaveData().setLastUsedFrameIndex(this.getGameManager().getNowFrameIndex());
+        Iterator<Source> sources = getUsedSources().iterator();
+        while (sources.hasNext()) {
+            Source source = sources.next();
+            int state = source.getState();
+            if (state == AL10.AL_INITIAL || state == AL10.AL_STOPPED) {
+                Event completion = state == AL10.AL_STOPPED ? source.getPlayOverEvent() : null;
+                source.detachWaveData();
+                source.setPlayOverEvent(null);
+                sources.remove();
+                getUnusedSources().add(source);
+                this.getGameManager().eventListAdd(completion);
+            } else if (state == AL10.AL_PLAYING || state == AL10.AL_PAUSED) {
+                WaveData waveData = source.getCurrentWaveData();
+                if (waveData != null) {
+                    waveData.setLastUsedFrameIndex(this.getGameManager().getNowFrameIndex());
+                }
             }
-        }
-        for (Source au : deletedSource) {
-            this.getGameManager().eventListAdd(au.getPlayOverEvent());
-            getUnusedSources().add(au);
-            getUsedSources().remove(au);
         }
     }
 

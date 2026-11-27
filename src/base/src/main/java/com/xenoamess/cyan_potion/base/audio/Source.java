@@ -34,6 +34,7 @@ import org.joml.Vector3f;
 import org.lwjgl.openal.AL10;
 
 import java.io.Closeable;
+import java.util.Objects;
 
 import static org.lwjgl.openal.AL10.AL_FALSE;
 import static org.lwjgl.openal.AL10.AL_TRUE;
@@ -130,6 +131,14 @@ public class Source implements Closeable {
         this.currentWaveData.load();
         AL10.alSourcei(this.getAlSourceInt(), AL10.AL_BUFFER,
                 waveData.getAlBufferInt());
+    }
+
+    @MainThreadOnly
+    void detachWaveData() {
+        this.stop();
+        AL10.alSourcei(this.getAlSourceInt(), AL10.AL_BUFFER, AL10.AL_NONE);
+        AL10.alSourceRewind(this.getAlSourceInt());
+        this.currentWaveData = null;
     }
 
     /**
@@ -280,7 +289,7 @@ public class Source implements Closeable {
      */
     @MainThreadOnly
     public void play() {
-        this.setCurrentWaveData(this.getCurrentWaveData());
+        Objects.requireNonNull(this.getCurrentWaveData(), "No wave data is attached to the source");
         AL10.alSourcePlay(this.getAlSourceInt());
     }
 
