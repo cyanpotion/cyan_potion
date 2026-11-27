@@ -4,6 +4,7 @@ import com.xenoamess.cyan_potion.base.GameManager;
 import org.junit.jupiter.api.Test;
 
 import java.nio.ByteBuffer;
+import java.nio.IntBuffer;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -22,6 +23,16 @@ class TextureContextTest {
         assertEquals(-1, texture.getGlTexture2DInt());
         assertEquals(0, game.getResourceManager().getTotalMemorySize());
         assertFalse(texture.isInMemory());
+    }
+
+    @Test
+    void validatesInPlaceUpdatesBeforeLookingUpOpenGlCapabilities() {
+        Texture texture = texture(new GameManager());
+
+        assertThrows(IllegalArgumentException.class, () -> texture.updateRgbaPixels(ByteBuffer.allocate(4)));
+        assertThrows(IllegalArgumentException.class, () -> texture.updateArgbPixels(IntBuffer.allocate(1)));
+        assertEquals("Texture storage must be allocated before updating pixels", assertThrows(
+                IllegalStateException.class, () -> texture.updateRgbaPixels(ByteBuffer.allocateDirect(4))).getMessage());
     }
 
     @Test

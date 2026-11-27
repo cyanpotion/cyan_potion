@@ -57,7 +57,10 @@ import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.Buffer;
 import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.IntBuffer;
 import java.util.Objects;
 import java.util.function.Function;
 
@@ -73,6 +76,7 @@ import static org.lwjgl.opengl.GL11.GL_UNPACK_ALIGNMENT;
 import static org.lwjgl.opengl.GL11.GL_UNPACK_ROW_LENGTH;
 import static org.lwjgl.opengl.GL11.GL_UNPACK_SKIP_PIXELS;
 import static org.lwjgl.opengl.GL11.GL_UNPACK_SKIP_ROWS;
+import static org.lwjgl.opengl.GL11.GL_UNPACK_SWAP_BYTES;
 import static org.lwjgl.opengl.GL11.GL_UNSIGNED_BYTE;
 import static org.lwjgl.opengl.GL11.glBindTexture;
 import static org.lwjgl.opengl.GL11.glDeleteTextures;
@@ -82,6 +86,9 @@ import static org.lwjgl.opengl.GL11.glGetTexLevelParameteri;
 import static org.lwjgl.opengl.GL11.glPixelStorei;
 import static org.lwjgl.opengl.GL11.glTexImage2D;
 import static org.lwjgl.opengl.GL11.glTexParameterf;
+import static org.lwjgl.opengl.GL11.glTexSubImage2D;
+import static org.lwjgl.opengl.GL12.GL_BGRA;
+import static org.lwjgl.opengl.GL12.GL_UNSIGNED_INT_8_8_8_8_REV;
 import static org.lwjgl.opengl.GL13.glActiveTexture;
 import static org.lwjgl.opengl.GL15.glBindBuffer;
 import static org.lwjgl.opengl.GL21.GL_PIXEL_UNPACK_BUFFER;
@@ -224,6 +231,51 @@ public class Texture extends NormalResource implements Bindable {
     }
 
     /**
+     * Replaces the pixels of the allocated texture from the buffer's current position.
+     *
+     * @param pixels direct buffer containing tightly packed RGBA bytes
+     * @throws IllegalArgumentException if the buffer is on the heap or has too few remaining bytes
+     * @throws IllegalStateException if the texture has no allocated storage or the thread has no OpenGL capabilities
+     */
+    @MainThreadOnly
+    public synchronized void updateRgbaPixels(ByteBuffer pixels) {
+        validateDirectPixels(Objects.requireNonNull(pixels), getWidth(), getHeight(), 4);
+        updatePixels(false, () -> glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, getWidth(), getHeight(),
+                GL_RGBA, GL_UNSIGNED_BYTE, pixels));
+    }
+
+    /**
+     * Replaces the pixels of the allocated texture from the buffer's current position.
+     *
+     * @param pixels direct buffer containing packed ARGB integers in the buffer's byte order
+     * @throws IllegalArgumentException if the buffer is on the heap or has too few remaining integers
+     * @throws IllegalStateException if the texture has no allocated storage or the thread has no OpenGL capabilities
+     */
+    @MainThreadOnly
+    public synchronized void updateArgbPixels(IntBuffer pixels) {
+        validateDirectPixels(Objects.requireNonNull(pixels), getWidth(), getHeight(), 1);
+        boolean swapBytes = pixels.order() != ByteOrder.nativeOrder();
+        updatePixels(swapBytes, () -> glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, getWidth(), getHeight(),
+                GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, pixels));
+    }
+
+    private void updatePixels(boolean swapBytes, Runnable upload) {
+        int texture = getGlTexture2DInt();
+        if (texture == -1 || !isInMemory()) {
+            throw new IllegalStateException("Texture storage must be allocated before updating pixels");
+        }
+        GLCapabilities capabilities = GL.getCapabilities();
+        int previousBinding = glGetInteger(GL_TEXTURE_BINDING_2D);
+        try (PixelUnpackState unpack = PixelUnpackState.capture(capabilities)) {
+            unpack.usePackedPixels(swapBytes);
+            glBindTexture(GL_TEXTURE_2D, texture);
+            upload.run();
+        } finally {
+            glBindTexture(GL_TEXTURE_2D, previousBinding);
+        }
+    }
+
+    /**
      * Uploads a rectangular region of a row-major ARGB image.
      *
      * @param singleWidth  region width
@@ -276,12 +328,7 @@ public class Texture extends NormalResource implements Bindable {
             throw new IllegalArgumentException("Texture dimensions must be positive");
         }
         if (byteBuffer != null) {
-            if (!byteBuffer.isDirect()) {
-                throw new IllegalArgumentException("RGBA texture pixels must be in a direct ByteBuffer");
-            }
-            if ((long) width * height > byteBuffer.remaining() / 4) {
-                throw new IllegalArgumentException("Not enough bytes for the RGBA texture");
-            }
+            validateDirectPixels(byteBuffer, width, height, 4);
         }
 
         GLCapabilities capabilities = GL.getCapabilities();
@@ -291,7 +338,7 @@ public class Texture extends NormalResource implements Bindable {
             throw new IllegalStateException("Cannot create an OpenGL texture");
         }
         try (PixelUnpackState unpack = PixelUnpackState.capture(capabilities)) {
-            unpack.usePackedPixels();
+            unpack.usePackedPixels(false);
             glBindTexture(GL_TEXTURE_2D, texture);
             glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
             glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
@@ -317,17 +364,28 @@ public class Texture extends NormalResource implements Bindable {
         getResourceManager().load(this);
     }
 
-    private record PixelUnpackState(int buffer, int alignment, int rowLength, int skipRows, int skipPixels)
+    private static void validateDirectPixels(Buffer pixels, int width, int height, int elementsPerPixel) {
+        if (!pixels.isDirect()) {
+            throw new IllegalArgumentException("Texture pixels must be in a direct buffer");
+        }
+        if ((long) width * height > pixels.remaining() / elementsPerPixel) {
+            throw new IllegalArgumentException("Not enough pixels for the texture");
+        }
+    }
+
+    private record PixelUnpackState(int buffer, int alignment, int rowLength, int skipRows, int skipPixels,
+                                    int swapBytes)
             implements AutoCloseable {
         static PixelUnpackState capture(GLCapabilities capabilities) {
             boolean pixelBufferSupported = capabilities.OpenGL21
                     || (capabilities.OpenGL15 && capabilities.GL_ARB_pixel_buffer_object);
             int buffer = pixelBufferSupported ? glGetInteger(GL_PIXEL_UNPACK_BUFFER_BINDING) : 0;
             return new PixelUnpackState(buffer, glGetInteger(GL_UNPACK_ALIGNMENT), glGetInteger(GL_UNPACK_ROW_LENGTH),
-                    glGetInteger(GL_UNPACK_SKIP_ROWS), glGetInteger(GL_UNPACK_SKIP_PIXELS));
+                    glGetInteger(GL_UNPACK_SKIP_ROWS), glGetInteger(GL_UNPACK_SKIP_PIXELS),
+                    glGetInteger(GL_UNPACK_SWAP_BYTES));
         }
 
-        void usePackedPixels() {
+        void usePackedPixels(boolean swapBytes) {
             if (buffer != 0) {
                 glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
             }
@@ -335,6 +393,7 @@ public class Texture extends NormalResource implements Bindable {
             glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
             glPixelStorei(GL_UNPACK_SKIP_ROWS, 0);
             glPixelStorei(GL_UNPACK_SKIP_PIXELS, 0);
+            glPixelStorei(GL_UNPACK_SWAP_BYTES, swapBytes ? 1 : 0);
         }
 
         @Override
@@ -343,6 +402,7 @@ public class Texture extends NormalResource implements Bindable {
             glPixelStorei(GL_UNPACK_ROW_LENGTH, rowLength);
             glPixelStorei(GL_UNPACK_SKIP_ROWS, skipRows);
             glPixelStorei(GL_UNPACK_SKIP_PIXELS, skipPixels);
+            glPixelStorei(GL_UNPACK_SWAP_BYTES, swapBytes);
             if (buffer != 0) {
                 glBindBuffer(GL_PIXEL_UNPACK_BUFFER, buffer);
             }

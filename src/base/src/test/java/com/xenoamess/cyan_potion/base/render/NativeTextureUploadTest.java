@@ -8,6 +8,8 @@ import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
 
 import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.IntBuffer;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.lwjgl.glfw.GLFW.*;
@@ -64,6 +66,54 @@ class NativeTextureUploadTest {
     }
 
     @Test
+    void updatesExistingRgbaAndArgbPixelsAndRestoresCallerBindings() {
+        withContext(() -> {
+            glActiveTexture(GL_TEXTURE3);
+            int callerTexture = glGenTextures();
+            int unpackBuffer = glGenBuffers();
+            try (Texture texture = texture(); MemoryStack stack = MemoryStack.stackPush()) {
+                texture.bake(1, 1, null);
+                int allocatedTexture = texture.getGlTexture2DInt();
+                glBindTexture(GL_TEXTURE_2D, callerTexture);
+                setUnpackState(unpackBuffer);
+                assertThrows(IllegalArgumentException.class, () -> texture.updateRgbaPixels(stack.malloc(3)));
+                assertThrows(IllegalArgumentException.class, () -> texture.updateArgbPixels(stack.mallocInt(0)));
+
+                ByteBuffer rgba = stack.bytes((byte) 13, (byte) 17, (byte) 34, (byte) 51, (byte) 255).position(1);
+                texture.updateRgbaPixels(rgba);
+
+                assertUnpackState(unpackBuffer);
+                assertEquals(callerTexture, glGetInteger(GL_TEXTURE_BINDING_2D));
+                assertEquals(1, rgba.position());
+                glBindTexture(GL_TEXTURE_2D, allocatedTexture);
+                assertTexturePixels(1, 1, rgba, stack);
+
+                for (ByteOrder order : new ByteOrder[]{ByteOrder.LITTLE_ENDIAN, ByteOrder.BIG_ENDIAN}) {
+                    int argb = order == ByteOrder.LITTLE_ENDIAN ? 0x7F224466 : 0x80533517;
+                    IntBuffer pixels = stack.malloc(2 * Integer.BYTES).order(order).asIntBuffer();
+                    pixels.put(0).put(argb).flip().position(1);
+                    glBindTexture(GL_TEXTURE_2D, callerTexture);
+                    texture.updateArgbPixels(pixels);
+
+                    assertUnpackState(unpackBuffer);
+                    assertEquals(callerTexture, glGetInteger(GL_TEXTURE_BINDING_2D));
+                    assertEquals(1, pixels.position());
+                    glBindTexture(GL_TEXTURE_2D, allocatedTexture);
+                    ByteBuffer expected = stack.bytes((byte) (argb >>> 16), (byte) (argb >>> 8), (byte) argb,
+                            (byte) (argb >>> 24));
+                    assertTexturePixels(1, 1, expected, stack);
+                }
+                assertEquals(GL_TEXTURE3, glGetInteger(GL_ACTIVE_TEXTURE));
+                assertEquals(allocatedTexture, texture.getGlTexture2DInt());
+                assertEquals(4L, texture.getResourceManager().getTotalMemorySize());
+            } finally {
+                glDeleteBuffers(unpackBuffer);
+                glDeleteTextures(callerTexture);
+            }
+        });
+    }
+
+    @Test
     void rejectedReplacementKeepsThePublishedTextureAndItsAccounting() {
         withContext(() -> {
             int callerTexture = glGenTextures();
@@ -114,6 +164,7 @@ class NativeTextureUploadTest {
         glPixelStorei(GL_UNPACK_ROW_LENGTH, 13);
         glPixelStorei(GL_UNPACK_SKIP_ROWS, 1);
         glPixelStorei(GL_UNPACK_SKIP_PIXELS, 2);
+        glPixelStorei(GL_UNPACK_SWAP_BYTES, GL_TRUE);
     }
 
     private static void assertUnpackState(int unpackBuffer) {
@@ -122,6 +173,7 @@ class NativeTextureUploadTest {
         assertEquals(13, glGetInteger(GL_UNPACK_ROW_LENGTH));
         assertEquals(1, glGetInteger(GL_UNPACK_SKIP_ROWS));
         assertEquals(2, glGetInteger(GL_UNPACK_SKIP_PIXELS));
+        assertEquals(GL_TRUE, glGetInteger(GL_UNPACK_SWAP_BYTES));
     }
 
     private static void assertTexturePixels(int width, int height, ByteBuffer expected, MemoryStack stack) {
