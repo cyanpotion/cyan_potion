@@ -215,23 +215,29 @@ public abstract class NormalResource implements AbstractResource {
     }
 
     /**
-     * force to reload this resource.
-     * using loaders registered in this.getResourceManager() .
+     * Loads this resource with the loader registered for its implementation class.
+     * Falls back to the descriptor class if compatible and no implementation loader is registered.
      *
      * @return a boolean.
      * @see ResourceManager#fetchResource(Class, ResourceInfo)
      */
     @SuppressWarnings("unchecked")
     protected boolean forceLoad() {
-        Predicate<NormalResource> loader =
-                (Predicate<NormalResource>) this.getResourceManager().getResourceLoader(
-                        this.getClass(),
-                        this.getResourceInfo().getType()
-                );
+        ResourceManager manager = getResourceManager();
+        ResourceInfo<?> descriptor = getResourceInfo();
+        String type = descriptor.getType();
+        Class<? extends NormalResource> implementationClass = getClass();
+        Predicate<? extends AbstractResource> loader = manager.getResourceLoader(implementationClass, type);
         if (loader == null) {
-            throw new URITypeNotDefinedException(this.getResourceInfo());
+            Class<? extends AbstractResource> declaredClass = descriptor.getResourceClass();
+            if (declaredClass != null && declaredClass != implementationClass && declaredClass.isInstance(this)) {
+                loader = manager.getResourceLoader(declaredClass, type);
+            }
         }
-        return loader.test(this);
+        if (loader == null) {
+            throw new URITypeNotDefinedException(descriptor);
+        }
+        return ((Predicate<NormalResource>) loader).test(this);
     }
 
     /**

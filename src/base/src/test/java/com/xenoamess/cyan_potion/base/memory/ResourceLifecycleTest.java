@@ -1,8 +1,11 @@
 package com.xenoamess.cyan_potion.base.memory;
 
 import com.xenoamess.cyan_potion.base.GameManager;
+import com.xenoamess.cyan_potion.base.visual.Font;
 import org.junit.jupiter.api.Test;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
@@ -87,6 +90,66 @@ class ResourceLifecycleTest {
             } finally {
                 release.countDown();
             }
+        }
+    }
+
+    @Test
+    void preloadsAndReloadsRegisteredFontSubclassThroughDeclaredLoader() throws Exception {
+        Path asset = Path.of("resources/www/fonts/SourceHanSans-Normal.ttc");
+        if (!Files.isRegularFile(asset)) {
+            asset = Path.of("../..").resolve(asset).normalize();
+        }
+        assertTrue(Files.isRegularFile(asset), asset.toString());
+
+        try (var game = new GameManager()) {
+            Font.PUT_FONT_LOADER_TTF_FILE.apply(game);
+            var manager = game.getResourceManager();
+            var descriptor = ResourceInfo.of(Font.class, Font.STRING_TTF_FILE, asset.toUri().toString());
+            var variant = new Font(manager, descriptor) { };
+            manager.putResource(descriptor, variant);
+
+            Font cached = manager.fetchResource(descriptor);
+            assertSame(variant, cached);
+            var workers = (ScheduledThreadPoolExecutor) game.getScheduledExecutorService();
+            workers.setCorePoolSize(1);
+            assertTrue(cached.startLoad());
+            workers.submit(() -> { }).get(10, TimeUnit.SECONDS);
+
+            assertTrue(cached.isInMemory());
+            assertTrue(cached.measureText("H", 0).width() > 0);
+            long size = manager.getTotalMemorySize();
+            assertTrue(size > 0);
+            assertEquals(cached.getMemorySize(), size);
+            cached.close();
+            assertEquals(0L, manager.getTotalMemorySize());
+            assertTrue(cached.load());
+            assertEquals(size, manager.getTotalMemorySize());
+        }
+    }
+
+    @Test
+    void prefersSubclassLoaderEvenWhenItDeclinesToLoad() {
+        try (var game = new GameManager()) {
+            var manager = game.getResourceManager();
+            String type = "test-subclass-loader";
+            var descriptor = ResourceInfo.of(Font.class, type, "unused.ttf");
+            var variant = new Font(manager, descriptor) { };
+            manager.putResource(descriptor, variant);
+
+            var subclassCalls = new AtomicInteger();
+            manager.putResourceLoader(Font.class, type, font -> {
+                throw new AssertionError("Subclass loader should take precedence");
+            });
+            manager.putResourceLoader(variant.getClass(), type, font -> {
+                assertSame(variant, font);
+                subclassCalls.incrementAndGet();
+                return false;
+            });
+
+            assertFalse(manager.fetchResource(descriptor).load());
+            assertEquals(1, subclassCalls.get());
+            assertFalse(variant.isInMemory());
+            assertEquals(0L, manager.getTotalMemorySize());
         }
     }
 
