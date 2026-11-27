@@ -117,6 +117,9 @@ public final class McpServer {
     }
 
     private JsonNode call(JsonNode id, JsonNode parameters) {
+        if (parameters.has("task")) {
+            return error(id, -32601, "Task-augmented tools/call is unavailable. Retry without params.task.");
+        }
         String tool = parameters.path("name").asText();
         ToolSpec specification = TOOL_SPECS.stream().filter(spec -> spec.name().equals(tool)).findFirst().orElse(null);
         if (specification == null) return error(id, -32602, "Unknown tool: " + tool);
