@@ -34,6 +34,7 @@ import lombok.ToString;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Predicate;
 
@@ -76,6 +77,8 @@ public abstract class NormalResource implements AbstractResource {
     private Preload pendingLoad;
 
     private final class Preload implements Runnable {
+        private Future<?> future;
+
         @Override
         public void run() {
             synchronized (NormalResource.this) {
@@ -128,9 +131,10 @@ public abstract class NormalResource implements AbstractResource {
         if (isInMemory() || pendingLoad != null) {
             return false;
         }
-        pendingLoad = new Preload();
+        Preload preload = new Preload();
+        pendingLoad = preload;
         try {
-            resourceManager.getGameManager().getScheduledExecutorService().execute(pendingLoad);
+            preload.future = resourceManager.getGameManager().getScheduledExecutorService().submit(preload);
         } catch (RuntimeException failure) {
             pendingLoad = null;
             throw failure;
@@ -147,8 +151,16 @@ public abstract class NormalResource implements AbstractResource {
     @Override
     @SuppressWarnings("UnusedReturnValue")
     public synchronized boolean load() {
-        pendingLoad = null;
+        cancelPendingLoad();
         return loadByLoadTaskOrSelf();
+    }
+
+    private void cancelPendingLoad() {
+        Preload preload = pendingLoad;
+        pendingLoad = null;
+        if (preload != null) {
+            preload.future.cancel(false);
+        }
     }
 
     /**
@@ -190,7 +202,7 @@ public abstract class NormalResource implements AbstractResource {
      */
     @Override
     public synchronized void close() {
-        pendingLoad = null;
+        cancelPendingLoad();
         if (!this.isInMemory()) {
             return;
         }

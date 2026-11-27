@@ -262,6 +262,7 @@ public class GameManager implements Closeable {
     private static ScheduledExecutorService createWorkerExecutor() {
         var executor = new ScheduledThreadPoolExecutor(10);
         executor.setExecuteExistingDelayedTasksAfterShutdownPolicy(false);
+        executor.setRemoveOnCancelPolicy(true);
         return executor;
     }
 

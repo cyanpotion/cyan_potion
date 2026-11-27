@@ -6,11 +6,13 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -47,6 +49,45 @@ class ResourceLifecycleTest {
             game.getScheduledExecutorService().shutdownNow();
         }
         assertEquals(0, game.getResourceManager().getTotalMemorySize());
+    }
+
+    @Test
+    void closingOrSynchronouslyLoadingAResourceRemovesItsQueuedPreload() throws Exception {
+        try (var game = new GameManager()) {
+            var workers = (ScheduledThreadPoolExecutor) game.getScheduledExecutorService();
+            workers.setCorePoolSize(1);
+            var started = new CountDownLatch(1);
+            var release = new CountDownLatch(1);
+            var occupied = workers.submit(() -> {
+                started.countDown();
+                return release.await(10, TimeUnit.SECONDS);
+            });
+            var closed = new TestResource(game, 32, () -> true);
+            var loaded = new TestResource(game, 64, () -> true);
+            try {
+                assertTrue(started.await(5, TimeUnit.SECONDS));
+                assertTrue(closed.startLoad());
+                assertTrue(loaded.startLoad());
+                assertEquals(2, workers.getQueue().size());
+
+                closed.close();
+                int queuedAfterClose = workers.getQueue().size();
+                assertTrue(loaded.load());
+                int queuedAfterLoad = workers.getQueue().size();
+                release.countDown();
+                assertTrue(occupied.get(5, TimeUnit.SECONDS));
+                workers.submit(() -> { }).get(5, TimeUnit.SECONDS);
+
+                assertAll(
+                        () -> assertEquals(1, queuedAfterClose),
+                        () -> assertEquals(0, queuedAfterLoad),
+                        () -> assertEquals(0, closed.loadCount.get()),
+                        () -> assertEquals(1, loaded.loadCount.get()),
+                        () -> assertEquals(64, game.getResourceManager().getTotalMemorySize()));
+            } finally {
+                release.countDown();
+            }
+        }
     }
 
     @Test
