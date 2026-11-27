@@ -48,10 +48,6 @@ final class ColliderCastMath {
         if (!withinStep(enter) || (enter > exit && !uncertainOverlap)) {
             return null;
         }
-        if ((enterX == 1 && !reachesBoundary(nx * hx, px, dx))
-                || (enterY == 1 && !reachesBoundary(ny * hy, py, dy))) {
-            return null;
-        }
         if (uncertainOverlap && dx != 0 && dy != 0) {
             // Each fraction rounds once during subtraction and again during division.
             if ((closeFractions(enterX, exitY) && compareFractions(nx * hx, px, dx, -ny * hy, py, dy) >= 0)
@@ -62,6 +58,48 @@ final class ColliderCastMath {
         boolean xEntersLast = closeFractions(enterX, enterY)
                 ? compareFractions(nx * hx, px, dx, ny * hy, py, dy) >= 0 : enterX >= enterY;
         return xEntersLast ? hit(enterX, nx, 0) : hit(enterY, 0, ny);
+    }
+
+    static boolean reachesBoxBoundary(double movingCenter, double movingDelta, double movingHalf,
+                                      double targetCenter, double targetDelta, double targetHalf) {
+        double movement = movingDelta - targetDelta;
+        if (movement == 0) {
+            return true; // The parallel slab has already been checked.
+        }
+        double position = movingCenter - targetCenter;
+        double normal = movement > 0 ? -1 : 1;
+        double positionError = CollisionGeometry.additionError(movingCenter, -targetCenter, position);
+        double movementError = CollisionGeometry.additionError(movingDelta, -targetDelta, movement);
+        if (positionError == 0 && movementError == 0) {
+            return reachesEndpointFromSums(normal, position, movement, movingHalf, targetHalf);
+        }
+
+        // Combine the residuals when they still fit exactly in one double.
+        double endPosition = position + movement;
+        double sumError = CollisionGeometry.additionError(position, movement, endPosition);
+        double relativeError = positionError + movementError;
+        double endpointError = relativeError + sumError;
+        if (CollisionGeometry.additionError(positionError, movementError, relativeError) == 0
+                && CollisionGeometry.additionError(relativeError, sumError, endpointError) == 0) {
+            return reachesEndpointFromSums(normal, endPosition, endpointError, movingHalf, targetHalf);
+        }
+
+        BigDecimal end = new BigDecimal(movingCenter).add(new BigDecimal(movingDelta))
+                .subtract(new BigDecimal(targetCenter)).subtract(new BigDecimal(targetDelta));
+        BigDecimal extent = new BigDecimal(movingHalf).add(new BigDecimal(targetHalf));
+        return (normal < 0 ? end.negate() : end).compareTo(extent) <= 0;
+    }
+
+    private static boolean reachesEndpointFromSums(double normal, double first, double second,
+                                                   double movingHalf, double targetHalf) {
+        double end = first + second;
+        double distance = normal * end;
+        double extent = movingHalf + targetHalf;
+        if (distance != extent) {
+            return distance < extent;
+        }
+        return normal * CollisionGeometry.additionError(first, second, end)
+                <= CollisionGeometry.additionError(movingHalf, targetHalf, extent);
     }
 
     static Hit circle(double px, double py, double dx, double dy, double radius) {

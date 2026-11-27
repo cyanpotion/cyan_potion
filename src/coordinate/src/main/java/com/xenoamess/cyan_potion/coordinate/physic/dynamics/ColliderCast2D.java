@@ -89,8 +89,16 @@ public final class ColliderCast2D {
                         movingBox.halfHeight(), movingY, targetBox.halfHeight(), targetY))) {
                     return Optional.empty();
                 }
-                return Optional.ofNullable(ColliderCastMath.boxes(
-                        px, py, dx, dy, combinedHalfWidth, combinedHalfHeight));
+                Hit hit = ColliderCastMath.boxes(px, py, dx, dy, combinedHalfWidth, combinedHalfHeight);
+                // Slab fractions round independently near the end of the step.
+                if (hit != null && hit.fraction() >= 1 - 4 * Math.ulp(1.0)
+                        && (!ColliderCastMath.reachesBoxBoundary(movingX, movingDeltaX, movingBox.halfWidth(),
+                        targetX, targetDeltaX, targetBox.halfWidth())
+                        || !ColliderCastMath.reachesBoxBoundary(movingY, movingDeltaY, movingBox.halfHeight(),
+                        targetY, targetDeltaY, targetBox.halfHeight()))) {
+                    return Optional.empty();
+                }
+                return Optional.ofNullable(hit);
             }
             // Cast the target circle against the starting box in the opposite relative frame.
             double radius = ((ColliderShape.Circle) target).radius();

@@ -98,6 +98,84 @@ class ColliderCast2DTest {
     }
 
     @Test
+    void boxCastRejectsATerminalContactOnTheRoundedExtentOnly() {
+        var moving = new ColliderShape.Box(0.1, 0.25);
+        var target = new ColliderShape.Box(0.2, 0.25);
+        BigDecimal end = new BigDecimal(-1.0).add(new BigDecimal(0.7));
+        BigDecimal extent = new BigDecimal(moving.halfWidth()).add(new BigDecimal(target.halfWidth()));
+        assertTrue(end.negate().compareTo(extent) > 0);
+
+        assertTrue(ColliderCast2D.cast(moving, -1, 0, 0.7, 0, target, 0, 0, 0, 0).isEmpty());
+    }
+
+    @Test
+    void boxCastChecksBothBodiesAtATerminalContact() {
+        var moving = new ColliderShape.Box(0.25, 0.1);
+        var target = new ColliderShape.Box(0.25, 0.2);
+        BigDecimal extent = new BigDecimal(moving.halfHeight()).add(new BigDecimal(target.halfHeight()));
+        BigDecimal movingEnd = BigDecimal.ONE.add(new BigDecimal(-0.5));
+
+        double separatedStart = -0x1p-54;
+        BigDecimal separatedEnd = new BigDecimal(separatedStart).add(new BigDecimal(0.4));
+        // Forming the relative center and displacement loses precision.
+        BigDecimal unroundedMovingEnd = BigDecimal.ONE.add(new BigDecimal(-0.3));
+        assertTrue(unroundedMovingEnd.subtract(separatedEnd).compareTo(extent) > 0);
+        assertTrue(ColliderCast2D.cast(moving, 0, 1, 0, -0.3,
+                target, 0, separatedStart, 0, 0.4).isEmpty());
+
+        double fartherStart = -0x1p-53;
+        double slightlyGreaterTravel = Math.nextUp(0.2);
+        BigDecimal fartherEnd = new BigDecimal(fartherStart).add(new BigDecimal(slightlyGreaterTravel));
+        assertTrue(movingEnd.subtract(fartherEnd).compareTo(extent) > 0);
+        assertTrue(ColliderCast2D.cast(moving, 0, 1, 0, -0.5,
+                target, 0, fartherStart, 0, slightlyGreaterTravel).isEmpty());
+
+        double touchingStart = -0x1p-55;
+        BigDecimal touchingEnd = new BigDecimal(touchingStart).add(new BigDecimal(0.2));
+        assertEquals(0, movingEnd.subtract(touchingEnd).compareTo(extent));
+        var touch = ColliderCast2D.cast(moving, 0, 1, 0, -0.5,
+                target, 0, touchingStart, 0, 0.2).orElseThrow();
+        assertHit(touch, 1, 0, 1, false);
+    }
+
+    @Test
+    void boxCastRetainsExactEndTouchWhenTheResidualsRoundAgain() {
+        double smallOffset = 0x1p-120;
+        var moving = new ColliderShape.Box(0.25, 0.3);
+        var target = new ColliderShape.Box(0.25, smallOffset);
+        BigDecimal extent = new BigDecimal(moving.halfHeight()).add(new BigDecimal(target.halfHeight()));
+        BigDecimal movingEnd = BigDecimal.ONE.subtract(new BigDecimal(0.3));
+        BigDecimal targetEnd = new BigDecimal(-smallOffset).add(new BigDecimal(0.4));
+        assertEquals(0, movingEnd.subtract(targetEnd).compareTo(extent));
+
+        var touch = ColliderCast2D.cast(moving, 0, 1, 0, -0.3,
+                target, 0, -smallOffset, 0, 0.4).orElseThrow();
+        assertHit(touch, 1, 0, 1, false);
+    }
+
+    @Test
+    void boxCastChecksEveryMovingAxisForACornerAtTheEndpoint() {
+        var moving = new ColliderShape.Box(0.25, 0.1);
+        var target = new ColliderShape.Box(0.25, 0.2);
+
+        assertTrue(ColliderCast2D.cast(moving, -1, -1, 0.5, 0.7,
+                target, 0, 0, 0, 0).isEmpty());
+        var touch = ColliderCast2D.cast(moving, -1, -1, 0.5, Math.nextUp(0.7),
+                target, 0, 0, 0, 0).orElseThrow();
+        assertHit(touch, 1, -1, 0, false);
+    }
+
+    @Test
+    void boxCastAtInitialTouchOnlyHitsWhenEntering() {
+        var box = new ColliderShape.Box(0.25, 0.25);
+
+        var touch = ColliderCast2D.cast(box, -0.5, 0, 0.125, 0, box, 0, 0, 0, 0).orElseThrow();
+        assertHit(touch, 0, -1, 0, false);
+        assertTrue(ColliderCast2D.cast(box, -0.5, 0, -0.125, 0, box, 0, 0, 0, 0).isEmpty());
+        assertTrue(ColliderCast2D.cast(box, -0.5, 0, 0, 0.125, box, 0, 0, 0, 0).isEmpty());
+    }
+
+    @Test
     void circleCastRejectsRoundedFlatFaceEndpointButKeepsExactTouch() {
         ColliderShape.Box face = new ColliderShape.Box(0.5, 4);
         double travel = Math.nextDown(1e16);

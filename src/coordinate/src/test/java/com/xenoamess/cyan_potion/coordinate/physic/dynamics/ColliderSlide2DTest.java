@@ -123,6 +123,20 @@ class ColliderSlide2DTest {
     }
 
     @Test
+    void keepsTheFullDisplacementWhenAReportedEndpointWasStillSeparated() {
+        var moving = new ColliderShape.Box(0.1, 0.25);
+        var target = new ColliderShape.Box(0.2, 0.25);
+        List<Obstacle> obstacles = List.of(new Obstacle(1, target, 0, 0));
+
+        Motion motion = ColliderSlide2D.moveAndSlide(moving, -1, 0, 0.7, 0, obstacles);
+
+        assertEquals(-1 + 0.7, motion.x());
+        assertEquals(0.7, motion.appliedX());
+        assertEquals(Status.RESOLVED, motion.status());
+        assertTrue(motion.touches().isEmpty());
+    }
+
+    @Test
     void roundedImpactCannotPassToTheFarSideOfATinyObstacle() {
         var small = new ColliderShape.Box(0.125, 0.125);
         Obstacle target = new Obstacle(4, small, -0.5, 0);
