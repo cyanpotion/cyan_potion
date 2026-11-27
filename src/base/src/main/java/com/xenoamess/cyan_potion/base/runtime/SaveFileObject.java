@@ -130,7 +130,7 @@ public class SaveFileObject {
                 if (channel != null && channel.writable() && needsStatusInitialization()) {
                     initializeEmptyStatus(System.currentTimeMillis());
                 } else {
-                    readStatus();
+                    readStatus(statusPath);
                 }
             }
         } catch (IOException | URISyntaxException failure) {
@@ -210,8 +210,22 @@ public class SaveFileObject {
     }
 
     static boolean hasSaveFiles(Path directory) {
-        return Files.isDirectory(directory) && (Files.isRegularFile(directory.resolve(STATUS_FILE_NAME))
-                || firstExistingGenerationFile(directory) >= 0);
+        if (!Files.isDirectory(directory)) {
+            return false;
+        }
+        if (firstExistingGenerationFile(directory) >= 0) {
+            return true;
+        }
+        Path status = directory.resolve(STATUS_FILE_NAME);
+        if (!Files.isRegularFile(status)) {
+            return false;
+        }
+        try {
+            return readStatus(status).getNowIndex() >= 0;
+        } catch (IOException unreadableStatus) {
+            // Preserve the legacy path so normal slot opening can report the unreadable metadata.
+            return true;
+        }
     }
 
     static int firstExistingGenerationFile(Path directory) {
@@ -258,7 +272,7 @@ public class SaveFileObject {
             InputStream input = null;
             try (var channel = openSlotLockForReading();
                  var access = channel == null ? null : channel.lock()) {
-                Path contentPath = currentGenerationPath(readStatus());
+                Path contentPath = currentGenerationPath(readStatus(statusPath));
                 if (contentPath == null) {
                     return null;
                 }
@@ -286,7 +300,7 @@ public class SaveFileObject {
              var channel = openSlotLockChannel();
              var access = channel.lock()) {
             // A newer generation may have been published while this one was being decoded.
-            SaveFileObjectStatus current = readStatus();
+            SaveFileObjectStatus current = readStatus(statusPath);
             current.setLastLoadTime(System.currentTimeMillis());
             writeJson(statusPath, current);
         } catch (IOException failure) {
@@ -329,7 +343,7 @@ public class SaveFileObject {
     }
 
     private void publish(Path staged, String version) throws IOException {
-        SaveFileObjectStatus next = readStatus();
+        SaveFileObjectStatus next = readStatus(statusPath);
         if (!next.hasGenerationIndex()) {
             requireNoGenerationFiles("Save status has no generation index");
         }
@@ -468,8 +482,8 @@ public class SaveFileObject {
         }
     }
 
-    private SaveFileObjectStatus readStatus() throws IOException {
-        try (InputStream input = Files.newInputStream(statusPath)) {
+    private static SaveFileObjectStatus readStatus(Path path) throws IOException {
+        try (InputStream input = Files.newInputStream(path)) {
             SaveFileObjectStatus status = DataCenter.getObjectMapper().readerFor(SaveFileObjectStatus.class)
                     .with(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
                     .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS,
@@ -502,7 +516,7 @@ public class SaveFileObject {
      */
     protected SaveFileObjectStatus getSaveFileObjectStatus() {
         try (var monitor = lockSlotInThisProcess()) {
-            return readStatus();
+            return readStatus(statusPath);
         } catch (IOException failure) {
             throw new IllegalStateException("Cannot read save status " + statusPath, failure);
         }
@@ -524,7 +538,7 @@ public class SaveFileObject {
         try (var monitor = lockSlotInThisProcess();
              var channel = openSlotLockForReading();
              var access = channel == null ? null : channel.lock()) {
-            Path contentPath = currentGenerationPath(readStatus());
+            Path contentPath = currentGenerationPath(readStatus(statusPath));
             return contentPath != null && Files.isRegularFile(contentPath) && Files.isReadable(contentPath);
         } catch (IOException failure) {
             throw new IllegalStateException("Cannot check save slot " + path, failure);

@@ -1871,6 +1871,41 @@ class SavePublicationTest {
     }
 
     @Test
+    void emptyLegacySlotsLeaveTheFirstSaveAtTheConfiguredPath() throws Exception {
+        assertAll(
+                () -> assertFirstSaveKeepsLegacySlotEmpty(
+                        temp.resolve("configured"), temp.resolve("configuredsave-test/0"), 8),
+                () -> assertFirstSaveKeepsLegacySlotEmpty(
+                        temp.resolve("save%20point"), temp.resolve("save point/save-test/0"), 9)
+        );
+    }
+
+    private static void assertFirstSaveKeepsLegacySlotEmpty(Path root, Path legacy, int value) throws Exception {
+        open(legacy);
+        Path status = legacy.resolve("status");
+        String untouched = Files.readString(status);
+        openSaveRoot(root.toString()).save(List.of(new Payload(value)));
+
+        assertAll(
+                () -> assertEquals(value, readGeneration(root.resolve("save-test/0"), 0)),
+                () -> assertTrue(Files.notExists(legacy.resolve("0"))),
+                () -> assertEquals(untouched, Files.readString(status)),
+                () -> assertEquals(value, loadValue(openSaveRoot(root.toUri().toString())))
+        );
+    }
+
+    @Test
+    void corruptLegacyStatusRemainsVisibleBeforeTheConfiguredSlotExists() throws Exception {
+        Path root = temp.resolve("invalid old status");
+        Path legacy = Files.createDirectories(temp.resolve("invalid old statussave-test/0"));
+        Path status = Files.writeString(legacy.resolve("status"), "{");
+
+        assertThrows(IllegalStateException.class, () -> openSaveRoot(root.toString()));
+        assertEquals("{", Files.readString(status));
+        assertTrue(Files.notExists(root.resolve("save-test/0")));
+    }
+
+    @Test
     void anEmptyConfiguredDirectoryCanReopenTheOldConcatenatedSlot() throws Exception {
         Path saveRoot = Files.createDirectory(temp.resolve("placeholder root"));
         SaveFileObject legacy = open(temp.resolve("placeholder rootsave-test/0"));
