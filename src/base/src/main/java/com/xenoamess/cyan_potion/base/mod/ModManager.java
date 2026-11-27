@@ -282,12 +282,17 @@ public class ModManager implements AutoCloseable {
     }
 
     /**
-     * Enables all loaded mods that are enabled by default.
+     * Enables default mods, starting their selected dependencies first.
      */
     public void enableDefaultMods() {
         List<ModContainer> toEnable = loadedMods.values().stream()
                 .filter(m -> m.getMetadata().isEnabledByDefault())
-                .collect(Collectors.toList());
+                .toList();
+        try {
+            toEnable = resolveLoadOrder(toEnable);
+        } catch (ModLoadException failure) {
+            log.warn("Cannot resolve default mod activation order, using the current snapshot", failure);
+        }
 
         for (ModContainer mod : toEnable) {
             try {
