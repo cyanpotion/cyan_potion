@@ -342,6 +342,30 @@ public class InputBox extends AbstractControllableGameWindowComponent {
         );
     }
 
+    @Override
+    public void setActive(boolean active) {
+        if (!active) {
+            mouseSelecting = false;
+        }
+        super.setActive(active);
+    }
+
+    @Override
+    public void setInFocusNow(boolean inFocusNow) {
+        if (!inFocusNow) {
+            mouseSelecting = false;
+        }
+        super.setInFocusNow(inFocusNow);
+    }
+
+    @Override
+    public void setWillStillInFocus(boolean willStillInFocus) {
+        if (!willStillInFocus) {
+            mouseSelecting = false;
+        }
+        super.setWillStillInFocus(willStillInFocus);
+    }
+
     /**
      * Sets the insertion position and starts a new vertical navigation sequence.
      *

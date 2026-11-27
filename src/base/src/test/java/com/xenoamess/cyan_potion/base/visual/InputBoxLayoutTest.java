@@ -17,8 +17,10 @@ import java.nio.FloatBuffer;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_DOWN;
+import static org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_HOME;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_UP;
@@ -73,6 +75,43 @@ class InputBoxLayoutTest {
             assertEquals(afterBase, afterSelector);
             assertEquals(text, input.getContentString());
         }
+    }
+
+    @Test
+    void losingFocusDuringADragLetsTheReleasePassWithoutChangingTheSelection() {
+        for (Runnable loseFocus : List.<Runnable>of(() -> navigate(GLFW_KEY_ESCAPE), () -> input.setInFocusNow(false))) {
+            dragToTheEndWithoutReleasing();
+
+            loseFocus.run();
+            MouseButtonEvent release = new MouseButtonEvent(0, GLFW_MOUSE_BUTTON_LEFT, GLFW_RELEASE, 0, 10, 30);
+
+            assertSame(release, input.process(release));
+            assertSelection(4, 0, 4);
+        }
+    }
+
+    @Test
+    void reactivatingInputDoesNotResumeADragReleasedWhileInactive() {
+        dragToTheEndWithoutReleasing();
+        input.setActive(false);
+        MouseButtonEvent release = new MouseButtonEvent(0, GLFW_MOUSE_BUTTON_LEFT, GLFW_RELEASE, 0, 20, 30);
+        assertSame(release, input.process(release));
+
+        input.setActive(true);
+        input.getGameWindow().setMousePosX(20);
+        input.update();
+
+        assertSelection(4, 0, 4);
+    }
+
+    private void dragToTheEndWithoutReleasing() {
+        input.setContentString("A\uD842\uDFB7B");
+        input.process(new MouseButtonEvent(0, GLFW_MOUSE_BUTTON_LEFT, GLFW_PRESS, 0, 20, 30));
+        GameWindow window = input.getGameWindow();
+        window.setMousePosX(160);
+        window.setMousePosY(30);
+        input.update();
+        assertSelection(4, 0, 4);
     }
 
     @Test
