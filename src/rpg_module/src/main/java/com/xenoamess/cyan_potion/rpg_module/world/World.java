@@ -342,6 +342,11 @@ public class World extends AbstractEntityScene {
         return getGameMap().getGameTiles().get(ti);
     }
 
+    private static final Key UP_KEY = new Key(Keymap.XENOAMESS_KEY_UP);
+    private static final Key LEFT_KEY = new Key(Keymap.XENOAMESS_KEY_LEFT);
+    private static final Key DOWN_KEY = new Key(Keymap.XENOAMESS_KEY_DOWN);
+    private static final Key RIGHT_KEY = new Key(Keymap.XENOAMESS_KEY_RIGHT);
+
     /**
      * <p>preparePlayerMovement.</p>
      *
@@ -349,16 +354,17 @@ public class World extends AbstractEntityScene {
      */
     public void preparePlayerMovement(Unit player) {
         player.setMovement(0, 0);
-        if (this.getGameWindow().getGameManager().getKeymap().isKeyDown(new Key(Keymap.XENOAMESS_KEY_UP))) {
+        Keymap keymap = getGameManager().getKeymap();
+        if (keymap.isKeyDown(UP_KEY)) {
             player.setMovementY(player.getMovementY() - player.getMoveSpeed().getValue());
         }
-        if (this.getGameWindow().getGameManager().getKeymap().isKeyDown(new Key(Keymap.XENOAMESS_KEY_LEFT))) {
+        if (keymap.isKeyDown(LEFT_KEY)) {
             player.setMovementX(player.getMovementX() - player.getMoveSpeed().getValue());
         }
-        if (this.getGameWindow().getGameManager().getKeymap().isKeyDown(new Key(Keymap.XENOAMESS_KEY_DOWN))) {
+        if (keymap.isKeyDown(DOWN_KEY)) {
             player.setMovementY(player.getMovementY() + player.getMoveSpeed().getValue());
         }
-        if (this.getGameWindow().getGameManager().getKeymap().isKeyDown(new Key(Keymap.XENOAMESS_KEY_RIGHT))) {
+        if (keymap.isKeyDown(RIGHT_KEY)) {
             player.setMovementX(player.getMovementX() + player.getMoveSpeed().getValue());
         }
     }
