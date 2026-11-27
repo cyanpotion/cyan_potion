@@ -272,9 +272,7 @@ public class WaveData {
             src.order(format.isBigEndian() ? ByteOrder.BIG_ENDIAN : ByteOrder.LITTLE_ENDIAN);
             ShortBuffer destShort = dest.asShortBuffer();
             ShortBuffer srcShort = src.asShortBuffer();
-            while (srcShort.hasRemaining()) {
-                destShort.put(srcShort.get());
-            }
+            destShort.put(srcShort);
         } else if (AudioFormat.Encoding.PCM_SIGNED.equals(format.getEncoding())) {
             // OpenAL's 8-bit buffer formats store silence at 128.
             for (byte sample : audioBytes) {
