@@ -38,6 +38,11 @@ import java.util.ArrayList;
 import java.util.Objects;
 
 import static org.lwjgl.glfw.GLFW.glfwGetCurrentContext;
+import static org.lwjgl.opengl.GL11.GL_CLIENT_ATTRIB_STACK_DEPTH;
+import static org.lwjgl.opengl.GL11.GL_CLIENT_VERTEX_ARRAY_BIT;
+import static org.lwjgl.opengl.GL11.GL_MAX_CLIENT_ATTRIB_STACK_DEPTH;
+import static org.lwjgl.opengl.GL11.glPopClientAttrib;
+import static org.lwjgl.opengl.GL11.glPushClientAttrib;
 import static org.lwjgl.opengl.GL20.GL_ARRAY_BUFFER;
 import static org.lwjgl.opengl.GL20.GL_ARRAY_BUFFER_BINDING;
 import static org.lwjgl.opengl.GL20.GL_ELEMENT_ARRAY_BUFFER;
@@ -48,7 +53,6 @@ import static org.lwjgl.opengl.GL20.GL_UNSIGNED_INT;
 import static org.lwjgl.opengl.GL20.glBindBuffer;
 import static org.lwjgl.opengl.GL20.glBufferData;
 import static org.lwjgl.opengl.GL20.glDeleteBuffers;
-import static org.lwjgl.opengl.GL20.glDisableVertexAttribArray;
 import static org.lwjgl.opengl.GL20.glDrawElements;
 import static org.lwjgl.opengl.GL20.glEnableVertexAttribArray;
 import static org.lwjgl.opengl.GL20.glGetInteger;
@@ -230,7 +234,8 @@ public class Model implements Closeable {
     /**
      * Renders this model in its owning OpenGL context.
      *
-     * @throws IllegalStateException if the model is uninitialized or belongs to another OpenGL context
+     * @throws IllegalStateException if the model is uninitialized, belongs to another OpenGL context,
+     *                               or the legacy client attribute stack is full
      */
     public void render() {
         requireOwnerContext();
@@ -261,13 +266,16 @@ public class Model implements Closeable {
             return;
         }
 
-        bindLayout(getVertexObject(), getTextureCoordObject(), getIndexObject());
-        glDrawElements(GL_TRIANGLES, getDrawCount(), GL_UNSIGNED_INT, 0);
-
-        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
-        glBindBuffer(GL_ARRAY_BUFFER, 0);
-        glDisableVertexAttribArray(0);
-        glDisableVertexAttribArray(1);
+        if (glGetInteger(GL_CLIENT_ATTRIB_STACK_DEPTH) >= glGetInteger(GL_MAX_CLIENT_ATTRIB_STACK_DEPTH)) {
+            throw new IllegalStateException("Cannot preserve vertex arrays because the client attribute stack is full");
+        }
+        glPushClientAttrib(GL_CLIENT_VERTEX_ARRAY_BIT);
+        try {
+            bindLayout(getVertexObject(), getTextureCoordObject(), getIndexObject());
+            glDrawElements(GL_TRIANGLES, getDrawCount(), GL_UNSIGNED_INT, 0);
+        } finally {
+            glPopClientAttrib();
+        }
     }
 
     private static void bindLayout(int vertices, int texCoords, int indices) {

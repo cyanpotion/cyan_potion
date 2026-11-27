@@ -17,6 +17,7 @@ import org.lwjgl.opengl.GL15;
 import org.lwjgl.opengl.GL20;
 import org.lwjgl.opengl.GL30;
 import org.lwjgl.opengl.GL33;
+import org.lwjgl.system.Configuration;
 import org.lwjgl.system.MemoryStack;
 
 import java.nio.file.Files;
@@ -354,6 +355,82 @@ class GameWindowLifecycleTest {
                 GL15.glDeleteBuffers(vertexBuffer);
                 GL15.glDeleteBuffers(indexBuffer);
             }
+        }
+    }
+
+    @Test
+    void restoresCallerVertexArraysWhenTheWindowHasNoVaoSupport() {
+        var extensionFilter = Configuration.OPENGL_EXTENSION_FILTER.get();
+        Configuration.OPENGL_EXTENSION_FILTER.set("OpenGL30,GL_ARB_vertex_array_object");
+        try (GameWindow window = createWindow(); Model model = new Model()) {
+            window.init();
+            var capabilities = GL.getCapabilities();
+            assertFalse(capabilities.OpenGL30 || capabilities.GL_ARB_vertex_array_object);
+            model.init(Model.getCommonVerticesFloatArray(), Model.getCommonTextureFloatArray(),
+                    Model.getCommonIndicesIntArray());
+
+            int[] buffers = new int[4];
+            GL15.glGenBuffers(buffers);
+            try {
+                GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, buffers[0]);
+                GL15.glBufferData(GL15.GL_ARRAY_BUFFER, 64L, GL15.GL_STATIC_DRAW);
+                GL20.glVertexAttribPointer(0, 2, GL11.GL_SHORT, true, 12, 4L);
+                GL20.glEnableVertexAttribArray(0);
+                GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, buffers[1]);
+                GL15.glBufferData(GL15.GL_ARRAY_BUFFER, 64L, GL15.GL_STATIC_DRAW);
+                GL20.glVertexAttribPointer(1, 3, GL11.GL_FLOAT, false, 16, 8L);
+                GL20.glDisableVertexAttribArray(1);
+                GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, buffers[2]);
+                GL15.glBindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, buffers[3]);
+                var first = VertexAttribute.capture(0);
+                var second = VertexAttribute.capture(1);
+                assertEquals(GL_NO_ERROR, glGetError());
+
+                assertDrawsRedPixel(window, model);
+                assertDrawsRedPixel(window);
+
+                assertAll(
+                        () -> assertEquals(buffers[2], glGetInteger(GL15.GL_ARRAY_BUFFER_BINDING), "array buffer"),
+                        () -> assertEquals(buffers[3], glGetInteger(GL15.GL_ELEMENT_ARRAY_BUFFER_BINDING), "index buffer"),
+                        () -> assertEquals(first, VertexAttribute.capture(0), "attribute zero"),
+                        () -> assertEquals(second, VertexAttribute.capture(1), "attribute one"),
+                        () -> assertEquals(0, glGetInteger(GL11.GL_CLIENT_ATTRIB_STACK_DEPTH)));
+
+                int maxDepth = glGetInteger(GL11.GL_MAX_CLIENT_ATTRIB_STACK_DEPTH);
+                for (int depth = 0; depth < maxDepth; depth++) {
+                    GL11.glPushClientAttrib(GL11.GL_CLIENT_VERTEX_ARRAY_BIT);
+                }
+                try {
+                    assertThrows(IllegalStateException.class, model::render);
+                    assertEquals(maxDepth, glGetInteger(GL11.GL_CLIENT_ATTRIB_STACK_DEPTH));
+                    assertEquals(buffers[2], glGetInteger(GL15.GL_ARRAY_BUFFER_BINDING));
+                    assertEquals(buffers[3], glGetInteger(GL15.GL_ELEMENT_ARRAY_BUFFER_BINDING));
+                    assertEquals(first, VertexAttribute.capture(0));
+                    assertEquals(second, VertexAttribute.capture(1));
+                    assertEquals(GL_NO_ERROR, glGetError());
+                } finally {
+                    for (int depth = 0; depth < maxDepth; depth++) {
+                        GL11.glPopClientAttrib();
+                    }
+                }
+            } finally {
+                GL15.glDeleteBuffers(buffers);
+            }
+        } finally {
+            Configuration.OPENGL_EXTENSION_FILTER.set(extensionFilter);
+        }
+    }
+
+    private record VertexAttribute(int enabled, int buffer, int size, int type, int normalized, int stride,
+                                   long pointer) {
+        static VertexAttribute capture(int index) {
+            return new VertexAttribute(GL20.glGetVertexAttribi(index, GL20.GL_VERTEX_ATTRIB_ARRAY_ENABLED),
+                    GL20.glGetVertexAttribi(index, GL15.GL_VERTEX_ATTRIB_ARRAY_BUFFER_BINDING),
+                    GL20.glGetVertexAttribi(index, GL20.GL_VERTEX_ATTRIB_ARRAY_SIZE),
+                    GL20.glGetVertexAttribi(index, GL20.GL_VERTEX_ATTRIB_ARRAY_TYPE),
+                    GL20.glGetVertexAttribi(index, GL20.GL_VERTEX_ATTRIB_ARRAY_NORMALIZED),
+                    GL20.glGetVertexAttribi(index, GL20.GL_VERTEX_ATTRIB_ARRAY_STRIDE),
+                    GL20.glGetVertexAttribPointer(index, GL20.GL_VERTEX_ATTRIB_ARRAY_POINTER));
         }
     }
 
