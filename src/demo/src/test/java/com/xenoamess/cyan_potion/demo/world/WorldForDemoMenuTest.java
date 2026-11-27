@@ -2,7 +2,11 @@ package com.xenoamess.cyan_potion.demo.world;
 
 import com.xenoamess.cyan_potion.base.GameManager;
 import com.xenoamess.cyan_potion.base.GameWindow;
+import com.xenoamess.cyan_potion.base.game_window_components.GameWindowComponentTreeNode;
+import com.xenoamess.cyan_potion.base.game_window_components.controllable_game_window_components.InputBox;
 import com.xenoamess.cyan_potion.base.io.input.keyboard.KeyboardEvent;
+import com.xenoamess.cyan_potion.base.io.input.keyboard.TextEvent;
+import com.xenoamess.cyan_potion.base.io.input.mouse.MouseButtonEvent;
 import com.xenoamess.cyan_potion.base.io.input.mouse.MouseScrollEvent;
 import com.xenoamess.cyan_potion.base.render.Texture;
 import com.xenoamess.cyan_potion.base.setting_file.GameSettings;
@@ -23,6 +27,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_D;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_RIGHT;
+import static org.lwjgl.glfw.GLFW.GLFW_MOUSE_BUTTON_LEFT;
 import static org.lwjgl.glfw.GLFW.GLFW_PRESS;
 import static org.lwjgl.glfw.GLFW.GLFW_RELEASE;
 
@@ -67,6 +72,54 @@ class WorldForDemoMenuTest {
                     () -> assertEquals(beforeMenu, whileHolding, "A held movement key cannot move behind the menu"),
                     () -> assertEquals(whileHolding, whilePressing, "A new movement key cannot move behind the menu"),
                     () -> assertTrue(player.getCenterPosX() > whilePressing));
+        }
+    }
+
+    @Test
+    void menuPreventsNewMouseFocusAndLetsExistingGesturesFinish() throws IOException {
+        writeMap();
+        try (var manager = new HeadlessManager()) {
+            var world = startDemo(manager);
+            manager.getKeymap().put("GLFW_MOUSE_BUTTON_LEFT", "XENOAMESS_MOUSE_BUTTON_LEFT");
+            var components = manager.getGameWindowComponentTree();
+            var input = world.getGameWindowComponentTreeNode().getChildren().stream()
+                    .map(GameWindowComponentTreeNode::getGameWindowComponent)
+                    .filter(InputBox.class::isInstance).map(InputBox.class::cast).findFirst().orElseThrow();
+            components.update();
+            tapEscape(manager);
+            components.update();
+            tapEscape(manager);
+            assertTrue(world.getMenu().isShow());
+            assertFalse(input.isInFocusNow());
+
+            mouse(manager, input, GLFW_PRESS);
+            mouse(manager, input, GLFW_RELEASE);
+            components.update();
+            boolean focusBehindMenu = input.isInFocusNow();
+            new TextEvent(0, "blocked").apply(manager);
+            String textBehindMenu = input.getContentString();
+            tapEscape(manager);
+
+            assertAll(
+                    () -> assertFalse(focusBehindMenu),
+                    () -> assertEquals("", textBehindMenu),
+                    () -> assertFalse(world.getMenu().isShow()));
+
+            mouse(manager, input, GLFW_PRESS);
+            mouse(manager, input, GLFW_RELEASE);
+            components.update();
+            assertTrue(input.isInFocusNow());
+            new TextEvent(0, "allowed").apply(manager);
+            assertEquals("allowed", input.getContentString());
+
+            mouse(manager, input, GLFW_PRESS);
+            assertTrue(input.getNowSelectStartPos() >= 0);
+            tapEscape(manager);
+            components.update();
+            tapEscape(manager);
+            assertTrue(world.getMenu().isShow());
+            mouse(manager, input, GLFW_RELEASE);
+            assertEquals(-1, input.getNowSelectStartPos());
         }
     }
 
@@ -162,6 +215,11 @@ class WorldForDemoMenuTest {
 
     private static void scroll(GameManager manager, double horizontal, double vertical) {
         new MouseScrollEvent(0, horizontal, vertical).apply(manager);
+    }
+
+    private static void mouse(GameManager manager, InputBox input, int action) {
+        new MouseButtonEvent(0, GLFW_MOUSE_BUTTON_LEFT, action, 0,
+                input.getCenterPosX(), input.getCenterPosY()).apply(manager);
     }
 
     private static final class HeadlessManager extends GameManager {

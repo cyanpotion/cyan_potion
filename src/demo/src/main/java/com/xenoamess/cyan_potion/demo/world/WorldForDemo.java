@@ -26,6 +26,7 @@ package com.xenoamess.cyan_potion.demo.world;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.xenoamess.cyan_potion.base.GameWindow;
+import com.xenoamess.cyan_potion.base.events.Event;
 import com.xenoamess.cyan_potion.base.game_window_components.GameWindowComponentTreeNode;
 import com.xenoamess.cyan_potion.base.game_window_components.controllable_game_window_components.Button;
 import com.xenoamess.cyan_potion.base.game_window_components.controllable_game_window_components.GlRectfRectangleBox;
@@ -33,6 +34,7 @@ import com.xenoamess.cyan_potion.base.game_window_components.controllable_game_w
 import com.xenoamess.cyan_potion.base.game_window_components.controllable_game_window_components.PictureBox;
 import com.xenoamess.cyan_potion.base.io.input.key.Keymap;
 import com.xenoamess.cyan_potion.base.io.input.keyboard.KeyboardEvent;
+import com.xenoamess.cyan_potion.base.io.input.mouse.MouseButtonEvent;
 import com.xenoamess.cyan_potion.base.io.input.mouse.MouseScrollEvent;
 import com.xenoamess.cyan_potion.base.memory.ResourceInfo;
 import com.xenoamess.cyan_potion.base.render.Texture;
@@ -222,6 +224,16 @@ public final class WorldForDemo extends World {
         this.inputBox.addToGameWindowComponentTree(this.getGameWindowComponentTreeNode());
         this.demoButton.addToGameWindowComponentTree(this.getGameWindowComponentTreeNode());
         this.pureColorBox.addToGameWindowComponentTree(this.getGameWindowComponentTreeNode());
+    }
+
+    @Override
+    public boolean preProcess(Event event) {
+        // Releases still finish gestures that began before the menu opened.
+        if (event instanceof MouseButtonEvent mouseButtonEvent && mouseButtonEvent.getAction() == GLFW.GLFW_PRESS
+                && menu != null && menu.isShow()) {
+            return true;
+        }
+        return super.preProcess(event);
     }
 
     @Override
