@@ -49,6 +49,8 @@ class SaveFileContentSerializer extends JsonSerializer<SaveFileContent> {
     @Override
     public void serialize(SaveFileContent value, JsonGenerator jsonGenerator, SerializerProvider provider)
             throws IOException {
+        var runtimeWriter = DataCenter.getObjectMapper().writer()
+                .with(JsonGenerator.Feature.STRICT_DUPLICATE_DETECTION);
         jsonGenerator.writeStartObject();
         jsonGenerator.writeNumberField(SaveFileContent.STRING_SAVE_TIME, value.getSaveTime());
         jsonGenerator.writeArrayFieldStart(SaveFileContent.STRING_RUNTIME_VARIABLE_STRUCT_LIST);
@@ -60,7 +62,7 @@ class SaveFileContentSerializer extends JsonSerializer<SaveFileContent> {
             );
             jsonGenerator.writeStringField(
                     SaveFileContent.STRING_RUNTIME_VARIABLE_STRUCT,
-                    DataCenter.getObjectMapper().writeValueAsString(runtimeVariableStruct)
+                    runtimeWriter.writeValueAsString(runtimeVariableStruct)
             );
             jsonGenerator.writeEndObject();
         }
@@ -99,7 +101,9 @@ class SaveFileContentDeserializer extends JsonDeserializer<SaveFileContent> {
                 throw new IOException("Unknown runtime variable type " + className.asText(), failure);
             }
             RuntimeVariableStruct value = DataCenter.getObjectMapper().readerFor(structClass)
-                    .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).readValue(contents.asText());
+                    .with(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
+                    .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+                    .readValue(contents.asText());
             if (value == null) {
                 throw new IOException("Missing runtime variable " + className.asText());
             }

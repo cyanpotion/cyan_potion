@@ -25,6 +25,7 @@
 package com.xenoamess.cyan_potion.base.runtime;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.xenoamess.cyan_potion.base.DataCenter;
 import com.xenoamess.cyan_potion.base.io.AtomicFile;
@@ -160,7 +161,9 @@ public class SaveFileObject {
                 Path contentPath = generationPath(index, (status.getAlternateGenerationMask() & (1 << index)) != 0);
                 try (InputStream input = Files.newInputStream(contentPath)) {
                     SaveFileContent content = DataCenter.getObjectMapper().readerFor(SaveFileContent.class)
-                            .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).readValue(input);
+                            .with(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
+                            .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+                            .readValue(input);
                     if (content == null || content.getRuntimeVariableStructList().stream().anyMatch(Objects::isNull)) {
                         throw new IOException("Invalid runtime data in save");
                     }
@@ -248,6 +251,7 @@ public class SaveFileObject {
     private SaveFileObjectStatus readStatus() throws IOException {
         try (InputStream input = Files.newInputStream(statusPath)) {
             SaveFileObjectStatus status = DataCenter.getObjectMapper().readerFor(SaveFileObjectStatus.class)
+                    .with(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
                     .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS,
                             DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES)
                     .without(DeserializationFeature.ACCEPT_FLOAT_AS_INT)

@@ -1,7 +1,11 @@
 package com.xenoamess.cyan_potion.base.runtime;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.core.JsonGenerator;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.JsonSerializer;
+import com.fasterxml.jackson.databind.SerializerProvider;
+import com.fasterxml.jackson.databind.annotation.JsonSerialize;
 import com.fasterxml.jackson.databind.node.DoubleNode;
 import com.fasterxml.jackson.databind.node.NullNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -14,6 +18,7 @@ import org.junit.jupiter.api.condition.EnabledOnOs;
 import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
@@ -311,6 +316,79 @@ class SavePublicationTest {
     }
 
     @Test
+    void duplicateStatusIndexIsRejectedWithoutRewritingStatus() throws Exception {
+        Path directory = temp.resolve("duplicate status field");
+        SaveFileObject slot = open(directory);
+        slot.save(List.of(new Payload(7)));
+        slot.save(List.of(new Payload(8)));
+        Path status = directory.resolve("status");
+        String valid = Files.readString(status);
+        String duplicate = appendField(valid, "\"nowIndex\":0");
+        Files.writeString(status, duplicate);
+
+        assertThrows(IllegalStateException.class, slot::load);
+        assertThrows(IllegalStateException.class, () -> open(directory));
+        assertEquals(duplicate, Files.readString(status));
+
+        Files.writeString(status, valid);
+        assertEquals(8, loadValue(open(directory)));
+    }
+
+    @Test
+    void duplicateRuntimeVariableListIsRejectedWithoutReplacingTheSave() throws Exception {
+        Path directory = temp.resolve("duplicate runtime list");
+        SaveFileObject slot = open(directory);
+        slot.save(List.of(new Payload(7)));
+        Path generation = directory.resolve("0");
+        String valid = Files.readString(generation);
+        String duplicate = appendField(valid, "\"runtimeVariableStructList\":[]");
+        Files.writeString(generation, duplicate);
+
+        assertThrows(IllegalStateException.class, slot::load);
+        assertEquals(duplicate, Files.readString(generation));
+
+        Files.writeString(generation, valid);
+        assertEquals(7, loadValue(slot));
+    }
+
+    @Test
+    void duplicateEmbeddedRuntimeFieldIsRejected() throws Exception {
+        Path directory = temp.resolve("duplicate embedded field");
+        SaveFileObject slot = open(directory);
+        slot.save(List.of(new Payload(7)));
+        Path generation = directory.resolve("0");
+        String valid = Files.readString(generation);
+        var mapper = DataCenter.getObjectMapper();
+        var saved = mapper.readTree(valid);
+        var entry = (ObjectNode) saved.path("runtimeVariableStructList").get(0);
+        entry.put("runtimeVariableStruct", "{\"value\":7,\"value\":8}");
+        Files.writeString(generation, mapper.writeValueAsString(saved));
+
+        assertThrows(IllegalStateException.class, slot::load);
+
+        Files.writeString(generation, valid);
+        assertEquals(7, loadValue(slot));
+    }
+
+    @Test
+    void serializerWritingDuplicateFieldsCannotPublishGeneration() throws Exception {
+        Path directory = temp.resolve("duplicate generated field");
+        SaveFileObject slot = open(directory);
+        slot.save(List.of(new Payload(7)));
+        Path status = directory.resolve("status");
+        String published = Files.readString(status);
+
+        assertThrows(IllegalStateException.class, () -> slot.save(List.of(new DuplicatePayload())));
+        assertEquals(published, Files.readString(status));
+        assertEquals(7, loadValue(slot));
+        assertTrue(Files.notExists(directory.resolve("1")));
+    }
+
+    private static String appendField(String document, String field) {
+        return document.substring(0, document.lastIndexOf('}')) + "," + field + "}";
+    }
+
+    @Test
     void rejectsFractionalRotationSelectors() throws Exception {
         assertInvalidRotationSelector("nowIndex", DoubleNode.valueOf(0.9));
         assertInvalidRotationSelector("alternateGenerationMask", DoubleNode.valueOf(0.9));
@@ -441,6 +519,21 @@ class SavePublicationTest {
     public static final class BrokenPayload extends Payload {
         public int getBroken() {
             throw new IllegalStateException("Serialization failed");
+        }
+    }
+
+    @JsonSerialize(using = DuplicatePayloadSerializer.class)
+    public static final class DuplicatePayload extends Payload {
+    }
+
+    public static final class DuplicatePayloadSerializer extends JsonSerializer<DuplicatePayload> {
+        @Override
+        public void serialize(DuplicatePayload value, JsonGenerator generator, SerializerProvider serializers)
+                throws IOException {
+            generator.writeStartObject();
+            generator.writeNumberField("value", value.value);
+            generator.writeNumberField("value", 8);
+            generator.writeEndObject();
         }
     }
 
