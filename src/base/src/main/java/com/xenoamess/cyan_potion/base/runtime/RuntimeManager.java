@@ -112,11 +112,15 @@ public class RuntimeManager extends SubManager {
      * 3. all RuntimeVariableStructs MUST be added to runtimeVariableStructList before you load a save file.
      *
      * @param index a int.
+     * @throws IllegalStateException if the requested slot has no published save
      */
     @SuppressWarnings("unused")
     public synchronized void load(int index) {
         SaveManager saveManager = getGameManager().getSaveManager();
         SaveFileObject slot = saveManager.getSaveFileObject(index);
+        if (!slot.exist()) {
+            throw new IllegalStateException("Cannot load unpublished save slot " + index);
+        }
         load(slot);
         saveManager.setCurrentSaveFileObject(slot);
     }

@@ -34,6 +34,7 @@ import java.util.concurrent.TimeUnit;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -463,6 +464,55 @@ class SavePublicationTest {
         assertEquals(7, first.value);
         assertEquals(2, second.value);
         assertEquals(next.getPath(), saves.getCurrentSaveFileObject().getPath());
+    }
+
+    @Test
+    void loadingUnpublishedSlotKeepsThePreviousSlotForTheNextSave() throws Exception {
+        GameManager manager = manager();
+        SaveManager saves = manager.getSaveManager();
+        saves.setCurrentSaveFilePath(temp + "/");
+        saves.init();
+        SaveFileObject original = saves.getCurrentSaveFileObject();
+        RuntimeManager runtime = manager.getRuntimeManager();
+        Payload payload = new Payload(7);
+        payload.registerTo(runtime);
+        runtime.save();
+        Path legacySlot = Files.createDirectories(temp.resolve("save-test").resolve("1"));
+        Files.writeString(legacySlot.resolve("status"), "{\"version\":\"old\"}");
+
+        IllegalStateException rejected = null;
+        try {
+            runtime.load(1);
+        } catch (IllegalStateException failure) {
+            rejected = failure;
+        }
+        payload.value = 8;
+        runtime.save();
+
+        assertEquals(8, loadValue(original));
+        assertNotNull(rejected);
+        assertSame(original, saves.getCurrentSaveFileObject());
+        assertFalse(saves.getSaveFileObject(1).exist());
+    }
+
+    @Test
+    void publishedEmptySnapshotCanBeSelectedAndCurrentEmptySlotCanBeRead() {
+        GameManager manager = manager();
+        SaveManager saves = manager.getSaveManager();
+        saves.setCurrentSaveFilePath(temp + "/");
+        saves.init();
+        SaveFileObject initial = saves.getCurrentSaveFileObject();
+        RuntimeManager runtime = manager.getRuntimeManager();
+
+        runtime.load();
+        assertSame(initial, saves.getCurrentSaveFileObject());
+
+        SaveFileObject published = saves.getSaveFileObject(1);
+        published.save(List.of());
+        runtime.load(1);
+
+        assertEquals(published.getPath(), saves.getCurrentSaveFileObject().getPath());
+        assertTrue(saves.getCurrentSaveFileObject().exist());
     }
 
     @Test
