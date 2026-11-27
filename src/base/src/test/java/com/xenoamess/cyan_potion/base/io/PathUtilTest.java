@@ -130,6 +130,19 @@ public class PathUtilTest {
     }
 
     @Test
+    public void testIsAbsolutePathWindowsUnc() {
+        assertTrue(FilePathUtil.isAbsolutePath("\\\\server\\share"));
+        assertTrue(FilePathUtil.isAbsolutePath("\\\\server\\share\\file.txt"));
+        assertTrue(FilePathUtil.isAbsolutePath("\\/server/share"));
+        assertTrue(FilePathUtil.isAbsolutePath("\\\\\\server\\\\share"));
+        assertTrue(FilePathUtil.isAbsolutePath("//server/share"));
+        assertFalse(FilePathUtil.isAbsolutePath("\\\\server"));
+        assertFalse(FilePathUtil.isAbsolutePath("\\\\server\\\\"));
+        assertFalse(FilePathUtil.isAbsolutePath("\\\\\\"));
+        assertFalse(FilePathUtil.isAbsolutePath("\\file.txt"));
+    }
+
+    @Test
     public void testIsAbsolutePathRelative() {
         assertFalse(FilePathUtil.isAbsolutePath("relative/path.txt"));
         assertFalse(FilePathUtil.isAbsolutePath("./file.txt"));

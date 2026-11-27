@@ -29,6 +29,7 @@ import org.apache.commons.lang3.SystemUtils;
 import java.io.File;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.regex.Pattern;
 
 /**
  * Utility class for cross-platform file path handling.
@@ -38,6 +39,7 @@ import java.nio.file.Paths;
  * @version 0.167.4
  */
 public final class FilePathUtil {
+    private static final Pattern WINDOWS_UNC_ROOT = Pattern.compile("\\\\[/\\\\]+[^/\\\\]+[/\\\\]+[^/\\\\]");
 
     private FilePathUtil() {
         // Utility class, prevent instantiation
@@ -169,7 +171,7 @@ public final class FilePathUtil {
     }
 
     /**
-     * Checks if the given path is an absolute path.
+     * Checks the path text for a Unix root, a Windows drive root, or a UNC server and share.
      *
      * @param path the path to check
      * @return true if the path is absolute
@@ -178,7 +180,8 @@ public final class FilePathUtil {
         if (path == null || path.isEmpty()) {
             return false;
         }
-        return path.startsWith("/") || isWindowsDriveAbsolutePath(path);
+        return path.startsWith("/") || isWindowsDriveAbsolutePath(path)
+                || (path.charAt(0) == '\\' && WINDOWS_UNC_ROOT.matcher(path).lookingAt());
     }
 
     private static boolean isWindowsDriveAbsolutePath(String path) {
