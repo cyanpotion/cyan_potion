@@ -76,6 +76,9 @@ public final class McpServer {
         try {
             if ("initialize".equals(method)) {
                 if (initialized) return error(id, -32600, "Already initialized");
+                if (!request.path("params").path("protocolVersion").isTextual()) {
+                    return error(id, -32602, "initialize requires a string protocolVersion");
+                }
                 initialized = true;
                 return result(id, Map.of("protocolVersion", "2025-11-25", "capabilities", Map.of("tools", Map.of()),
                         "serverInfo", Map.of("name", "cyan-potion-engine", "version", "0.1.0"),

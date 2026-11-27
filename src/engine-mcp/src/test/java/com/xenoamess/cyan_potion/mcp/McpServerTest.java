@@ -55,6 +55,29 @@ class McpServerTest {
         assertNull(server.process("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/cancelled\"}"));
     }
 
+    @Test void invalidVersionParametersLeaveInitializationAvailable() throws Exception {
+        var server = new McpServer(Path.of("missing-session"));
+        List<String> invalid = List.of(
+                rpc(1, "initialize", Map.of()),
+                rpc(2, "initialize", Map.of("protocolVersion", 20251125)),
+                "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"initialize\",\"params\":{\"protocolVersion\":null}}");
+        for (int index = 0; index < invalid.size(); index++) {
+            JsonNode response = server.process(invalid.get(index));
+            assertEquals(index + 1, response.path("id").asInt());
+            assertEquals(-32602, response.at("/error/code").asInt(), response::toString);
+        }
+
+        String initialized = "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}";
+        assertNull(server.process(initialized));
+        assertEquals(-32002, server.process(rpc(4, "tools/list", Map.of())).at("/error/code").asInt());
+        JsonNode retry = server.process(rpc(5, "initialize", Map.of("protocolVersion", "2025-06-18",
+                "capabilities", Map.of(), "clientInfo", Map.of("name", "test", "version", "1"))));
+        assertEquals("2025-11-25", retry.at("/result/protocolVersion").asText());
+        assertEquals(-32002, server.process(rpc(6, "tools/list", Map.of())).at("/error/code").asInt());
+        assertNull(server.process(initialized));
+        assertEquals(5, server.process(rpc(7, "tools/list", Map.of())).at("/result/tools").size());
+    }
+
     @Test void stdioRequiresOneCompleteMessagePerLine() throws Exception {
         var server = new McpServer(Path.of("missing-session"));
         String initialize = rpc(1, "initialize", Map.of("protocolVersion", "2025-11-25"));
