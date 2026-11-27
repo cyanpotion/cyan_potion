@@ -3,6 +3,7 @@ package com.xenoamess.cyan_potion.coordinate.physic.dynamics;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -17,6 +18,26 @@ class CollisionGeometryTest {
         assertContact(0, -1, 1, CollisionGeometry.between(box, 0, 0, box, 1, -5));
         assertContact(1, 0, 4, CollisionGeometry.between(box, 0, 0, box, 0, 0));
         assertNull(CollisionGeometry.between(box, 0, 0, box, 4.01, 0));
+    }
+
+    @Test
+    void boxIntersectionPreservesTouchingAndNarrowGapsAtDifferentScales() {
+        var broad = new ColliderShape.Box(0x1p53, 0.25);
+        var narrow = new ColliderShape.Box(0.25, 0.25);
+        assertTrue(CollisionGeometry.intersects(broad, 0, -0.0, narrow, 0x1p53, 0.5));
+        assertFalse(CollisionGeometry.intersects(broad, -1, 0, narrow, 0x1p53, 0));
+        assertFalse(CollisionGeometry.intersects(broad, 0, 0, narrow, 0x1p53, Math.nextUp(0.5)));
+
+        double tiny = Double.MIN_VALUE;
+        var subnormal = new ColliderShape.Box(tiny, tiny);
+        assertTrue(CollisionGeometry.intersects(subnormal, 0, 0, subnormal, 2 * tiny, -2 * tiny));
+        assertFalse(CollisionGeometry.intersects(subnormal, 0, 0, subnormal, 2 * tiny, -3 * tiny));
+
+        double max = Double.MAX_VALUE;
+        var huge = new ColliderShape.Box(max, max);
+        assertTrue(CollisionGeometry.intersects(huge, -max, 0, huge, max, 0));
+        assertTrue(CollisionGeometry.intersects(huge, 0, 0, huge, 0, 0));
+        assertThrows(ArithmeticException.class, () -> CollisionGeometry.between(huge, 0, 0, huge, 0, 0));
     }
 
     @Test

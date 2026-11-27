@@ -54,6 +54,10 @@ final class CollisionGeometry {
 
     /** Tests overlap without requiring the penetration depth to fit in a double. */
     static boolean intersects(ColliderShape a, double ax, double ay, ColliderShape b, double bx, double by) {
+        if (a instanceof ColliderShape.Box boxA && b instanceof ColliderShape.Box boxB) {
+            return overlapsOnAxis(boxA.halfWidth(), ax, boxB.halfWidth(), bx)
+                    & overlapsOnAxis(boxA.halfHeight(), ay, boxB.halfHeight(), by);
+        }
         return detect(a, ax, ay, b, bx, by) != null;
     }
 
@@ -171,6 +175,18 @@ final class CollisionGeometry {
         double scaledY = y / scale;
         double length = Math.hypot(scaledX, scaledY);
         return new Contact(scaledX / length, scaledY / length, depth);
+    }
+
+    private static boolean overlapsOnAxis(double halfA, double a, double halfB, double b) {
+        double extent = halfA + halfB;
+        double distance = Math.abs(b - a);
+        if (distance < extent) {
+            return true;
+        }
+        if (distance > extent && Double.isFinite(distance)) {
+            return false;
+        }
+        return !(axisOverlap(halfA, a, halfB, b) < 0);
     }
 
     static double axisOverlap(double halfA, double a, double halfB, double b) {
