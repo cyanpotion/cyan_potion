@@ -35,6 +35,8 @@ public final class AutomationBridge implements AutoCloseable {
     // PNG signature followed by the length and type of the first IHDR chunk.
     private static final byte[] PNG_HEADER_PREFIX = HexFormat.of().parseHex("89504e470d0a1a0a0000000d49484452");
     private static final int PNG_HEADER_BYTES = PNG_HEADER_PREFIX.length + 13 + Integer.BYTES;
+    // Empty IEND chunk, including its CRC.
+    private static final byte[] PNG_IEND_CHUNK = HexFormat.of().parseHex("0000000049454e44ae426082");
     static final ObjectReader REQUEST_DOCUMENTS = JSON.reader().with(
             DeserializationFeature.FAIL_ON_TRAILING_TOKENS, DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS);
     private final AutomationTarget target;
@@ -200,9 +202,11 @@ public final class AutomationBridge implements AutoCloseable {
             AutomationTarget.PreparedScreenshot frame = target.prepareScreenshot();
             return () -> {
                 byte[] png = frame.encodePng();
-                if (png == null || png.length < PNG_HEADER_BYTES
+                if (png == null || png.length < PNG_HEADER_BYTES + PNG_IEND_CHUNK.length
                         || Arrays.mismatch(png, 0, PNG_HEADER_PREFIX.length,
-                                PNG_HEADER_PREFIX, 0, PNG_HEADER_PREFIX.length) != -1) {
+                                PNG_HEADER_PREFIX, 0, PNG_HEADER_PREFIX.length) != -1
+                        || Arrays.mismatch(png, png.length - PNG_IEND_CHUNK.length, png.length,
+                                PNG_IEND_CHUNK, 0, PNG_IEND_CHUNK.length) != -1) {
                     throw new IOException("Screenshot encoder did not produce a PNG image");
                 }
                 return Map.of("mimeType", "image/png", "data", png);

@@ -986,8 +986,12 @@ class McpServerTest {
             assertEquals(Base64.getEncoder().encodeToString(png), image.path("data").asText());
             byte[] wrongFirstChunk = png.clone();
             wrongFirstChunk[13] = 'X';
+            byte[] missingEndChunk = Arrays.copyOf(png, png.length - 12);
+            byte[] wrongEndCrc = png.clone();
+            wrongEndCrc[wrongEndCrc.length - 1] ^= 1;
             int requestId = 20;
-            for (byte[] invalid : List.of(new byte[0], new byte[64], Arrays.copyOf(png, 32), wrongFirstChunk)) {
+            for (byte[] invalid : List.of(new byte[0], new byte[64], Arrays.copyOf(png, 32),
+                    wrongFirstChunk, missingEndChunk, wrongEndCrc)) {
                 capture.set(invalid);
                 JsonNode failedCapture = server.process(rpc(requestId++, "tools/call", Map.of("name", "engine_screenshot")))
                         .path("result");

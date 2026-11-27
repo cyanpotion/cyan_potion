@@ -16,7 +16,7 @@
 
 游戏线程按队列顺序执行游戏命令和截图取帧。游戏可以通过 `AutomationTarget.prepareScreenshot()` 读回当前帧并交出独立的像素快照。HTTP 工作线程调用 `PreparedScreenshot.encodePng()` 并生成 Base64 响应，编码期间游戏线程可以处理后续命令。原生快照在拥有图形上下文的线程读回，无窗口快照来自离屏画面。只实现 `screenshot()` 的游戏继续在游戏线程生成 PNG，桥接复制该结果后在 HTTP 工作线程转换为 Base64。
 
-桥接在发送截图前检查 PNG 签名和首个 `IHDR` 块头。头部缺失或不匹配时，`engine_screenshot` 返回工具错误。
+桥接在发送截图前检查 PNG 签名、首个 `IHDR` 块头和末尾的 `IEND` 块。边界缺失或不匹配时，`engine_screenshot` 返回工具错误。
 
 状态和命令结果的 JSON 树在游戏线程生成快照，HTTP 工作者据此编码。命令的直接响应与事件记录使用同一份结果快照。MCP 命令事件保留客户端提交的参数。
 
