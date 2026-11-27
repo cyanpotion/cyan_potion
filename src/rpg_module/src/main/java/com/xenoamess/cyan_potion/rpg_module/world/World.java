@@ -172,6 +172,16 @@ public class World extends AbstractEntityScene {
     }
 
     /**
+     * Checks whether an event instance is attached to the current map.
+     *
+     * @param event the event to check
+     * @return whether the event is attached
+     */
+    public synchronized boolean isActiveMapEvent(EventUnit event) {
+        return activeMapEvents.contains(event);
+    }
+
+    /**
      * <p>loadGameMap.</p>
      *
      * @param gameMap gameMap

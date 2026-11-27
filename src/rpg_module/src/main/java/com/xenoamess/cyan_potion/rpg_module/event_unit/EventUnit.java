@@ -33,6 +33,7 @@ import com.xenoamess.cyan_potion.rpg_module.jsons.EventUnitJson;
 import com.xenoamess.cyan_potion.rpg_module.jsons.ImageJson;
 import com.xenoamess.cyan_potion.rpg_module.jsons.PageJson;
 import com.xenoamess.cyan_potion.rpg_module.units.Unit;
+import com.xenoamess.cyan_potion.rpg_module.world.World;
 import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import lombok.Setter;
@@ -67,6 +68,11 @@ public class EventUnit extends Unit {
      */
     public EventUnit(AbstractEntityScene scene, EventUnitJson eventUnitJson) {
         this(scene, eventUnitJson, null);
+    }
+
+    @Override
+    protected boolean shouldRegisterShapeWhenAbsent() {
+        return getScene() instanceof World world && world.isActiveMapEvent(this);
     }
 
     /**

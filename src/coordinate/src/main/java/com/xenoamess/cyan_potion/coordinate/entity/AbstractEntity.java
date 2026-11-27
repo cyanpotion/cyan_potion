@@ -131,8 +131,10 @@ public abstract class AbstractEntity implements AbstractMutableArea {
                 if (owner != this && (shape.isRegistered() || (owner != null && owner.getShape() == shape))) {
                     throw new IllegalArgumentException("Collision shape already belongs to another entity");
                 }
+                boolean registerReplacement =
+                        previous == null ? shouldRegisterShapeWhenAbsent() : previous.isRegistered();
                 shape.setEntity(this);
-                if (previous != null && previous.isRegistered()) {
+                if (registerReplacement) {
                     try {
                         shape.register();
                     } catch (RuntimeException | Error failure) {
@@ -147,6 +149,16 @@ public abstract class AbstractEntity implements AbstractMutableArea {
             }
             this.shape = shape;
         }
+    }
+
+    /**
+     * Reports whether a shape should register immediately when this entity has no current shape.
+     * Called under the scene monitor, or the entity monitor if it has no scene.
+     *
+     * @return whether to register the replacement immediately
+     */
+    protected boolean shouldRegisterShapeWhenAbsent() {
+        return false;
     }
 
     /**

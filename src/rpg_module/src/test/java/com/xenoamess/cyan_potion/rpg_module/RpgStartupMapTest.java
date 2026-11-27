@@ -346,6 +346,54 @@ class RpgStartupMapTest {
     }
 
     @Test
+    void restoresTheCollisionShapeOfAnActiveEventImmediately() throws IOException {
+        copyBuiltInMapAssets();
+        Path data = root.resolve("www/data");
+        Files.copy(data.resolve("Map001.json"), data.resolve("Map002.json"));
+        Files.writeString(data.resolve("MapInfos.json"), "[null,{\"id\":1},{\"id\":2}]");
+        try (GameManager manager = new GameManager()) {
+            configureSettingsAndSaves(manager);
+            World world = new World(new GameWindow(manager));
+            var event = world.getGameMap().getEventUnits().get(0);
+            assertEquals("EV001", event.getEventUnitJson().name);
+            var original = event.getShape();
+            var player = world.getPlayer();
+            assertTrue(original.isRegistered());
+            assertFalse(player.canMove(-128, -64));
+
+            event.setShape(null);
+            assertFalse(original.isRegistered());
+            assertTrue(player.canMove(-128, -64));
+
+            var invalid = new HorizontalRectangle(null, new Vector3f(original.getCenterPos()),
+                    new Vector3f(400_000, 400_000, 0));
+            assertThrows(IllegalArgumentException.class, () -> event.setShape(invalid));
+            assertNull(event.getShape());
+            assertNull(invalid.getEntity());
+            assertFalse(invalid.isRegistered());
+            assertTrue(player.canMove(-128, -64));
+
+            event.setShape(original);
+            assertSame(original, event.getShape());
+            assertTrue(original.isRegistered());
+            assertFalse(player.canMove(-128, -64));
+            assertFalse(player.tryMove(-128, -64));
+
+            GameMap second = world.getRpgModuleDataCenter().getGameMaps().get(2);
+            var inactiveEvent = second.getEventUnits().get(0);
+            var inactiveShape = inactiveEvent.getShape();
+            inactiveEvent.setShape(null);
+            inactiveEvent.setShape(inactiveShape);
+            assertFalse(inactiveShape.isRegistered());
+
+            world.loadGameMap(second);
+            assertFalse(original.isRegistered());
+            assertTrue(inactiveShape.isRegistered());
+            assertFalse(player.canMove(-128, -64));
+        }
+    }
+
+    @Test
     void switchesMapsDuringAnEventUpdate() throws IOException {
         assertMapLoadDuringEventUpdate(2);
     }
