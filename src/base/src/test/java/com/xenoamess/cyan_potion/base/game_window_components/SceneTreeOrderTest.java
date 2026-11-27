@@ -373,6 +373,36 @@ class SceneTreeOrderTest {
         assertEquals(List.of("input first", "input second"), calls);
     }
 
+    @Test
+    void pausedSubtreeLeavesInputAvailableToItsParentInBothModes() {
+        for (var mode : List.of(CoordinateSystemMode.LEGACY_MODE, CoordinateSystemMode.Z_AXIS_MODE)) {
+            var manager = new GameManager();
+            var window = new GameWindow(manager);
+            List<String> calls = new ArrayList<>();
+            var parent = new Probe(window, "parent", 0, calls);
+            parent.setCoordinateSystemMode(mode);
+            try (var tree = new GameWindowComponentTree(manager, parent)) {
+                var page = tree.getRoot().newNode(new Probe(window, "page", 1, calls));
+                var child = new Probe(window, "child", 2, calls);
+                page.newNode(child);
+
+                assertEquals(List.of(child.followUp), List.copyOf(tree.process(new Pulse())));
+                assertEquals(List.of("input child"), calls);
+
+                calls.clear();
+                page.setEventDispatchEnabled(false);
+                assertEquals(List.of(parent.followUp), List.copyOf(tree.process(new Pulse())));
+                tree.draw();
+                assertEquals(List.of("input parent", "draw parent", "draw page", "draw child"), calls);
+
+                calls.clear();
+                page.setEventDispatchEnabled(true);
+                assertEquals(List.of(child.followUp), List.copyOf(tree.process(new Pulse())));
+                assertEquals(List.of("input child"), calls);
+            }
+        }
+    }
+
     private static class TestComponent extends AbstractGameWindowComponent {
         TestComponent(GameWindow window) {
             super(window);

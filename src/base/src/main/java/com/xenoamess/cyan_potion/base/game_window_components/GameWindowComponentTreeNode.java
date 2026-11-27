@@ -71,6 +71,10 @@ public class GameWindowComponentTreeNode implements Closeable {
 
     @EqualsAndHashCode.Exclude
     @ToString.Exclude
+    private volatile boolean eventDispatchEnabled = true;
+
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
     private volatile List<GameWindowComponentTreeNode> childSnapshot;
 
     @EqualsAndHashCode.Exclude
@@ -219,7 +223,16 @@ public class GameWindowComponentTreeNode implements Closeable {
     }
 
     /**
-     * Dispatches an event to this subtree of live nodes. The component's
+     * Enables event dispatch to this node and its descendants.
+     *
+     * @param enabled whether the subtree receives events
+     */
+    public void setEventDispatchEnabled(boolean enabled) {
+        this.eventDispatchEnabled = enabled;
+    }
+
+    /**
+     * Dispatches an event to this subtree of live nodes with event dispatch enabled. The component's
      * {@link AbstractGameWindowComponent#preProcess(Event) preprocessor} can consume it before traversal.
      * <p>
      * In {@link CoordinateSystemMode#LEGACY_MODE}, visits all children in insertion order.
@@ -232,7 +245,7 @@ public class GameWindowComponentTreeNode implements Closeable {
      * @return whether this subtree consumed the event
      */
     public boolean process(final Set<Event> res, final Event event) {
-        if (!isAlive()) {
+        if (!isAlive() || !eventDispatchEnabled) {
             return false;
         }
         if (this.preProcess(res, event)) {
