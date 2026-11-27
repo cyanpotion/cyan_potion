@@ -220,7 +220,7 @@ public class Source implements Closeable {
     @MainThreadOnly
     public void setVelocity(Vector3f velocity) {
         this.velocity = velocity;
-        AL10.alSource3f(this.getAlSourceInt(), AL10.AL_POSITION, velocity.x,
+        AL10.alSource3f(this.getAlSourceInt(), AL10.AL_VELOCITY, velocity.x,
                 velocity.y, velocity.z);
     }
 

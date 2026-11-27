@@ -27,6 +27,8 @@ package com.xenoamess.cyan_potion.base.audio;
 import com.xenoamess.cyan_potion.base.GameManager;
 import com.xenoamess.cyan_potion.base.events.Event;
 import com.xenoamess.cyan_potion.base.memory.ResourceInfo;
+import com.xenoamess.cyan_potion.base.setting_file.GameSettings;
+import org.joml.Vector3f;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.junit.jupiter.api.io.TempDir;
@@ -239,6 +241,44 @@ public class AudioManagerTest {
                 assertEquals(AL10.AL_NO_ERROR, AL10.alGetError());
             }
         });
+    }
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "CYAN_POTION_NATIVE_AUDIO_TESTS", matches = "true")
+    void playbackEventPreservesDistinctNativePositionAndVelocity(@TempDir Path directory) throws IOException {
+        withLoopback(stack -> {
+            try (var game = new GameManager(); var source = new Source()) {
+                game.getDataCenter().setGameSettings(new GameSettings(null));
+                var wave = lookupWave(game, directory);
+                wave.bake(stack.shorts((short) 100, (short) 200), AL10.AL_FORMAT_MONO16, 48_000);
+                var position = new Vector3f(4, -7, 1.5f);
+                var velocity = new Vector3f(-0.5f, 2, 0.75f);
+                var event = new PlayAudioEvent(game.getAudioManager(), source, wave, null);
+                event.setPosition(position);
+                event.setVelocity(velocity);
+                event.setRelative(false);
+                event.setLooping(true);
+
+                event.apply(game);
+
+                assertAll(
+                        () -> assertEquals(position, readSourceVector(stack, source, AL10.AL_POSITION)),
+                        () -> assertEquals(velocity, readSourceVector(stack, source, AL10.AL_VELOCITY)),
+                        () -> assertTrue(source.isPlaying()),
+                        () -> assertEquals(AL10.AL_NO_ERROR, AL10.alGetError()));
+
+                source.clean();
+                assertEquals(new Vector3f(), readSourceVector(stack, source, AL10.AL_POSITION));
+                assertEquals(new Vector3f(), readSourceVector(stack, source, AL10.AL_VELOCITY));
+                assertEquals(AL10.AL_NO_ERROR, AL10.alGetError());
+            }
+        });
+    }
+
+    private static Vector3f readSourceVector(MemoryStack stack, Source source, int property) {
+        var values = stack.mallocFloat(3);
+        AL10.alGetSourcefv(source.getAlSourceInt(), property, values);
+        return new Vector3f(values.get(0), values.get(1), values.get(2));
     }
 
     private static WaveData lookupWave(GameManager game, Path directory) {
