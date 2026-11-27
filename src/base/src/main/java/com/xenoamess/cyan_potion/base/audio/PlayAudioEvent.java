@@ -195,11 +195,11 @@ public class PlayAudioEvent implements MainThreadEvent {
         float volume = this.getVolume();
         Source.requireValidVolume(volume);
 
-        Source usedSource;
-        if (this.getSource() == null) {
+        Source usedSource = this.getSource();
+        if (usedSource == null) {
             usedSource = this.getAudioManager().useSource();
-        } else {
-            usedSource = this.getSource();
+        } else if (usedSource.isClosed()) {
+            throw new IllegalStateException("Cannot play audio on a closed source");
         }
 
         if (this.waveData != null) {

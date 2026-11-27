@@ -518,6 +518,53 @@ public class AudioManagerTest {
 
     @Test
     @EnabledIfEnvironmentVariable(named = "CYAN_POTION_NATIVE_AUDIO_TESTS", matches = "true")
+    void queuedPlaybackOnAClosedSourceDoesNotBreakTheNextRequest(@TempDir Path directory) {
+        try (var game = new GameManager() {
+            private final GameWindow window = new GameWindow(this) {
+                @Override
+                public void pollEvents() {
+                }
+            };
+
+            @Override
+            public GameWindow getGameWindow() {
+                return window;
+            }
+        }; var stack = MemoryStack.stackPush()) {
+            game.getDataCenter().setGameSettings(new GameSettings(null));
+            var audio = game.getAudioManager();
+            openLoopbackAudio(audio, stack, false);
+            var wave = lookupWave(game, directory);
+            wave.bake(stack.shorts((short) 100, (short) 200), AL10.AL_FORMAT_MONO16, 48_000);
+
+            Source retired = audio.useSource(wave);
+            retired.play();
+            assertTrue(retired.isPlaying());
+            var stale = new PlayAudioEvent(audio, retired, Event.EMPTY);
+            stale.setVolume(0.25f);
+            audio.play(stale);
+            int retiredName = retired.getAlSourceInt();
+            retired.close();
+            assertFalse(AL10.alIsSource(retiredName));
+            assertEquals(AL10.AL_NO_ERROR, AL10.alGetError());
+
+            Source live = audio.useSource();
+            audio.play(new PlayAudioEvent(audio, live, wave, null));
+            game.solveEvents();
+
+            assertAll(
+                    () -> assertEquals(AL10.AL_NO_ERROR, AL10.alGetError()),
+                    () -> assertEquals(1f, retired.getVolume()),
+                    () -> assertNull(retired.getPlayOverEvent()),
+                    () -> assertSame(wave, live.getCurrentWaveData()),
+                    () -> assertEquals(wave.getAlBufferInt(),
+                            AL10.alGetSourcei(live.getAlSourceInt(), AL10.AL_BUFFER)),
+                    () -> assertTrue(live.isPlaying()));
+        }
+    }
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "CYAN_POTION_NATIVE_AUDIO_TESTS", matches = "true")
     void queuedPlaybackUsesTheVectorsConfiguredForEachRequest(@TempDir Path directory) throws IOException {
         withLoopback(stack -> {
             try (var game = new GameManager() {
