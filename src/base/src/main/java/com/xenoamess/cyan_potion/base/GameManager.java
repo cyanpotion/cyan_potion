@@ -750,7 +750,18 @@ public class GameManager implements Closeable {
                         this.getGameWindow(),
                         this.getDataCenter().getGameSettings().getLogoClassName()
                 );
-        logo.addToGameWindowComponentTree(this.getGameWindowComponentTree().getRoot());
+        try {
+            logo.addToGameWindowComponentTree(this.getGameWindowComponentTree().getRoot());
+        } catch (RuntimeException | Error attachmentFailure) {
+            try {
+                logo.close();
+            } catch (RuntimeException | Error cleanupFailure) {
+                if (attachmentFailure != cleanupFailure) {
+                    attachmentFailure.addSuppressed(cleanupFailure);
+                }
+            }
+            throw attachmentFailure;
+        }
     }
 
     /**

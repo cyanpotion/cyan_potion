@@ -2,6 +2,7 @@ package com.xenoamess.cyan_potion.base;
 
 import com.xenoamess.cyan_potion.base.audio.AudioManager;
 import com.xenoamess.cyan_potion.base.game_window_components.AbstractGameWindowComponent;
+import com.xenoamess.cyan_potion.base.game_window_components.GameWindowComponentTreeNode;
 import com.xenoamess.cyan_potion.base.io.input.gamepad.GamepadInputManager;
 import com.xenoamess.cyan_potion.base.memory.ResourceInfo;
 import com.xenoamess.cyan_potion.base.memory.ResourceManager;
@@ -484,6 +485,23 @@ class GameManagerLifecycleTest {
         }
     }
 
+    @Test
+    void closesStartingContentAfterAPartialAttachmentAndPreservesTheFailure() {
+        try (var manager = new GameManager()) {
+            openConfiguredWindow(manager);
+            manager.getDataCenter().getGameSettings().setLogoClassName(FailedAttachmentComponent.class.getName());
+            var tree = manager.getGameWindowComponentTree();
+            tree.init();
+
+            var failure = assertThrows(IllegalStateException.class, manager::setStartingContent);
+            assertEquals("starting content attachment failed", failure.getMessage());
+            assertTrue(tree.getRoot().getChildren().isEmpty());
+            assertEquals(1, failure.getSuppressed().length);
+            var cleanup = assertInstanceOf(IllegalArgumentException.class, failure.getSuppressed()[0]);
+            assertEquals("starting content cleanup failed", cleanup.getMessage());
+        }
+    }
+
     private static ConfiguredWindow openConfiguredWindow(GameManager manager) {
         var settings = new GameSettings(null);
         settings.setGameWindowClassName(ConfiguredWindow.class.getName());
@@ -613,6 +631,24 @@ class GameManagerLifecycleTest {
             assertNotEquals(0L, window.getWindow());
             assertEquals(window.getWindow(), GLFW.glfwGetCurrentContext());
             throw FAILURE;
+        }
+    }
+
+    public static final class FailedAttachmentComponent extends EmptyComponent {
+        public FailedAttachmentComponent(GameWindow window) {
+            super(window);
+        }
+
+        @Override
+        public void addToGameWindowComponentTree(GameWindowComponentTreeNode parent) {
+            super.addToGameWindowComponentTree(parent);
+            throw new IllegalStateException("starting content attachment failed");
+        }
+
+        @Override
+        public void close() {
+            super.close();
+            throw new IllegalArgumentException("starting content cleanup failed");
         }
     }
 
