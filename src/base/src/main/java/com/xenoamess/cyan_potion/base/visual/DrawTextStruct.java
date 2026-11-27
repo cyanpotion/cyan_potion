@@ -25,11 +25,18 @@
 package com.xenoamess.cyan_potion.base.visual;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import lombok.AccessLevel;
 import lombok.Data;
+import lombok.EqualsAndHashCode;
+import lombok.Getter;
+import lombok.Setter;
+import lombok.ToString;
 import org.joml.Vector4f;
 import org.joml.Vector4fc;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+
+import java.util.Objects;
 
 /**
  * DrawTextStruct
@@ -46,6 +53,15 @@ public class DrawTextStruct {
 
     private static final Vector4fc DEFAULT_TEXT_COLOR = Colors.BLACK;
 
+    private static final int INFERRED_WIDTH = 1;
+    private static final int INFERRED_HEIGHT = 1 << 1;
+    private static final int INFERRED_SCALE_X = 1 << 2;
+    private static final int INFERRED_SCALE_Y = 1 << 3;
+    private static final int INFERRED_SIZE = INFERRED_WIDTH | INFERRED_HEIGHT | INFERRED_SCALE_X | INFERRED_SCALE_Y;
+    private static final int INFERRED_LEFT_TOP = 1 << 4;
+    private static final int INFERRED_CENTER = 1 << 5;
+    private static final int INFERRED_POSITION = INFERRED_LEFT_TOP | INFERRED_CENTER;
+
     private Font font = Font.getCurrentFont();
     private float leftTopPosX = Float.NaN;
     private float leftTopPosY = Float.NaN;
@@ -59,6 +75,13 @@ public class DrawTextStruct {
 
     private final Vector4f color = new Vector4f(1, 1, 1, 1);
     private String text = "";
+
+    @JsonIgnore
+    @Getter(AccessLevel.NONE)
+    @Setter(AccessLevel.NONE)
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    private int inferredValues;
 
     /**
      * <p>Constructor for DrawTextStruct.</p>
@@ -89,6 +112,7 @@ public class DrawTextStruct {
             this.color.set(DEFAULT_TEXT_COLOR);
         }
         this.setText(drawTextStruct.getText());
+        this.inferredValues = drawTextStruct.inferredValues;
     }
 
     /**
@@ -135,6 +159,86 @@ public class DrawTextStruct {
         this.setScaleY(scaleY);
     }
 
+    public void setLeftTopPosX(float leftTopPosX) {
+        this.leftTopPosX = leftTopPosX;
+        preferAnchor(INFERRED_CENTER, leftTopPosX, leftTopPosY);
+    }
+
+    public void setLeftTopPosY(float leftTopPosY) {
+        this.leftTopPosY = leftTopPosY;
+        preferAnchor(INFERRED_CENTER, leftTopPosX, leftTopPosY);
+    }
+
+    public void setCenterPosX(float centerPosX) {
+        this.centerPosX = centerPosX;
+        preferAnchor(INFERRED_LEFT_TOP, centerPosX, centerPosY);
+    }
+
+    public void setCenterPosY(float centerPosY) {
+        this.centerPosY = centerPosY;
+        preferAnchor(INFERRED_LEFT_TOP, centerPosX, centerPosY);
+    }
+
+    private void preferAnchor(int inferredPosition, float x, float y) {
+        // Keep left-top precedence on the first bake when the caller supplies both anchors.
+        if ((inferredValues & INFERRED_POSITION) != 0 && Float.isFinite(x) && Float.isFinite(y)) {
+            inferredValues = (inferredValues & ~INFERRED_POSITION) | inferredPosition;
+        }
+    }
+
+    public void setWidth(float width) {
+        invalidateSize();
+        this.width = width;
+    }
+
+    public void setHeight(float height) {
+        invalidateSize();
+        this.height = height;
+    }
+
+    public void setScaleX(float scaleX) {
+        invalidateSize();
+        this.scaleX = scaleX;
+    }
+
+    public void setScaleY(float scaleY) {
+        invalidateSize();
+        this.scaleY = scaleY;
+    }
+
+    public void setText(String text) {
+        if (!Objects.equals(this.text, text)) {
+            this.text = text;
+            invalidateSize();
+        }
+    }
+
+    public void setCharacterSpace(float characterSpace) {
+        if (Float.compare(this.characterSpace, characterSpace) != 0) {
+            this.characterSpace = characterSpace;
+            invalidateSize();
+        }
+    }
+
+    private void invalidateSize() {
+        if ((inferredValues & INFERRED_SIZE) == 0) {
+            return;
+        }
+        if ((inferredValues & INFERRED_WIDTH) != 0) {
+            width = Float.NaN;
+        }
+        if ((inferredValues & INFERRED_HEIGHT) != 0) {
+            height = Float.NaN;
+        }
+        if ((inferredValues & INFERRED_SCALE_X) != 0) {
+            scaleX = Float.NaN;
+        }
+        if ((inferredValues & INFERRED_SCALE_Y) != 0) {
+            scaleY = Float.NaN;
+        }
+        inferredValues &= ~INFERRED_SIZE;
+    }
+
     /**
      * <p>bakePosXY.</p>
      */
@@ -142,25 +246,43 @@ public class DrawTextStruct {
         if (!Float.isFinite(width) || !Float.isFinite(height)) {
             return;
         }
-        if (Float.isFinite(leftTopPosX) && Float.isFinite(leftTopPosY)) {
-            setCenterPosXY(leftTopPosX + width / 2f, leftTopPosY + height / 2f);
-        } else if (Float.isFinite(centerPosX) && Float.isFinite(centerPosY)) {
-            setLeftTopPosXY(centerPosX - width / 2f, centerPosY - height / 2f);
+        boolean hasCenter = Float.isFinite(centerPosX) && Float.isFinite(centerPosY);
+        boolean hasLeftTop = Float.isFinite(leftTopPosX) && Float.isFinite(leftTopPosY);
+        if (hasLeftTop && (!hasCenter || (inferredValues & INFERRED_LEFT_TOP) == 0)) {
+            centerPosX = leftTopPosX + width / 2f;
+            centerPosY = leftTopPosY + height / 2f;
+            inferredValues = (inferredValues & ~INFERRED_POSITION) | INFERRED_CENTER;
+        } else if (hasCenter) {
+            leftTopPosX = centerPosX - width / 2f;
+            leftTopPosY = centerPosY - height / 2f;
+            inferredValues = (inferredValues & ~INFERRED_POSITION) | INFERRED_LEFT_TOP;
         }
     }
 
     /**
-     * Recalculates the scales from the available dimensions and infers any missing dimension.
+     * Recalculates scales from explicitly supplied dimensions and infers missing dimensions.
+     * An axis without a supplied dimension retains its explicit scale.
      */
     public void calculateScaleXYFromWidthHeight() {
-        resolveSize(Float.NaN, Float.NaN);
+        if (!Float.isFinite(width) && !Float.isFinite(height)) {
+            return;
+        }
+        float requestedWidth = explicitValue(width, INFERRED_WIDTH);
+        float requestedHeight = explicitValue(height, INFERRED_HEIGHT);
+        float requestedScaleX = Float.isFinite(requestedWidth) ? Float.NaN : explicitValue(scaleX, INFERRED_SCALE_X);
+        float requestedScaleY = Float.isFinite(requestedHeight) ? Float.NaN : explicitValue(scaleY, INFERRED_SCALE_Y);
+        resolveSize(requestedWidth, requestedHeight, requestedScaleX, requestedScaleY);
     }
 
-    private void resolveSize(float requestedScaleX, float requestedScaleY) {
+    private float explicitValue(float value, int inferredFlag) {
+        return (inferredValues & inferredFlag) == 0 ? value : Float.NaN;
+    }
+
+    private void resolveSize(float requestedWidth, float requestedHeight, float requestedScaleX, float requestedScaleY) {
         if (font == null || text == null || !Float.isFinite(characterSpace)) {
             return;
         }
-        if (!Float.isFinite(width) && !Float.isFinite(height)
+        if (!Float.isFinite(requestedWidth) && !Float.isFinite(requestedHeight)
                 && !Float.isFinite(requestedScaleX) && !Float.isFinite(requestedScaleY)) {
             return;
         }
@@ -168,8 +290,8 @@ public class DrawTextStruct {
         Font.TextMetrics metrics = font.measureText(text, characterSpace);
         float naturalWidth = metrics.width();
         float naturalHeight = metrics.height();
-        float resolvedScaleX = scaleForSize(requestedScaleX, width, naturalWidth);
-        float resolvedScaleY = scaleForSize(requestedScaleY, height, naturalHeight);
+        float resolvedScaleX = scaleForSize(requestedScaleX, requestedWidth, naturalWidth);
+        float resolvedScaleY = scaleForSize(requestedScaleY, requestedHeight, naturalHeight);
 
         if (Float.isNaN(resolvedScaleX)) {
             resolvedScaleX = Float.isNaN(resolvedScaleY) ? 1f : resolvedScaleY;
@@ -178,12 +300,19 @@ public class DrawTextStruct {
             resolvedScaleY = resolvedScaleX;
         }
 
-        float resolvedWidth = Float.isNaN(width) ? naturalWidth * resolvedScaleX : width;
-        float resolvedHeight = Float.isNaN(height) ? naturalHeight * resolvedScaleY : height;
+        float resolvedWidth = Float.isNaN(requestedWidth) ? naturalWidth * resolvedScaleX : requestedWidth;
+        float resolvedHeight = Float.isNaN(requestedHeight) ? naturalHeight * resolvedScaleY : requestedHeight;
         if (Float.isFinite(resolvedWidth) && Float.isFinite(resolvedHeight)
                 && Float.isFinite(resolvedScaleX) && Float.isFinite(resolvedScaleY)) {
-            setWidthHeight(resolvedWidth, resolvedHeight);
-            setScaleXY(resolvedScaleX, resolvedScaleY);
+            inferredValues = (inferredValues & ~INFERRED_SIZE)
+                    | (Float.isNaN(requestedWidth) ? INFERRED_WIDTH : 0)
+                    | (Float.isNaN(requestedHeight) ? INFERRED_HEIGHT : 0)
+                    | (Float.isNaN(requestedScaleX) ? INFERRED_SCALE_X : 0)
+                    | (Float.isNaN(requestedScaleY) ? INFERRED_SCALE_Y : 0);
+            width = resolvedWidth;
+            height = resolvedHeight;
+            scaleX = resolvedScaleX;
+            scaleY = resolvedScaleY;
         }
     }
 
@@ -199,7 +328,7 @@ public class DrawTextStruct {
      */
     public void bake() {
         if (!hasResolvedSize()) {
-            resolveSize(scaleX, scaleY);
+            resolveSize(width, height, scaleX, scaleY);
         }
         bakePosXY();
     }
@@ -254,6 +383,9 @@ public class DrawTextStruct {
         if (font == null) {
             font = Font.getCurrentFont();
         }
-        this.font = font;
+        if (this.font != font) {
+            this.font = font;
+            invalidateSize();
+        }
     }
 }

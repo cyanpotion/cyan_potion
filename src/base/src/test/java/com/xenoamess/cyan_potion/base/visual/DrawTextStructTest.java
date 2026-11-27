@@ -193,6 +193,140 @@ class DrawTextStructTest {
     }
 
     @Test
+    void reflowsChangedTextAndSpacingAroundTheOriginalCenter() {
+        DrawTextStruct layout = layout("H");
+        layout.setCenterPosXY(120, 80);
+        layout.setHeight(24);
+        layout.bake();
+        float oldWidth = layout.getWidth();
+
+        layout.setText(MIXED_TEXT);
+        layout.setCharacterSpace(-4);
+        layout.bake();
+
+        Font.TextMetrics expected = font.measureText(MIXED_TEXT, -4);
+        float scale = 24 / expected.height();
+        assertTrue(layout.getWidth() > oldWidth);
+        assertEquals(expected.width() * scale, layout.getWidth(), TOLERANCE);
+        assertEquals(24, layout.getHeight(), TOLERANCE);
+        assertEquals(scale, layout.getScaleX(), TOLERANCE);
+        assertEquals(scale, layout.getScaleY(), TOLERANCE);
+        assertEquals(120, layout.getCenterPosX(), TOLERANCE);
+        assertEquals(80, layout.getCenterPosY(), TOLERANCE);
+        assertEquals(120 - layout.getWidth() / 2, layout.getLeftTopPosX(), TOLERANCE);
+    }
+
+    @Test
+    void remeasuresAResizedLayoutWithAnotherFont() {
+        DrawTextStruct layout = layout(MIXED_TEXT);
+        layout.setWidth(80);
+        layout.bake();
+        layout.setFont(new Font(manager.getResourceManager(), null) {
+            @Override
+            public TextMetrics measureText(String text, float spacing) {
+                return new TextMetrics(40, 10);
+            }
+        });
+        layout.bake();
+
+        assertEquals(80, layout.getWidth(), TOLERANCE);
+        assertEquals(20, layout.getHeight(), TOLERANCE);
+        assertEquals(2, layout.getScaleX(), TOLERANCE);
+
+        layout.setWidth(20);
+        layout.bake();
+        assertEquals(5, layout.getHeight(), TOLERANCE);
+        assertEquals(0.5f, layout.getScaleX(), TOLERANCE);
+        assertEquals(0.5f, layout.getScaleY(), TOLERANCE);
+    }
+
+    @Test
+    void aCopiedLayoutKeepsItsSizeConstraintsAndCanBeReanchored() {
+        DrawTextStruct original = layout("H");
+        original.setLeftTopPosXY(10, 20);
+        original.setCenterPosXY(600, 500);
+        original.setScaleXY(1, 2);
+        original.bake();
+        assertEquals(10 + original.getWidth() / 2, original.getCenterPosX(), TOLERANCE);
+
+        DrawTextStruct copy = new DrawTextStruct(original);
+        copy.setText(MIXED_TEXT);
+        copy.setScaleXY(0.5f, 1.5f);
+        copy.setCenterPosXY(100, 70);
+        copy.bake();
+
+        Font.TextMetrics expected = font.measureText(MIXED_TEXT, 0);
+        assertEquals(expected.width() * 0.5f, copy.getWidth(), TOLERANCE);
+        assertEquals(expected.height() * 1.5f, copy.getHeight(), TOLERANCE);
+        assertEquals(100 - copy.getWidth() / 2, copy.getLeftTopPosX(), TOLERANCE);
+        assertEquals(70 - copy.getHeight() / 2, copy.getLeftTopPosY(), TOLERANCE);
+        assertEquals("H", original.getText());
+
+        copy.setLeftTopPosXY(5, 8);
+        copy.bake();
+        assertEquals(5 + copy.getWidth() / 2, copy.getCenterPosX(), TOLERANCE);
+        assertEquals(8 + copy.getHeight() / 2, copy.getCenterPosY(), TOLERANCE);
+    }
+
+    @Test
+    void recalculatingScaleKeepsTheOnlyRequestedWidth() {
+        DrawTextStruct layout = layout("H");
+        layout.setWidth(42);
+        layout.bake();
+        layout.calculateScaleXYFromWidthHeight();
+        layout.setText(MIXED_TEXT);
+        layout.bake();
+
+        Font.TextMetrics expected = font.measureText(MIXED_TEXT, 0);
+        float scale = 42 / expected.width();
+        assertEquals(42, layout.getWidth(), TOLERANCE);
+        assertEquals(expected.height() * scale, layout.getHeight(), TOLERANCE);
+        assertEquals(scale, layout.getScaleX(), TOLERANCE);
+        assertEquals(scale, layout.getScaleY(), TOLERANCE);
+    }
+
+    @Test
+    void recalculatingScaleKeepsTheOnlyRequestedScale() {
+        DrawTextStruct layout = layout("H");
+        layout.setScaleX(2);
+        layout.bake();
+        layout.calculateScaleXYFromWidthHeight();
+        layout.setText(MIXED_TEXT);
+        layout.bake();
+
+        Font.TextMetrics expected = font.measureText(MIXED_TEXT, 0);
+        assertEquals(expected.width() * 2, layout.getWidth(), TOLERANCE);
+        assertEquals(expected.height() * 2, layout.getHeight(), TOLERANCE);
+        assertEquals(2, layout.getScaleX(), TOLERANCE);
+        assertEquals(2, layout.getScaleY(), TOLERANCE);
+    }
+
+    @Test
+    void fallsBackToTheCompleteAnchorAfterClearingOneCoordinate() {
+        DrawTextStruct layout = layout("H");
+        layout.setHeight(24);
+        layout.setCenterPosXY(120, 80);
+        layout.bake();
+        float left = layout.getLeftTopPosX();
+        float top = layout.getLeftTopPosY();
+
+        layout.setCenterPosY(Float.NaN);
+        layout.setText(MIXED_TEXT);
+        layout.bake();
+        assertEquals(left, layout.getLeftTopPosX(), TOLERANCE);
+        assertEquals(top, layout.getLeftTopPosY(), TOLERANCE);
+        float center = layout.getCenterPosX();
+        float middle = layout.getCenterPosY();
+
+        layout.setLeftTopPosX(Float.NaN);
+        layout.setText("H");
+        layout.bake();
+        assertEquals(center, layout.getCenterPosX(), TOLERANCE);
+        assertEquals(middle, layout.getCenterPosY(), TOLERANCE);
+        assertEquals(center - layout.getWidth() / 2, layout.getLeftTopPosX(), TOLERANCE);
+    }
+
+    @Test
     void keepsEmptyAndControlTextLayoutsFinite() {
         for (String text : new String[]{"", "\t\n\r"}) {
             DrawTextStruct layout = layout(text);
