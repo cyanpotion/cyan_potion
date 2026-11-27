@@ -43,6 +43,7 @@ import org.joml.Vector4fc;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.util.List;
+import java.util.Objects;
 
 import static com.xenoamess.cyan_potion.mcp.AutomationBridge.JSON;
 import static org.lwjgl.glfw.GLFW.GLFW_MOUSE_BUTTON_LEFT;
@@ -56,13 +57,14 @@ import static org.lwjgl.opengl.GL11.glClearColor;
 /** Displays overlapping panels and reports the layer that receives the click. */
 public final class ZAxisScene extends AbstractGameWindowComponent implements AutomationTarget {
     private static final String CLICK = "ui_click";
+    private static final String NO_SELECTION = "Click a panel to see which layer receives it";
     private static final Vector4fc CAPTION_COLOR = new Vector4f(0.9f, 0.94f, 1, 1);
 
     private final AutomationBridge bridge;
     private final DemoCaption layersCaption = new DemoCaption(20, 518, 20, CAPTION_COLOR,
             "Z layers: 0, 10, 20, 1000");
     private final DemoCaption selectionCaption = new DemoCaption(20, 552, 20, CAPTION_COLOR,
-            "Click a panel to see which layer receives it");
+            NO_SELECTION);
     private Integer lastClickedZ;
 
     public ZAxisScene(GameWindow window) throws IOException {
@@ -106,12 +108,16 @@ public final class ZAxisScene extends AbstractGameWindowComponent implements Aut
         layer.setHeight(height);
         layer.registerOnMouseButtonLeftDownCallback(event -> {
             if (lastClickedZ == null || lastClickedZ != z) {
-                lastClickedZ = z;
-                selectionCaption.setText("Clicked layer: Z = " + z);
+                setClickedLayer(z);
             }
             return null;
         });
         layer.addToGameWindowComponentTree(getGameWindowComponentTreeNode());
+    }
+
+    private void setClickedLayer(Integer z) {
+        lastClickedZ = z;
+        selectionCaption.setText(z == null ? NO_SELECTION : "Clicked layer: Z = " + z);
     }
 
     @Override
@@ -169,7 +175,15 @@ public final class ZAxisScene extends AbstractGameWindowComponent implements Aut
         GameWindow window = getGameWindow();
         int x = coordinate(arguments.path("x"), window.getLogicWindowWidth());
         int y = coordinate(arguments.path("y"), window.getLogicWindowHeight());
-        dispatchClick(window, x, y);
+        Integer previousZ = lastClickedZ;
+        try {
+            dispatchClick(window, x, y);
+        } catch (RuntimeException | Error failure) {
+            if (!Objects.equals(previousZ, lastClickedZ)) {
+                setClickedLayer(previousZ);
+            }
+            throw failure;
+        }
         return state();
     }
 
@@ -179,8 +193,20 @@ public final class ZAxisScene extends AbstractGameWindowComponent implements Aut
         if (manager.getKeymap().isKeyDownRaw(press.getKeyRaw())) {
             throw new IllegalStateException("Release the left mouse button before using ui_click");
         }
-        press.apply(manager);
-        new MouseButtonEvent(window.getWindow(), GLFW_MOUSE_BUTTON_LEFT, GLFW_RELEASE, 0, x, y).apply(manager);
+        var release = new MouseButtonEvent(window.getWindow(), GLFW_MOUSE_BUTTON_LEFT, GLFW_RELEASE, 0, x, y);
+        try {
+            press.apply(manager);
+        } catch (RuntimeException | Error pressFailure) {
+            try {
+                release.apply(manager);
+            } catch (RuntimeException | Error releaseFailure) {
+                if (pressFailure != releaseFailure) {
+                    pressFailure.addSuppressed(releaseFailure);
+                }
+            }
+            throw pressFailure;
+        }
+        release.apply(manager);
     }
 
     static int coordinate(JsonNode value, int limit) {

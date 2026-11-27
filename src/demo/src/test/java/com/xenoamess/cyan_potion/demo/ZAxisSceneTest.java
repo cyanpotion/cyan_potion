@@ -14,8 +14,10 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static com.xenoamess.cyan_potion.mcp.AutomationBridge.JSON;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.lwjgl.glfw.GLFW.GLFW_MOUSE_BUTTON_LEFT;
@@ -41,6 +43,37 @@ class ZAxisSceneTest {
                 "-1", "8e2", "\"210\"", "null", "false")) {
             var parsed = REQUESTS.readTree(value);
             assertThrows(IllegalArgumentException.class, () -> ZAxisScene.coordinate(parsed, 800), value);
+        }
+    }
+
+    @Test
+    void releasesAFailedSyntheticPressAndKeepsTheOriginalError() {
+        try (var manager = new HeadlessManager()) {
+            manager.getDataCenter().setGameSettings(new GameSettings(null));
+            var components = manager.getGameWindowComponentTree();
+            components.init();
+            var keymap = manager.getKeymap();
+            keymap.put("GLFW_MOUSE_BUTTON_LEFT", "XENOAMESS_MOUSE_BUTTON_LEFT");
+            var panel = new Panel(manager.getGameWindow());
+            panel.setLeftTopPos(20, 20);
+            panel.setSize(100);
+            var pressFailure = new IllegalStateException("press handler failed");
+            var releaseFailure = new IllegalArgumentException("release handler failed");
+            panel.registerOnMouseButtonLeftDownCallback(event -> {
+                throw pressFailure;
+            });
+            panel.registerOnMouseButtonLeftUpCallback(event -> {
+                throw releaseFailure;
+            });
+            panel.addToGameWindowComponentTree(components.getRoot());
+
+            var failure = assertThrows(IllegalStateException.class,
+                    () -> ZAxisScene.dispatchClick(manager.getGameWindow(), 50, 50));
+            var mouse = new MouseButtonEvent(0, GLFW_MOUSE_BUTTON_LEFT, GLFW_RELEASE, 0, 50, 50);
+            assertSame(pressFailure, failure);
+            assertArrayEquals(new Throwable[]{releaseFailure}, failure.getSuppressed());
+            assertFalse(keymap.isKeyDownRaw(mouse.getKeyRaw()));
+            assertFalse(keymap.isKeyDown(mouse.getKeyTranslated(keymap)));
         }
     }
 
