@@ -38,7 +38,10 @@ public final class McpServer {
     private record ToolSpec(String name, Map<String, Object> definition, Set<String> argumentNames) { }
 
     private final Path sessionFile;
-    private final HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
+    private final HttpClient client = HttpClient.newBuilder()
+            .connectTimeout(Duration.ofSeconds(3))
+            .proxy(HttpClient.Builder.NO_PROXY)
+            .build();
     private boolean initialized;
     private boolean ready;
 

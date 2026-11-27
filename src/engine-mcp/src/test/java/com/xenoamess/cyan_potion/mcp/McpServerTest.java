@@ -15,6 +15,9 @@ import java.io.PrintWriter;
 import java.io.StringReader;
 import java.io.StringWriter;
 import java.math.BigDecimal;
+import java.net.Proxy;
+import java.net.ProxySelector;
+import java.net.SocketAddress;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -176,13 +179,7 @@ class McpServerTest {
 
     @Test void theBridgeRemovesItsSessionWhenTheJvmExits(@TempDir Path directory) throws Exception {
         Path session = directory.resolve("exit-session.json");
-        Path java = Path.of(System.getProperty("java.home"), "bin", "java");
-        if (!Files.isRegularFile(java)) {
-            java = java.resolveSibling("java.exe");
-        }
-        String classpath = System.getProperty("surefire.test.class.path", System.getProperty("java.class.path"));
-        Process child = new ProcessBuilder(java.toString(), "-cp", classpath, BridgeExitProbe.class.getName(),
-                session.toString()).redirectErrorStream(true).start();
+        Process child = javaFixture(BridgeExitProbe.class, session).redirectErrorStream(true).start();
         try {
             assertTrue(child.waitFor(15, TimeUnit.SECONDS), "The child JVM did not exit");
             assertEquals(0, child.exitValue(), () -> "The child JVM failed to create a session");
@@ -193,6 +190,46 @@ class McpServerTest {
             }
             child.getInputStream().close();
         }
+    }
+
+    @Test void stdioReadsTheLocalBridgeWithoutUsingTheDefaultProxy(@TempDir Path directory) throws Exception {
+        Path session = directory.resolve("session.json");
+        var owner = Executors.newSingleThreadScheduledExecutor();
+        try (AutomationBridge bridge = new AutomationBridge(targetWithValue(12), session, 0)) {
+            owner.scheduleAtFixedRate(bridge::drain, 0, 5, TimeUnit.MILLISECONDS);
+            Process child = javaFixture(RejectingProxyProbe.class, session)
+                    .redirectError(ProcessBuilder.Redirect.DISCARD).start();
+            try (var stdout = child.getInputStream()) {
+                String messages = String.join("\n", rpc(1, "initialize", Map.of("protocolVersion", "2025-11-25")),
+                        "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}",
+                        rpc(2, "tools/call", Map.of("name", "engine_status")), "");
+                try (var stdin = child.getOutputStream()) {
+                    stdin.write(messages.getBytes(StandardCharsets.UTF_8));
+                }
+                assertTrue(child.waitFor(15, TimeUnit.SECONDS), "The MCP process did not exit");
+                assertEquals(0, child.exitValue());
+                var replies = new String(stdout.readAllBytes(), StandardCharsets.UTF_8).lines().toList();
+                assertEquals(2, replies.size());
+                JsonNode result = AutomationBridge.JSON.readTree(replies.get(1)).path("result");
+                assertFalse(result.path("isError").asBoolean(true), result::toString);
+                assertEquals(12, result.at("/structuredContent/data/value").asInt(-1));
+            } finally {
+                if (child.isAlive()) {
+                    child.destroyForcibly();
+                }
+            }
+        } finally {
+            owner.shutdownNow();
+        }
+    }
+
+    private static ProcessBuilder javaFixture(Class<?> main, Path session) {
+        Path java = Path.of(System.getProperty("java.home"), "bin", "java");
+        if (!Files.isRegularFile(java)) {
+            java = java.resolveSibling("java.exe");
+        }
+        String classpath = System.getProperty("surefire.test.class.path", System.getProperty("java.class.path"));
+        return new ProcessBuilder(java.toString(), "-cp", classpath, main.getName(), session.toString());
     }
 
     @Test
@@ -329,6 +366,24 @@ class McpServerTest {
                 throw new IllegalStateException("The bridge did not publish a session");
             }
             System.exit(0);
+        }
+    }
+
+    public static final class RejectingProxyProbe {
+        public static void main(String[] args) throws Exception {
+            var defaultProxy = new ProxySelector() {
+                @Override public List<Proxy> select(URI uri) {
+                    throw new IllegalStateException("Unexpected use of default proxy");
+                }
+
+                @Override public void connectFailed(URI uri, SocketAddress address, IOException failure) {
+                }
+            };
+            ProxySelector.setDefault(defaultProxy);
+            McpServer.main(args);
+            if (ProxySelector.getDefault() != defaultProxy) {
+                throw new IllegalStateException("MCP changed the JVM default proxy selector");
+            }
         }
     }
 
