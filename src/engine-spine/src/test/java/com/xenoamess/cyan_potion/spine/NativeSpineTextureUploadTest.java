@@ -92,6 +92,46 @@ class NativeSpineTextureUploadTest {
     }
 
     @Test
+    void drawsBothWindingOrdersAndRestoresCallerFaceCulling() throws IOException {
+        AssetFiles files = createAssetFiles();
+        withRenderer(renderer -> {
+            try (SpineAsset asset = renderer.load(files.skeleton(), files.atlas(), 1, false);
+                 MemoryStack stack = MemoryStack.stackPush()) {
+                var playback = asset.newPlayback();
+                playback.skeleton().setPosition(32, 32);
+                glViewport(0, 0, 64, 64);
+                glFrontFace(GL_CCW);
+                glCullFace(GL_BACK);
+
+                var referencePixel = stack.malloc(4);
+                var actualPixel = stack.malloc(4);
+                for (int xScale : new int[]{16, -16}) {
+                    playback.skeleton().setScale(xScale, 16);
+                    playback.update(0);
+                    glDisable(GL_CULL_FACE);
+                    glClear(GL_COLOR_BUFFER_BIT);
+                    assertEquals(1, renderer.draw(asset, playback));
+                    glReadPixels(24, 40, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, referencePixel);
+                    assertFalse(glIsEnabled(GL_CULL_FACE));
+                    assertTrue((referencePixel.get(0) | referencePixel.get(1) | referencePixel.get(2)) != 0,
+                        "the atlas pixel must be visible at X scale " + xScale);
+
+                    glEnable(GL_CULL_FACE);
+                    glClear(GL_COLOR_BUFFER_BIT);
+                    assertEquals(1, renderer.draw(asset, playback));
+                    glReadPixels(24, 40, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, actualPixel);
+                    assertAll(
+                        () -> assertEquals(referencePixel.getInt(0), actualPixel.getInt(0), "atlas pixel at X scale " + xScale),
+                        () -> assertTrue(glIsEnabled(GL_CULL_FACE)),
+                        () -> assertEquals(GL_BACK, glGetInteger(GL_CULL_FACE_MODE)),
+                        () -> assertEquals(GL_CCW, glGetInteger(GL_FRONT_FACE)),
+                        () -> assertEquals(GL_NO_ERROR, glGetError()));
+                }
+            }
+        });
+    }
+
+    @Test
     void rejectsReplacementImagesBeyondTheContextLimitAndCanRetry() throws IOException {
         AssetFiles files = createAssetFiles();
         Path replacement = directory.resolve("replacement.png");

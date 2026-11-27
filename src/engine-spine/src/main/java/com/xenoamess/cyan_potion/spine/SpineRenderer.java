@@ -21,8 +21,12 @@ import java.util.LinkedHashSet;
 import java.util.Set;
 import java.util.function.Supplier;
 
+import static org.lwjgl.opengl.GL11.GL_CULL_FACE;
 import static org.lwjgl.opengl.GL11.GL_MAX_TEXTURE_SIZE;
+import static org.lwjgl.opengl.GL11.glDisable;
+import static org.lwjgl.opengl.GL11.glEnable;
 import static org.lwjgl.opengl.GL11.glGetInteger;
+import static org.lwjgl.opengl.GL11.glIsEnabled;
 import static org.lwjgl.opengl.GL14.GL_FUNC_ADD;
 import static org.lwjgl.opengl.GL14.glBlendEquation;
 import static org.lwjgl.opengl.GL33.GL_SAMPLER_BINDING;
@@ -157,8 +161,13 @@ public final class SpineRenderer implements AutoCloseable {
             var capabilities = GL.getCapabilities();
             int sampler = capabilities.OpenGL33 || capabilities.GL_ARB_sampler_objects
                 ? glGetInteger(GL_SAMPLER_BINDING) : 0;
+            // A mirrored skeleton reverses the winding of its triangles.
+            boolean cullFaces = glIsEnabled(GL_CULL_FACE);
             if (sampler != 0) {
                 glBindSampler(0, 0);
+            }
+            if (cullFaces) {
+                glDisable(GL_CULL_FACE);
             }
             try {
                 batch.begin();
@@ -168,6 +177,9 @@ public final class SpineRenderer implements AutoCloseable {
                     batch.end();
                 }
             } finally {
+                if (cullFaces) {
+                    glEnable(GL_CULL_FACE);
+                }
                 if (sampler != 0) {
                     glBindSampler(0, sampler);
                 }
