@@ -4,6 +4,7 @@ import com.xenoamess.cyan_potion.base.events.Event;
 import com.xenoamess.cyan_potion.base.events.MainThreadEvent;
 import com.xenoamess.cyan_potion.base.game_window_components.AbstractGameWindowComponent;
 import com.xenoamess.cyan_potion.base.game_window_components.controllable_game_window_components.InputBox;
+import com.xenoamess.cyan_potion.base.game_window_components.controllable_game_window_components.MainThreadEventProcessor;
 import com.xenoamess.cyan_potion.base.io.DropFilesEvent;
 import com.xenoamess.cyan_potion.base.io.input.key.Key;
 import com.xenoamess.cyan_potion.base.io.input.keyboard.CharEvent;
@@ -152,6 +153,35 @@ class GameManagerDispatchTest {
         manager.solveEvents();
 
         assertEquals("b", inputBox.getContentString());
+    }
+
+    @Test
+    void preservesEditingOrderOnTheManagerDispatchThread() {
+        CompletableFuture.runAsync(this::sendsTextToFocusedInputBoxBeforeBackspace,
+                        task -> new Thread(task, "input-dispatch-test").start())
+                .orTimeout(2, TimeUnit.SECONDS).join();
+    }
+
+    @Test
+    void defersAWorkerProcessorToTheOwningBatch() {
+        TestGameManager manager = new TestGameManager();
+        List<Thread> calls = new ArrayList<>();
+        Thread owner = Thread.currentThread();
+        var processor = new MainThreadEventProcessor<Event>(manager, event -> {
+            calls.add(Thread.currentThread());
+            return event;
+        });
+        manager.eventListAdd(eventManager -> {
+            CompletableFuture.runAsync(() -> processor.apply(Event.EMPTY))
+                    .orTimeout(2, TimeUnit.SECONDS).join();
+            assertEquals(List.of(), calls);
+            return Set.of();
+        });
+
+        manager.solveEvents();
+        manager.solveEvents();
+
+        assertEquals(List.of(owner), calls);
     }
 
     @Test

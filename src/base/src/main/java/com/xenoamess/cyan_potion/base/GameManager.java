@@ -121,7 +121,11 @@ public class GameManager implements Closeable {
 
     @EqualsAndHashCode.Exclude
     @ToString.Exclude
-    private boolean solvingEvents;
+    private volatile Thread gameThread;
+
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    private volatile Thread eventDispatchThread;
 
     @EqualsAndHashCode.Exclude
     @ToString.Exclude
@@ -358,6 +362,7 @@ public class GameManager implements Closeable {
         if (this.isAlive()) {
             return;
         }
+        gameThread = Thread.currentThread();
         setAlive(true);
 
 //        this.registerCyanPotionURLStreamHandlerFactory();
@@ -772,16 +777,30 @@ public class GameManager implements Closeable {
     }
 
     /**
+     * Returns whether the current thread owns the game loop or is dispatching a
+     * batch before the loop has started.
+     *
+     * @return whether game-thread processors can run immediately
+     */
+    public boolean isGameThread() {
+        Thread owner = gameThread;
+        if (owner == null) {
+            owner = eventDispatchThread;
+        }
+        return owner == null ? DataCenter.ifMainThread() : owner == Thread.currentThread();
+    }
+
+    /**
      * Polls native input and dispatches one batch on the game thread. Consecutive character
      * events produce a text event before the next ordinary event. Events posted by handlers
      * stay in the queue for the next batch.
      */
     public void solveEvents() {
         synchronized (eventList) {
-            if (solvingEvents) {
+            if (eventDispatchThread != null) {
                 return;
             }
-            solvingEvents = true;
+            eventDispatchThread = Thread.currentThread();
         }
         Set<Event> followUps = new LinkedHashSet<>();
         try {
@@ -828,7 +847,7 @@ public class GameManager implements Closeable {
             synchronized (eventList) {
                 eventList.addAll(followUps);
                 eventListCache.clear();
-                solvingEvents = false;
+                eventDispatchThread = null;
             }
         }
     }

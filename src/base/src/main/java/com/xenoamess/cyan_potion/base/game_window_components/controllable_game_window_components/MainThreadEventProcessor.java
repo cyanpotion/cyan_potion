@@ -24,7 +24,6 @@
 
 package com.xenoamess.cyan_potion.base.game_window_components.controllable_game_window_components;
 
-import com.xenoamess.cyan_potion.base.DataCenter;
 import com.xenoamess.cyan_potion.base.GameManager;
 import com.xenoamess.cyan_potion.base.events.Event;
 import com.xenoamess.cyan_potion.base.game_window_components.AbstractGameWindowComponent;
@@ -82,7 +81,7 @@ public class MainThreadEventProcessor<T extends Event> implements EventProcessor
      */
     @Override
     public Event apply(T event) {
-        if (!DataCenter.ifMainThread()) {
+        if (!this.getGameManager().isGameThread()) {
             this.getGameManager().delayMainThreadEventProcess(this, event);
             return null;
         }
