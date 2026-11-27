@@ -49,9 +49,9 @@ final class ContactTracker {
     /**
      * Merges contacts in body ID order before publishing the new contact set.
      */
-    List<ContactEvent> update(long tick, List<Body> bodies) {
+    List<ContactEvent> update(long tick, List<Body> bodies, BodyBroadPhase broadPhase) {
         var update = new ContactUpdate(tick, activeContacts);
-        BodyBroadPhase.visitCandidates(bodies, Body::allowsContactWith, update::visit);
+        broadPhase.visitCandidates(bodies, Body::allowsContactWith, update::visit);
         List<ContactEvent> result = update.finish();
         if (update.nextContacts != null) {
             activeContacts = update.nextContacts;

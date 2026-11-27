@@ -45,10 +45,11 @@ final class ContactSolver {
     private ContactSolver() {
     }
 
-    static Step solveVelocitiesBeforeMove(List<Body> solidBodies, Collection<DistanceJoint> joints, Cache cache,
+    static Step solveVelocitiesBeforeMove(BodyBroadPhase broadPhase, List<Body> solidBodies,
+                                          Collection<DistanceJoint> joints, Cache cache,
                                           PhysicsSolverSettings settings, boolean hasContactResponse) {
         Map<BodyPair, VelocityConstraint> constraints = hasContactResponse
-                ? collect(solidBodies, Map.of(), settings.restitutionSpeedThreshold(), null)
+                ? collect(broadPhase, solidBodies, Map.of(), settings.restitutionSpeedThreshold(), null)
                 : Map.of();
         List<VelocityRow> rows = new ArrayList<>(joints.size());
         for (DistanceJoint joint : joints) {
@@ -62,15 +63,15 @@ final class ContactSolver {
             row.warmStart();
         }
         solveVelocities(constraints.values(), rows, settings.velocityIterations());
-        return new Step(constraints, rows, settings);
+        return new Step(broadPhase, constraints, rows, settings);
     }
 
-    private static Map<BodyPair, VelocityConstraint> collect(List<Body> solidBodies,
+    private static Map<BodyPair, VelocityConstraint> collect(BodyBroadPhase broadPhase, List<Body> solidBodies,
                                                             Map<BodyPair, VelocityConstraint> previous,
                                                             double restitutionSpeedThreshold,
                                                             PositionCheck positions) {
         Map<BodyPair, VelocityConstraint> constraints = new LinkedHashMap<>();
-        BodyBroadPhase.visitCandidates(solidBodies, ContactSolver::requiresResponse, (a, b) -> {
+        broadPhase.visitCandidates(solidBodies, ContactSolver::requiresResponse, (a, b) -> {
             Contact contact = contactBetween(a, b);
             if (contact == null) {
                 return;
@@ -200,12 +201,14 @@ final class ContactSolver {
     }
 
     static final class Step {
+        private final BodyBroadPhase broadPhase;
         private final Map<BodyPair, VelocityConstraint> beforeMove;
         private final List<VelocityRow> joints;
         private final PhysicsSolverSettings settings;
 
-        private Step(Map<BodyPair, VelocityConstraint> beforeMove, List<VelocityRow> joints,
-                     PhysicsSolverSettings settings) {
+        private Step(BodyBroadPhase broadPhase, Map<BodyPair, VelocityConstraint> beforeMove,
+                     List<VelocityRow> joints, PhysicsSolverSettings settings) {
+            this.broadPhase = broadPhase;
             this.beforeMove = beforeMove;
             this.joints = joints;
             this.settings = settings;
@@ -215,7 +218,7 @@ final class ContactSolver {
             PositionCheck positions = hasContactResponse ? new PositionCheck(settings.positionTolerance()) : null;
             Map<BodyPair, VelocityConstraint> afterMove = positions == null
                     ? Map.of()
-                    : collect(solidBodies, beforeMove, settings.restitutionSpeedThreshold(), positions);
+                    : collect(broadPhase, solidBodies, beforeMove, settings.restitutionSpeedThreshold(), positions);
             for (VelocityRow joint : joints) {
                 joint.updateAfterMove();
             }

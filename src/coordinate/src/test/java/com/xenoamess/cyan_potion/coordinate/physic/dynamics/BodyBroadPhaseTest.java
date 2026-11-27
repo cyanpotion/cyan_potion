@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Random;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class BodyBroadPhaseTest {
@@ -115,6 +116,41 @@ class BodyBroadPhaseTest {
             assertEquals(extraPair ? 513 : 512, actual.size());
             assertEquals(bruteForceEvents(world.bodies(), new boolean[64][64], 1), actual);
         }
+    }
+
+    @Test
+    void findsNewContactsAfterGrowingFailingAndShrinkingTheBroadPhase() {
+        var world = new PhysicsWorld2D(1, 0, 0);
+        var small = new ColliderShape.Circle(0.25);
+        var moving = world.createBody(new BodyDefinition(BodyType.DYNAMIC, small, 0, 0, 0, 0, 1, MATERIAL, false));
+        var wall = world.createBody(new BodyDefinition(BodyType.STATIC, small, 0, 4, 0, 0, 0, MATERIAL, false));
+        List<BodyHandle> sensors = new ArrayList<>();
+        for (int i = 0; i < 40; i++) {
+            sensors.add(world.createBody(new BodyDefinition(BodyType.STATIC, small, 4 * i, 0, 0, 0, 0,
+                    MATERIAL, true)));
+        }
+        assertEquals(List.of(new ContactEvent(1, ContactEvent.Type.BEGIN, moving, sensors.get(0), true)), world.step());
+
+        var huge = new ColliderShape.Circle(Double.MAX_VALUE);
+        var first = world.createBody(new BodyDefinition(BodyType.STATIC, huge, 1000, 1000, 0, 0, 0,
+                MATERIAL, false));
+        var second = world.createBody(new BodyDefinition(BodyType.DYNAMIC, huge, 1000, 1000, 0, 0, 1,
+                MATERIAL, false));
+        var before = world.bodies();
+        assertThrows(ArithmeticException.class, world::step);
+        assertEquals(1, world.tick());
+        assertEquals(before, world.bodies());
+
+        assertTrue(world.removeBody(first).isEmpty());
+        assertTrue(world.removeBody(second).isEmpty());
+        for (BodyHandle sensor : sensors) {
+            world.removeBody(sensor);
+        }
+        world.setVelocity(moving, 0, 3.5);
+
+        assertEquals(List.of(new ContactEvent(2, ContactEvent.Type.BEGIN, moving, wall, false)), world.step());
+        assertEquals(3.5, world.state(moving).y());
+        assertEquals(0, world.state(moving).velocityY());
     }
 
     private static List<ContactEvent> bruteForceEvents(List<BodyState> states, boolean[][] previous, long tick) {

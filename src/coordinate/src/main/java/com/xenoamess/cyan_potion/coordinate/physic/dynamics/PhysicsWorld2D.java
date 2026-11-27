@@ -46,6 +46,7 @@ public final class PhysicsWorld2D {
     private final Map<BodyHandle, Body> bodiesByHandle = new IdentityHashMap<>();
     private final Map<DistanceJointHandle, DistanceJoint> distanceJoints = new LinkedHashMap<>();
     private final ContactTracker contacts = new ContactTracker();
+    private final BodyBroadPhase broadPhase = new BodyBroadPhase();
     private ContactSolver.Cache solverCache = ContactSolver.Cache.EMPTY;
     private int contactResponseBodyCount;
     private int nonStaticBodyCount;
@@ -214,8 +215,8 @@ public final class PhysicsWorld2D {
         ContactSolver.Step solver = null;
         boolean hasContactResponse = contactResponseBodyCount > 0;
         if (hasContactResponse || !distanceJoints.isEmpty()) {
-            solver = ContactSolver.solveVelocitiesBeforeMove(solidBodies, distanceJoints.values(), solverCache,
-                    solverSettings, hasContactResponse);
+            solver = ContactSolver.solveVelocitiesBeforeMove(broadPhase, solidBodies, distanceJoints.values(),
+                    solverCache, solverSettings, hasContactResponse);
         }
         for (Body body : bodies) {
             body.advancePosition(stepSeconds);
@@ -228,7 +229,7 @@ public final class PhysicsWorld2D {
                 body.checkStagedState();
             }
         }
-        List<ContactEvent> events = contacts.update(nextTick, bodies);
+        List<ContactEvent> events = contacts.update(nextTick, bodies, broadPhase);
         for (Body body : bodies) {
             body.commit();
         }
@@ -257,6 +258,7 @@ public final class PhysicsWorld2D {
         if (body.respondsToContacts()) {
             contactResponseBodyCount--;
         }
+        broadPhase.trimTo(bodies.size());
         if (distanceJoints.values().removeIf(joint -> joint.references(body)) || body.hasWarmStart) {
             solverCache = ContactSolver.Cache.EMPTY;
         }
