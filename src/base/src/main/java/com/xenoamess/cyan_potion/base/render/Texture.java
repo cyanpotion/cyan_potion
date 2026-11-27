@@ -40,6 +40,7 @@ import lombok.Setter;
 import lombok.ToString;
 import org.lwjgl.opengl.GL;
 import org.lwjgl.opengl.GL13;
+import org.lwjgl.opengl.GLCapabilities;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
 import org.slf4j.Logger;
@@ -191,6 +192,10 @@ public class Texture extends NormalResource implements Bindable {
      */
     @Override
     public void bind(int sampler) {
+        boolean validSampler = sampler >= MIN_SAMPLER && sampler <= MAX_SAMPLER;
+        if (validSampler) {
+            GL.getCapabilities();
+        }
         super.bind(sampler);
         if ((this.getGlTexture2DInt() == -1) == (this.isInMemory())) {
             throw new TextureStateDisorderException(this);
@@ -198,7 +203,7 @@ public class Texture extends NormalResource implements Bindable {
         if (this.getGlTexture2DInt() == -1) {
             throw new TextureStateDisorderException(this);
         }
-        if (sampler >= MIN_SAMPLER && sampler <= MAX_SAMPLER) {
+        if (validSampler) {
             glActiveTexture(GL13.GL_TEXTURE0 + sampler);
             glBindTexture(GL_TEXTURE_2D, this.getGlTexture2DInt());
         }
@@ -272,12 +277,13 @@ public class Texture extends NormalResource implements Bindable {
             throw new IllegalArgumentException("Not enough bytes for the RGBA texture");
         }
 
+        GLCapabilities capabilities = GL.getCapabilities();
         int previousBinding = glGetInteger(GL_TEXTURE_BINDING_2D);
         int texture = glGenTextures();
         if (texture == 0) {
             throw new IllegalStateException("Cannot create an OpenGL texture");
         }
-        try (PixelUnpackState unpack = PixelUnpackState.capture()) {
+        try (PixelUnpackState unpack = PixelUnpackState.capture(capabilities)) {
             unpack.usePackedPixels();
             glBindTexture(GL_TEXTURE_2D, texture);
             glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
@@ -306,8 +312,7 @@ public class Texture extends NormalResource implements Bindable {
 
     private record PixelUnpackState(int buffer, int alignment, int rowLength, int skipRows, int skipPixels)
             implements AutoCloseable {
-        static PixelUnpackState capture() {
-            var capabilities = GL.getCapabilities();
+        static PixelUnpackState capture(GLCapabilities capabilities) {
             boolean pixelBufferSupported = capabilities.OpenGL21
                     || (capabilities.OpenGL15 && capabilities.GL_ARB_pixel_buffer_object);
             int buffer = pixelBufferSupported ? glGetInteger(GL_PIXEL_UNPACK_BUFFER_BINDING) : 0;
@@ -501,6 +506,7 @@ public class Texture extends NormalResource implements Bindable {
     @Override
     public void forceClose() {
         if (this.getGlTexture2DInt() != -1) {
+            GL.getCapabilities();
             glDeleteTextures(this.getGlTexture2DInt());
             this.setGlTexture2DInt(-1);
         }
