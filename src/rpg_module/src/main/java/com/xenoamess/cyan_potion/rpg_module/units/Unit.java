@@ -196,8 +196,8 @@ public class Unit extends AbstractDynamicEntity {
     }
 
     static int getFaceDir(double x, double y) {
-        double res = -Math.atan2(x, y) / Math.PI / 2 * 360 + 180;
-        return (int) res;
+        int direction = (int) (-Math.atan2(x, y) / Math.PI / 2 * 360 + 180);
+        return direction == 360 ? 0 : direction;
     }
 
     /**

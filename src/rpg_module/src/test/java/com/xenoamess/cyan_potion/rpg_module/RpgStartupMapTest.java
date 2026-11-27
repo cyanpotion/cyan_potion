@@ -576,6 +576,38 @@ class RpgStartupMapTest {
         }
     }
 
+    @Test
+    void facesUpForBothSignsOfZeroHorizontalMovement() throws IOException {
+        copyBuiltInMapAssets();
+        try (GameManager manager = new GameManager()) {
+            configureSettingsAndSaves(manager);
+            WalkingAnimation4DirsResource.PUT_WALKING_ANIMATION_4_DIRS_RESOURCE_LOADERS.apply(manager);
+            manager.setTimeToLastUpdate(0.02);
+            World world = new World(new GameWindow(manager));
+            var player = world.getPlayer();
+            var walking = assertInstanceOf(WalkingAnimation4Dirs.class, player.getPicture());
+            walking.getCurrentPicture(manager);
+
+            var directions = new ArrayList<Integer>();
+            var textureFrames = new ArrayList<String>();
+            for (float movementX : new float[]{-0.0f, 0.0f}) {
+                player.setMovement(movementX, -2);
+                player.update();
+                directions.add(player.getFaceDir());
+                Picture picture = assertInstanceOf(Picture.class, walking.getCurrentPicture(manager));
+                Texture texture = assertInstanceOf(Texture.class, picture.getBindable());
+                assertTextureFile(root.resolve("www/img/characters/r2c_male_test.png"), texture);
+                textureFrames.add(texture.getResourceInfo().getValues()[1]);
+            }
+
+            assertAll(
+                    () -> assertEquals(List.of(0, 0), directions),
+                    () -> assertEquals(List.of("9", "9"), textureFrames),
+                    () -> assertEquals(544, player.getCenterPosX()),
+                    () -> assertEquals(412, player.getCenterPosY()));
+        }
+    }
+
     private void copyBuiltInMapAssets() throws IOException {
         Path resources = Files.isDirectory(Path.of("resources")) ? Path.of("resources") : Path.of("../../resources");
         for (String path : List.of("www/data/System.json", "www/data/MapInfos.json", "www/data/Map001.json",
