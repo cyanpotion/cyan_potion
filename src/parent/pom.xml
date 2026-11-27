@@ -865,12 +865,6 @@
                         </goals>
                     </execution>
                 </executions>
-                <configuration>
-                    <includes>
-                        <include>${project.basedir}/src/main/java</include>
-                        <include>${project.basedir}/src/src/test/java</include>
-                    </includes>
-                </configuration>
             </plugin>
             <!-- Disabled animal-sniffer as project now uses JDK 17 -->
             <!--
