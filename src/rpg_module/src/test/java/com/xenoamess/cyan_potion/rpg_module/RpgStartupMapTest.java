@@ -15,6 +15,7 @@ import com.xenoamess.cyan_potion.base.render.Texture;
 import com.xenoamess.cyan_potion.base.setting_file.GameSettings;
 import com.xenoamess.cyan_potion.base.visual.Picture;
 import com.xenoamess.cyan_potion.coordinate.physic.shapes.HorizontalRectangle;
+import com.xenoamess.cyan_potion.rpg_module.event_unit.EventUnit;
 import com.xenoamess.cyan_potion.rpg_module.event_unit_program_language_grammar.GrammarMap;
 import com.xenoamess.cyan_potion.rpg_module.game_map.GameMap;
 import com.xenoamess.cyan_potion.rpg_module.jsons.GameSystemJson;
@@ -258,6 +259,88 @@ class RpgStartupMapTest {
             assertSame(terrain, world.getTile(0, 0).getBindables().get(0));
             assertNotNull(tileset.getGameTilesetTextureByID(1));
             assertTrue(world.getRpgModuleDataCenter().getGameTileset(2).getIdTextureMap().isEmpty());
+        }
+    }
+
+    @Test
+    void switchesMapsDuringAnEventUpdate() throws IOException {
+        assertMapLoadDuringEventUpdate(2);
+    }
+
+    @Test
+    void reloadsTheCurrentMapDuringAnEventUpdate() throws IOException {
+        assertMapLoadDuringEventUpdate(1);
+    }
+
+    private void assertMapLoadDuringEventUpdate(int destinationId) throws IOException {
+        copyBuiltInMapAssets();
+        Path data = root.resolve("www/data");
+        Files.copy(data.resolve("Map001.json"), data.resolve("Map002.json"));
+        Files.writeString(data.resolve("MapInfos.json"), "[null,{\"id\":1},{\"id\":2}]");
+        try (GameManager manager = new GameManager() {
+            private final GameWindow window = new GameWindow(this);
+
+            @Override
+            public GameWindow getGameWindow() {
+                return window;
+            }
+        }) {
+            configureSettingsAndSaves(manager);
+            GameWindow window = manager.getGameWindow();
+            window.setLogicWindowSize(640, 480);
+            World world = new World(window);
+            GameMap sourceMap = world.getGameMap();
+            GameMap destination = world.getRpgModuleDataCenter().getGameMaps().get(destinationId);
+            EventUnit original = sourceMap.getEventUnits().get(0);
+            EventUnit transfer = new EventUnit(world, original.getEventUnitJson(), sourceMap.getGameTileset()) {
+                private boolean pending = true;
+
+                @Override
+                public void update() {
+                    if (pending) {
+                        pending = false;
+                        world.loadGameMap(destination);
+                    }
+                }
+            };
+            original.setShape(null);
+            original.setMovement(0, 2);
+            sourceMap.getEventUnits().add(0, transfer);
+            world.loadGameMap(sourceMap);
+
+            var laterUnit = new Unit(world, 0, 0, 32, 32, Unit.DEFAULT_UNIT_LAYER, null) {
+                private int updates;
+
+                @Override
+                public void update() {
+                    updates++;
+                }
+            };
+            world.getDynamicEntityList().add(laterUnit);
+            boolean reloading = destination == sourceMap;
+            EventUnit arriving = reloading ? original : destination.getEventUnits().get(0);
+            arriving.setMovement(0, 2);
+            float startY = arriving.getCenterPosY();
+            float originalY = original.getCenterPosY();
+
+            manager.getGameWindowComponentTree().init();
+            manager.getGameWindowComponentTree().getRoot().newNode(world);
+            manager.setTimeToLastUpdate(0.02);
+            manager.getGameWindowComponentTree().update();
+
+            assertSame(destination, world.getGameMap());
+            assertEquals(reloading, transfer.getShape().isRegistered());
+            if (!reloading) {
+                assertTrue(arriving.getShape().isRegistered());
+            }
+            assertEquals(0, laterUnit.updates);
+            assertEquals(startY, arriving.getCenterPosY());
+            assertEquals(originalY, original.getCenterPosY());
+
+            manager.getGameWindowComponentTree().update();
+
+            assertEquals(1, laterUnit.updates);
+            assertEquals(startY + 2, arriving.getCenterPosY());
         }
     }
 

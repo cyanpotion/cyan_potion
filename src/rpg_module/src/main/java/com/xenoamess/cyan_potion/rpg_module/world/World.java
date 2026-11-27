@@ -116,6 +116,10 @@ public class World extends AbstractEntityScene {
     @ToString.Exclude
     private final Set<EventUnit> activeMapEvents = Collections.newSetFromMap(new IdentityHashMap<>());
 
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    private long mapLoadRevision;
+
     @Getter
     @Setter
     private Matrix4f scaleMatrix4f;
@@ -202,6 +206,7 @@ public class World extends AbstractEntityScene {
         if (previousMap != null && previousMap != gameMap) {
             clampCameraToMap(gameMap);
         }
+        mapLoadRevision++;
     }
 
 
@@ -381,8 +386,12 @@ public class World extends AbstractEntityScene {
     public boolean update() {
         this.preparePlayerMovement(this.getPlayer());
 
+        long updateMapRevision = mapLoadRevision;
         for (AbstractDynamicEntity dynamicEntity : this.getDynamicEntityList()) {
             dynamicEntity.update();
+            if (updateMapRevision != mapLoadRevision) {
+                break;
+            }
         }
 
         if (lerpFloat == null) {
