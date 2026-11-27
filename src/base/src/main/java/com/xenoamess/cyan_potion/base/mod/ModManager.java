@@ -24,6 +24,7 @@
 
 package com.xenoamess.cyan_potion.base.mod;
 
+import com.xenoamess.commons.version.Version;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 
@@ -222,15 +223,60 @@ public class ModManager implements AutoCloseable {
         String modId = mod.getId();
         for (String dependency : mod.getMetadata().getDependencies()) {
             String depId = parseDependencyId(dependency);
-            if (modId.equals(depId) || !loadedMods.containsKey(depId)) {
+            ModContainer installed = loadedMods.get(depId);
+            if (modId.equals(depId) || installed == null) {
                 throw new ModLoadException("Missing dependency for mod " + modId + ": " + depId);
             }
+            requireDependencyVersion(modId, dependency, installed.getVersion());
         }
 
         runModAction(() -> {
             mod.load(scriptEngine);
             return null;
         }, "Failed to load mod: " + modId);
+    }
+
+    private static void requireDependencyVersion(String modId, String dependency, String installedVersion)
+            throws ModLoadException {
+        int separator = dependency.indexOf('@');
+        if (separator < 0) {
+            return;
+        }
+
+        String requirement = dependency.substring(separator + 1).strip();
+        try {
+            if (matchesDependencyVersion(installedVersion, requirement)) {
+                return;
+            }
+        } catch (IllegalArgumentException invalidVersion) {
+            throw new ModLoadException("Invalid dependency version for mod " + modId + ": " + dependency
+                    + " (installed " + installedVersion + ")", invalidVersion);
+        }
+        throw new ModLoadException("Mod " + modId + " requires " + dependency + ", installed " + installedVersion);
+    }
+
+    private static boolean matchesDependencyVersion(String installedVersion, String requirement) {
+        if (requirement.isEmpty()) {
+            throw new IllegalArgumentException("Required version is empty");
+        }
+        if (!requirement.startsWith("[")) {
+            return installedVersion.equals(requirement);
+        }
+        if (!requirement.endsWith("]")) {
+            throw new IllegalArgumentException("Expected an inclusive version range [min,max]");
+        }
+        String[] bounds = requirement.substring(1, requirement.length() - 1).split(",", -1);
+        if (bounds.length != 2 || bounds[0].isBlank() || bounds[1].isBlank()) {
+            throw new IllegalArgumentException("Expected both bounds of a version range");
+        }
+
+        String minimum = bounds[0].strip();
+        String maximum = bounds[1].strip();
+        if (Version.compareVersions(minimum, maximum) > 0) {
+            throw new IllegalArgumentException("Version range lower bound exceeds its upper bound");
+        }
+        return Version.compareVersions(installedVersion, minimum) >= 0
+                && Version.compareVersions(installedVersion, maximum) <= 0;
     }
 
     /**
