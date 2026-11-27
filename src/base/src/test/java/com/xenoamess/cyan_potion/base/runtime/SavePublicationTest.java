@@ -1619,6 +1619,47 @@ class SavePublicationTest {
     }
 
     @Test
+    void unsetGameNameCannotAccessTheGameNamedNull() throws Exception {
+        Path root = temp.resolve("shared root");
+        SaveFileObject named = openSaveRoot(root.toString(), "null");
+        named.save(List.of(new Payload(42)));
+        Path namedSlot = root.resolve("null/0");
+        Path status = namedSlot.resolve("status");
+        String published = Files.readString(status);
+
+        GameManager unnamed = manager();
+        GameSettings settings = new GameSettings(null);
+        settings.setGameVersion("test");
+        unnamed.getDataCenter().setGameSettings(settings);
+        SaveManager saves = unnamed.getSaveManager();
+        saves.setCurrentSaveFilePath(root.toString());
+        RuntimeManager runtime = unnamed.getRuntimeManager();
+        Payload live = new Payload(8);
+        live.registerTo(runtime);
+
+        assertAll(
+                () -> assertThrows(IllegalStateException.class, () -> runtime.load(0)),
+                () -> assertEquals(8, live.value),
+                () -> {
+                    live.value = 8;
+                    assertThrows(IllegalStateException.class, () -> runtime.save(0));
+                },
+                () -> assertThrows(IllegalStateException.class, saves::init),
+                () -> assertNull(saves.getCurrentSaveFileObject()),
+                () -> assertEquals(published, Files.readString(status)),
+                () -> assertTrue(Files.notExists(namedSlot.resolve("1")))
+        );
+
+        settings.setGameName("configured");
+        runtime.save(0);
+        assertEquals(8, readGeneration(root.resolve("configured/0"), 0));
+        live.value = 0;
+        runtime.load(0);
+        assertEquals(8, live.value);
+        assertEquals(42, loadValue(named));
+    }
+
+    @Test
     void saveRootWithoutSeparatorIsSharedAcrossPathAndUriSessions() throws Exception {
         Path saveRoot = Files.createDirectory(temp.resolve("custom save directory"));
         openSaveRoot(saveRoot.toString()).save(List.of(new Payload(7)));

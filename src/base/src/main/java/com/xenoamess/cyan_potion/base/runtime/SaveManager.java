@@ -103,6 +103,7 @@ public class SaveManager extends SubManager {
      *
      * @param index save file object index
      * @return a {@link com.xenoamess.cyan_potion.base.runtime.SaveFileObject} object.
+     * @throws IllegalStateException if the game name has not been set
      */
     public SaveFileObject getSaveFileObject(int index) {
         return new SaveFileObject(this, resolveSlotPath(index));
@@ -113,8 +114,12 @@ public class SaveManager extends SubManager {
     }
 
     private String resolveSlotPath(int index) {
+        String gameName = getGameManager().getDataCenter().getGameSettings().getGameName();
+        if (gameName == null) {
+            throw new IllegalStateException("A game name is required to resolve a save slot");
+        }
         String root = currentSaveFilePath;
-        String relativeSlot = getGameManager().getDataCenter().getGameSettings().getGameName() + "/" + index + "/";
+        String relativeSlot = gameName + "/" + index + "/";
         if (root.isEmpty()) {
             return relativeSlot;
         }
