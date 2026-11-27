@@ -83,6 +83,13 @@ public class DrawTextStruct {
     @ToString.Exclude
     private int inferredValues;
 
+    @JsonIgnore
+    @Getter(AccessLevel.NONE)
+    @Setter(AccessLevel.NONE)
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    private long measuredAtlasRevision;
+
     /**
      * <p>Constructor for DrawTextStruct.</p>
      */
@@ -113,6 +120,7 @@ public class DrawTextStruct {
         }
         this.setText(drawTextStruct.getText());
         this.inferredValues = drawTextStruct.inferredValues;
+        this.measuredAtlasRevision = drawTextStruct.measuredAtlasRevision;
     }
 
     /**
@@ -279,7 +287,8 @@ public class DrawTextStruct {
     }
 
     private void resolveSize(float requestedWidth, float requestedHeight, float requestedScaleX, float requestedScaleY) {
-        if (font == null || text == null || !Float.isFinite(characterSpace)) {
+        Font layoutFont = font;
+        if (layoutFont == null || text == null || !Float.isFinite(characterSpace)) {
             return;
         }
         if (!Float.isFinite(requestedWidth) && !Float.isFinite(requestedHeight)
@@ -287,7 +296,12 @@ public class DrawTextStruct {
             return;
         }
 
-        Font.TextMetrics metrics = font.measureText(text, characterSpace);
+        Font.TextMetrics metrics;
+        long atlasRevision;
+        synchronized (layoutFont) {
+            metrics = layoutFont.measureText(text, characterSpace);
+            atlasRevision = layoutFont.atlasRevision();
+        }
         float naturalWidth = metrics.width();
         float naturalHeight = metrics.height();
         float resolvedScaleX = scaleForSize(requestedScaleX, requestedWidth, naturalWidth);
@@ -313,6 +327,7 @@ public class DrawTextStruct {
             height = resolvedHeight;
             scaleX = resolvedScaleX;
             scaleY = resolvedScaleY;
+            measuredAtlasRevision = atlasRevision;
         }
     }
 
@@ -327,6 +342,9 @@ public class DrawTextStruct {
      * Resolves dimensions, scales, and positions without drawing.
      */
     public void bake() {
+        if ((inferredValues & INFERRED_SIZE) != 0 && font != null && measuredAtlasRevision != font.atlasRevision()) {
+            invalidateSize();
+        }
         if (!hasResolvedSize()) {
             resolveSize(width, height, scaleX, scaleY);
         }
@@ -342,14 +360,22 @@ public class DrawTextStruct {
      * Draws the text using the resolved geometry.
      */
     public void draw() {
-        bake();
-        if (font == null || text == null || !hasResolvedSize() || !Float.isFinite(characterSpace)
-                || !Float.isFinite(leftTopPosX) || !Float.isFinite(leftTopPosY)) {
+        Font layoutFont = font;
+        if (layoutFont == null) {
+            bake();
             LOGGER.debug("Cannot draw incomplete text layout {}", this);
             return;
         }
-        if (!text.isEmpty()) {
-            font.paintTextLeftTop(this);
+        synchronized (layoutFont) {
+            bake();
+            if (text == null || !hasResolvedSize() || !Float.isFinite(characterSpace)
+                    || !Float.isFinite(leftTopPosX) || !Float.isFinite(leftTopPosY)) {
+                LOGGER.debug("Cannot draw incomplete text layout {}", this);
+                return;
+            }
+            if (!text.isEmpty()) {
+                layoutFont.paintTextLeftTop(this);
+            }
         }
     }
 

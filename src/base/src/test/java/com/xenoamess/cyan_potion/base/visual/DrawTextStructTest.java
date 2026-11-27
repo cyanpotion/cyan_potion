@@ -12,6 +12,7 @@ import org.lwjgl.stb.STBTTAlignedQuad;
 import org.lwjgl.system.MemoryStack;
 
 import java.io.IOException;
+import java.io.RandomAccessFile;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -446,6 +447,65 @@ class DrawTextStructTest {
         assertTrue(font.load());
         assertEquals(beforeClose, font.measureText(MIXED_TEXT, 0));
         assertTrue(font.getFontTextures().isEmpty());
+    }
+
+    @Test
+    void remeasuresBakedAndCopiedLayoutsAfterReplacingTheSameFontAtlas(@TempDir Path tempDirectory) throws IOException {
+        Path source = assetsPath().resolve("www/fonts/SourceHanSans-Normal.ttc");
+        Path replacement = Files.copy(source, tempDirectory.resolve("alternate-face.ttc"));
+        // Select the existing fourth face. Its U+2018 glyph has a different advance from the first face.
+        try (RandomAccessFile collection = new RandomAccessFile(replacement.toFile(), "rw")) {
+            collection.seek(12 + 3 * Integer.BYTES);
+            int faceOffset = collection.readInt();
+            collection.seek(12);
+            collection.writeInt(faceOffset);
+        }
+
+        GameManager localManager = new GameManager();
+        Font.PUT_FONT_LOADER_TTF_FILE.apply(localManager);
+        try (Font atlas = fixtureFont(localManager)) {
+            String text = "A\u2018H";
+            DrawTextStruct retained = new DrawTextStruct();
+            retained.setFont(atlas);
+            retained.setText(text);
+            retained.setCenterPosXY(120, 80);
+            retained.setHeight(24);
+            retained.bake();
+            float previousWidth = retained.getWidth();
+            DrawTextStruct copied = new DrawTextStruct(retained);
+
+            ResourceInfo<Font> replacementInfo = ResourceInfo.of(Font.class, Font.STRING_TTF_FILE,
+                    replacement.toUri().toString());
+            assertTrue(atlas.loadBitmap(replacementInfo.getFileObject()));
+
+            DrawTextStruct fresh = new DrawTextStruct();
+            fresh.setFont(atlas);
+            fresh.setText(text);
+            fresh.setCenterPosXY(120, 80);
+            fresh.setHeight(24);
+            fresh.bake();
+            assertNotEquals(previousWidth, fresh.getWidth(), TOLERANCE);
+
+            for (DrawTextStruct layout : List.of(retained, copied)) {
+                layout.bake();
+                assertEquals(fresh.getWidth(), layout.getWidth(), TOLERANCE);
+                assertEquals(24, layout.getHeight(), TOLERANCE);
+                assertEquals(fresh.getScaleX(), layout.getScaleX(), TOLERANCE);
+                assertEquals(fresh.getScaleY(), layout.getScaleY(), TOLERANCE);
+                assertEquals(120, layout.getCenterPosX(), TOLERANCE);
+                assertEquals(80, layout.getCenterPosY(), TOLERANCE);
+                assertEquals(fresh.getLeftTopPosX(), layout.getLeftTopPosX(), TOLERANCE);
+                assertEquals(fresh.getLeftTopPosY(), layout.getLeftTopPosY(), TOLERANCE);
+            }
+
+            assertFalse(atlas.loadBitmap(null));
+            retained.bake();
+            assertEquals(fresh.getWidth(), retained.getWidth(), TOLERANCE);
+
+            atlas.close();
+            retained.bake();
+            assertEquals(previousWidth, retained.getWidth(), TOLERANCE);
+        }
     }
 
     @Test

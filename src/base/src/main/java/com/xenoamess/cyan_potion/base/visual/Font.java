@@ -129,7 +129,7 @@ import static org.lwjgl.stb.STBTruetype.stbtt_PackSetSkipMissingCodepoints;
  * @version 0.162.3
  */
 @EqualsAndHashCode(callSuper = true)
-@ToString(exclude = {"maxCharHeight", "supplementary", "textMeasurements", "recentMeasurementMisses"})
+@ToString(exclude = {"maxCharHeight", "supplementary", "textMeasurements", "recentMeasurementMisses", "atlasRevision"})
 public class Font extends NormalResource {
 
     @JsonIgnore
@@ -255,6 +255,8 @@ public class Font extends NormalResource {
     private final TextMeasurement[] textMeasurements = new TextMeasurement[TEXT_MEASUREMENT_BUCKETS * 2];
     @EqualsAndHashCode.Exclude
     private final long[] recentMeasurementMisses = new long[TEXT_MEASUREMENT_BUCKETS];
+    @EqualsAndHashCode.Exclude
+    private volatile long atlasRevision;
     private long textureContext;
     private GLCapabilities textureCapabilities;
     private GameWindow textureWindow;
@@ -434,6 +436,7 @@ public class Font extends NormalResource {
                 charDatas.add(page.characters());
             }
             setMemorySize((long) PIC_NUM * (BITMAP_W * BITMAP_H + EACH_CHAR_NUM * STBTTPackedchar.SIZEOF));
+            atlasRevision++;
             published = true;
             return true;
         } catch (InterruptedException interrupted) {
@@ -851,6 +854,10 @@ public class Font extends NormalResource {
                 character % EACH_CHAR_NUM, penX, penY, quad, false);
     }
 
+    long atlasRevision() {
+        return atlasRevision;
+    }
+
     /** The dimensions of a single line in font atlas units at scale 1. */
     public record TextMetrics(float width, float height) {
     }
@@ -1020,10 +1027,13 @@ public class Font extends NormalResource {
         textureCapabilities = null;
         textureWindow = null;
         releaseBitmaps();
-        for (STBTTPackedchar.Buffer characters : charDatas) {
-            characters.free();
+        if (!charDatas.isEmpty()) {
+            for (STBTTPackedchar.Buffer characters : charDatas) {
+                characters.free();
+            }
+            charDatas.clear();
+            atlasRevision++;
         }
-        charDatas.clear();
         Arrays.fill(textMeasurements, null);
         Arrays.fill(recentMeasurementMisses, 0);
         maxCharHeight = Float.NaN;
