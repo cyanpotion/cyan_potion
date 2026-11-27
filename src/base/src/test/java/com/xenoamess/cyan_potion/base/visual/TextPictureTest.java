@@ -6,9 +6,11 @@ import com.xenoamess.cyan_potion.base.game_window_components.AbstractScene;
 import com.xenoamess.cyan_potion.base.memory.ResourceInfo;
 import org.junit.jupiter.api.Test;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class TextPictureTest {
     @Test
@@ -97,6 +99,69 @@ class TextPictureTest {
             assertEquals(120, current.layout.getWidth());
         } finally {
             Font.setCurrentFont(previous);
+        }
+    }
+
+    @Test
+    void centeredPictureMovesThroughSceneAndWindowCoordinates() {
+        try (var manager = new GameManager()) {
+            var window = new GameWindow(manager);
+            window.setLogicWindowSize(200, 100);
+            window.setRealWindowSize(100, 75);
+            var scene = new AbstractScene(window) { };
+            scene.setScale(2);
+            var font = new RecordingFont(manager);
+            var picture = new TextPicture();
+            picture.setFont(font);
+            picture.setText("Layout");
+            picture.setHeight(20);
+            picture.setCenterPos(10, -5);
+            picture.draw(scene);
+            assertNotNull(font.layout);
+            assertEquals(60f, font.layout.getCenterPosX(), 1e-5f);
+            assertEquals(30f, font.layout.getCenterPosY(), 1e-5f);
+
+            picture.moveX(12);
+            picture.draw(scene);
+            var horizontal = font.layout;
+            picture.move(-2, -3);
+            picture.draw(scene);
+
+            assertAll(
+                    () -> assertEquals(72f, horizontal.getCenterPosX(), 1e-5f),
+                    () -> assertEquals(30f, horizontal.getCenterPosY(), 1e-5f),
+                    () -> assertEquals(70f, font.layout.getCenterPosX(), 1e-5f),
+                    () -> assertEquals(25.5f, font.layout.getCenterPosY(), 1e-5f),
+                    () -> assertTrue(Float.isNaN(picture.getLeftTopPosX())),
+                    () -> assertTrue(Float.isNaN(picture.getLeftTopPosY()))
+            );
+        }
+    }
+
+    @Test
+    void movingLeftTopAndExplicitCenterPreservesBothConfiguredAnchors() {
+        try (var manager = new GameManager()) {
+            var window = new GameWindow(manager);
+            window.setLogicWindowSize(200, 100);
+            window.setRealWindowSize(200, 100);
+            var font = new RecordingFont(manager);
+            var picture = pictureWithNaturalWidth();
+            picture.setFont(font);
+
+            picture.move(2, -5);
+            picture.draw(window);
+            assertNotNull(font.layout);
+            assertEquals(12f, font.layout.getLeftTopPosX());
+            assertEquals(10f, font.layout.getLeftTopPosY());
+            assertTrue(Float.isNaN(picture.getCenterPosX()));
+            assertTrue(Float.isNaN(picture.getCenterPosY()));
+
+            picture.setCenterPos(32, 20);
+            picture.moveY(5);
+            assertEquals(12f, picture.getLeftTopPosX());
+            assertEquals(15f, picture.getLeftTopPosY());
+            assertEquals(32f, picture.getCenterPosX());
+            assertEquals(25f, picture.getCenterPosY());
         }
     }
 

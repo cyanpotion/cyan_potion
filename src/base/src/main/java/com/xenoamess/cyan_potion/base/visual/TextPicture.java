@@ -82,6 +82,24 @@ public class TextPicture extends AbstractPicture {
         return font == null ? Font.getCurrentFont() : font;
     }
 
+    @Override
+    public void moveX(float movementX) {
+        float center = getCenterPosX();
+        super.moveX(movementX);
+        if (!Float.isNaN(center)) {
+            setCenterPosX(center + movementX);
+        }
+    }
+
+    @Override
+    public void moveY(float movementY) {
+        float center = getCenterPosY();
+        super.moveY(movementY);
+        if (!Float.isNaN(center)) {
+            setCenterPosY(center + movementY);
+        }
+    }
+
     /**
      * {@inheritDoc}
      */
