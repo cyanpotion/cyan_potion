@@ -162,6 +162,7 @@ public class GameManager implements Closeable {
     @ToString.Exclude
     @Getter(AccessLevel.PROTECTED)
     private final List<Event> eventListCache = new ArrayList<>();
+    private final Set<Event> eventFollowUps = new LinkedHashSet<>();
 
     @EqualsAndHashCode.Exclude
     @ToString.Exclude
@@ -914,12 +915,13 @@ public class GameManager implements Closeable {
             }
             eventDispatchThread = dispatcher;
         }
-        Set<Event> followUps = new LinkedHashSet<>();
         try {
             getGameWindow().pollEvents();
             synchronized (eventList) {
-                eventListCache.addAll(eventList);
-                eventList.clear();
+                if (!eventList.isEmpty()) {
+                    eventListCache.addAll(eventList);
+                    eventList.clear();
+                }
             }
             List<CharEvent> charEvents = null;
             for (Event event : eventListCache) {
@@ -932,24 +934,24 @@ public class GameManager implements Closeable {
                     }
                     charEvents.add(character);
                 } else if (charEvents != null) {
-                    applyEvent(new TextEvent(getGameWindow().getWindow(), charEvents), followUps);
+                    applyEvent(new TextEvent(getGameWindow().getWindow(), charEvents));
                     charEvents = null;
                 }
-                applyEvent(event, followUps);
+                applyEvent(event);
             }
             if (charEvents != null) {
-                applyEvent(new TextEvent(getGameWindow().getWindow(), charEvents), followUps);
+                applyEvent(new TextEvent(getGameWindow().getWindow(), charEvents));
             }
             for (Event event : eventListCache) {
                 if (event instanceof MainThreadEvent) {
-                    applyEvent(event, followUps);
+                    applyEvent(event);
                 }
             }
             for (Supplier<Event> processor : takeDeferredEventProcessors()) {
                 try {
                     Event result = processor.get();
                     if (result != null) {
-                        followUps.add(result);
+                        eventFollowUps.add(result);
                     }
                 } catch (RuntimeException failure) {
                     LOGGER.error("Deferred event processor failed", failure);
@@ -957,18 +959,21 @@ public class GameManager implements Closeable {
             }
         } finally {
             synchronized (eventList) {
-                eventList.addAll(followUps);
+                if (!eventFollowUps.isEmpty()) {
+                    eventList.addAll(eventFollowUps);
+                    eventFollowUps.clear();
+                }
                 eventListCache.clear();
                 eventDispatchThread = null;
             }
         }
     }
 
-    private void applyEvent(Event event, Set<Event> followUps) {
+    private void applyEvent(Event event) {
         try {
             Set<Event> result = event.apply(this);
-            if (result != null) {
-                followUps.addAll(result);
+            if (result != null && !result.isEmpty()) {
+                eventFollowUps.addAll(result);
             }
         } catch (RuntimeException failure) {
             LOGGER.error("Failed to dispatch {}", event.getClass().getName(), failure);
