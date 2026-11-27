@@ -35,10 +35,12 @@ import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import lombok.Setter;
 import lombok.ToString;
+import org.apache.commons.vfs2.FileObject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -166,11 +168,26 @@ public class GameTileset {
 
 
     static List<GameTileset> getGameTilesets(ResourceManager resourceManager) {
+        String resourcesPath = resourceManager.getGameManager().getDataCenter().getGameSettings()
+                .getDefaultResourcesFolderPath();
+        FileObject tilesetsFile = ResourceManager.resolveFile(resourcesPath + "www/data/Tilesets.json");
         List<GameTilesetJson> gameTilesetJsons =
-                GameTilesetJson.getGameTileSetJsons(
-                        DataCenter.getObjectMapper(),
-                        ResourceManager.resolveFile(resourceManager.getGameManager().getDataCenter().getGameSettings().getDefaultResourcesFolderPath() + "www/data/Tilesets.json")
-                );
+                GameTilesetJson.getGameTileSetJsons(DataCenter.getObjectMapper(), tilesetsFile);
+
+        Map<Integer, Integer> slotsById = new HashMap<>();
+        for (int slot = 0; slot < gameTilesetJsons.size(); slot++) {
+            GameTilesetJson tileset = gameTilesetJsons.get(slot);
+            if (tileset == null) {
+                continue;
+            }
+            int id = tileset.id;
+            Integer firstSlot = slotsById.putIfAbsent(id, slot);
+            if (firstSlot != null) {
+                throw new IllegalStateException("RPG tileset table " + tilesetsFile.getName().getURI()
+                        + " has duplicate tileset ID " + id + " at slots " + firstSlot + " and " + slot);
+            }
+        }
+
         ArrayList<GameTileset> gameTilesets = new ArrayList<>();
         for (GameTilesetJson au : gameTilesetJsons) {
             if (au == null) {

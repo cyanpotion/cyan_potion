@@ -167,6 +167,57 @@ class RpgStartupMapTest {
         }
     }
 
+    @Test
+    void rejectsDuplicateTilesetIdsBeforeOpeningSheetsAndCanRetry() throws IOException {
+        Path resources = Files.isDirectory(Path.of("resources")) ? Path.of("resources") : Path.of("../../resources");
+        for (String path : List.of("www/data/System.json", "www/data/MapInfos.json", "www/data/Map001.json",
+                "www/img/tilesets/rpd_tileset_A5.png", "www/img/tilesets/rpd_tileset_B.png",
+                "www/img/characters/r2c_male_test.png")) {
+            Path destination = root.resolve(path);
+            Files.createDirectories(destination.getParent());
+            Files.copy(resources.resolve(path), destination);
+        }
+        Path tilesets = root.resolve("www/data/Tilesets.json");
+        String ground = """
+                {"id":1,"tilesetNames":["","","","","rpd_tileset_A5","rpd_tileset_B","","",""]}
+                """;
+        String empty = """
+                {"id":%d,"tilesetNames":["","","","","","","","",""]}
+                """;
+        String duplicate = "[null," + ground + ",null," + empty.formatted(1) + "]";
+        Files.writeString(tilesets, duplicate);
+        try (GameManager manager = new GameManager()) {
+            configureSettingsAndSaves(manager);
+            GameWindow window = new GameWindow(manager);
+            assertDuplicateTilesetId(window, tilesets);
+
+            Files.writeString(tilesets, duplicate.replace("rpd_tileset_A5", "missing-atlas"));
+            assertDuplicateTilesetId(window, tilesets);
+            manager.getRuntimeManager().save();
+            assertTrue(manager.getSaveManager().getCurrentSaveFileObject().load().isEmpty());
+
+            Files.writeString(tilesets, "[null," + empty.formatted(3) + ",null," + ground + "]");
+            World world = new World(window);
+            var loadedTilesets = world.getRpgModuleDataCenter().getGameTilesets();
+            assertSame(loadedTilesets.get(1), world.getGameMap().getGameTileset());
+            assertNull(loadedTilesets.get(2));
+            assertEquals(3, loadedTilesets.get(3).getGameTilesetJson().getId());
+            var expectedTexture = loadedTilesets.get(1).getGameTilesetTextureByID(1603);
+            assertNotNull(expectedTexture);
+            assertSame(expectedTexture, world.getTile(0, 0).getBindables().get(0));
+            manager.getRuntimeManager().save();
+            assertEquals(1, manager.getSaveManager().getCurrentSaveFileObject().load().size());
+        }
+    }
+
+    private static void assertDuplicateTilesetId(GameWindow window, Path tilesets) {
+        var failure = assertThrows(IllegalStateException.class, () -> new World(window));
+        String message = failure.getMessage();
+        assertTrue(message.contains(tilesets.toUri().toString()), message);
+        assertTrue(message.contains("duplicate tileset ID 1"), message);
+        assertTrue(message.contains("slots 1 and 3"), message);
+    }
+
     private static void writeSparseTilesets(Path data) throws IOException {
         Files.writeString(data.resolve("Tilesets.json"), """
                 [null,{"id":1,"tilesetNames":["","","","","","","",""]},null,
