@@ -13,6 +13,7 @@ import com.xenoamess.cyan_potion.base.render.Bindable;
 import com.xenoamess.cyan_potion.base.render.Model;
 import com.xenoamess.cyan_potion.base.render.Texture;
 import com.xenoamess.cyan_potion.base.setting_file.GameSettings;
+import com.xenoamess.cyan_potion.base.visual.AbstractPictureInterface;
 import com.xenoamess.cyan_potion.base.visual.Picture;
 import com.xenoamess.cyan_potion.coordinate.physic.shapes.HorizontalRectangle;
 import com.xenoamess.cyan_potion.rpg_module.event_unit.EventUnit;
@@ -665,6 +666,65 @@ class RpgStartupMapTest {
                     event.getCenterPosY() - player.getCenterPosY()));
             assertFalse(player.canMove(withoutPage.getCenterPosX() - player.getCenterPosX(),
                     withoutPage.getCenterPosY() - player.getCenterPosY()));
+        }
+    }
+
+    @Test
+    void fillsMissingDefaultWalkingTracksAfterDrawingAnEarlyExtension() throws IOException {
+        copyBuiltInMapAssets();
+        try (GameManager manager = new GameManager()) {
+            configureSettingsAndSaves(manager);
+            WalkingAnimation4DirsResource.PUT_WALKING_ANIMATION_4_DIRS_RESOURCE_LOADERS.apply(manager);
+            var window = new GameWindow(manager) {
+                private Bindable last;
+
+                @Override
+                public void drawBindableRelativeCenter(Bindable bindable, float centerPosX, float centerPosY,
+                                                       float width, float height, Model model, Vector4fc colorScale,
+                                                       float rotateRadius) {
+                    last = bindable;
+                }
+            };
+            window.setLogicWindowSize(640, 480);
+            World world = new World(window);
+            Unit player = world.getPlayer();
+            var animation = assertInstanceOf(WalkingAnimation4Dirs.class, player.getPicture());
+            Path atlas = root.resolve("www/img/characters/r2c_male_test.png");
+            Texture customFrame = manager.getResourceManager().fetchResource(
+                    Texture.class, TextureUtils.STRING_CHARACTER, atlas.toUri().toString(), "0", "7");
+            List<AbstractPictureInterface> customTrack =
+                    List.of(new Picture(customFrame), new Picture(customFrame), new Picture(customFrame));
+            animation.getFaceDirFrameMap().put(135, customTrack);
+            animation.getFaceDirFrameMap().put(90, customTrack);
+            animation.getFaceDirFrameMap().put(225, List.of());
+
+            player.setFaceDir(135);
+            player.update();
+            world.draw();
+            assertSame(customFrame, window.last);
+            assertFalse(animation.getFaceDirFrameMap().containsKey(180));
+
+            player.setFaceDir(180);
+            world.draw();
+            Texture down = assertInstanceOf(Texture.class, window.last);
+            assertArrayEquals(new String[]{"0", "1"}, down.getResourceInfo().getValues());
+            assertSame(customTrack, animation.getFaceDirFrameMap().get(135));
+            assertSame(customTrack, animation.getFaceDirFrameMap().get(90));
+
+            player.setFaceDir(270);
+            var left = assertInstanceOf(Picture.class, animation.getFrame(1));
+            assertArrayEquals(new String[]{"0", "4"},
+                    assertInstanceOf(Texture.class, left.getBindable()).getResourceInfo().getValues());
+            player.setFaceDir(90);
+            world.draw();
+            assertSame(customFrame, window.last);
+
+            player.setFaceDir(225);
+            player.update();
+            world.draw();
+            assertSame(customFrame, window.last);
+            animation.close();
+            assertSame(down, assertInstanceOf(Picture.class, animation.getFrame(1)).getBindable());
         }
     }
 

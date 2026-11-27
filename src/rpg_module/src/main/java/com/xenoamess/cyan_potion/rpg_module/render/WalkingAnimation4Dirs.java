@@ -36,9 +36,9 @@ import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import lombok.Setter;
 import lombok.ToString;
-import org.joml.Math;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -53,6 +53,8 @@ import java.util.concurrent.ConcurrentHashMap;
 @ToString
 public class WalkingAnimation4Dirs extends Animation {
     private static final int DEFAULT_FACING = 180;
+    private static final int[] ATLAS_FACINGS = {DEFAULT_FACING, 270, 90, 0};
+    private static final int FRAMES_PER_TRACK = 3;
 
     @Getter
     private final ResourceInfo<WalkingAnimation4DirsResource> resourceInfo;
@@ -63,13 +65,18 @@ public class WalkingAnimation4Dirs extends Animation {
     private final ResourceManager resourceManager;
 
     public boolean load() {
-        if (!this.faceDirFrameMap.isEmpty()) {
+        if (Arrays.stream(ATLAS_FACINGS).allMatch(facing -> framesAt(facing) != null)) {
             return true;
         }
         WalkingAnimation4DirsResource walkingAnimation4DirsResource =
                 this.resourceInfo.fetchResource(this.getResourceManager());
         walkingAnimation4DirsResource.load();
-        this.initPictures(this.buildPictures(walkingAnimation4DirsResource.getWalkingTextures()));
+        List<Texture> textures = walkingAnimation4DirsResource.getWalkingTextures();
+        for (int row = 0; row < ATLAS_FACINGS.length; row++) {
+            int firstFrame = row * FRAMES_PER_TRACK;
+            getFaceDirFrameMap().compute(ATLAS_FACINGS[row], (facing, frames) ->
+                    frames == null || frames.isEmpty() ? buildTrack(textures, firstFrame) : frames);
+        }
         return true;
     }
 
@@ -98,7 +105,7 @@ public class WalkingAnimation4Dirs extends Animation {
      * @param faceDir a int.
      */
     public void setFaceDir(int faceDir) {
-        if (isCardinal(faceDir) || getFaceDirFrameMap().containsKey(faceDir)) {
+        if (isCardinal(faceDir) || framesAt(faceDir) != null) {
             this.setDrawFaceDir(faceDir);
         }
     }
@@ -140,34 +147,14 @@ public class WalkingAnimation4Dirs extends Animation {
 
     }
 
-    private List<AbstractPictureInterface> buildPictures(List<Texture> textures) {
-        List<AbstractPictureInterface> res = new ArrayList<>(textures.size());
-        for (Texture texture : textures) {
-            Picture picture = new Picture(texture);
+    private List<AbstractPictureInterface> buildTrack(List<Texture> textures, int firstFrame) {
+        List<AbstractPictureInterface> frames = new ArrayList<>(FRAMES_PER_TRACK);
+        for (int offset = 0; offset < FRAMES_PER_TRACK; offset++) {
+            Picture picture = new Picture(textures.get(firstFrame + offset));
             picture.cover(this.getUnit());
-            res.add(picture);
+            frames.add(picture);
         }
-        return res;
-    }
-
-    private void initPictures(List<AbstractPictureInterface> walkingPictures) {
-        int ti = 0;
-        getFaceDirFrameMap().put(180, new ArrayList<>());
-        for (int i = 0; i < 3; i++, ti++) {
-            getFaceDirFrameMap().get(180).add(walkingPictures.get(ti));
-        }
-        getFaceDirFrameMap().put(270, new ArrayList<>());
-        for (int i = 0; i < 3; i++, ti++) {
-            getFaceDirFrameMap().get(270).add(walkingPictures.get(ti));
-        }
-        getFaceDirFrameMap().put(90, new ArrayList<>());
-        for (int i = 0; i < 3; i++, ti++) {
-            getFaceDirFrameMap().get(90).add(walkingPictures.get(ti));
-        }
-        getFaceDirFrameMap().put(0, new ArrayList<>());
-        for (int i = 0; i < 3; i++, ti++) {
-            getFaceDirFrameMap().get(0).add(walkingPictures.get(ti));
-        }
+        return frames;
     }
 
     /**
@@ -175,7 +162,6 @@ public class WalkingAnimation4Dirs extends Animation {
      */
     @Override
     public AbstractPictureInterface getCurrentPicture(GameManager gameManager) {
-        this.load();
         return getFrame(getIndex());
     }
 
@@ -187,19 +173,30 @@ public class WalkingAnimation4Dirs extends Animation {
     @Override
     public AbstractPictureInterface getFrame(int index) {
         List<AbstractPictureInterface> list = framesForFacing();
-        if (list == null && this.faceDirFrameMap.isEmpty()) {
+        if (list == null) {
             this.load();
             list = framesForFacing();
         }
-        return list.get(list.size() == 3 ? textureIndexForStep(index) : index);
+        if (list == null) {
+            throw new IllegalStateException("No RPG walking frames for facing " + getUnit().getFaceDir());
+        }
+        return list.get(list.size() == FRAMES_PER_TRACK ? textureIndexForStep(index) : index);
     }
 
     private List<AbstractPictureInterface> framesForFacing() {
-        List<AbstractPictureInterface> list = getFaceDirFrameMap().get(getUnit().getFaceDir());
-        if (list == null || list.isEmpty()) {
-            list = getFaceDirFrameMap().get(this.getDrawFaceDir());
+        int facing = getUnit().getFaceDir();
+        List<AbstractPictureInterface> frames = framesAt(facing);
+        if (frames != null || isCardinal(facing)) {
+            return frames;
         }
-        return list;
+        int previousFacing = this.getDrawFaceDir();
+        List<AbstractPictureInterface> previousFrames = framesAt(previousFacing);
+        return previousFrames != null || isCardinal(previousFacing) ? previousFrames : framesAt(DEFAULT_FACING);
+    }
+
+    private List<AbstractPictureInterface> framesAt(int facing) {
+        List<AbstractPictureInterface> frames = getFaceDirFrameMap().get(facing);
+        return frames == null || frames.isEmpty() ? null : frames;
     }
 
     @Override
