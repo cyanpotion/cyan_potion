@@ -27,19 +27,17 @@ package com.xenoamess.cyan_potion.base.runtime;
 import com.fasterxml.jackson.core.JsonGenerator;
 import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.core.JsonToken;
-import com.fasterxml.jackson.databind.DeserializationContext;
 import com.fasterxml.jackson.databind.DeserializationFeature;
-import com.fasterxml.jackson.databind.JsonDeserializer;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.JsonSerializer;
 import com.fasterxml.jackson.databind.ObjectWriter;
 import com.fasterxml.jackson.databind.SerializerProvider;
-import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import com.fasterxml.jackson.databind.annotation.JsonSerialize;
 import com.xenoamess.cyan_potion.base.DataCenter;
 import lombok.Data;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -85,37 +83,48 @@ class SaveFileContentSerializer extends JsonSerializer<SaveFileContent> {
     }
 }
 
-class SaveFileContentDeserializer extends JsonDeserializer<SaveFileContent> {
-    /**
-     * {@inheritDoc}
-     */
-    @Override
-    public SaveFileContent deserialize(JsonParser jp, DeserializationContext deserializationContext)
-            throws IOException {
-        SaveFileContent result = new SaveFileContent();
-
-        JsonNode node = jp.getCodec().readTree(jp);
+/**
+ * SaveFileContent is a class used as a bridge / pojo between json string and saveTime / runtimeVariableStructList
+ * I don't think user have any need to change / invoke this class.
+ * If you wanna store some more information please go build your own RuntimeVariableStruct and register it into
+ * ResourceManager.
+ *
+ * @see RuntimeVariableStruct
+ */
+@Data
+@JsonSerialize(using = SaveFileContentSerializer.class)
+class SaveFileContent {
+    static SaveFileContent readGeneration(InputStream input, Class<?>[] registeredTypes) throws IOException {
+        JsonNode node = DataCenter.getObjectMapper().reader()
+                .with(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
+                .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+                .readTree(input);
         if (node == null || !node.isObject()
-                || !node.path(SaveFileContent.STRING_RUNTIME_VARIABLE_STRUCT_LIST).isArray()) {
+                || !node.path(STRING_RUNTIME_VARIABLE_STRUCT_LIST).isArray()) {
             throw new IOException("Invalid save content");
         }
 
-        result.setSaveTime(node.path(SaveFileContent.STRING_SAVE_TIME).asLong());
-        Class<?>[] registeredTypes = (Class<?>[]) deserializationContext.getAttribute(
-                SaveFileContent.REGISTERED_RUNTIME_TYPES);
-        for (JsonNode entry : node.path(SaveFileContent.STRING_RUNTIME_VARIABLE_STRUCT_LIST)) {
-            JsonNode className = entry.path(SaveFileContent.STRING_CLASS_NAME);
-            JsonNode contents = entry.path(SaveFileContent.STRING_RUNTIME_VARIABLE_STRUCT);
+        JsonNode entries = node.path(STRING_RUNTIME_VARIABLE_STRUCT_LIST);
+        List<RuntimeDocument> documents = new ArrayList<>(entries.size());
+        for (JsonNode entry : entries) {
+            JsonNode className = entry.path(STRING_CLASS_NAME);
+            JsonNode contents = entry.path(STRING_RUNTIME_VARIABLE_STRUCT);
             if (!className.isTextual() || !contents.isTextual()) {
                 throw new IOException("Invalid runtime variable entry");
             }
-            int index = result.getRuntimeVariableStructList().size();
-            Class<? extends RuntimeVariableStruct> structClass = resolveStructClass(className.asText(),
-                    registeredTypes, index);
-            result.getRuntimeVariableStructList()
-                    .add(SaveFileContent.readRuntimeDocument(contents.asText(), structClass));
+            var type = resolveStructClass(className.textValue(), registeredTypes, documents.size());
+            documents.add(new RuntimeDocument(type, contents.textValue()));
+        }
+
+        SaveFileContent result = new SaveFileContent();
+        result.setSaveTime(node.path(STRING_SAVE_TIME).asLong());
+        for (RuntimeDocument document : documents) {
+            result.runtimeVariableStructList.add(readRuntimeDocument(document.json(), document.type()));
         }
         return result;
+    }
+
+    private record RuntimeDocument(Class<? extends RuntimeVariableStruct> type, String json) {
     }
 
     private static Class<? extends RuntimeVariableStruct> resolveStructClass(String className,
@@ -133,22 +142,6 @@ class SaveFileContentDeserializer extends JsonDeserializer<SaveFileContent> {
             throw new IOException("Unknown runtime variable type " + className, failure);
         }
     }
-}
-
-/**
- * SaveFileContent is a class used as a bridge / pojo between json string and saveTime / runtimeVariableStructList
- * I don't think user have any need to change / invoke this class.
- * If you wanna store some more information please go build your own RuntimeVariableStruct and register it into
- * ResourceManager.
- *
- * @see RuntimeVariableStruct
- */
-@Data
-@JsonSerialize(using = SaveFileContentSerializer.class)
-@JsonDeserialize(using = SaveFileContentDeserializer.class)
-class SaveFileContent {
-    static final Object REGISTERED_RUNTIME_TYPES = new Object();
-
     static ObjectWriter runtimeDocumentWriter() {
         return DataCenter.getObjectMapper().writer().with(JsonGenerator.Feature.STRICT_DUPLICATE_DETECTION);
     }

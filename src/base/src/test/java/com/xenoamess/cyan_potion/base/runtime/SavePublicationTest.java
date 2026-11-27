@@ -792,6 +792,45 @@ class SavePublicationTest {
     }
 
     @Test
+    void rejectsInvalidGenerationEnvelopeBeforeInvokingRuntimeDecoders() throws Exception {
+        Path directory = temp.resolve("malformed generation");
+        Path independentDirectory = temp.resolve("independent publication");
+        SaveFileObject slot = open(directory);
+        SaveFileObject independent = open(independentDirectory);
+        slot.save(List.of(new SavingReadPayload(7), new Payload(8)));
+        independent.save(List.of(new Payload(42)));
+        Path status = independentDirectory.resolve("status");
+        String published = Files.readString(status);
+        Path generation = directory.resolve("0");
+        String original = Files.readString(generation);
+        var mapper = DataCenter.getObjectMapper();
+        JsonNode invalidMetadata = mapper.readTree(original);
+        ((ObjectNode) invalidMetadata.path("runtimeVariableStructList").get(1)).put("className", false);
+
+        SavingReadPayload.ON_READ.set(() -> independent.save(List.of(new Payload(17))));
+        try {
+            assertAll(
+                    () -> {
+                        Files.writeString(generation, original + " {}");
+                        assertThrows(IllegalStateException.class, slot::load);
+                    },
+                    () -> {
+                        mapper.writeValue(generation.toFile(), invalidMetadata);
+                        assertThrows(IllegalStateException.class, slot::load);
+                    },
+                    () -> assertEquals(published, Files.readString(status)),
+                    () -> assertTrue(Files.notExists(independentDirectory.resolve("1"))),
+                    () -> assertEquals(42, loadValue(independent))
+            );
+            Files.writeString(generation, original);
+            assertEquals(7, loadValue(slot));
+        } finally {
+            SavingReadPayload.ON_READ.remove();
+        }
+        assertEquals(17, readGeneration(independentDirectory, 1));
+    }
+
+    @Test
     void deserializationCallbackCanWaitForAConcurrentSaveThroughARotation() throws Exception {
         Path directory = temp.resolve("concurrent publication during decode");
         SaveFileObject slot = open(directory);
@@ -1755,8 +1794,10 @@ class SavePublicationTest {
     }
 
     private static int readGeneration(Path path) throws Exception {
-        SaveFileContent content = DataCenter.getObjectMapper().readValue(path.toFile(), SaveFileContent.class);
-        return ((Payload) content.getRuntimeVariableStructList().get(0)).value;
+        try (var input = Files.newInputStream(path)) {
+            SaveFileContent content = SaveFileContent.readGeneration(input, null);
+            return ((Payload) content.getRuntimeVariableStructList().get(0)).value;
+        }
     }
 
     private static int loadValue(SaveFileObject slot) {

@@ -232,11 +232,7 @@ public class SaveFileObject {
             }
             SaveFileContent content;
             try (InputStream input = generation.input()) {
-                content = DataCenter.getObjectMapper().readerFor(SaveFileContent.class)
-                        .with(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
-                        .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
-                        .withAttribute(SaveFileContent.REGISTERED_RUNTIME_TYPES, registeredTypes)
-                        .readValue(input);
+                content = SaveFileContent.readGeneration(input, registeredTypes);
             }
             if (content == null || content.getRuntimeVariableStructList().stream().anyMatch(Objects::isNull)) {
                 throw new IOException("Invalid runtime data in save");
