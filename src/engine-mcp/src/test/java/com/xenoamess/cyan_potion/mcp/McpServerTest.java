@@ -263,10 +263,18 @@ class McpServerTest {
             owner.scheduleAtFixedRate(bridge::drain, 0, 5, TimeUnit.MILLISECONDS);
             McpServer server = new McpServer(session);
             initialize(server);
+            var extraCommandArgument = Map.of("name", "increment", "arguments", Map.of(), "repetitions", 2);
+            JsonNode rejectedCommand = server.process(rpc(10, "tools/call",
+                    Map.of("name", "engine_command", "arguments", extraCommandArgument))).path("result");
+            assertToolError(rejectedCommand, "repetitions");
+
             JsonNode result = server.process(rpc(2, "tools/call", Map.of("name", "engine_command", "arguments", Map.of("name", "increment", "arguments", Map.of()))));
             assertFalse(result.path("result").path("isError").asBoolean());
             assertEquals(1, result.path("result").path("structuredContent").path("data").path("value").asInt());
             assertEquals(1, server.process(rpc(3, "tools/call", Map.of("name", "engine_events"))).path("result").path("structuredContent").path("data").size());
+            JsonNode rejectedCursor = server.process(rpc(11, "tools/call",
+                    Map.of("name", "engine_events", "arguments", Map.of("cursor", 1)))).path("result");
+            assertToolError(rejectedCursor, "cursor");
             owner.submit(() -> {
                 var snapshot = AutomationBridge.JSON.createObjectNode().put("value", 3);
                 for (int i = 0; i < 256; i++) {
@@ -424,8 +432,8 @@ class McpServerTest {
             try {
                 assertTrue(enteredCommand.await(5, TimeUnit.SECONDS));
                 var queued = callers.submit(() -> queuedClient.process(increment).path("result"));
-                assertTimeoutMessage(started.get(14, TimeUnit.SECONDS), "already started");
-                assertTimeoutMessage(queued.get(14, TimeUnit.SECONDS), "removed from the queue");
+                assertToolError(started.get(14, TimeUnit.SECONDS), "already started");
+                assertToolError(queued.get(14, TimeUnit.SECONDS), "removed from the queue");
             } finally {
                 allowCompletion.countDown();
             }
@@ -442,7 +450,7 @@ class McpServerTest {
         }
     }
 
-    private static void assertTimeoutMessage(JsonNode result, String message) {
+    private static void assertToolError(JsonNode result, String message) {
         assertTrue(result.path("isError").asBoolean(), result::toString);
         assertTrue(result.path("content").get(0).path("text").asText().contains(message), result::toString);
     }

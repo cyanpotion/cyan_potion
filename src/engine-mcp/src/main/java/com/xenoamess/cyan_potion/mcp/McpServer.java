@@ -16,11 +16,26 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /** MCP stdio transport pinned to the 2025-11-25 handshake protocol. */
 public final class McpServer {
     private static final ObjectReader REQUESTS = AutomationBridge.REQUEST_DOCUMENTS
             .with(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS);
+    private static final List<ToolSpec> TOOL_SPECS = List.of(
+            tool("engine_status", "Read the running engine and game state", Map.of(), List.of(), true),
+            tool("engine_commands", "Discover game commands and their JSON schemas", Map.of(), List.of(), true),
+            tool("engine_command", "Execute a discovered command on the game thread",
+                    Map.of("name", Map.of("type", "string"), "arguments", Map.of("type", "object")),
+                    List.of("name", "arguments"), false),
+            tool("engine_screenshot", "Capture the current rendered game frame as PNG", Map.of(), List.of(), true),
+            tool("engine_events", "Read recent executed commands after a sequence number",
+                    Map.of("after", Map.of("type", "integer", "minimum", 0, "maximum", Long.MAX_VALUE)),
+                    List.of(), true));
+    private static final List<Map<String, Object>> TOOL_DEFINITIONS =
+            TOOL_SPECS.stream().map(ToolSpec::definition).toList();
+
+    private record ToolSpec(String name, Map<String, Object> definition, Set<String> argumentNames) { }
 
     private final Path sessionFile;
     private final HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
@@ -77,26 +92,32 @@ public final class McpServer {
     }
 
     public static List<Map<String, Object>> tools() {
-        return List.of(tool("engine_status", "Read the running engine and game state", Map.of(), List.of(), true),
-                tool("engine_commands", "Discover game commands and their JSON schemas", Map.of(), List.of(), true),
-                tool("engine_command", "Execute a discovered command on the game thread", Map.of("name", Map.of("type", "string"), "arguments", Map.of("type", "object")), List.of("name", "arguments"), false),
-                tool("engine_screenshot", "Capture the current rendered game frame as PNG", Map.of(), List.of(), true),
-                tool("engine_events", "Read recent executed commands after a sequence number", Map.of("after", Map.of("type", "integer", "minimum", 0, "maximum", Long.MAX_VALUE)), List.of(), true));
+        return TOOL_DEFINITIONS;
     }
 
-    private static Map<String, Object> tool(String name, String description, Map<String, ?> properties, List<String> required, boolean readOnly) {
-        return Map.of("name", name, "description", description, "inputSchema", Map.of("type", "object", "properties", properties, "required", required, "additionalProperties", false),
-                "annotations", Map.of("readOnlyHint", readOnly, "destructiveHint", !readOnly, "openWorldHint", false));
+    private static ToolSpec tool(String name, String description, Map<String, ?> properties, List<String> required, boolean readOnly) {
+        var schema = Map.of("type", "object", "properties", properties, "required", required, "additionalProperties", false);
+        var annotations = Map.of("readOnlyHint", readOnly, "destructiveHint", !readOnly, "openWorldHint", false);
+        var definition = Map.<String, Object>of("name", name, "description", description, "inputSchema", schema,
+                "annotations", annotations);
+        return new ToolSpec(name, definition, properties.keySet());
     }
 
     private JsonNode call(JsonNode id, JsonNode parameters) {
         String tool = parameters.path("name").asText();
-        if (tools().stream().noneMatch(definition -> definition.get("name").equals(tool))) return error(id, -32602, "Unknown tool: " + tool);
+        ToolSpec specification = TOOL_SPECS.stream().filter(spec -> spec.name().equals(tool)).findFirst().orElse(null);
+        if (specification == null) return error(id, -32602, "Unknown tool: " + tool);
         JsonNode arguments = parameters.path("arguments");
         if (arguments.isMissingNode()) arguments = AutomationBridge.JSON.createObjectNode();
         if (!arguments.isObject()) return error(id, -32602, "arguments must be an object");
         ObjectNode operation = AutomationBridge.JSON.createObjectNode();
         try {
+            for (var argument : arguments.properties()) {
+                String name = argument.getKey();
+                if (!specification.argumentNames().contains(name)) {
+                    throw new IllegalArgumentException("Unknown argument " + name + " for " + tool);
+                }
+            }
             switch (tool) {
                 case "engine_status" -> operation.put("operation", "status");
                 case "engine_commands" -> operation.put("operation", "commands");
