@@ -96,15 +96,22 @@ public class GameMap {
         String mapName = "Map" + (id > 99 ? "" : "0") + (id > 9 ? "" : "0") + id;
         String mapUri = gameMapInfoNameToGameMapJsonURI(world, mapName);
         LOGGER.debug("GameMapJsonURI {}", mapUri);
-        initFromGameMapJson(GameMapJson.getGameMapJson(DataCenter.getObjectMapper(), ResourceManager.resolveFile(mapUri)));
+        GameMapJson mapJson = GameMapJson.getGameMapJson(DataCenter.getObjectMapper(), ResourceManager.resolveFile(mapUri));
+        initFromGameMapJson(mapJson, mapUri);
     }
 
-    private void initFromGameMapJson(GameMapJson gameMapJson) {
+    private void initFromGameMapJson(GameMapJson gameMapJson, String mapUri) {
+        int tilesetId = gameMapJson.tilesetId;
+        List<GameTileset> tilesets = getWorld().getRpgModuleDataCenter().getGameTilesets();
+        GameTileset tileset = tilesetId >= 0 && tilesetId < tilesets.size() ? tilesets.get(tilesetId) : null;
+        if (tileset == null) {
+            throw new IllegalStateException("RPG map " + mapUri + " references missing tilesetId " + tilesetId
+                    + " in Tilesets.json");
+        }
         this.setGameMapJson(gameMapJson);
 
         int tileCount = gameMapJson.width * gameMapJson.height;
         int layerCount = gameMapJson.data.size() / tileCount;
-        GameTileset tileset = getGameTileset();
         gameTiles.clear();
         gameTiles.ensureCapacity(tileCount);
         for (int i = 0; i < tileCount; i++) {

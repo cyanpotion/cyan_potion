@@ -132,6 +132,48 @@ class RpgStartupMapTest {
         }
     }
 
+    @Test
+    void rejectsMissingTilesetsForNonstartingMapsAndCanRetryWithASparseTileset() throws IOException {
+        Path data = writeTwoMaps();
+        writeSparseTilesets(data);
+        writeStart(data, 1, 0, 0);
+        Path secondMapFile = data.resolve("Map002.json");
+
+        try (GameManager manager = new GameManager()) {
+            configureSettingsAndSaves(manager);
+            GameWindow window = new GameWindow(manager);
+            for (int missingId : new int[]{2, 4, -1, 0}) {
+                writeMap(secondMapFile, 3, 4, missingId);
+                var failure = assertThrows(IllegalStateException.class, () -> new World(window));
+                String message = failure.getMessage();
+                assertTrue(message.contains(secondMapFile.toUri().toString()));
+                assertTrue(message.contains("tilesetId " + missingId));
+                assertTrue(message.contains("Tilesets.json"));
+            }
+            manager.getRuntimeManager().save();
+            assertTrue(manager.getSaveManager().getCurrentSaveFileObject().load().isEmpty());
+
+            writeMap(secondMapFile, 3, 4, 3);
+            World world = new World(window);
+            var dataCenter = world.getRpgModuleDataCenter();
+            var secondMap = dataCenter.getGameMaps().get(2);
+            assertNull(dataCenter.getGameTilesets().get(2));
+            assertSame(dataCenter.getGameTilesets().get(3), secondMap.getGameTileset());
+            world.loadGameMap(secondMap);
+            assertSame(secondMap, world.getGameMap());
+            assertNotNull(world.getTile(0, 0));
+            manager.getRuntimeManager().save();
+            assertEquals(1, manager.getSaveManager().getCurrentSaveFileObject().load().size());
+        }
+    }
+
+    private static void writeSparseTilesets(Path data) throws IOException {
+        Files.writeString(data.resolve("Tilesets.json"), """
+                [null,{"id":1,"tilesetNames":["","","","","","","",""]},null,
+                      {"id":3,"tilesetNames":["","","","","","","","",""]}]
+                """);
+    }
+
     private static void assertDuplicateMapId(GameWindow window) {
         var failure = assertThrows(IllegalStateException.class, () -> new World(window));
         assertTrue(failure.getMessage().contains("MapInfos.json"));
@@ -178,10 +220,14 @@ class RpgStartupMapTest {
     }
 
     private static void writeMap(Path map, int width, int height) throws IOException {
+        writeMap(map, width, height, 1);
+    }
+
+    private static void writeMap(Path map, int width, int height, int tilesetId) throws IOException {
         String tiles = String.join(",", Collections.nCopies(width * height, "0"));
         Files.writeString(map, """
-                {"width":%d,"height":%d,"tilesetId":1,"data":[%s]}
-                """.formatted(width, height, tiles));
+                {"width":%d,"height":%d,"tilesetId":%d,"data":[%s]}
+                """.formatted(width, height, tilesetId, tiles));
     }
 
     private static void writeStart(Path data, int mapId, int startX, int startY) throws IOException {
