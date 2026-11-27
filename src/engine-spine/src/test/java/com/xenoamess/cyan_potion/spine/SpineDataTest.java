@@ -334,6 +334,69 @@ class SpineDataTest {
     }
 
     @Test
+    void rejectsDuplicateJsonAnimationNames() throws IOException {
+        Path export = directory.resolve("duplicate-animations.json");
+        writeJsonAnimationPair(export, "walk");
+
+        assertDuplicateAnimationFailure(export);
+    }
+
+    @Test
+    void rejectsDuplicateBinaryAnimationNames() throws IOException {
+        Path export = directory.resolve("duplicate-animations.skel");
+        try (var output = new DataOutput(Files.newOutputStream(export))) {
+            writeBinarySkeletonHeader(output);
+            output.writeInt(1, true); // Bone count.
+            writeBinaryBone(output, "root", -1, 0);
+            // Empty slots, constraints, default and named skins, and event definitions.
+            for (int section = 0; section < 8; section++) {
+                output.writeInt(0, true);
+            }
+            output.writeInt(2, true); // Animations.
+            for (int animation = 0; animation < 2; animation++) {
+                output.writeString("walk");
+                // Empty timeline capacity and each of the nine timeline sections.
+                for (int section = 0; section < 10; section++) {
+                    output.writeInt(0, true);
+                }
+            }
+        }
+
+        assertDuplicateAnimationFailure(export);
+    }
+
+    @Test
+    void playsAnimationsWithDifferentCaseIndependently() throws IOException {
+        Path export = directory.resolve("case-distinct-animations.json");
+        writeJsonAnimationPair(export, "Walk");
+        var playback = new SpinePlayback(read(export));
+
+        playback.play("walk", false);
+        assertEquals(10, playback.skeleton().getRootBone().getWorldX(), 0.001f);
+        playback.play("Walk", false);
+        assertEquals(20, playback.skeleton().getRootBone().getWorldX(), 0.001f);
+    }
+
+    private static void writeJsonAnimationPair(Path export, String secondName) throws IOException {
+        Files.writeString(export, """
+            {
+              "skeleton": {"spine": "4.2.43"},
+              "bones": [{"name": "root"}],
+              "animations": {
+                "walk": {"bones": {"root": {"translate": [{"x": 5}]}}},
+                "%s": {"bones": {"root": {"translate": [{"x": 10}]}}}
+              }
+            }
+            """.formatted(secondName));
+    }
+
+    private static void assertDuplicateAnimationFailure(Path export) {
+        var failure = assertThrows(IllegalArgumentException.class, () -> read(export));
+        assertTrue(failure.getMessage().contains("Duplicate Spine animation name 'walk'"), failure::getMessage);
+        assertSourcePath(failure, export);
+    }
+
+    @Test
     void rejectsDuplicateDefaultSkinsInJson() throws IOException {
         Path export = directory.resolve("duplicate-default.json");
         writeJsonSkins(export, "default");

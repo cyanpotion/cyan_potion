@@ -168,7 +168,11 @@ final class SpineData {
             }
             requireValidAttachments(skin, data.getBones().size, weightedVertexCounts, file);
         }
+        names.clear();
         for (var animation : data.getAnimations()) {
+            if (!names.add(animation.getName())) {
+                throw new IllegalArgumentException("Duplicate Spine animation name '" + animation.getName() + "' in " + file);
+            }
             float duration = animation.getDuration();
             if (!Float.isFinite(duration)) {
                 throw new IllegalArgumentException("Spine animation '" + animation.getName()
