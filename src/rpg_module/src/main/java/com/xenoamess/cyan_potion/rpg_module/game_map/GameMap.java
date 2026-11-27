@@ -123,7 +123,7 @@ public class GameMap {
             if (eventUnitJson == null) {
                 continue;
             }
-            this.getEventUnits().add(new EventUnit(getWorld(), eventUnitJson));
+            this.getEventUnits().add(new EventUnit(getWorld(), eventUnitJson, tileset));
         }
     }
 

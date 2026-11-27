@@ -48,15 +48,13 @@ public class ImageJson implements Serializable {
     public int characterIndex;
 
     /**
-     * <p>getBindable.</p>
+     * Resolves the character frame for this image.
      *
      * @param resourceManager resourceManager
-     * @return return
+     * @return the character texture, or null for an empty character name
      */
     public Bindable getBindable(ResourceManager resourceManager) {
         if (this.characterName == null || this.characterName.isEmpty()) {
-            //todo
-            //if not from characters but from B
             return null;
         } else {
             int tmp = ((this.direction >> 1) - 1) * 3;

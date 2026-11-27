@@ -24,9 +24,11 @@
 
 package com.xenoamess.cyan_potion.rpg_module.event_unit;
 
+import com.xenoamess.cyan_potion.base.render.Bindable;
 import com.xenoamess.cyan_potion.base.visual.Picture;
 import com.xenoamess.cyan_potion.coordinate.AbstractEntityScene;
 import com.xenoamess.cyan_potion.rpg_module.RpgModuleDataCenter;
+import com.xenoamess.cyan_potion.rpg_module.game_map.GameTileset;
 import com.xenoamess.cyan_potion.rpg_module.jsons.EventUnitJson;
 import com.xenoamess.cyan_potion.rpg_module.jsons.ImageJson;
 import com.xenoamess.cyan_potion.rpg_module.jsons.PageJson;
@@ -64,6 +66,17 @@ public class EventUnit extends Unit {
      * @param eventUnitJson eventUnitJson
      */
     public EventUnit(AbstractEntityScene scene, EventUnitJson eventUnitJson) {
+        this(scene, eventUnitJson, null);
+    }
+
+    /**
+     * Builds an event with the owning map's tileset available for its page image.
+     *
+     * @param scene the scene in which the event is created
+     * @param eventUnitJson the event data
+     * @param tileset the map's tileset, or null for an event created without one
+     */
+    public EventUnit(AbstractEntityScene scene, EventUnitJson eventUnitJson, GameTileset tileset) {
         //todo
         super(scene,
                 eventUnitJson.x * RpgModuleDataCenter.TILE_SIZE,
@@ -86,8 +99,10 @@ public class EventUnit extends Unit {
         }
         ImageJson imageJson = firstPage.image;
         if (imageJson != null) {
-            this.setPicture(new Picture(imageJson.getBindable(scene.getGameWindow().getGameManager().getResourceManager())));
-            this.getPicture().cover(this);
+            Bindable bindable = imageJson.tileId > 0 && tileset != null
+                    ? tileset.getGameTilesetTextureByID(imageJson.tileId)
+                    : imageJson.getBindable(scene.getGameWindow().getGameManager().getResourceManager());
+            this.setPicture(new Picture(bindable));
         }
     }
 

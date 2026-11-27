@@ -2,23 +2,34 @@ package com.xenoamess.cyan_potion.rpg_module.world;
 
 import com.xenoamess.cyan_potion.base.GameManager;
 import com.xenoamess.cyan_potion.base.GameWindow;
+import com.xenoamess.cyan_potion.base.render.Bindable;
+import com.xenoamess.cyan_potion.base.render.Model;
 import com.xenoamess.cyan_potion.base.render.Texture;
 import com.xenoamess.cyan_potion.base.setting_file.GameSettings;
 import com.xenoamess.cyan_potion.base.visual.Picture;
 import com.xenoamess.cyan_potion.rpg_module.event_unit.EventUnit;
+import org.joml.Vector4fc;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class WorldEventImageTest {
@@ -68,16 +79,76 @@ class WorldEventImageTest {
         }
     }
 
+    @Test
+    void tileImagesUseTheTilesetOfTheEventsOwnMap() throws IOException {
+        writeMap("""
+                {"id":1,"x":2,"y":0,"pages":[{"image":{"tileId":1}}]}
+                """);
+        Path data = root.resolve("www/data");
+        Files.writeString(data.resolve("MapInfos.json"), """
+                [null,{"id":1,"name":"First"},{"id":2,"name":"Second"}]
+                """);
+        Files.writeString(data.resolve("Tilesets.json"), """
+                [null,{"id":1,"tilesetNames":["","","","","","first","","",""]},
+                      {"id":2,"tilesetNames":["","","","","","second","","",""]}]
+                """);
+        writeMap(data.resolve("Map002.json"), 2, """
+                {"id":1,"x":2,"y":0,"pages":[{"through":true,"image":{"tileId":1,"characterName":"unused"}}]},
+                {"id":2,"x":4,"y":0,"pages":[{"image":{"tileId":1023}}]}
+                """);
+        writeTileset("first", 0xff408020);
+        writeTileset("second", 0xff6040c0);
+
+        try (GameManager manager = new GameManager()) {
+            List<Bindable> draws = new ArrayList<>();
+            GameWindow window = new GameWindow(manager) {
+                @Override
+                public void drawBindableRelativeCenter(Bindable bindable, float centerPosX, float centerPosY,
+                                                      float width, float height, Model model, Vector4fc colorScale,
+                                                      float rotateRadius) {
+                    if (bindable instanceof Texture) {
+                        draws.add(bindable);
+                    }
+                }
+            };
+            World world = loadWorld(window);
+            world.getPlayer().setPicture(new Picture());
+            Texture firstTile = world.getGameMap().getGameTileset().getGameTilesetTextureByID(1);
+            var secondMap = world.getRpgModuleDataCenter().getGameMaps().get(2);
+            Texture secondTile = secondMap.getGameTileset().getGameTilesetTextureByID(1);
+            assertNotNull(firstTile);
+            assertNotNull(secondTile);
+            assertNotSame(firstTile, secondTile);
+
+            world.draw();
+            assertAll(
+                    () -> assertSame(firstTile, picture(world.getGameMap().getEventUnits().get(0)).getBindable()),
+                    () -> assertEquals(List.of(firstTile), draws),
+                    () -> assertFalse(world.getPlayer().canMove(64, 0)));
+
+            world.loadGameMap(secondMap);
+            assertSame(secondTile, picture(secondMap.getEventUnits().get(0)).getBindable());
+            assertNull(picture(secondMap.getEventUnits().get(1)).getBindable());
+            assertTrue(world.getPlayer().canMove(64, 0));
+            draws.clear();
+            world.draw();
+            assertEquals(List.of(secondTile), draws);
+        }
+    }
+
     private static Picture picture(EventUnit event) {
         return assertInstanceOf(Picture.class, event.getPicture());
     }
 
     private World loadWorld(GameManager manager) {
+        return loadWorld(new GameWindow(manager));
+    }
+
+    private World loadWorld(GameWindow window) {
         GameSettings settings = new GameSettings(null);
         settings.setDefaultResourcesFolderPath(root.toUri().toString());
         settings.getViews().put(World.STRING_SCALE, "2");
-        manager.getDataCenter().setGameSettings(settings);
-        GameWindow window = new GameWindow(manager);
+        window.getGameManager().getDataCenter().setGameSettings(settings);
         window.setLogicWindowSize(320, 240);
         return new World(window);
     }
@@ -93,9 +164,20 @@ class WorldEventImageTest {
         Files.writeString(data.resolve("Tilesets.json"), """
                 [null,{"id":1,"tilesetNames":["","","","","","","","",""]}]
                 """);
+        writeMap(data.resolve("Map001.json"), 1, events);
+    }
+
+    private static void writeMap(Path path, int tilesetId, String events) throws IOException {
         String tiles = String.join(",", Collections.nCopies(24, "0"));
-        Files.writeString(data.resolve("Map001.json"), """
-                {"width":6,"height":4,"tilesetId":1,"data":[%s],"events":[null,%s]}
-                """.formatted(tiles, events));
+        Files.writeString(path, """
+                {"width":6,"height":4,"tilesetId":%d,"data":[%s],"events":[null,%s]}
+                """.formatted(tilesetId, tiles, events));
+    }
+
+    private void writeTileset(String name, int tileColor) throws IOException {
+        Path directory = Files.createDirectories(root.resolve("www/img/tilesets"));
+        BufferedImage atlas = new BufferedImage(16, 1, BufferedImage.TYPE_INT_ARGB);
+        atlas.setRGB(1, 0, tileColor);
+        assertTrue(ImageIO.write(atlas, "png", directory.resolve(name + ".png").toFile()));
     }
 }
