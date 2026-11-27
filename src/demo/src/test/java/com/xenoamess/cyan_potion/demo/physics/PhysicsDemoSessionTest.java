@@ -64,6 +64,23 @@ class PhysicsDemoSessionTest {
     }
 
     @Test
+    void reportsOnlyTheContactChangesFromTheLatestBatch() {
+        JsonNode entered = session.execute("step", ticks(42));
+        assertEquals(1, entered.path("contacts").size());
+        assertContact(entered.at("/contacts/0"), 42, "BEGIN", 2, true);
+
+        JsonNode continuing = session.execute("step", ticks(1));
+        assertEquals(43, continuing.path("tick").asLong());
+        assertTrue(continuing.path("contacts").isEmpty());
+        assertEquals(continuing, session.state());
+
+        JsonNode left = session.execute("step", ticks(10));
+        assertEquals(1, left.path("contacts").size());
+        assertContact(left.at("/contacts/0"), 53, "END", 2, true);
+        assertContact(entered.at("/contacts/0"), 42, "BEGIN", 2, true);
+    }
+
+    @Test
     void ropeSharesTheClockKeepsItsAnchorAndRespectsThePeg() {
         JsonNode original = session.state();
         JsonNode startingNodes = original.at("/rope/nodes");

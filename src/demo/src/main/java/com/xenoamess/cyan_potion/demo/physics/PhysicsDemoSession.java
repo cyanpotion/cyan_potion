@@ -161,12 +161,18 @@ final class PhysicsDemoSession implements AutomationTarget {
             throw new IllegalArgumentException("step expects an integer ticks from 1 to " + MAX_TICKS);
         }
         invalidateSnapshots();
-        List<ContactEvent> events = new ArrayList<>();
+        List<ContactEvent> events = null;
         for (int i = 0; i < count; i++) {
-            events.addAll(world.step());
+            List<ContactEvent> changes = world.step();
+            if (!changes.isEmpty()) {
+                if (events == null) {
+                    events = new ArrayList<>();
+                }
+                events.addAll(changes);
+            }
             rope.step();
         }
-        contacts = List.copyOf(events);
+        contacts = events == null ? List.of() : List.copyOf(events);
     }
 
     private void invalidateSnapshots() {
