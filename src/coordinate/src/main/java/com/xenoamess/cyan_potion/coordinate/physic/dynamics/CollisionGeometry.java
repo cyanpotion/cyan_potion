@@ -144,13 +144,17 @@ final class CollisionGeometry {
 
     private static Contact boxAndCircle(ColliderShape.Box box, double bx, double by,
                                         double cx, double cy, double radius) {
+        double dx = cx - bx;
+        double dy = cy - by;
+        // A strict gap between rounded bounds also proves a gap before rounding.
+        if (Math.abs(dx) > box.halfWidth() + radius || Math.abs(dy) > box.halfHeight() + radius) {
+            return null;
+        }
         double xInset = axisOverlap(box.halfWidth(), bx, 0, cx);
         double yInset = axisOverlap(box.halfHeight(), by, 0, cy);
         if (xInset >= 0 && yInset >= 0) {
             return axisContact(xInset, yInset, bx, by, cx, cy, radius);
         }
-        double dx = cx - bx;
-        double dy = cy - by;
         if (yInset >= 0) {
             return alongAxis(axisOverlap(box.halfWidth(), bx, radius, cx), dx, true);
         }

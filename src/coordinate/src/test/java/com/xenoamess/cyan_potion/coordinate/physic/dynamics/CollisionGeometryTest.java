@@ -163,6 +163,24 @@ class CollisionGeometryTest {
     }
 
     @Test
+    void preservesBoxCircleContactWhenTheRoundedAxisBoundsTie() {
+        var box = new ColliderShape.Box(1, 1);
+        var circle = new ColliderShape.Circle(0.125);
+        assertEquals(new CollisionGeometry.Contact(1, 0, 0),
+                CollisionGeometry.between(box, 0, 0, circle, 1.125, 1));
+        assertNull(CollisionGeometry.between(box, 0, 0, circle, 1.125, Math.nextUp(1.0)));
+        assertNull(CollisionGeometry.between(box, 0, 0, circle, Math.nextUp(1.125), 1));
+
+        double center = 0x1p1023;
+        var wideBox = new ColliderShape.Box(Double.MAX_VALUE, 1);
+        var touchingCircle = new ColliderShape.Circle(0x1p971);
+        var separatedCircle = new ColliderShape.Circle(0x1p969);
+        assertEquals(new CollisionGeometry.Contact(1, 0, 0),
+                CollisionGeometry.between(wideBox, -center, 0, touchingCircle, center, 0));
+        assertNull(CollisionGeometry.between(wideBox, -center, 0, separatedCircle, center, 0));
+    }
+
+    @Test
     void subnormalCircleDisplacementKeepsUnitNormals() {
         double tiny = Double.MIN_VALUE;
         var circle = new ColliderShape.Circle(tiny);
