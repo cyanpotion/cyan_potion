@@ -572,20 +572,28 @@ public final class ParticleWorld2D {
             double scale = Math.max(Math.abs(dx), Math.abs(dy));
             double nx;
             double ny;
-            double distance;
+            double error;
             if (scale == 0) {
                 nx = a.handle.id() < b.handle.id() ? 1 : -1;
                 ny = 0;
-                distance = 0;
+                error = -restLength;
+            } else if (dy == 0) {
+                nx = Math.copySign(1, dx);
+                ny = dy;
+                error = axialError(scale, a.nextX, b.nextX);
+            } else if (dx == 0) {
+                nx = dx;
+                ny = Math.copySign(1, dy);
+                error = axialError(scale, a.nextY, b.nextY);
             } else {
                 double x = dx / scale;
                 double y = dy / scale;
                 double length = Math.hypot(x, y);
                 nx = x / length;
                 ny = y / length;
-                distance = length * scale;
+                error = length * scale - restLength;
             }
-            double delta = -Math.fma(scaledAlpha, multiplier, distance - restLength) / denominator;
+            double delta = -Math.fma(scaledAlpha, multiplier, error) / denominator;
             multiplier += delta;
             if (!Double.isFinite(multiplier)) {
                 throw new ArithmeticException("Particle distance constraint exceeds the finite range");
@@ -596,6 +604,15 @@ public final class ParticleWorld2D {
             if (scaledB > 0) {
                 b.move(scaledB * delta * nx, scaledB * delta * ny);
             }
+        }
+
+        private double axialError(double distance, double start, double end) {
+            if (Double.isFinite(distance)) {
+                return distance - restLength;
+            }
+            // The rest length can bring an overflowing center distance back into range.
+            return new BigDecimal(end).subtract(new BigDecimal(start)).abs()
+                    .subtract(new BigDecimal(restLength)).doubleValue();
         }
     }
 }

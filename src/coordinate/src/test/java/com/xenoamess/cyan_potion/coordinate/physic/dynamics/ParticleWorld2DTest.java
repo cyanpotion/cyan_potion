@@ -380,6 +380,47 @@ class ParticleWorld2DTest {
     }
 
     @Test
+    void projectsAxialConstraintsWhenTheCenterDistanceOverflows() {
+        double max = Double.MAX_VALUE;
+        double half = max * 0.5;
+        for (boolean vertical : new boolean[]{false, true}) {
+            var world = new ParticleWorld2D(1, 0, 0);
+            var a = particle(world, vertical ? 0 : -max, vertical ? -max : 0, 0, 0, 1, 0.125);
+            var b = particle(world, vertical ? 0 : max, vertical ? max : 0, 0, 0, 1, 0.125);
+            world.createDistanceConstraint(vertical ? b : a, vertical ? a : b, max, 0);
+
+            world.step();
+
+            assertEquals(1, world.tick());
+            var first = world.state(a);
+            var second = world.state(b);
+            assertEquals(vertical ? 0 : -half, first.x());
+            assertEquals(vertical ? -half : 0, first.y());
+            assertEquals(vertical ? 0 : half, second.x());
+            assertEquals(vertical ? half : 0, second.y());
+            assertEquals(half, vertical ? first.velocityY() : first.velocityX());
+            assertEquals(-half, vertical ? second.velocityY() : second.velocityX());
+        }
+    }
+
+    @Test
+    void projectsAnOverflowingAxialDistanceWhileKeepingTheAnchorFixed() {
+        double endpoint = 0x1.8p1023;
+        var world = new ParticleWorld2D(1, 0, 0);
+        var anchor = particle(world, -endpoint, 0, 0, 0, 0, 0.125);
+        var moving = particle(world, endpoint, 0, 0, 0, 1, 0.125);
+        world.createDistanceConstraint(anchor, moving, endpoint, 0);
+
+        world.step();
+
+        assertEquals(1, world.tick());
+        assertEquals(-endpoint, world.state(anchor).x());
+        assertEquals(0, world.state(anchor).velocityX());
+        assertEquals(0, world.state(moving).x());
+        assertEquals(-endpoint, world.state(moving).velocityX());
+    }
+
+    @Test
     void failedProjectionLeavesTickParticleStatesAndPendingForceAvailableForRetry() {
         ParticleWorld2D world = new ParticleWorld2D(STEP, 0, 0);
         ParticleHandle moving = particle(world, 0, 0, 0, 0, 1, 0.125);
