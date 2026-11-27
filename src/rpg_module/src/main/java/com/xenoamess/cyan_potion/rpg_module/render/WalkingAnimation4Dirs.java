@@ -190,7 +190,7 @@ public class WalkingAnimation4Dirs extends Animation {
         if (list == null || list.isEmpty()) {
             list = getFaceDirFrameMap().get(this.getDrawFaceDir());
         }
-        return list.get(index);
+        return list.get(list.size() == 3 ? textureIndexForStep(index) : index);
     }
 
     @Override
@@ -198,7 +198,10 @@ public class WalkingAnimation4Dirs extends Animation {
         if (!getUnit().isMoving()) {
             return 1;
         }
-        int index = super.getIndex();
-        return index == 3 ? 1 : index;
+        return textureIndexForStep(super.getIndex());
+    }
+
+    private static int textureIndexForStep(int step) {
+        return step == 3 ? 1 : step;
     }
 }

@@ -20,9 +20,43 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class WalkingAnimationDirectionTest {
+    @Test
+    void exposesTheCompletePlaybackCycleForTheBuiltInCharacter() {
+        try (GameManager manager = createManager()) {
+            manager.setTimeToLastUpdate(0.25);
+            var animation = walkingUnit(manager, 180, 0);
+            var middleFrame = animation.getCurrentPicture(manager);
+            assertEquals(4, animation.getFrameNum());
+
+            int[] expectedFrames = {0, 1, 2, 1};
+            for (int index = 0; index < expectedFrames.length; index++) {
+                Picture frame = assertInstanceOf(Picture.class, animation.getFrame(index));
+                Texture texture = assertInstanceOf(Texture.class, frame.getBindable());
+                assertArrayEquals(new String[]{"0", Integer.toString(expectedFrames[index])},
+                        texture.getResourceInfo().getValues());
+            }
+
+            var unit = animation.getUnit();
+            for (int position = 1; position <= animation.getFrameNum(); position++) {
+                step(unit, 0, 1);
+                assertSame(animation.getFrame(position % animation.getFrameNum()), animation.getCurrentPicture(manager));
+            }
+            assertSame(middleFrame, animation.getFrame(3));
+            assertThrows(IndexOutOfBoundsException.class, () -> animation.getFrame(-1));
+            assertThrows(IndexOutOfBoundsException.class, () -> animation.getFrame(animation.getFrameNum()));
+
+            List<AbstractPictureInterface> customFrames = List.of(new Picture(), new Picture(), new Picture(),
+                    new Picture());
+            animation.getFaceDirFrameMap().put(135, customFrames);
+            step(unit, 1, 1);
+            assertSame(customFrames.get(3), animation.getFrame(3));
+        }
+    }
+
     @Test
     void usesTheStartingFacingWhenTheFirstStepIsDiagonal() {
         try (GameManager manager = createManager()) {
