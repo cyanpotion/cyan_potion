@@ -467,7 +467,9 @@ public class World extends AbstractEntityScene {
                 GameTile tile = getTile(x, y);
                 if (tile != null) {
                     float worldY = (float) y * tileSize;
-                    for (Bindable bindable : tile.getBindables()) {
+                    var bindables = tile.getBindables();
+                    for (int layer = 0; layer < bindables.size(); layer++) {
+                        Bindable bindable = bindables.get(layer);
                         if (bindable != null) {
                             drawBindableAbsolute(camera, scale, bindable, worldX, worldY, tileSize);
                         }
