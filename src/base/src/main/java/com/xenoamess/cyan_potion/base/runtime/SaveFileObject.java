@@ -43,6 +43,7 @@ import java.io.InputStream;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.LinkOption;
@@ -116,7 +117,7 @@ public class SaveFileObject {
             synchronized (slotLock()) {
                 try (var channel = openSlotLockForReading();
                      var access = channel == null ? null : channel.lock()) {
-                    if (access != null && Files.notExists(statusPath)) {
+                    if (channel != null && channel.writable() && Files.notExists(statusPath)) {
                         initializeEmptyStatus(System.currentTimeMillis());
                     } else {
                         readStatus();
@@ -227,7 +228,7 @@ public class SaveFileObject {
                 if (content == null || content.getRuntimeVariableStructList().stream().anyMatch(Objects::isNull)) {
                     throw new IOException("Invalid runtime data in save");
                 }
-                if (channel != null) {
+                if (channel != null && channel.writable()) {
                     recordLastLoadTime();
                 }
                 return content.getRuntimeVariableStructList();
@@ -339,14 +340,33 @@ public class SaveFileObject {
                 StandardOpenOption.WRITE);
     }
 
-    private FileChannel openSlotLockForReading() throws IOException {
+    private SlotLockChannel openSlotLockForReading() throws IOException {
         try {
-            return openSlotLockChannel();
+            return new SlotLockChannel(openSlotLockChannel(), true);
         } catch (IOException failure) {
-            if (!Files.isWritable(directory) && Files.isRegularFile(statusPath)) {
+            Path lockPath = directory.resolve(SLOT_LOCK_FILE_NAME);
+            if (Files.isRegularFile(lockPath)) {
+                try {
+                    return new SlotLockChannel(FileChannel.open(lockPath, StandardOpenOption.READ), false);
+                } catch (IOException readFailure) {
+                    failure.addSuppressed(readFailure);
+                }
+            } else if (Files.notExists(lockPath, LinkOption.NOFOLLOW_LINKS)
+                    && !Files.isWritable(directory) && Files.isRegularFile(statusPath)) {
                 return null;
             }
             throw failure;
+        }
+    }
+
+    private record SlotLockChannel(FileChannel channel, boolean writable) implements AutoCloseable {
+        private FileLock lock() throws IOException {
+            return channel.lock(0, Long.MAX_VALUE, !writable);
+        }
+
+        @Override
+        public void close() throws IOException {
+            channel.close();
         }
     }
 

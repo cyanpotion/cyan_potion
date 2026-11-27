@@ -23,11 +23,13 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -35,6 +37,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -45,6 +48,7 @@ import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 class SavePublicationTest {
     private static final int SAVES_PER_PROCESS = 4;
@@ -179,6 +183,101 @@ class SavePublicationTest {
             expected.add(index);
         }
         assertEquals(expected, actual);
+    }
+
+    @Test
+    void readsBackupWithAReadOnlySlotLock() throws Exception {
+        Path directory = temp.resolve("read-only lock backup");
+        SaveFileObject slot = open(directory);
+        slot.save(List.of(new Payload(7)));
+        Path lock = directory.resolve(".save-slot.lock");
+        Path status = directory.resolve("status");
+        String published = Files.readString(status);
+
+        setLockReadOnly(lock, true);
+        try {
+            assumeFalse(Files.isWritable(lock), "The file system must enforce read-only lock permissions");
+            assertTrue(Files.isWritable(directory));
+            assertThrows(IllegalStateException.class, () -> slot.save(List.of(new Payload(8))));
+            assertAll(
+                    () -> assertTrue(slot.exist()),
+                    () -> assertEquals(7, loadValue(slot)),
+                    () -> assertEquals(7, loadValue(open(directory))),
+                    () -> assertEquals(published, Files.readString(status)),
+                    () -> assertTrue(Files.notExists(directory.resolve("1")))
+            );
+        } finally {
+            setLockReadOnly(lock, false);
+        }
+
+        slot.save(List.of(new Payload(8)));
+        assertEquals(1, slot.getNowIndex());
+        assertEquals(8, loadValue(slot));
+    }
+
+    @Test
+    void readOnlySlotLockWaitsForAnExclusiveLockInAnotherProcess() throws Exception {
+        Path directory = temp.resolve("shared read lock slot");
+        SaveFileObject slot = open(directory);
+        slot.save(List.of(new Payload(7)));
+        Path lock = directory.resolve(".save-slot.lock");
+        Path coordination = Files.createDirectory(temp.resolve("lock holder")).toRealPath();
+        Path ready = coordination.resolve("ready");
+        Path release = coordination.resolve("release");
+        Path log = coordination.resolve("holder.log");
+        Path java = Path.of(System.getProperty("java.home"), "bin", "java");
+        Path testClasses = Path.of(SavePublicationTest.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+        ProcessBuilder builder = new ProcessBuilder(java.toString(), "-Djava.io.tmpdir=" + coordination,
+                "-cp", testClasses.toString(), SlotLockHolderProcess.class.getName(), lock.toString(), coordination.toString())
+                .directory(coordination.toFile()).redirectErrorStream(true).redirectOutput(log.toFile());
+        for (String variable : List.of("TEMP", "TMP", "TMPDIR")) {
+            builder.environment().put(variable, coordination.toString());
+        }
+
+        var worker = Executors.newSingleThreadExecutor();
+        Process holder = builder.start();
+        try {
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+            while (Files.notExists(ready) && holder.isAlive() && System.nanoTime() < deadline) {
+                Thread.sleep(10);
+            }
+            assertTrue(Files.isRegularFile(ready), "Holder did not lock the slot. " + Files.readString(log));
+            setLockReadOnly(lock, true);
+            assumeFalse(Files.isWritable(lock), "The file system must enforce read-only lock permissions");
+
+            CountDownLatch readerStarted = new CountDownLatch(1);
+            var reader = worker.submit(() -> {
+                readerStarted.countDown();
+                return loadValue(slot);
+            });
+            assertTrue(readerStarted.await(5, TimeUnit.SECONDS));
+            assertThrows(TimeoutException.class, () -> reader.get(300, TimeUnit.MILLISECONDS));
+
+            Files.createFile(release);
+            assertEquals(7, reader.get(10, TimeUnit.SECONDS));
+            assertTrue(holder.waitFor(10, TimeUnit.SECONDS), "Holder did not release the slot");
+            assertEquals(0, holder.exitValue(), Files.readString(log));
+        } finally {
+            try {
+                Files.writeString(release, "");
+                holder.waitFor(5, TimeUnit.SECONDS);
+            } finally {
+                try {
+                    stopWriter(holder);
+                } finally {
+                    worker.shutdownNow();
+                    setLockReadOnly(lock, false);
+                }
+            }
+        }
+    }
+
+    private static void setLockReadOnly(Path lock, boolean readOnly) throws IOException {
+        if (Files.getFileStore(lock).supportsFileAttributeView("posix")) {
+            Files.setPosixFilePermissions(lock, PosixFilePermissions.fromString(readOnly ? "r--r--r--" : "rw-r--r--"));
+        } else {
+            Files.setAttribute(lock, "dos:readonly", readOnly);
+        }
     }
 
     @Test
@@ -1226,6 +1325,24 @@ class SavePublicationTest {
             for (int attempt = 0; attempt < SAVES_PER_PROCESS; attempt++) {
                 int value = 1 + writer * SAVES_PER_PROCESS + attempt;
                 slot.save(List.of(new ProcessPayload(value, coordination, writer, attempt)));
+            }
+        }
+    }
+
+    public static final class SlotLockHolderProcess {
+        public static void main(String[] args) throws Exception {
+            Path coordination = Path.of(args[1]);
+            try (FileChannel channel = FileChannel.open(Path.of(args[0]), StandardOpenOption.WRITE);
+                 var access = channel.lock()) {
+                Files.createFile(coordination.resolve("ready"));
+                Path release = coordination.resolve("release");
+                long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(25);
+                while (Files.notExists(release) && System.nanoTime() < deadline) {
+                    Thread.sleep(10);
+                }
+                if (Files.notExists(release)) {
+                    throw new IOException("Timed out waiting to release the slot lock");
+                }
             }
         }
     }
