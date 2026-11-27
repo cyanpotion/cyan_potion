@@ -196,6 +196,17 @@ public class GameManager implements Closeable {
 
     @EqualsAndHashCode.Exclude
     @ToString.Exclude
+    private final Runnable[] logicUpdateStages = {
+            () -> codePluginManager.apply(this, rightBeforeLogicFrame),
+            () -> codePluginManager.apply(this, rightBeforeSolveEvents),
+            this::solveEvents,
+            () -> codePluginManager.apply(this, rightAfterSolveEvents),
+            () -> codePluginManager.apply(this, rightBeforeUpdate),
+            this::update
+    };
+
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
     @Getter
     private final Keymap keymap = new Keymap();
 
@@ -745,16 +756,16 @@ public class GameManager implements Closeable {
     }
 
     /**
-     * one loop frame of the game engine's loop.
+     * Advances one logic frame unless the game stops before the update starts.
      */
     protected void loopOnce() {
-        this.codePluginManager.apply(this, rightBeforeLogicFrame);
-        this.codePluginManager.apply(this, rightBeforeSolveEvents);
-        solveEvents();
-        this.codePluginManager.apply(this, rightAfterSolveEvents);
-
-        this.codePluginManager.apply(this, rightBeforeUpdate);
-        update();
+        boolean requireRunning = gameThread != null || isAlive();
+        for (Runnable stage : logicUpdateStages) {
+            if (closeStarted || (requireRunning && !isAlive())) {
+                return;
+            }
+            stage.run();
+        }
         this.codePluginManager.apply(this, rightAfterUpdate);
 
         setNowFrameIndex(getNowFrameIndex() + 1);

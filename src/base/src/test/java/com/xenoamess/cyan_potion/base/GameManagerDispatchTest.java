@@ -37,6 +37,10 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.LockSupport;
 
+import static com.xenoamess.cyan_potion.base.plugins.CodePluginPosition.rightAfterLogicFrame;
+import static com.xenoamess.cyan_potion.base.plugins.CodePluginPosition.rightAfterSolveEvents;
+import static com.xenoamess.cyan_potion.base.plugins.CodePluginPosition.rightAfterUpdate;
+import static com.xenoamess.cyan_potion.base.plugins.CodePluginPosition.rightBeforeUpdate;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
@@ -1360,6 +1364,99 @@ class GameManagerDispatchTest {
             path.put(0, (byte) 'X');
         }
         assertEquals(List.of("folder/\u82f1.txt"), event.getFileNames());
+    }
+
+    @Test
+    void windowCloseRequestSkipsTheRemainderOfTheUnstartedUpdate() {
+        List<String> calls = new ArrayList<>();
+        try (var manager = tracedLogicManager(calls, false)) {
+            manager.poll = () -> {
+                calls.add("window-close");
+                manager.getCallbackManager().getWindowCloseCallback().invoke(0);
+            };
+            manager.setAlive(true);
+            manager.runLoop(() -> 0L, ignored -> { });
+
+            assertEquals(List.of("window-close"), calls);
+            assertEquals(0, manager.getNowFrameIndex());
+            assertFalse(manager.isCanRender());
+        }
+    }
+
+    @Test
+    void closeFromTheBeforeUpdateHookDoesNotUpdateClosedResources() {
+        List<String> calls = new ArrayList<>();
+        try (var manager = tracedLogicManager(calls, false)) {
+            manager.getCodePluginManager().putCodePlugin(rightBeforeUpdate, game -> {
+                calls.add("close");
+                game.close();
+                return null;
+            });
+            manager.setAlive(true);
+            manager.runLoop(() -> 0L, ignored -> { });
+
+            assertEquals(List.of("after-events", "close"), calls);
+            assertEquals(0, manager.getNowFrameIndex());
+            assertTrue(manager.getScheduledExecutorService().isShutdown());
+        }
+    }
+
+    @Test
+    void anUpdateThatRequestsShutdownStillCompletesTheLogicFrame() {
+        List<String> calls = new ArrayList<>();
+        try (var manager = tracedLogicManager(calls, true)) {
+            manager.setAlive(true);
+            manager.runLoop(() -> 0L, ignored -> { });
+
+            assertEquals(List.of("after-events", "update", "after-update", "after-frame"), calls);
+            assertEquals(1, manager.getNowFrameIndex());
+            assertFalse(manager.isCanRender());
+        }
+    }
+
+    @Test
+    void canStepLogicManuallyBeforeStartingTheGame() {
+        List<String> calls = new ArrayList<>();
+        try (var manager = tracedLogicManager(calls, false)) {
+            assertFalse(manager.isAlive());
+
+            manager.loopOnce();
+
+            assertEquals(List.of("after-events", "update", "after-update", "after-frame"), calls);
+            assertEquals(1, manager.getNowFrameIndex());
+        }
+    }
+
+    private static TestGameManager tracedLogicManager(List<String> calls, boolean stopDuringUpdate) {
+        var manager = new TestGameManager() {
+            @Override
+            protected void update() {
+                calls.add("update");
+                if (stopDuringUpdate) {
+                    shutdown();
+                }
+            }
+
+            @Override
+            protected void draw() {
+                calls.add("draw");
+            }
+        };
+        manager.getDataCenter().getGameSettings().setMaxFPS(0);
+        var plugins = manager.getCodePluginManager();
+        plugins.putCodePlugin(rightAfterSolveEvents, ignored -> {
+            calls.add("after-events");
+            return null;
+        });
+        plugins.putCodePlugin(rightAfterUpdate, ignored -> {
+            calls.add("after-update");
+            return null;
+        });
+        plugins.putCodePlugin(rightAfterLogicFrame, ignored -> {
+            calls.add("after-frame");
+            return null;
+        });
+        return manager;
     }
 
     @Test
