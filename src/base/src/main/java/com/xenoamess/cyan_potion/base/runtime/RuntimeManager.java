@@ -35,6 +35,7 @@ import org.slf4j.LoggerFactory;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * RuntimeManager
@@ -97,14 +98,15 @@ public class RuntimeManager extends SubManager {
      * that is the basic logic of this this functions (and this class).
      *
      * @param runtimeVariableStruct runtimeVariableStruct
+     * @throws NullPointerException if the runtime variable is null
      */
     public synchronized void registerRuntimeVariableStruct(RuntimeVariableStruct runtimeVariableStruct) {
-        runtimeVariableStructList.add(runtimeVariableStruct);
+        runtimeVariableStructList.add(Objects.requireNonNull(runtimeVariableStruct, "A runtime variable is required"));
     }
 
     synchronized Class<?>[] registeredRuntimeTypeSnapshot() {
         return runtimeVariableStructList.stream()
-                .map(variable -> variable == null ? null : variable.getClass())
+                .map(RuntimeVariableStruct::getClass)
                 .toArray(Class<?>[]::new);
     }
 

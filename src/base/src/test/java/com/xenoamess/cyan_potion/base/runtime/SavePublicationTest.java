@@ -808,6 +808,40 @@ class SavePublicationTest {
     }
 
     @Test
+    void runtimeSaveContinuesAfterAnInvalidRegistration() throws Exception {
+        GameManager manager = manager();
+        SaveManager saves = manager.getSaveManager();
+        saves.setCurrentSaveFilePath(temp + "/");
+        saves.init();
+        SaveFileObject slot = saves.getCurrentSaveFileObject();
+        RuntimeManager runtime = manager.getRuntimeManager();
+        Payload first = new Payload(7);
+        first.registerTo(runtime);
+        runtime.save();
+
+        assertAll(
+                () -> assertThrows(NullPointerException.class, () -> runtime.registerRuntimeVariableStruct(null)),
+                () -> {
+                    first.value = 8;
+                    new Payload(9).registerTo(runtime);
+                    runtime.save();
+                }
+        );
+
+        assertEquals(1, slot.getNowIndex());
+        assertEquals(7, readGeneration(temp.resolve("save-test/0"), 0));
+        GameManager reopened = manager();
+        reopened.getSaveManager().setCurrentSaveFilePath(temp + "/");
+        RuntimeManager restoredRuntime = reopened.getRuntimeManager();
+        Payload restoredFirst = new Payload();
+        Payload restoredSecond = new Payload();
+        restoredFirst.registerTo(restoredRuntime);
+        restoredSecond.registerTo(restoredRuntime);
+        restoredRuntime.load(0);
+        assertEquals(List.of(8, 9), List.of(restoredFirst.value, restoredSecond.value));
+    }
+
+    @Test
     void runtimeLoadRestoresAStoredCustomScalar() {
         GameManager manager = manager();
         SaveManager saves = manager.getSaveManager();
