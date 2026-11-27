@@ -43,6 +43,37 @@ class NativeSpineTextureUploadTest {
     }
 
     @Test
+    void restoresUnpackSettingsWhenTheUploadChangesThemAndFails() {
+        withRenderer(renderer -> {
+            glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+            glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+            glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+            glPixelStorei(GL_UNPACK_SKIP_ROWS, 0);
+            glPixelStorei(GL_UNPACK_SKIP_PIXELS, 0);
+            glPixelStorei(GL_UNPACK_SWAP_BYTES, GL_FALSE);
+
+            var cause = new IllegalStateException("upload failed after changing unpack settings");
+            var failure = assertThrows(IllegalStateException.class, () -> SpineGlContext.withTextureUpload(() -> {
+                assertEquals(1, glGetInteger(GL_UNPACK_ALIGNMENT));
+                assertEquals(0, glGetInteger(GL_UNPACK_ROW_LENGTH));
+                glPixelStorei(GL_UNPACK_ROW_LENGTH, 13);
+                glPixelStorei(GL_UNPACK_SKIP_PIXELS, 2);
+                throw cause;
+            }));
+
+            assertEquals(cause, failure);
+            assertAll(
+                () -> assertEquals(0, glGetInteger(GL_PIXEL_UNPACK_BUFFER_BINDING)),
+                () -> assertEquals(4, glGetInteger(GL_UNPACK_ALIGNMENT)),
+                () -> assertEquals(0, glGetInteger(GL_UNPACK_ROW_LENGTH)),
+                () -> assertEquals(0, glGetInteger(GL_UNPACK_SKIP_ROWS)),
+                () -> assertEquals(0, glGetInteger(GL_UNPACK_SKIP_PIXELS)),
+                () -> assertEquals(GL_FALSE, glGetInteger(GL_UNPACK_SWAP_BYTES)),
+                () -> assertEquals(GL_NO_ERROR, glGetError()));
+        });
+    }
+
+    @Test
     void drawsAtlasWithItsOwnFilteringAndRestoresCallerSamplers() throws IOException {
         AssetFiles files = createAssetFiles();
         withRenderer(renderer -> {

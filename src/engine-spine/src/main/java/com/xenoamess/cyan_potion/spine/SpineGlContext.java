@@ -67,12 +67,7 @@ final class SpineGlContext {
     static <T> T withTextureUpload(Supplier<T> operation) {
         UnpackState state = UnpackState.capture();
         try {
-            glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
-            glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-            glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
-            glPixelStorei(GL_UNPACK_SKIP_ROWS, 0);
-            glPixelStorei(GL_UNPACK_SKIP_PIXELS, 0);
-            glPixelStorei(GL_UNPACK_SWAP_BYTES, GL_FALSE);
+            state.prepareUpload();
             return operation.get();
         } finally {
             state.restore();
@@ -130,6 +125,27 @@ final class SpineGlContext {
             return new UnpackState(glGetInteger(GL_PIXEL_UNPACK_BUFFER_BINDING), glGetInteger(GL_UNPACK_ALIGNMENT),
                 glGetInteger(GL_UNPACK_ROW_LENGTH), glGetInteger(GL_UNPACK_SKIP_ROWS),
                 glGetInteger(GL_UNPACK_SKIP_PIXELS), glGetInteger(GL_UNPACK_SWAP_BYTES));
+        }
+
+        void prepareUpload() {
+            if (buffer != 0) {
+                glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+            }
+            if (alignment != 1) {
+                glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+            }
+            if (rowLength != 0) {
+                glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+            }
+            if (skipRows != 0) {
+                glPixelStorei(GL_UNPACK_SKIP_ROWS, 0);
+            }
+            if (skipPixels != 0) {
+                glPixelStorei(GL_UNPACK_SKIP_PIXELS, 0);
+            }
+            if (swapBytes != GL_FALSE) {
+                glPixelStorei(GL_UNPACK_SWAP_BYTES, GL_FALSE);
+            }
         }
 
         void restore() {
