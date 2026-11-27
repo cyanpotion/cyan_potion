@@ -65,7 +65,6 @@ import java.io.Closeable;
 import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -773,8 +772,9 @@ public class GameManager implements Closeable {
     }
 
     /**
-     * Polls native input and dispatches one batch on the game thread. Events posted by
-     * handlers stay in the queue for the next batch.
+     * Polls native input and dispatches one batch on the game thread. Consecutive character
+     * events produce a text event before the next ordinary event. Events posted by handlers
+     * stay in the queue for the next batch.
      */
     public void solveEvents() {
         synchronized (eventList) {
@@ -792,18 +792,21 @@ public class GameManager implements Closeable {
             }
             List<CharEvent> charEvents = null;
             for (Event event : eventListCache) {
+                if (event instanceof MainThreadEvent) {
+                    continue;
+                }
                 if (event instanceof CharEvent character) {
                     if (charEvents == null) {
                         charEvents = new ArrayList<>();
                     }
                     charEvents.add(character);
+                } else if (charEvents != null) {
+                    applyEvent(new TextEvent(getGameWindow().getWindow(), charEvents), followUps);
+                    charEvents = null;
                 }
-                if (!(event instanceof MainThreadEvent)) {
-                    applyEvent(event, followUps);
-                }
+                applyEvent(event, followUps);
             }
             if (charEvents != null) {
-                charEvents.sort(Comparator.comparingLong(CharEvent::getId));
                 applyEvent(new TextEvent(getGameWindow().getWindow(), charEvents), followUps);
             }
             for (Event event : eventListCache) {

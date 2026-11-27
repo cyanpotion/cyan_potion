@@ -3,6 +3,7 @@ package com.xenoamess.cyan_potion.base;
 import com.xenoamess.cyan_potion.base.events.Event;
 import com.xenoamess.cyan_potion.base.events.MainThreadEvent;
 import com.xenoamess.cyan_potion.base.game_window_components.AbstractGameWindowComponent;
+import com.xenoamess.cyan_potion.base.game_window_components.controllable_game_window_components.InputBox;
 import com.xenoamess.cyan_potion.base.io.DropFilesEvent;
 import com.xenoamess.cyan_potion.base.io.input.key.Key;
 import com.xenoamess.cyan_potion.base.io.input.keyboard.CharEvent;
@@ -25,6 +26,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_A;
+import static org.lwjgl.glfw.GLFW.GLFW_KEY_BACKSPACE;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_D;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_UNKNOWN;
 import static org.lwjgl.glfw.GLFW.GLFW_PRESS;
@@ -104,21 +106,52 @@ class GameManagerDispatchTest {
     }
 
     @Test
-    void aggregatesTextWithoutTruncatingUnicodeCodePoints() {
+    void aggregatesConsecutiveCharactersInDispatchOrder() {
         TestGameManager manager = new TestGameManager();
-        List<String> text = new ArrayList<>();
+        List<String> calls = new ArrayList<>();
         AbstractGameWindowComponent component = new TestComponent(manager.getGameWindow());
+        component.registerProcessor(CharEvent.class, event -> {
+            calls.add("char " + event.getCodepoint());
+            return null;
+        });
         component.registerProcessor(TextEvent.class, event -> {
-            text.add(event.getContentString());
+            calls.add("text " + event.getContentString());
             return null;
         });
         manager.getGameWindowComponentTree().getRoot().newNode(component);
         manager.poll = () -> {
+            CharEvent rocket = new CharEvent(0, 0x1f680);
             manager.eventListAdd(new CharEvent(0, 0x82f1));
-            manager.eventListAdd(new CharEvent(0, 0x1f680));
+            manager.eventListAdd((MainThreadEvent) eventManager -> {
+                calls.add("main-thread");
+                return Set.of();
+            });
+            manager.eventListAdd(rocket);
+            manager.eventListAdd(event(calls, "first barrier"));
+            manager.eventListAdd(new CharEvent(0, 'b'));
+            manager.eventListAdd(event(calls, "second barrier"));
+            manager.eventListAdd(new CharEvent(0, 'c'));
         };
         manager.solveEvents();
-        assertEquals(List.of("\u82f1\ud83d\ude80"), text);
+        assertEquals(List.of("char 33521", "char 128640", "text \u82f1\ud83d\ude80", "first barrier",
+                "char 98", "text b", "second barrier", "char 99", "text c", "main-thread"), calls);
+    }
+
+    @Test
+    void sendsTextToFocusedInputBoxBeforeBackspace() {
+        TestGameManager manager = new TestGameManager();
+        InputBox inputBox = new InputBox(manager.getGameWindow());
+        inputBox.setInFocusNow(true);
+        manager.getGameWindowComponentTree().getRoot().newNode(inputBox);
+        manager.poll = () -> {
+            manager.getCallbackManager().getCharCallback().invoke(0, 'a');
+            manager.getCallbackManager().getKeyCallback().invoke(0, GLFW_KEY_BACKSPACE, 0, GLFW_PRESS, 0);
+            manager.getCallbackManager().getCharCallback().invoke(0, 'b');
+        };
+
+        manager.solveEvents();
+
+        assertEquals("b", inputBox.getContentString());
     }
 
     @Test
