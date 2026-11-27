@@ -37,6 +37,7 @@ import java.io.IOException;
 import java.net.URISyntaxException;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
+import java.nio.file.Path;
 
 /**
  * SaveManager
@@ -104,7 +105,7 @@ public class SaveManager extends SubManager {
 
     private static String chooseSlotPath(String configured, String legacy) {
         try {
-            if (Files.notExists(SaveFileObject.resolveLocalSavePath(configured)) && hasLegacyStatus(legacy)) {
+            if (Files.notExists(SaveFileObject.resolveLocalSavePath(configured)) && hasLegacySaveFiles(legacy)) {
                 return legacy;
             }
             return configured;
@@ -113,10 +114,12 @@ public class SaveManager extends SubManager {
         }
     }
 
-    private static boolean hasLegacyStatus(String legacy) {
+    private static boolean hasLegacySaveFiles(String legacy) {
         try {
-            return Files.isRegularFile(SaveFileObject.resolveLocalSavePath(legacy)
-                    .resolve(SaveFileObject.STATUS_FILE_NAME));
+            Path directory = SaveFileObject.resolveLocalSavePath(legacy);
+            return Files.isDirectory(directory)
+                    && (Files.isRegularFile(directory.resolve(SaveFileObject.STATUS_FILE_NAME))
+                    || SaveFileObject.firstExistingGenerationFile(directory) >= 0);
         } catch (IOException | URISyntaxException | InvalidPathException ignored) {
             return false;
         }

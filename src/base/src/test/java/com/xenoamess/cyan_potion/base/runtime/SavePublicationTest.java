@@ -817,6 +817,37 @@ class SavePublicationTest {
     }
 
     @Test
+    void missingStatusInTheOldLocationDoesNotCreateAnEmptyConfiguredSlot() throws Exception {
+        Path configuredRoot = Files.createDirectory(temp.resolve("old root"));
+        Path legacyDirectory = temp.resolve("old rootsave-test/0");
+        SaveFileObject legacy = open(legacyDirectory);
+        legacy.save(List.of(new Payload(7)));
+        Path alternate = Files.move(legacyDirectory.resolve("0"), legacyDirectory.resolve("0.alternate"));
+        Path status = legacyDirectory.resolve("status");
+        var mapper = DataCenter.getObjectMapper();
+        var published = (ObjectNode) mapper.readTree(status.toFile());
+        published.put("alternateGenerationMask", 1);
+        String restorableStatus = mapper.writeValueAsString(published);
+        Files.writeString(status, restorableStatus);
+        assertEquals(7, loadValue(legacy));
+        Files.delete(status);
+
+        IllegalStateException failure = assertThrows(IllegalStateException.class,
+                () -> openSaveRoot(configuredRoot.toString()));
+        assertTrue(failure.getCause().getMessage().contains("Save status is missing"));
+        assertTrue(Files.notExists(configuredRoot.resolve("save-test/0")));
+        assertTrue(Files.notExists(status));
+        assertEquals(7, readGeneration(alternate));
+
+        Files.writeString(status, restorableStatus);
+        SaveFileObject reopened = openSaveRoot(configuredRoot.toString());
+        assertEquals(7, loadValue(reopened));
+        reopened.save(List.of(new Payload(8)));
+        assertEquals(1, reopened.getNowIndex());
+        assertEquals(8, loadValue(legacy));
+    }
+
+    @Test
     void loadUsesRegisteredRuntimeTypeFromTheNewGameSession() throws Exception {
         String source = """
                 package gameextension

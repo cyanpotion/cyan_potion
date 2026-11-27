@@ -143,12 +143,20 @@ public class SaveFileObject {
     }
 
     private void requireNoGenerationFiles(String statusError) throws IOException {
+        int index = firstExistingGenerationFile(directory);
+        if (index >= 0) {
+            throw new IOException(statusError + " while generation " + index + " exists");
+        }
+    }
+
+    static int firstExistingGenerationFile(Path directory) {
         for (int index = 0; index < SAVE_FILE_OBJECT_NUM; index++) {
-            if (Files.exists(generationPath(index, false), LinkOption.NOFOLLOW_LINKS)
-                    || Files.exists(generationPath(index, true), LinkOption.NOFOLLOW_LINKS)) {
-                throw new IOException(statusError + " while generation " + index + " exists");
+            if (Files.exists(generationPath(directory, index, false), LinkOption.NOFOLLOW_LINKS)
+                    || Files.exists(generationPath(directory, index, true), LinkOption.NOFOLLOW_LINKS)) {
+                return index;
             }
         }
+        return -1;
     }
 
     /**
@@ -264,6 +272,10 @@ public class SaveFileObject {
     }
 
     private Path generationPath(int index, boolean alternate) {
+        return generationPath(directory, index, alternate);
+    }
+
+    private static Path generationPath(Path directory, int index, boolean alternate) {
         return directory.resolve(alternate ? index + ".alternate" : Integer.toString(index));
     }
 
