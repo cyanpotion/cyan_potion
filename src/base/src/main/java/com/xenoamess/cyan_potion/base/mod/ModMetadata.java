@@ -26,6 +26,8 @@ package com.xenoamess.cyan_potion.base.mod;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.annotation.JsonSetter;
+import com.fasterxml.jackson.annotation.Nulls;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
@@ -80,6 +82,7 @@ public class ModMetadata {
      * Format: "modid" or "modid@version" or "modid@version-range"
      */
     @JsonProperty("dependencies")
+    @JsonSetter(nulls = Nulls.AS_EMPTY, contentNulls = Nulls.FAIL)
     private List<String> dependencies = new ArrayList<>();
 
     /**
