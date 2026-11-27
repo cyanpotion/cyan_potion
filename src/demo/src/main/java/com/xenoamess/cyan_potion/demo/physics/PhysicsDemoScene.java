@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.xenoamess.cyan_potion.base.GameWindow;
 import com.xenoamess.cyan_potion.base.game_window_components.AbstractGameWindowComponent;
 import com.xenoamess.cyan_potion.base.io.input.keyboard.KeyboardEvent;
+import com.xenoamess.cyan_potion.base.render.FramebufferCapture;
 import com.xenoamess.cyan_potion.base.render.Model;
 import com.xenoamess.cyan_potion.base.render.Texture;
 import com.xenoamess.cyan_potion.base.visual.Colors;
@@ -14,14 +15,11 @@ import com.xenoamess.cyan_potion.coordinate.physic.dynamics.ColliderShape;
 import com.xenoamess.cyan_potion.mcp.AutomationBridge;
 import org.joml.Vector4f;
 import org.joml.Vector4fc;
-import org.lwjgl.system.MemoryUtil;
 
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
-import java.awt.image.DataBufferInt;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.nio.IntBuffer;
 import java.nio.file.Path;
 
 import static com.xenoamess.cyan_potion.mcp.AutomationBridge.JSON;
@@ -30,15 +28,6 @@ import static org.lwjgl.glfw.GLFW.GLFW_KEY_R;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_SPACE;
 import static org.lwjgl.glfw.GLFW.GLFW_PRESS;
 import static org.lwjgl.glfw.GLFW.glfwSetWindowTitle;
-import static org.lwjgl.opengl.GL11.GL_BACK;
-import static org.lwjgl.opengl.GL11.GL_PACK_ALIGNMENT;
-import static org.lwjgl.opengl.GL11.GL_READ_BUFFER;
-import static org.lwjgl.opengl.GL11.glGetInteger;
-import static org.lwjgl.opengl.GL11.glPixelStorei;
-import static org.lwjgl.opengl.GL11.glReadBuffer;
-import static org.lwjgl.opengl.GL11.glReadPixels;
-import static org.lwjgl.opengl.GL12.GL_BGRA;
-import static org.lwjgl.opengl.GL12.GL_UNSIGNED_INT_8_8_8_8_REV;
 
 /** Draws fixtures from the fixed-step world and hosts its MCP session. */
 public final class PhysicsDemoScene extends AbstractGameWindowComponent {
@@ -152,28 +141,10 @@ public final class PhysicsDemoScene extends AbstractGameWindowComponent {
             throw new IOException("Screenshot unavailable while the window framebuffer is not drawable");
         }
         render();
-        int width = window.getFramebufferWidth();
-        int height = window.getFramebufferHeight();
-        int previousReadBuffer = glGetInteger(GL_READ_BUFFER);
-        int previousPackAlignment = glGetInteger(GL_PACK_ALIGNMENT);
-        IntBuffer pixels = MemoryUtil.memAllocInt(Math.multiplyExact(width, height));
-        try {
-            glReadBuffer(GL_BACK);
-            glPixelStorei(GL_PACK_ALIGNMENT, 1);
-            glReadPixels(0, 0, width, height, GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, pixels);
-            BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
-            int[] rgb = ((DataBufferInt) image.getRaster().getDataBuffer()).getData();
-            for (int y = 0; y < height; y++) {
-                pixels.get((height - 1 - y) * width, rgb, y * width, width);
-            }
-            ByteArrayOutputStream output = new ByteArrayOutputStream();
-            ImageIO.write(image, "png", output);
-            return output.toByteArray();
-        } finally {
-            glPixelStorei(GL_PACK_ALIGNMENT, previousPackAlignment);
-            glReadBuffer(previousReadBuffer);
-            MemoryUtil.memFree(pixels);
-        }
+        BufferedImage image = FramebufferCapture.readBackBuffer(window, false);
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        ImageIO.write(image, "png", output);
+        return output.toByteArray();
     }
 
     private static Model createCircle() {
