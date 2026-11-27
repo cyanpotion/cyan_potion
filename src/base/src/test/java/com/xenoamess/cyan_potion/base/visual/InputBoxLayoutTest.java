@@ -289,6 +289,34 @@ class InputBoxLayoutTest {
     }
 
     @Test
+    void standardFontTabLayoutMatchesTheSpaceGlyphPath() {
+        String text = "Header\n" + "A\t\uD842\uDFB7B".repeat(256);
+        input.setInFocusNow(true);
+        input.process(new TextEvent(0, text));
+
+        Vector2f expected = new Vector2f();
+        input.drawTextGivenHeightLeftTopAndGetIndex(Float.NaN, Float.NaN, false, expected);
+        int beforeTab = input.drawTextGivenHeightLeftTopAndGetIndex(22, expected.y, false, null);
+        int afterTab = input.drawTextGivenHeightLeftTopAndGetIndex(28, expected.y, false, null);
+
+        try (GameManager manager = new GameManager()) {
+            Font.PUT_FONT_LOADER_TTF_FILE.apply(manager);
+            try (Font standard = DrawTextStructTest.fixtureFont(manager)) {
+                Font.setCurrentFont(standard);
+                Vector2f actual = new Vector2f();
+                input.drawTextGivenHeightLeftTopAndGetIndex(Float.NaN, Float.NaN, false, actual);
+                assertEquals(expected, actual);
+                assertEquals(beforeTab, input.drawTextGivenHeightLeftTopAndGetIndex(22, actual.y, false, null));
+                assertEquals(afterTab, input.drawTextGivenHeightLeftTopAndGetIndex(28, actual.y, false, null));
+            } finally {
+                Font.setCurrentFont(font);
+            }
+        }
+        assertEquals(text, input.getContentString());
+        assertEquals(text.length(), input.getNowInsertPos());
+    }
+
+    @Test
     void clickingTheFirstRowMeasuresOnlyItsCodePoints() {
         input.setContentString("A\uD842\uDFB7B\n" + LONG_TAIL);
 

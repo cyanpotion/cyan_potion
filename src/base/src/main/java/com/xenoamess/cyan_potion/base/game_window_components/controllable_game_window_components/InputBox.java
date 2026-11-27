@@ -675,7 +675,8 @@ public class InputBox extends AbstractControllableGameWindowComponent {
         float caretX = left;
         float caretTop = top;
         int activePage = -1;
-        boolean reuseGlyphColor = ifDraw && font.getClass() == Font.class;
+        boolean standardFont = font.getClass() == Font.class;
+        float tabSpaceAdvance = Float.NaN;
         Vector4fc activeColor = null;
 
         if (ifDraw) {
@@ -712,8 +713,21 @@ public class InputBox extends AbstractControllableGameWindowComponent {
                     int codePoint = text.codePointAt(offset);
                     int next = offset + Character.charCount(codePoint);
                     if (codePoint == '\t') {
-                        for (int space = 0; space < TAB_SPACES.length(); space++) {
-                            font.writeGlyphQuad(TAB_SPACES.charAt(space), penX, penY, quad);
+                        if (standardFont) {
+                            if (Float.isNaN(tabSpaceAdvance)) {
+                                penX.put(0, 0);
+                                font.writeGlyphQuad(' ', penX, penY, quad);
+                                tabSpaceAdvance = penX.get(0);
+                            }
+                            float tabEnd = before;
+                            for (int space = 0; space < TAB_SPACES.length(); space++) {
+                                tabEnd += tabSpaceAdvance;
+                            }
+                            penX.put(0, tabEnd);
+                        } else {
+                            for (int space = 0; space < TAB_SPACES.length(); space++) {
+                                font.writeGlyphQuad(TAB_SPACES.charAt(space), penX, penY, quad);
+                            }
                         }
                     } else if (codePoint >= ' ' && codePoint != ZERO_WIDTH_SPACE && !Font.isVariationSelector(codePoint)) {
                         int page = font.writeGlyphQuad(codePoint, penX, penY, quad);
@@ -730,7 +744,7 @@ public class InputBox extends AbstractControllableGameWindowComponent {
                             }
                             Vector4fc color = selectionStart >= 0 && offset >= selectionStart && offset < selectionEnd
                                     ? textSelectColor : textColor;
-                            if (!reuseGlyphColor || activeColor != color) {
+                            if (!standardFont || activeColor != color) {
                                 glColor4f(color.x(), color.y(), color.z(), color.w());
                                 activeColor = color;
                             }
