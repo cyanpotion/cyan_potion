@@ -93,16 +93,18 @@ public class GameWindowComponentTreeNode implements Closeable {
         this.gameWindowComponentTree = gameWindowComponentTree;
         this.gameWindowComponent = gameWindowComponent;
         this.parent = parent;
-        this.getGameWindowComponent().setGameWindowComponentTreeNode(this);
-        if (parent != null) {
-            this.getGameWindowComponentTree().leafNodesRemove(this.getParent());
-            this.getGameWindowComponentTree().leafNodesAdd(this);
-            this.depth = this.getParent().getDepth() + 1;
-            this.getParent().childrenAdd(this);
-        } else {
-            this.depth = 0;
+        this.depth = parent == null ? 0 : parent.getDepth() + 1;
+        if (parent == null) {
+            gameWindowComponent.setGameWindowComponentTreeNode(this);
+            return;
         }
-
+        synchronized (parent.children) {
+            parent.requireOpenForChild();
+            gameWindowComponent.setGameWindowComponentTreeNode(this);
+            gameWindowComponentTree.leafNodesRemove(parent);
+            gameWindowComponentTree.leafNodesAdd(this);
+            parent.childrenAdd(this);
+        }
     }
 
     /**
@@ -110,24 +112,57 @@ public class GameWindowComponentTreeNode implements Closeable {
      */
     @Override
     public void close() {
-        if (!this.alive.compareAndSet(true, false)) {
-            return;
-        }
-        for (GameWindowComponentTreeNode child : getChildren()) {
-            child.close();
-        }
-
-        AbstractGameWindowComponent gameWindowComponentLocal = this.getGameWindowComponent();
-        if (gameWindowComponentLocal != null) {
-            gameWindowComponentLocal.close();
+        List<GameWindowComponentTreeNode> closingChildren;
+        synchronized (children) {
+            if (!alive.compareAndSet(true, false)) {
+                return;
+            }
+            closingChildren = getChildren();
         }
 
-        getGameWindowComponentTree().leafNodesRemove(this);
+        Throwable failure = null;
+        for (GameWindowComponentTreeNode child : closingChildren) {
+            try {
+                child.close();
+            } catch (RuntimeException | Error childFailure) {
+                failure = collectCloseFailure(failure, childFailure);
+            }
+        }
+        try {
+            gameWindowComponent.close();
+        } catch (RuntimeException | Error componentFailure) {
+            failure = collectCloseFailure(failure, componentFailure);
+        } finally {
+            gameWindowComponent.setAlive(false);
+            detachClosedNode();
+        }
 
-        if (getParent() != null) {
-            getParent().childrenRemove(this);
-            if (getParent().getChildren().isEmpty()) {
-                getGameWindowComponentTree().leafNodesAdd(getParent());
+        if (failure instanceof RuntimeException runtimeFailure) {
+            throw runtimeFailure;
+        }
+        if (failure instanceof Error error) {
+            throw error;
+        }
+    }
+
+    private static Throwable collectCloseFailure(Throwable first, Throwable next) {
+        if (first == null) {
+            return next;
+        }
+        if (first != next) {
+            first.addSuppressed(next);
+        }
+        return first;
+    }
+
+    private void detachClosedNode() {
+        gameWindowComponentTree.leafNodesRemove(this);
+        if (parent != null) {
+            synchronized (parent.children) {
+                parent.childrenRemove(this);
+                if (parent.isAlive() && parent.children.isEmpty()) {
+                    gameWindowComponentTree.leafNodesAdd(parent);
+                }
             }
         }
     }
@@ -332,9 +367,16 @@ public class GameWindowComponentTreeNode implements Closeable {
      */
     public void childrenAdd(GameWindowComponentTreeNode gameWindowComponentTreeNode) {
         synchronized (this.children) {
+            requireOpenForChild();
             this.children.add(gameWindowComponentTreeNode);
             this.childSnapshot = null;
             this.zOrder = null;
+        }
+    }
+
+    private void requireOpenForChild() {
+        if (!isAlive()) {
+            throw new IllegalStateException("Cannot add a child to a closed scene node");
         }
     }
 
@@ -345,7 +387,7 @@ public class GameWindowComponentTreeNode implements Closeable {
      */
     public void childrenRemove(GameWindowComponentTreeNode gameWindowComponentTreeNode) {
         synchronized (this.children) {
-            if (this.children.remove(gameWindowComponentTreeNode)) {
+            if (this.children.removeIf(child -> child == gameWindowComponentTreeNode)) {
                 this.childSnapshot = null;
                 this.zOrder = null;
             }

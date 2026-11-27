@@ -11,8 +11,10 @@ import java.util.List;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class SceneTreeOrderTest {
     @Test
@@ -68,6 +70,82 @@ class SceneTreeOrderTest {
         parent.close();
         assertSame(root, tree.leafNodesFirst());
         tree.close();
+        assertNull(tree.leafNodesFirst());
+    }
+
+    @Test
+    void closesAndDetachesEveryNodeAfterComponentCleanupFails() {
+        var manager = new GameManager();
+        var window = new GameWindow(manager);
+        var tree = new GameWindowComponentTree(manager, new TestComponent(window));
+        var root = tree.getRoot();
+        var primary = new IllegalStateException("first close failed");
+        var secondary = new AssertionError("second close failed");
+        List<String> calls = new ArrayList<>();
+        var parent = root.newNode(new TestComponent(window) {
+            @Override
+            public void close() {
+                calls.add("parent");
+                super.close();
+            }
+        });
+        var first = parent.newNode(new TestComponent(window) {
+            @Override
+            public void close() {
+                calls.add("first");
+                throw primary;
+            }
+        });
+        var second = parent.newNode(new TestComponent(window) {
+            @Override
+            public void close() {
+                calls.add("second");
+                throw secondary;
+            }
+        });
+        var grandchild = first.newNode(new TestComponent(window) {
+            @Override
+            public void close() {
+                calls.add("grandchild");
+                super.close();
+            }
+        });
+
+        assertSame(primary, assertThrows(IllegalStateException.class, parent::close));
+        assertEquals(List.of(secondary), List.of(primary.getSuppressed()));
+        assertEquals(List.of("grandchild", "first", "second", "parent"), calls);
+        for (var node : List.of(parent, first, second, grandchild)) {
+            assertFalse(node.isAlive());
+            assertFalse(node.getGameWindowComponent().isAlive());
+            assertEquals(List.of(), node.getChildren());
+        }
+        assertEquals(List.of(root), tree.getAllNodes());
+        assertSame(root, tree.leafNodesFirst());
+
+        parent.close();
+        tree.close();
+        assertEquals(List.of("grandchild", "first", "second", "parent"), calls);
+        assertNull(tree.leafNodesFirst());
+    }
+
+    @Test
+    void cannotAttachDuringTreeClose() {
+        var manager = new GameManager();
+        var window = new GameWindow(manager);
+        var tree = new GameWindowComponentTree(manager, new TestComponent(window));
+        var root = tree.getRoot();
+        var unattached = new TestComponent(window);
+        root.newNode(new TestComponent(window) {
+            @Override
+            public void close() {
+                assertThrows(IllegalStateException.class, () -> root.newNode(unattached));
+                super.close();
+            }
+        });
+
+        tree.close();
+        assertNull(unattached.getGameWindowComponentTreeNode());
+        assertEquals(List.of(), root.getChildren());
         assertNull(tree.leafNodesFirst());
     }
 

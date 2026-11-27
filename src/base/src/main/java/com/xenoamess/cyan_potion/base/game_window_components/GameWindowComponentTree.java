@@ -220,10 +220,13 @@ public class GameWindowComponentTree extends SubManager {
      */
     @Override
     public void close() {
-        if (getRoot() != null) {
-            getRoot().close();
+        try {
+            if (getRoot() != null) {
+                getRoot().close();
+            }
+        } finally {
+            leafNodesClear();
         }
-        this.leafNodesClear();
     }
 
     /**
