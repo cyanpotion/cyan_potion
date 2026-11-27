@@ -263,6 +263,39 @@ class PhysicsWorld2DTest {
     }
 
     @Test
+    void removingAndReplacingSolidGeometryKeepsSensorEventsAndResponseIndependent() {
+        var world = new PhysicsWorld2D(0.125, 0, -8);
+        var box = new ColliderShape.Box(4, 0.5);
+        var floorDefinition = new BodyDefinition(BodyType.STATIC, box, 0, -0.5, 0, 0, 0,
+                PhysicsMaterial.DEFAULT, false);
+        var floor = world.createBody(floorDefinition);
+        var sensor = world.createBody(new BodyDefinition(BodyType.STATIC, box, 0, -0.5, 0, 0, 0,
+                PhysicsMaterial.DEFAULT, true));
+        var moving = world.createBody(dynamicCircle(0, 0.5, 0));
+
+        assertEquals(List.of(new ContactEvent(1, ContactEvent.Type.BEGIN, floor, sensor, true),
+                new ContactEvent(1, ContactEvent.Type.BEGIN, floor, moving, false),
+                new ContactEvent(1, ContactEvent.Type.BEGIN, sensor, moving, true)), world.step());
+        assertEquals(0, world.state(moving).velocityY());
+
+        assertEquals(List.of(new ContactEvent(1, ContactEvent.Type.END, floor, sensor, true),
+                new ContactEvent(1, ContactEvent.Type.END, floor, moving, false)), world.removeBody(floor));
+        assertTrue(world.step().isEmpty());
+        assertEquals(0.375, world.state(moving).y());
+        assertEquals(-1, world.state(moving).velocityY());
+
+        var replacement = world.createBody(floorDefinition);
+        assertEquals(List.of(new ContactEvent(3, ContactEvent.Type.BEGIN, sensor, replacement, true),
+                new ContactEvent(3, ContactEvent.Type.BEGIN, moving, replacement, false)), world.step());
+        assertEquals(0, world.state(moving).velocityY());
+
+        assertEquals(List.of(new ContactEvent(3, ContactEvent.Type.END, sensor, moving, true),
+                new ContactEvent(3, ContactEvent.Type.END, sensor, replacement, true)), world.removeBody(sensor));
+        assertTrue(world.step().isEmpty());
+        assertEquals(0, world.state(moving).velocityY());
+    }
+
+    @Test
     void sensorIncludesContactCreatedByPositionCorrectionInThisStep() {
         PhysicsWorld2D world = new PhysicsWorld2D(STEP, 0, 0);
         ColliderShape.Box box = new ColliderShape.Box(0.5, 0.5);

@@ -42,6 +42,7 @@ public final class PhysicsWorld2D {
     private final double gravityY;
     private final PhysicsSolverSettings solverSettings;
     private final List<Body> bodies = new ArrayList<>();
+    private List<Body> solidBodies = bodies;
     private final Map<BodyHandle, Body> bodiesByHandle = new IdentityHashMap<>();
     private final Map<DistanceJointHandle, DistanceJoint> distanceJoints = new LinkedHashMap<>();
     private final ContactTracker contacts = new ContactTracker();
@@ -74,6 +75,14 @@ public final class PhysicsWorld2D {
         long id = Math.incrementExact(lastBodyId);
         BodyHandle handle = new BodyHandle(id);
         Body body = new Body(handle, definition);
+        if (definition.sensor()) {
+            // Keep the existing order and share the full list whenever there are no sensors.
+            if (solidBodies == bodies) {
+                solidBodies = new ArrayList<>(bodies);
+            }
+        } else if (solidBodies != bodies) {
+            solidBodies.add(body);
+        }
         bodies.add(body);
         bodiesByHandle.put(handle, body);
         if (body.respondsToContacts()) {
@@ -205,7 +214,7 @@ public final class PhysicsWorld2D {
         ContactSolver.Step solver = null;
         boolean hasContactResponse = contactResponseBodyCount > 0;
         if (hasContactResponse || !distanceJoints.isEmpty()) {
-            solver = ContactSolver.solveVelocitiesBeforeMove(bodies, distanceJoints.values(), solverCache,
+            solver = ContactSolver.solveVelocitiesBeforeMove(solidBodies, distanceJoints.values(), solverCache,
                     solverSettings, hasContactResponse);
         }
         for (Body body : bodies) {
@@ -214,7 +223,7 @@ public final class PhysicsWorld2D {
         }
         ContactSolver.Cache nextSolverCache = ContactSolver.Cache.EMPTY;
         if (solver != null) {
-            nextSolverCache = solver.solveAfterMove(bodies, hasContactResponse);
+            nextSolverCache = solver.solveAfterMove(solidBodies, hasContactResponse);
             for (Body body : bodies) {
                 body.checkStagedState();
             }
@@ -235,6 +244,13 @@ public final class PhysicsWorld2D {
         List<ContactEvent> ended = contacts.remove(tick, handle);
         bodiesByHandle.remove(handle);
         bodies.remove(body);
+        if (solidBodies != bodies) {
+            if (!body.definition.sensor()) {
+                solidBodies.remove(body);
+            } else if (solidBodies.size() == bodies.size()) {
+                solidBodies = bodies;
+            }
+        }
         if (body.definition.type() != BodyType.STATIC) {
             nonStaticBodyCount--;
         }
