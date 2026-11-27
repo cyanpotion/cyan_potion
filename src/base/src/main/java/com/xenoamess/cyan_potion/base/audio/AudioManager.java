@@ -56,6 +56,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
 
 import static org.lwjgl.openal.ALC10.alcCloseDevice;
 import static org.lwjgl.openal.ALC10.alcDestroyContext;
@@ -574,11 +575,11 @@ public class AudioManager extends SubManager {
     @SuppressWarnings("unused")
     @MainThreadOnly
     public synchronized void pauseAll() {
-        for (Source source : getUsedSources()) {
-            if (!source.isClosed() && source.isPlaying()) {
+        forEachOpenUsedSource(source -> {
+            if (source.isPlaying()) {
                 source.pause();
             }
-        }
+        });
     }
 
     /**
@@ -587,11 +588,11 @@ public class AudioManager extends SubManager {
     @SuppressWarnings("unused")
     @MainThreadOnly
     public synchronized void resumeAll() {
-        for (Source source : getUsedSources()) {
-            if (!source.isClosed() && source.isPaused()) {
+        forEachOpenUsedSource(source -> {
+            if (source.isPaused()) {
                 source.play();
             }
-        }
+        });
     }
 
     /**
@@ -600,11 +601,20 @@ public class AudioManager extends SubManager {
     @SuppressWarnings("unused")
     @MainThreadOnly
     public synchronized void stopAll() {
-        for (Source source : getUsedSources()) {
-            if (!source.isClosed()) {
-                source.stop();
-            }
+        forEachOpenUsedSource(Source::stop);
+    }
+
+    private void forEachOpenUsedSource(Consumer<Source> action) {
+        if (getUsedSources().isEmpty()) {
+            return;
         }
+        runWithOpenAlContext(() -> {
+            for (Source source : getUsedSources()) {
+                if (!source.isClosed()) {
+                    action.accept(source);
+                }
+            }
+        });
     }
 
     /**

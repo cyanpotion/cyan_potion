@@ -53,6 +53,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.IntConsumer;
 import java.util.function.LongSupplier;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -855,6 +856,18 @@ public class AudioManagerTest {
 
     @Test
     @EnabledIfEnvironmentVariable(named = "CYAN_POTION_NATIVE_AUDIO_TESTS", matches = "true")
+    void bulkPlaybackControlsPreserveTheCurrentProcessContext(@TempDir Path directory) {
+        checkBulkPlaybackControls(directory, false);
+    }
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "CYAN_POTION_NATIVE_AUDIO_TESTS", matches = "true")
+    void bulkPlaybackControlsPreserveTheCurrentThreadContext(@TempDir Path directory) {
+        checkBulkPlaybackControls(directory, true);
+    }
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "CYAN_POTION_NATIVE_AUDIO_TESTS", matches = "true")
     void gameCleanupReleasesOnlyItsOwnSourcesAndAudioBuffers(@TempDir Path directory) {
         try (var retiring = new GameManager(); var active = new GameManager(); var stack = MemoryStack.stackPush()) {
             AudioManager retiringAudio = retiring.getAudioManager();
@@ -938,6 +951,56 @@ public class AudioManagerTest {
                     () -> assertTrue(AL10.alIsBuffer(activeBuffer)),
                     () -> assertEquals(AL10.AL_NO_ERROR, AL10.alGetError()));
         }
+    }
+
+    private static void checkBulkPlaybackControls(Path directory, boolean threadLocal) {
+        try (var owner = new GameManager(); var caller = new GameManager(); var stack = MemoryStack.stackPush()) {
+            AudioManager ownerAudio = owner.getAudioManager();
+            AudioManager callerAudio = caller.getAudioManager();
+            openLoopbackAudio(ownerAudio, stack, true);
+            Source owned = playLoopingSource(owner, directory.resolve("owner"), stack);
+            openLoopbackAudio(callerAudio, stack, threadLocal);
+            Source unrelated = playLoopingSource(caller, directory.resolve("caller"), stack);
+            assertEquals(owned.getAlSourceInt(), unrelated.getAlSourceInt());
+
+            long callerContext = callerAudio.getOpenalContext();
+            var callerDeviceCapabilities = ALC.getCapabilities();
+            var callerAudioCapabilities = AL.getCapabilities();
+            IntConsumer checkSources = expectedOwnerState -> {
+                assertAll(
+                        () -> assertEquals(callerContext, ALC10.alcGetCurrentContext()),
+                        () -> assertEquals(threadLocal ? callerContext : 0L, EXTThreadLocalContext.alcGetThreadContext()),
+                        () -> assertSame(callerDeviceCapabilities, ALC.getCapabilities()),
+                        () -> assertSame(callerAudioCapabilities, AL.getCapabilities()),
+                        () -> assertTrue(unrelated.isPlaying()),
+                        () -> assertEquals(AL10.AL_NO_ERROR, AL10.alGetError()));
+                ownerAudio.runWithOpenAlContext(() -> assertAll(
+                        () -> assertEquals(expectedOwnerState, owned.getState()),
+                        () -> assertEquals(AL10.AL_NO_ERROR, AL10.alGetError())));
+            };
+
+            ownerAudio.pauseAll();
+            checkSources.accept(AL10.AL_PAUSED);
+            ownerAudio.resumeAll();
+            checkSources.accept(AL10.AL_PLAYING);
+            ownerAudio.stopAll();
+            checkSources.accept(AL10.AL_STOPPED);
+
+            AL10.alGetSourcei(0, AL10.AL_SOURCE_STATE);
+            ownerAudio.stopAll();
+            assertEquals(AL10.AL_INVALID_NAME, AL10.alGetError());
+            checkSources.accept(AL10.AL_STOPPED);
+        }
+    }
+
+    private static Source playLoopingSource(GameManager game, Path directory, MemoryStack stack) {
+        WaveData wave = lookupWave(game, directory);
+        wave.bake(stack.shorts((short) 100, (short) 200), AL10.AL_FORMAT_MONO16, 48_000);
+        Source source = game.getAudioManager().useSource(wave);
+        source.setLooping(true);
+        source.play();
+        assertTrue(source.isPlaying());
+        return source;
     }
 
     private static void checkForeignAudioContextSurvives(Path directory, boolean threadLocal) {
