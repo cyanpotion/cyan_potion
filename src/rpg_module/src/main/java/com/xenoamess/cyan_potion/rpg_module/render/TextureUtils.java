@@ -124,34 +124,52 @@ public class TextureUtils {
         final int[] pixelsRaw = bufferedImage.getRGB(0, 0, entireWidth,
                 entireHeight, null, 0, entireWidth);
 
-        for (int character = 0; character < characterCount; character++) {
-            int startPosX = (character % 4) * singleWidth * 3;
-            int startPosY = (character / 4) * singleHeight * 4;
-            String group = Integer.toString(singleCharacter ? peopleIndex : character);
-            for (int i = 0; i < 4; i++) {
-                for (int j = 0; j < 3; j++) {
-                    final Texture nowTexture =
-                            resources.fetchResource(
-                                    texture.getClass(),
-                                    STRING_CHARACTER,
-                                    texture.getResourceInfo().getFileString(),
-                                    group,
-                                    Integer.toString(i * 3 + j)
-                            );
-                    if (!nowTexture.isInMemory()) {
-                        nowTexture.bake(singleWidth, singleHeight,
-                                entireWidth, entireHeight,
-                                startPosX + j * singleWidth, startPosY + i * singleHeight,
-                                pixelsRaw);
-                        if ((nowTexture.getGlTexture2DInt() == -1) == (nowTexture.isInMemory())) {
-                            throw new TextureStateDisorderException(nowTexture);
+        ByteBuffer staging = null;
+        try {
+            String atlasPath = resourceInfo.getFileString();
+            for (int character = 0; character < characterCount; character++) {
+                int startPosX = (character % 4) * singleWidth * 3;
+                int startPosY = (character / 4) * singleHeight * 4;
+                String group = Integer.toString(singleCharacter ? peopleIndex : character);
+                for (int frame = 0; frame < WALKING_CHARACTER_FRAME_COUNT; frame++) {
+                    Texture frameTexture = resources.fetchResource(texture.getClass(), STRING_CHARACTER,
+                            atlasPath, group, Integer.toString(frame));
+                    if (frameTexture.isInMemory()) {
+                        continue;
+                    }
+                    int frameX = startPosX + frame % 3 * singleWidth;
+                    int frameY = startPosY + frame / 3 * singleHeight;
+                    if (frameTexture.getClass() == Texture.class) {
+                        if (staging == null) {
+                            long pixelCount = (long) singleWidth * singleHeight;
+                            if (pixelCount == 0) {
+                                throw new IllegalArgumentException("Texture region must fit inside the source image");
+                            }
+                            if (pixelCount > Integer.MAX_VALUE / Integer.BYTES) {
+                                throw new IllegalArgumentException("Texture region exceeds the RGBA buffer limit");
+                            }
+                            staging = MemoryUtil.memAlloc((int) pixelCount * Integer.BYTES);
                         }
+                        staging.clear().order(ByteOrder.BIG_ENDIAN);
+                        int offset = frameY * entireWidth + frameX;
+                        for (int y = 0; y < singleHeight; y++) {
+                            appendRgbaRow(staging, pixelsRaw, offset + y * entireWidth, singleWidth);
+                        }
+                        frameTexture.bake(singleWidth, singleHeight, staging.flip().order(ByteOrder.nativeOrder()));
+                    } else {
+                        // Honor overrides of the public crop upload.
+                        frameTexture.bake(singleWidth, singleHeight, entireWidth, entireHeight, frameX, frameY,
+                                pixelsRaw);
+                    }
+                    if ((frameTexture.getGlTexture2DInt() == -1) == frameTexture.isInMemory()) {
+                        throw new TextureStateDisorderException(frameTexture);
                     }
                 }
             }
+            return true;
+        } finally {
+            MemoryUtil.memFree(staging);
         }
-
-        return true;
     }
 
     private static boolean isSingleCharacterSheet(String fileName) {

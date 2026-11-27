@@ -6,6 +6,7 @@ import com.xenoamess.cyan_potion.base.render.Texture;
 import com.xenoamess.cyan_potion.base.setting_file.GameSettings;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.zip.CRC32;
 import javax.imageio.ImageIO;
@@ -26,21 +27,67 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class NativeRpgTextureTest {
     @Test
     void uploadsTheWalkingAtlasOnTheContextOwner(@TempDir Path directory) throws IOException {
-        Path atlasPath = directory.resolve("walking.png");
-        assertTrue(ImageIO.write(new BufferedImage(12, 8, BufferedImage.TYPE_INT_ARGB), "png", atlasPath.toFile()));
-        withContext(() -> {
-            try (GameManager manager = new GameManager()) {
-                ResourceManager resources = manager.getResourceManager();
-                Texture firstFrame = resources.fetchResource(Texture.class, TextureUtils.STRING_CHARACTER,
-                        atlasPath.toUri().toString(), "0", "0");
-                assertTrue(TextureUtils.loadAsWalkingTexture(firstFrame));
-                assertEquals(96, resources.getInMemoryResources().size());
-                assertEquals(1, firstFrame.getWidth());
-                assertEquals(1, firstFrame.getHeight());
-                assertTrue(GL11.glIsTexture(firstFrame.getGlTexture2DInt()));
-                assertEquals(GL11.GL_NO_ERROR, GL11.glGetError());
+        Path resources = Files.isDirectory(Path.of("resources")) ? Path.of("resources") : Path.of("../../resources");
+        Path stockAtlas = resources.resolve("www/img/characters/r2c_male_test.png");
+        Path singleAtlas = directory.resolve("!$actor.png");
+        BufferedImage single = new BufferedImage(15, 28, BufferedImage.TYPE_INT_ARGB);
+        for (int y = 0; y < single.getHeight(); y++) {
+            for (int x = 0; x < single.getWidth(); x++) {
+                int argb = ((17 + 7 * x + 13 * y) & 0xFF) << 24 | (3 + 11 * x) << 16
+                        | (7 + 9 * y) << 8 | (x ^ y);
+                single.setRGB(x, y, argb);
             }
+        }
+        assertTrue(ImageIO.write(single, "png", singleAtlas.toFile()));
+        withContext(() -> {
+            assertWalkingAtlasReadback(stockAtlas, 8, 0);
+            assertWalkingAtlasReadback(singleAtlas, 1, 5);
         });
+    }
+
+    private static void assertWalkingAtlasReadback(Path atlas, int characterCount, int requestedCharacter) {
+        BufferedImage source = assertDoesNotThrow(() -> ImageIO.read(atlas.toFile()));
+        int width = source.getWidth() / (characterCount == 1 ? 3 : 12);
+        int height = source.getHeight() / (characterCount == 1 ? 4 : 8);
+        String path = atlas.toUri().toString();
+        try (GameManager manager = new GameManager(); MemoryStack stack = MemoryStack.stackPush()) {
+            ResourceManager resources = manager.getResourceManager();
+            Texture firstFrame = resources.fetchResource(Texture.class, TextureUtils.STRING_CHARACTER,
+                    path, Integer.toString(requestedCharacter), "0");
+            assertTrue(TextureUtils.loadAsWalkingTexture(firstFrame));
+            assertEquals(characterCount * 12, resources.getInMemoryResources().size());
+            assertEquals(characterCount * 12L * width * height * 4, resources.getTotalMemorySize());
+            var pixels = stack.malloc(width * height * Integer.BYTES);
+            CRC32 expected = new CRC32();
+            CRC32 actual = new CRC32();
+            for (int character = 0; character < characterCount; character++) {
+                int characterX = character % 4 * 3;
+                int characterY = character / 4 * 4;
+                String group = Integer.toString(characterCount == 1 ? requestedCharacter : character);
+                for (int frame = 0; frame < 12; frame++) {
+                    Texture texture = resources.fetchResource(Texture.class, TextureUtils.STRING_CHARACTER,
+                            path, group, Integer.toString(frame));
+                    assertEquals(width, texture.getWidth());
+                    assertEquals(height, texture.getHeight());
+                    GL11.glBindTexture(GL11.GL_TEXTURE_2D, texture.getGlTexture2DInt());
+                    GL11.glGetTexImage(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, pixels);
+                    RpgAtlasLayoutTest.updateChecksum(actual, pixels);
+                    int frameX = (characterX + frame % 3) * width;
+                    int frameY = (characterY + frame / 3) * height;
+                    for (int y = 0; y < height; y++) {
+                        for (int x = 0; x < width; x++) {
+                            int argb = source.getRGB(frameX + x, frameY + y);
+                            expected.update(argb >>> 16);
+                            expected.update(argb >>> 8);
+                            expected.update(argb);
+                            expected.update(argb >>> 24);
+                        }
+                    }
+                }
+            }
+            assertEquals(expected.getValue(), actual.getValue(), atlas::toString);
+            assertEquals(GL11.GL_NO_ERROR, GL11.glGetError());
+        }
     }
 
     @Test
