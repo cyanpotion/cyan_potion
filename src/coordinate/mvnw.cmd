@@ -95,10 +95,27 @@ $MAVEN_WRAPPER_DISTS = "$cacheRoot/wrapper/dists"
 $MAVEN_HOME_PARENT = "$MAVEN_WRAPPER_DISTS/$distributionUrlNameMain"
 $MAVEN_HOME_NAME = ([System.Security.Cryptography.SHA256]::Create().ComputeHash([byte[]][char[]]$distributionUrl) | ForEach-Object {$_.ToString("x2")}) -join ''
 $MAVEN_HOME = "$MAVEN_HOME_PARENT/$MAVEN_HOME_NAME"
+$MVN_PATH = "$MAVEN_HOME/bin/$MVN_CMD"
 
-if (Test-Path -LiteralPath "$MAVEN_HOME" -PathType Container) {
+if (!(Test-Path -LiteralPath $MVN_PATH -PathType Leaf) -and
+    (Test-Path -LiteralPath $MAVEN_HOME -PathType Container)) {
+  try {
+    $existingCache = Get-Item -LiteralPath $MAVEN_HOME -Force
+    if (!($existingCache.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+      [IO.Directory]::Delete($MAVEN_HOME, $false)
+    }
+  } catch {
+    Write-Verbose $_.Exception.Message
+  }
+  # A concurrent launch may have removed the empty directory or installed Maven.
+  if ((Test-Path -LiteralPath $MAVEN_HOME -PathType Container) -and
+      !(Test-Path -LiteralPath $MVN_PATH -PathType Leaf)) {
+    Write-Error "Cached Maven distribution is incomplete. Missing $MVN_PATH."
+  }
+}
+if (Test-Path -LiteralPath $MVN_PATH -PathType Leaf) {
   Write-Verbose "found existing MAVEN_HOME at $MAVEN_HOME"
-  Write-Output "MVN_CMD=$MAVEN_HOME/bin/$MVN_CMD"
+  Write-Output "MVN_CMD=$MVN_PATH"
   exit $?
 }
 
@@ -179,7 +196,7 @@ Rename-Item -LiteralPath "$TMP_DOWNLOAD_DIR/$actualDistributionDir" -NewName $MA
 try {
   Move-Item -LiteralPath "$TMP_DOWNLOAD_DIR/$MAVEN_HOME_NAME" -Destination $MAVEN_HOME_PARENT | Out-Null
 } catch {
-  if (! (Test-Path -LiteralPath "$MAVEN_HOME" -PathType Container)) {
+  if (!(Test-Path -LiteralPath $MVN_PATH -PathType Leaf)) {
     Write-Error "fail to move MAVEN_HOME"
   }
 } finally {
@@ -187,4 +204,4 @@ try {
   catch { Write-Warning "Cannot remove $TMP_DOWNLOAD_DIR" }
 }
 
-Write-Output "MVN_CMD=$MAVEN_HOME/bin/$MVN_CMD"
+Write-Output "MVN_CMD=$MVN_PATH"
