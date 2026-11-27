@@ -353,13 +353,17 @@ public class Source implements Closeable {
         AL10.alSourceStop(this.getAlSourceInt());
     }
 
+    boolean isClosed() {
+        return this.getAlSourceInt() == -1;
+    }
+
     /**
      * {@inheritDoc}
      */
     @MainThreadOnly
     @Override
     public void close() {
-        if (this.getAlSourceInt() != -1) {
+        if (!isClosed()) {
             this.stop();
             AL10.alDeleteSources(getAlSourceInt());
             this.setAlSourceInt(-1);

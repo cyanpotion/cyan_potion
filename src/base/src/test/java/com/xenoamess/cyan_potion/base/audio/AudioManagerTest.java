@@ -393,6 +393,54 @@ public class AudioManagerTest {
         });
     }
 
+    @Test
+    @EnabledIfEnvironmentVariable(named = "CYAN_POTION_NATIVE_AUDIO_TESTS", matches = "true")
+    void poolSkipsAnExplicitlyClosedCheckedOutSource() throws IOException {
+        withLoopback(stack -> {
+            try (var game = new GameManager(); var audio = game.getAudioManager()) {
+                Source closed = audio.useSource();
+                int oldName = closed.getAlSourceInt();
+                closed.close();
+                assertFalse(AL10.alIsSource(oldName));
+                audio.pauseAll();
+                audio.resumeAll();
+                audio.stopAll();
+                int controlError = AL10.alGetError();
+
+                assertAll(
+                        () -> assertEquals(AL10.AL_NO_ERROR, controlError),
+                        () -> {
+                            Source replacement = audio.useSource();
+                            assertNotSame(closed, replacement);
+                            assertTrue(AL10.alIsSource(replacement.getAlSourceInt()));
+                            assertEquals(AL10.AL_NO_ERROR, AL10.alGetError());
+                        });
+            }
+        });
+    }
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "CYAN_POTION_NATIVE_AUDIO_TESTS", matches = "true")
+    void poolDiscardsAClosedSourceThatWasAlreadyReturned() throws IOException {
+        withLoopback(stack -> {
+            try (var game = new GameManager(); var audio = game.getAudioManager()) {
+                Source returned = audio.useSource();
+                audio.gc();
+                returned.close();
+
+                Source replacement = audio.useSource();
+
+                assertAll(
+                        () -> assertNotSame(returned, replacement),
+                        () -> assertTrue(AL10.alIsSource(replacement.getAlSourceInt())),
+                        () -> assertEquals(AL10.AL_NO_ERROR, AL10.alGetError()));
+                audio.gc();
+                assertSame(replacement, audio.useSource());
+                assertEquals(AL10.AL_NO_ERROR, AL10.alGetError());
+            }
+        });
+    }
+
     private static Vector3f readSourceVector(MemoryStack stack, Source source, int property) {
         var values = stack.mallocFloat(3);
         AL10.alGetSourcefv(source.getAlSourceInt(), property, values);

@@ -48,6 +48,8 @@ import org.slf4j.LoggerFactory;
 import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
 import java.util.Collection;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
@@ -93,16 +95,11 @@ public class AudioManager extends SubManager {
     @Getter(AccessLevel.PRIVATE)
     private final Map<String, Source> specialSources = new ConcurrentHashMap<>();
 
-    /**
-     * Unused sources.
-     */
+    // Track object identity because closing a Source changes its OpenAL name and hash code.
     @Getter(AccessLevel.PRIVATE)
-    private final Set<Source> unusedSources = ConcurrentHashMap.newKeySet();
-    /**
-     * Used sources.
-     */
+    private final Set<Source> unusedSources = Collections.newSetFromMap(new IdentityHashMap<>());
     @Getter(AccessLevel.PRIVATE)
-    private final Set<Source> usedSources = ConcurrentHashMap.newKeySet();
+    private final Set<Source> usedSources = Collections.newSetFromMap(new IdentityHashMap<>());
 
     @Getter
     @Setter
@@ -145,7 +142,7 @@ public class AudioManager extends SubManager {
      */
     @Override
     @MainThreadOnly
-    public void init() {
+    public synchronized void init() {
         this.close();
 
         ensureOpenAlLibrary();
@@ -317,6 +314,10 @@ public class AudioManager extends SubManager {
         Iterator<Source> sources = getUsedSources().iterator();
         while (sources.hasNext()) {
             Source source = sources.next();
+            if (source.isClosed()) {
+                sources.remove();
+                continue;
+            }
             int state = source.getState();
             if (state == AL10.AL_INITIAL || state == AL10.AL_STOPPED) {
                 Event completion = state == AL10.AL_STOPPED ? source.getPlayOverEvent() : null;
@@ -351,20 +352,33 @@ public class AudioManager extends SubManager {
      */
     @MainThreadOnly
     public synchronized Source useSource() {
-        if (getUnusedSources().isEmpty()) {
+        Source source = takeUnusedSource();
+        if (source == null) {
             this.gc();
+            source = takeUnusedSource();
         }
-        if (getUnusedSources().isEmpty()) {
-            getUnusedSources().add(new Source());
+        if (source == null) {
+            source = new Source();
             LOGGER.debug("Audio source exhausted! Current num : {}",
                     this.getUsedSources().size());
         }
-        Iterator<Source> sourceIterator = getUnusedSources().iterator();
-        Source source = sourceIterator.next();
-        sourceIterator.remove();
         getUsedSources().add(source);
-        source.clean();
         return source;
+    }
+
+    private Source takeUnusedSource() {
+        Iterator<Source> sources = getUnusedSources().iterator();
+        while (sources.hasNext()) {
+            Source source = sources.next();
+            if (source.isClosed()) {
+                sources.remove();
+                continue;
+            }
+            source.clean();
+            sources.remove();
+            return source;
+        }
+        return null;
     }
 
 
@@ -522,10 +536,10 @@ public class AudioManager extends SubManager {
      */
     @SuppressWarnings("unused")
     @MainThreadOnly
-    public void pauseAll() {
-        for (Source au : getUsedSources()) {
-            if (au.isPlaying()) {
-                au.pause();
+    public synchronized void pauseAll() {
+        for (Source source : getUsedSources()) {
+            if (!source.isClosed() && source.isPlaying()) {
+                source.pause();
             }
         }
     }
@@ -535,10 +549,10 @@ public class AudioManager extends SubManager {
      */
     @SuppressWarnings("unused")
     @MainThreadOnly
-    public void resumeAll() {
-        for (Source au : getUsedSources()) {
-            if (au.isPaused()) {
-                au.play();
+    public synchronized void resumeAll() {
+        for (Source source : getUsedSources()) {
+            if (!source.isClosed() && source.isPaused()) {
+                source.play();
             }
         }
     }
@@ -548,9 +562,11 @@ public class AudioManager extends SubManager {
      */
     @SuppressWarnings("unused")
     @MainThreadOnly
-    public void stopAll() {
-        for (Source au : getUsedSources()) {
-            au.stop();
+    public synchronized void stopAll() {
+        for (Source source : getUsedSources()) {
+            if (!source.isClosed()) {
+                source.stop();
+            }
         }
     }
 
