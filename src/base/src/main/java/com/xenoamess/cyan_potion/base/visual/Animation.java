@@ -109,6 +109,16 @@ public class Animation extends AbstractPicture {
      * @throws IllegalStateException if there are no frames or playback produces a nonfinite pointer
      */
     public AbstractPictureInterface getCurrentPicture(GameManager gameManager) {
+        advancePlayback(gameManager);
+        return getFrame(getIndex());
+    }
+
+    /**
+     * Advances playback by one game update without reading or drawing a picture.
+     *
+     * @param gameManager the manager that supplies the update duration
+     */
+    protected void advancePlayback(GameManager gameManager) {
         int frameCount = requireFrameCount();
         if (this.getFpsFrameFloat() == null || this.getFpsFrameFloat().getGameManager() != gameManager) {
             this.setFpsFrameFloat(new FrameFloat(gameManager, this.getFps()));
@@ -118,8 +128,6 @@ public class Animation extends AbstractPicture {
         }
         float nextPointer = getTexturePointer() + this.getFpsFrameFloat().getValue();
         setTexturePointer(wrapPointer(nextPointer, frameCount));
-        final int index = getIndex();
-        return this.getFrame(index);
     }
 
     public int getFrameNum() {

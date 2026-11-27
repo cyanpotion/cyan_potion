@@ -97,8 +97,23 @@ public class WalkingAnimation4Dirs extends Animation {
      * @param faceDir a int.
      */
     public void setFaceDir(int faceDir) {
-        if (this.getFaceDirFrameMap().containsKey(faceDir)) {
+        boolean cardinal = faceDir >= 0 && faceDir < 360 && faceDir % 90 == 0;
+        if (cardinal || getFaceDirFrameMap().containsKey(faceDir)) {
             this.setDrawFaceDir(faceDir);
+        }
+    }
+
+    /**
+     * Updates the walking cycle from the unit's current movement and facing.
+     *
+     * @param gameManager the manager that supplies the update duration
+     */
+    public void update(GameManager gameManager) {
+        if (getUnit().isMoving()) {
+            setFaceDir(getUnit().getFaceDir());
+            advancePlayback(gameManager);
+        } else {
+            setTexturePointer(1);
         }
     }
 
@@ -155,7 +170,7 @@ public class WalkingAnimation4Dirs extends Animation {
     @Override
     public AbstractPictureInterface getCurrentPicture(GameManager gameManager) {
         this.load();
-        return super.getCurrentPicture(gameManager);
+        return getFrame(getIndex());
     }
 
     @Override
@@ -175,16 +190,9 @@ public class WalkingAnimation4Dirs extends Animation {
     @Override
     public int getIndex() {
         if (!getUnit().isMoving()) {
-            setTexturePointer(1);
             return 1;
         }
-        int tmpIndex = (int) Math.floor(getTexturePointer());
-        while (tmpIndex >= this.getFrameNum()) {
-            tmpIndex -= this.getFrameNum();
-        }
-        if (tmpIndex == 3) {
-            tmpIndex -= 2;
-        }
-        return tmpIndex;
+        int index = super.getIndex();
+        return index == 3 ? 1 : index;
     }
 }

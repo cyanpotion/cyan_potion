@@ -178,9 +178,6 @@ public class Unit extends AbstractDynamicEntity {
             setMoving(true);
             setFaceDir(getFaceDir(getMovementX(), getMovementY()));
 
-            if (this.getPicture() instanceof WalkingAnimation4Dirs) {
-                ((WalkingAnimation4Dirs) this.getPicture()).setFaceDir(getFaceDir());
-            }
             float moveLength = new Vector2f(getMovementX(), getMovementY()).length();
             if (moveLength > getMoveSpeed().getValue()) {
                 this.tryMove(
@@ -192,6 +189,9 @@ public class Unit extends AbstractDynamicEntity {
             }
         } else {
             setMoving(false);
+        }
+        if (getPicture() instanceof WalkingAnimation4Dirs walking) {
+            walking.update(getScene().getGameManager());
         }
     }
 
