@@ -178,6 +178,58 @@ public class Renderer3DTest {
         Matrix4f transform = model.getTransformMatrix();
         assertNotNull(transform);
     }
+
+    @Test
+    void refreshesTransformAfterDirectEditsToModelVectors() {
+        Model model = new Model();
+        Vector3f position = model.getPosition();
+        Vector3f rotation = model.getRotation();
+        Vector3f scale = model.getScale();
+        Matrix4f original = model.getTransformMatrix();
+
+        position.set(2, 3, 4);
+        assertEquals(new Vector3f(3, 3, 4), model.getTransformMatrix().transformPosition(new Vector3f(1, 0, 0)));
+
+        rotation.z = (float) (Math.PI / 2);
+        assertTrue(new Vector3f(2, 4, 4).equals(model.getTransformMatrix().transformPosition(new Vector3f(1, 0, 0)),
+                0.0001f));
+
+        scale.x = 3;
+        assertTrue(new Vector3f(2, 6, 4).equals(model.getTransformMatrix().transformPosition(new Vector3f(1, 0, 0)),
+                0.0001f));
+        assertMatrixEquals(new Matrix4f(), original);
+    }
+
+    @Test
+    void editingReturnedMatrixDoesNotChangeModelsTransform() {
+        Model model = new Model();
+        model.setPosition(2, 3, 4);
+
+        model.getTransformMatrix().zero();
+
+        assertMatrixEquals(new Matrix4f().translation(2, 3, 4), model.getTransformMatrix());
+    }
+
+    @Test
+    void reusesDestinationWithoutSharingTheCachedMatrix() {
+        Model model = new Model();
+        Matrix4f destination = new Matrix4f().scaling(9);
+        model.setPosition(2, 3, 4);
+
+        assertSame(destination, model.getTransformMatrix(destination));
+        assertMatrixEquals(new Matrix4f().translation(2, 3, 4), destination);
+
+        destination.zero();
+        model.setScale(2);
+        assertSame(destination, model.getTransformMatrix(destination));
+        assertMatrixEquals(new Matrix4f().translation(2, 3, 4).scale(2), destination);
+        destination.zero();
+        assertMatrixEquals(new Matrix4f().translation(2, 3, 4).scale(2), model.getTransformMatrix());
+    }
+
+    private static void assertMatrixEquals(Matrix4f expected, Matrix4f actual) {
+        assertTrue(expected.equals(actual, 0.0001f), () -> "Expected matrix " + expected + " but got " + actual);
+    }
     
     @Test
     public void testModelAddMesh() {

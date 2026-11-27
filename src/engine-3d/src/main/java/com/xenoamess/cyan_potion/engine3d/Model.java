@@ -48,7 +48,10 @@ public class Model {
     private final Vector3f scale;
     
     // Cached transformation matrix
-    private Matrix4f transformMatrix;
+    private final Matrix4f transformMatrix = new Matrix4f();
+    private final Vector3f matrixPosition = new Vector3f();
+    private final Vector3f matrixRotation = new Vector3f();
+    private final Vector3f matrixScale = new Vector3f();
     private boolean transformDirty = true;
     
     /**
@@ -101,6 +104,7 @@ public class Model {
     
     // Transform methods
     
+    /** @return the model's mutable translation */
     public Vector3f getPosition() {
         return position;
     }
@@ -115,6 +119,7 @@ public class Model {
         transformDirty = true;
     }
     
+    /** @return the model's mutable Euler angles in radians */
     public Vector3f getRotation() {
         return rotation;
     }
@@ -124,6 +129,7 @@ public class Model {
         transformDirty = true;
     }
     
+    /** @return the model's mutable scale */
     public Vector3f getScale() {
         return scale;
     }
@@ -139,21 +145,33 @@ public class Model {
     }
     
     /**
-     * Gets the transformation matrix for this model.
-     * The matrix is recalculated only when the transform is dirty.
+     * Returns an independent snapshot of this model's transformation matrix.
      *
      * @return the transformation matrix
      */
     public Matrix4f getTransformMatrix() {
-        if (transformDirty || transformMatrix == null) {
-            transformMatrix = new Matrix4f()
-                .identity()
-                .translate(position)
+        return getTransformMatrix(new Matrix4f());
+    }
+
+    /**
+     * Copies the model's transformation matrix into a caller-supplied matrix.
+     * Edits to the model's translation, rotation, or scale refresh the cached transform.
+     *
+     * @param destination the matrix to overwrite
+     * @return the destination matrix
+     */
+    public Matrix4f getTransformMatrix(Matrix4f destination) {
+        if (transformDirty || !position.equals(matrixPosition) || !rotation.equals(matrixRotation)
+                || !scale.equals(matrixScale)) {
+            transformMatrix.translation(position)
                 .rotateXYZ(rotation)
                 .scale(scale);
+            matrixPosition.set(position);
+            matrixRotation.set(rotation);
+            matrixScale.set(scale);
             transformDirty = false;
         }
-        return transformMatrix;
+        return destination.set(transformMatrix);
     }
     
     /**
