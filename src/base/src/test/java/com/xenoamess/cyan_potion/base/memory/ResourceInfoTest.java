@@ -89,6 +89,8 @@ class ResourceInfoTest {
                     () -> assertSame(engineResource, manager.fetchResource(WaveData.class, json)),
                     () -> assertSame(engineDescriptor, ResourceInfo.of(json)),
                     () -> assertThrows(IllegalArgumentException.class,
+                            () -> manager.fetchResource(isolatedType, json + "\nnull")),
+                    () -> assertThrows(IllegalArgumentException.class,
                             () -> manager.fetchResource(ResourceFamily.NestedResource.class, json)));
         }
     }

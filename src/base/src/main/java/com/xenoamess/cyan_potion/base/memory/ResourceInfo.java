@@ -30,6 +30,7 @@ import com.fasterxml.jackson.core.JsonGenerator;
 import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.DeserializationContext;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonDeserializer;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.JsonSerializer;
@@ -253,7 +254,7 @@ public final class ResourceInfo<T extends AbstractResource> {
     }
 
     /**
-     * build a ResourceInfo instance from a json String.
+     * Reads one complete JSON resource descriptor.
      *
      * @param json json String.
      * @return the decoded resource descriptor, or null if the JSON is unusable
@@ -265,13 +266,12 @@ public final class ResourceInfo<T extends AbstractResource> {
 
     static ResourceInfo<?> of(String json, Class<? extends AbstractResource> requestedClass) {
         try {
-            var mapper = getObjectMapper();
+            var reader = getObjectMapper().readerFor(ResourceInfo.class)
+                    .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
             if (requestedClass != null && requestedClass.getClassLoader() != ResourceInfo.class.getClassLoader()) {
-                return mapper.readerFor(ResourceInfo.class)
-                        .withAttribute(ResourceInfoDeserializer.REQUESTED_RESOURCE_CLASS, requestedClass)
-                        .readValue(json);
+                reader = reader.withAttribute(ResourceInfoDeserializer.REQUESTED_RESOURCE_CLASS, requestedClass);
             }
-            return mapper.readValue(json, ResourceInfo.class);
+            return reader.readValue(json);
         } catch (JsonProcessingException e) {
             LOGGER.error("getResourceJson(String json) fails, {}", json, e);
             return null;

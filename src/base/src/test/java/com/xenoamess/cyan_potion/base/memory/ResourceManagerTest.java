@@ -189,6 +189,31 @@ public class ResourceManagerTest {
         }
     }
 
+    @Test
+    void rejectsTrailingJsonBeforeReadingOrChangingResourceEntries() {
+        var cached = ResourceInfo.of(Font.class, Font.STRING_TTF_FILE, "existing-font.ttc", "{[]}");
+        var missing = ResourceInfo.of(Font.class, Font.STRING_TTF_FILE, "uncached-font.ttc");
+        String concatenated = cached + "\n" + missing;
+        String partial = missing + "\n{";
+
+        try (var manager = new ResourceManager(null)) {
+            Font original = manager.fetchResource(cached);
+            assertNotNull(original);
+            assertSame(original, manager.fetchResource(Font.class, " \n" + cached + "\t\r\n"));
+            assertSame(original, manager.fetchResource(Font.class, "/* font */\n" + cached + "\n// end\n"));
+            var replacement = new Font(manager, cached);
+            assertAll(
+                    () -> assertNull(ResourceInfo.of(concatenated)),
+                    () -> assertNull(ResourceInfo.of(partial)),
+                    () -> assertInvalidResourceJson(() -> manager.getResource(Font.class, concatenated)),
+                    () -> assertInvalidResourceJson(() -> manager.ifExistResource(concatenated)),
+                    () -> assertInvalidResourceJson(() -> manager.fetchResource(Font.class, partial)),
+                    () -> assertNull(manager.getResource(missing)),
+                    () -> assertInvalidResourceJson(() -> manager.putResource(concatenated, replacement)),
+                    () -> assertSame(original, manager.getResource(cached)));
+        }
+    }
+
     private static void assertInvalidResourceJson(Executable action) {
         var failure = assertThrows(IllegalArgumentException.class, action);
         assertTrue(failure.getMessage().contains("Invalid resource descriptor JSON"));
