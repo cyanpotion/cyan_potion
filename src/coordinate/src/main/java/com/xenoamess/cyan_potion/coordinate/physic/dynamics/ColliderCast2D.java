@@ -89,16 +89,38 @@ public final class ColliderCast2D {
                         movingBox.halfHeight(), movingY, targetBox.halfHeight(), targetY))) {
                     return Optional.empty();
                 }
-                Hit hit = ColliderCastMath.boxes(px, py, dx, dy, combinedHalfWidth, combinedHalfHeight);
+                Hit candidate = ColliderCastMath.boxCandidate(px, py, dx, dy, combinedHalfWidth, combinedHalfHeight);
+                if (candidate == null || candidate.fraction() < 1 - ColliderCastMath.BOX_END_TOLERANCE) {
+                    return Optional.ofNullable(candidate);
+                }
                 // Slab fractions round independently near the end of the step.
-                if (hit != null && hit.fraction() >= 1 - 4 * Math.ulp(1.0)
-                        && (!ColliderCastMath.reachesBoxBoundary(movingX, movingDeltaX, movingBox.halfWidth(),
-                        targetX, targetDeltaX, targetBox.halfWidth())
-                        || !ColliderCastMath.reachesBoxBoundary(movingY, movingDeltaY, movingBox.halfHeight(),
-                        targetY, targetDeltaY, targetBox.halfHeight()))) {
+                int xEndOrder = ColliderCastMath.compareBoxEndpoint(movingX, movingDeltaX, movingBox.halfWidth(),
+                        targetX, targetDeltaX, targetBox.halfWidth(), false);
+                if (xEndOrder > 0) {
                     return Optional.empty();
                 }
-                return Optional.ofNullable(hit);
+                int yEndOrder = ColliderCastMath.compareBoxEndpoint(movingY, movingDeltaY, movingBox.halfHeight(),
+                        targetY, targetDeltaY, targetBox.halfHeight(), false);
+                if (yEndOrder > 0) {
+                    return Optional.empty();
+                }
+                if (candidate.fraction() <= 1) {
+                    return Optional.of(candidate);
+                }
+                if (xEndOrder == 0) {
+                    // A simultaneous entry counts. An exit at the same instant only grazes.
+                    boolean insideY = yEndOrder == 0
+                            || ColliderCastMath.compareBoxEndpoint(movingY, movingDeltaY, movingBox.halfHeight(),
+                            targetY, targetDeltaY, targetBox.halfHeight(), true) < 0;
+                    return insideY ? Optional.of(new Hit(1, dx > 0 ? -1 : 1, 0, false)) : Optional.empty();
+                }
+                if (yEndOrder == 0) {
+                    boolean insideX = ColliderCastMath.compareBoxEndpoint(movingX, movingDeltaX, movingBox.halfWidth(),
+                            targetX, targetDeltaX, targetBox.halfWidth(), true) < 0;
+                    return insideX ? Optional.of(new Hit(1, 0, dy > 0 ? -1 : 1, false)) : Optional.empty();
+                }
+                return Optional.ofNullable(ColliderCastMath.exactBoxImpact(movingBox, movingX, movingY,
+                        movingDeltaX, movingDeltaY, targetBox, targetX, targetY, targetDeltaX, targetDeltaY));
             }
             // Cast the target circle against the starting box in the opposite relative frame.
             double radius = ((ColliderShape.Circle) target).radius();

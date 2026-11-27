@@ -31,21 +31,30 @@ import java.math.MathContext;
 
 /** Intersects a ray with the boundary of a convex volume in relative coordinates. */
 final class ColliderCastMath {
+    static final double BOX_END_TOLERANCE = 4 * Math.ulp(1.0);
+
     private ColliderCastMath() {
     }
 
-    static Hit boxes(double px, double py, double dx, double dy, double hx, double hy) {
+    // A candidate just past the step is checked against the original geometry by ColliderCast2D.
+    static Hit boxCandidate(double px, double py, double dx, double dy, double hx, double hy) {
         double nx = dx > 0 ? -1 : 1;
         double ny = dy > 0 ? -1 : 1;
         double enterX = dx == 0 ? Double.NEGATIVE_INFINITY : fractionTo(nx * hx, px, dx);
         double enterY = dy == 0 ? Double.NEGATIVE_INFINITY : fractionTo(ny * hy, py, dy);
+        double enter = Math.max(enterX, enterY);
+        if (!withinStep(enter)) {
+            if (enter > 1 && enter <= 1 + BOX_END_TOLERANCE) {
+                return enterX >= enterY ? hit(enter, nx, 0) : hit(enter, 0, ny);
+            }
+            return null;
+        }
+
         double exitX = dx == 0 ? Double.POSITIVE_INFINITY : fractionTo(-nx * hx, px, dx);
         double exitY = dy == 0 ? Double.POSITIVE_INFINITY : fractionTo(-ny * hy, py, dy);
-        double enter = Math.max(enterX, enterY);
         double exit = Math.min(exitX, exitY);
-
         boolean uncertainOverlap = closeFractions(enter, exit);
-        if (!withinStep(enter) || (enter > exit && !uncertainOverlap)) {
+        if (enter > exit && !uncertainOverlap) {
             return null;
         }
         if (uncertainOverlap && dx != 0 && dy != 0) {
@@ -60,18 +69,57 @@ final class ColliderCastMath {
         return xEntersLast ? hit(enterX, nx, 0) : hit(enterY, 0, ny);
     }
 
-    static boolean reachesBoxBoundary(double movingCenter, double movingDelta, double movingHalf,
-                                      double targetCenter, double targetDelta, double targetHalf) {
+    static Hit exactBoxImpact(ColliderShape.Box moving, double movingX, double movingY,
+                              double movingDeltaX, double movingDeltaY,
+                              ColliderShape.Box target, double targetX, double targetY,
+                              double targetDeltaX, double targetDeltaY) {
+        ExactSlab x = exactSlab(movingX, movingDeltaX, moving.halfWidth(), targetX, targetDeltaX, target.halfWidth());
+        ExactSlab y = exactSlab(movingY, movingDeltaY, moving.halfHeight(), targetY, targetDeltaY, target.halfHeight());
+        boolean xEntersLast = y == null || (x != null && x.compareEntryTo(y.entryDistance(), y.speed()) >= 0);
+        ExactSlab entry = xEntersLast ? x : y;
+        ExactSlab other = xEntersLast ? y : x;
+        if (entry.entryDistance().signum() < 0 || entry.entryDistance().compareTo(entry.speed()) > 0
+                || (other != null && entry.compareEntryTo(other.exitDistance(), other.speed()) >= 0)) {
+            return null;
+        }
+
+        double fraction = entry.entryDistance().divide(entry.speed(), MathContext.DECIMAL128).doubleValue();
+        return xEntersLast ? hit(fraction, entry.normal(), 0) : hit(fraction, 0, entry.normal());
+    }
+
+    private static ExactSlab exactSlab(double movingCenter, double movingDelta, double movingHalf,
+                                       double targetCenter, double targetDelta, double targetHalf) {
+        if (movingDelta == targetDelta) {
+            return null; // The parallel slab has already been checked.
+        }
+        BigDecimal motion = new BigDecimal(movingDelta).subtract(new BigDecimal(targetDelta));
+        BigDecimal offset = new BigDecimal(movingCenter).subtract(new BigDecimal(targetCenter));
+        double normal = motion.signum() > 0 ? -1 : 1;
+        BigDecimal distance = normal < 0 ? offset.negate() : offset;
+        BigDecimal extent = new BigDecimal(movingHalf).add(new BigDecimal(targetHalf));
+        return new ExactSlab(distance.subtract(extent), distance.add(extent), motion.abs(), normal);
+    }
+
+    private record ExactSlab(BigDecimal entryDistance, BigDecimal exitDistance, BigDecimal speed, double normal) {
+        int compareEntryTo(BigDecimal distance, BigDecimal otherSpeed) {
+            return entryDistance.multiply(otherSpeed).compareTo(distance.multiply(speed));
+        }
+    }
+
+    // Positive means outside the chosen face, and zero means exact contact.
+    static int compareBoxEndpoint(double movingCenter, double movingDelta, double movingHalf,
+                                  double targetCenter, double targetDelta, double targetHalf, boolean exitFace) {
         double movement = movingDelta - targetDelta;
         if (movement == 0) {
-            return true; // The parallel slab has already been checked.
+            return -1; // The parallel slab has already been checked.
         }
         double position = movingCenter - targetCenter;
-        double normal = movement > 0 ? -1 : 1;
+        double outward = movement > 0 ? -1 : 1;
+        double normal = exitFace ? -outward : outward;
         double positionError = CollisionGeometry.additionError(movingCenter, -targetCenter, position);
         double movementError = CollisionGeometry.additionError(movingDelta, -targetDelta, movement);
         if (positionError == 0 && movementError == 0) {
-            return reachesEndpointFromSums(normal, position, movement, movingHalf, targetHalf);
+            return compareEndpointFromSums(normal, position, movement, movingHalf, targetHalf);
         }
 
         // Combine the residuals when they still fit exactly in one double.
@@ -81,25 +129,26 @@ final class ColliderCastMath {
         double endpointError = relativeError + sumError;
         if (CollisionGeometry.additionError(positionError, movementError, relativeError) == 0
                 && CollisionGeometry.additionError(relativeError, sumError, endpointError) == 0) {
-            return reachesEndpointFromSums(normal, endPosition, endpointError, movingHalf, targetHalf);
+            return compareEndpointFromSums(normal, endPosition, endpointError, movingHalf, targetHalf);
         }
 
         BigDecimal end = new BigDecimal(movingCenter).add(new BigDecimal(movingDelta))
                 .subtract(new BigDecimal(targetCenter)).subtract(new BigDecimal(targetDelta));
         BigDecimal extent = new BigDecimal(movingHalf).add(new BigDecimal(targetHalf));
-        return (normal < 0 ? end.negate() : end).compareTo(extent) <= 0;
+        return (normal < 0 ? end.negate() : end).compareTo(extent);
     }
 
-    private static boolean reachesEndpointFromSums(double normal, double first, double second,
-                                                   double movingHalf, double targetHalf) {
+    private static int compareEndpointFromSums(double normal, double first, double second,
+                                               double movingHalf, double targetHalf) {
         double end = first + second;
         double distance = normal * end;
         double extent = movingHalf + targetHalf;
         if (distance != extent) {
-            return distance < extent;
+            return distance < extent ? -1 : 1;
         }
-        return normal * CollisionGeometry.additionError(first, second, end)
-                <= CollisionGeometry.additionError(movingHalf, targetHalf, extent);
+        double endError = normal * CollisionGeometry.additionError(first, second, end);
+        double extentError = CollisionGeometry.additionError(movingHalf, targetHalf, extent);
+        return endError == extentError ? 0 : Double.compare(endError, extentError);
     }
 
     static Hit circle(double px, double py, double dx, double dy, double radius) {

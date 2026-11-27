@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -134,6 +135,22 @@ class ColliderSlide2DTest {
         assertEquals(0.7, motion.appliedX());
         assertEquals(Status.RESOLVED, motion.status());
         assertTrue(motion.touches().isEmpty());
+    }
+
+    @Test
+    void reportsATerminalContactAfterRecoveringTheRoundedEntryTime() {
+        var box = new ColliderShape.Box(0.25, 0.25);
+        double targetX = -0x1p-54;
+        double travel = Math.nextDown(0.5);
+        List<Obstacle> obstacles = List.of(new Obstacle(1, box, targetX, 0));
+
+        Motion motion = ColliderSlide2D.moveAndSlide(box, -1, 0, travel, 0, obstacles);
+
+        assertEquals(Status.RESOLVED, motion.status());
+        assertEquals(List.of(new Touch(1, -1, 0)), motion.touches());
+        assertTrue(motion.x() >= Math.nextDown(Math.nextDown(-0.5)));
+        assertTrue(motion.x() < -0.5);
+        assertNull(CollisionGeometry.between(box, motion.x(), motion.y(), box, targetX, 0));
     }
 
     @Test

@@ -166,6 +166,72 @@ class ColliderCast2DTest {
     }
 
     @Test
+    void boxCastRecoversAnEntryThatRoundedPastTheStep() {
+        var box = new ColliderShape.Box(0.25, 0.25);
+        double targetX = -0x1p-54;
+        double travel = Math.nextDown(0.5);
+        BigDecimal exactOffset = BigDecimal.ONE.add(new BigDecimal(targetX));
+        assertEquals(0, exactOffset.subtract(new BigDecimal(0.5)).compareTo(new BigDecimal(travel)));
+        assertTrue(0.5 / travel > 1);
+
+        var touch = ColliderCast2D.cast(box, -1, 0, travel, 0, box, targetX, 0, 0, 0).orElseThrow();
+        assertHit(touch, 1, -1, 0, false);
+        assertTrue(ColliderCast2D.cast(box, -1, 0, travel, 0, box, 0, 0, 0, 0).isEmpty());
+
+        var narrower = new ColliderShape.Box(0.1, 0.25);
+        var wider = new ColliderShape.Box(0.4, 0.25);
+        BigDecimal extent = new BigDecimal(narrower.halfWidth()).add(new BigDecimal(wider.halfWidth()));
+        double expected = exactOffset.subtract(extent).divide(new BigDecimal(travel), MathContext.DECIMAL128)
+                .doubleValue();
+        assertEquals(Math.nextDown(1.0), expected);
+        var entry = ColliderCast2D.cast(narrower, -1, 0, travel, 0, wider, targetX, 0, 0, 0).orElseThrow();
+        assertEquals(expected, entry.fraction());
+        assertHit(entry, expected, -1, 0, false);
+    }
+
+    @Test
+    void boxCastRecoversAnEntryPastRoundedStepForAMovingTarget() {
+        var box = new ColliderShape.Box(0.25, 0.25);
+        double targetStart = 0x1p-54;
+        double travel = Math.nextDown(Math.nextDown(0.25));
+        BigDecimal targetEnd = new BigDecimal(targetStart).add(new BigDecimal(travel));
+        assertEquals(0, new BigDecimal(0.75).subtract(targetEnd).compareTo(new BigDecimal(0.5)));
+
+        var touch = ColliderCast2D.cast(box, 0, 1, 0.125, -0.25,
+                box, 0, targetStart, 0.125, travel).orElseThrow();
+        assertHit(touch, 1, 0, 1, false);
+    }
+
+    @Test
+    void recoveredTerminalEntryRequiresTheOtherAxisToRemainInsideItsSlab() {
+        var box = new ColliderShape.Box(0.25, 0.25);
+        double targetX = -0x1p-54;
+        double travel = Math.nextDown(0.5);
+
+        var touch = ColliderCast2D.cast(box, -1, 0, travel, Math.nextDown(0.5),
+                box, targetX, 0, 0, 0).orElseThrow();
+        assertHit(touch, 1, -1, 0, false);
+        assertTrue(ColliderCast2D.cast(box, -1, 0, travel, 0.5, box, targetX, 0, 0, 0).isEmpty());
+        assertTrue(ColliderCast2D.cast(box, -1, 0, travel, Math.nextUp(0.5),
+                box, targetX, 0, 0, 0).isEmpty());
+
+        var rotated = ColliderCast2D.cast(box, 0, -1, travel, travel,
+                box, 0, targetX, 0, 0).orElseThrow();
+        assertHit(rotated, 1, 0, -1, false);
+
+        var narrower = new ColliderShape.Box(0.1, 0.25);
+        var wider = new ColliderShape.Box(0.4, 0.25);
+        var beforeExit = ColliderCast2D.cast(narrower, -1, 0, travel, 0.5,
+                wider, targetX, 0, 0, 0).orElseThrow();
+        assertEquals(Math.nextDown(1.0), beforeExit.fraction());
+        assertHit(beforeExit, Math.nextDown(1.0), -1, 0, false);
+
+        var corner = ColliderCast2D.cast(box, -1, -1, travel, travel,
+                box, targetX, targetX, 0, 0).orElseThrow();
+        assertHit(corner, 1, -1, 0, false);
+    }
+
+    @Test
     void boxCastAtInitialTouchOnlyHitsWhenEntering() {
         var box = new ColliderShape.Box(0.25, 0.25);
 
