@@ -27,6 +27,7 @@ package com.xenoamess.cyan_potion.base.runtime;
 import com.fasterxml.jackson.core.JsonGenerator;
 import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.databind.DeserializationContext;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonDeserializer;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.JsonSerializer;
@@ -97,7 +98,8 @@ class SaveFileContentDeserializer extends JsonDeserializer<SaveFileContent> {
             } catch (ClassNotFoundException | ClassCastException failure) {
                 throw new IOException("Unknown runtime variable type " + className.asText(), failure);
             }
-            RuntimeVariableStruct value = DataCenter.getObjectMapper().readValue(contents.asText(), structClass);
+            RuntimeVariableStruct value = DataCenter.getObjectMapper().readerFor(structClass)
+                    .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).readValue(contents.asText());
             if (value == null) {
                 throw new IOException("Missing runtime variable " + className.asText());
             }

@@ -80,6 +80,7 @@ public abstract class RuntimeVariableStruct implements Serializable {
 
     /**
      * loadFrom means copy all things from a object of same class to this.
+     * RuntimeManager also calls it with a detached snapshot to restore the previous persisted values on failure.
      * IllegalArgumentExceptionUtilsx.isAnyNullInParamsThenThrowIllegalArgumentException(runtimeVariableStruct);
      * assert (runtimeVariableStruct.getClass().equals(this.getClass()));
      *

@@ -1,13 +1,19 @@
 package com.xenoamess.cyan_potion.base.runtime;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.sun.nio.file.ExtendedOpenOption;
 import com.xenoamess.cyan_potion.base.DataCenter;
 import com.xenoamess.cyan_potion.base.GameManager;
 import com.xenoamess.cyan_potion.base.setting_file.GameSettings;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
@@ -18,6 +24,7 @@ import java.util.concurrent.TimeUnit;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -114,7 +121,7 @@ class SavePublicationTest {
     }
 
     @Test
-    void failedStatusReplacementLeavesLatestGenerationReadableAndCanBeRetried() throws Exception {
+    void statusLostDuringSerializationLeavesLatestGenerationReadableAndCanBeRetried() throws Exception {
         Path directory = temp.resolve("publication failure");
         SaveFileObject first = open(directory);
         SaveFileObject second = open(directory);
@@ -143,7 +150,7 @@ class SavePublicationTest {
         Files.delete(status);
         Files.move(savedStatus, status);
 
-        assertTrue(Files.isRegularFile(directory.resolve("1")));
+        assertFalse(Files.exists(directory.resolve("1")));
         assertEquals(0, first.getNowIndex());
         assertEquals(7, loadValue(second));
         second.save(List.of(new Payload(8)));
@@ -168,9 +175,132 @@ class SavePublicationTest {
         assertEquals(7, readGeneration(directory, 0));
     }
 
+    @Test
+    @EnabledOnOs(OS.WINDOWS)
+    void failedPublicationPreservesAllTenGenerations() throws Exception {
+        Path directory = temp.resolve("full slot");
+        SaveFileObject slot = open(directory);
+        for (int value = 0; value < SaveFileObject.SAVE_FILE_OBJECT_NUM; value++) {
+            slot.save(List.of(new Payload(value)));
+        }
+        Path status = directory.resolve("status");
+        String previousStatus = Files.readString(status);
+        try (var ignored = Files.newByteChannel(status, StandardOpenOption.READ, ExtendedOpenOption.NOSHARE_DELETE)) {
+            assertThrows(IllegalStateException.class, () -> slot.save(List.of(new Payload(10))));
+            assertEquals(previousStatus, Files.readString(status));
+            assertEquals(9, loadValue(slot));
+            for (int value = 0; value < SaveFileObject.SAVE_FILE_OBJECT_NUM; value++) {
+                assertEquals(value, readGeneration(directory, value));
+            }
+        }
+
+        for (int value = 10; value < 35; value++) {
+            slot.save(List.of(new Payload(value)));
+            assertEquals(value % SaveFileObject.SAVE_FILE_OBJECT_NUM, slot.getNowIndex());
+            assertEquals(value, loadValue(slot));
+        }
+        SaveFileObject reopened = open(directory);
+        assertEquals(34, loadValue(reopened));
+        int mask = reopened.getSaveFileObjectStatus().getAlternateGenerationMask();
+        for (int value = 25; value < 35; value++) {
+            int index = value % SaveFileObject.SAVE_FILE_OBJECT_NUM;
+            String name = (mask & (1 << index)) == 0 ? Integer.toString(index) : index + ".alternate";
+            assertEquals(value, readGeneration(directory.resolve(name)));
+        }
+        try (var files = Files.list(directory)) {
+            assertEquals(SaveFileObject.SAVE_FILE_OBJECT_NUM + 1, files.count());
+        }
+    }
+
+    @Test
+    void nestedSerializationPublishesDistinctGenerations() throws Exception {
+        Path directory = temp.resolve("nested slot");
+        SaveFileObject outer = open(directory);
+        SaveFileObject inner = open(directory.toUri().toString());
+
+        outer.save(List.of(new ReentrantPayload(8, inner)));
+
+        assertEquals(1, outer.getNowIndex());
+        assertEquals(7, readGeneration(directory, 0));
+        assertEquals(8, loadValue(inner));
+    }
+
+    @Test
+    void rejectsTrailingContentInStatusGenerationAndEmbeddedRuntime() throws Exception {
+        Path directory = temp.resolve("trailing JSON");
+        SaveFileObject slot = open(directory);
+        slot.save(List.of(new Payload(7)));
+        Path status = directory.resolve("status");
+        Path generation = directory.resolve("0");
+        String statusJson = Files.readString(status);
+        String generationJson = Files.readString(generation);
+
+        Files.writeString(status, statusJson + " {} ");
+        assertThrows(IllegalStateException.class, slot::load);
+        Files.writeString(status, statusJson);
+        Files.writeString(generation, generationJson + " {} ");
+        assertThrows(IllegalStateException.class, slot::load);
+        var mapper = DataCenter.getObjectMapper();
+        var json = mapper.readTree(generationJson);
+        var entry = (ObjectNode) json.path("runtimeVariableStructList").get(0);
+        entry.put("runtimeVariableStruct", "{\"value\":7} {}");
+        Files.writeString(generation, mapper.writeValueAsString(json));
+        assertThrows(IllegalStateException.class, slot::load);
+
+        ((ObjectNode) json).remove("saveTime");
+        entry.put("runtimeVariableStruct", "{\"value\":7} \n");
+        Files.writeString(generation, mapper.writeValueAsString(json) + " \n");
+        assertEquals(7, loadValue(slot));
+    }
+
+    @Test
+    void failedLoadKeepsSelectedSlotAndRuntimeValues() throws Exception {
+        GameManager manager = manager();
+        SaveManager saves = manager.getSaveManager();
+        saves.setCurrentSaveFilePath(temp + "/");
+        saves.init();
+        SaveFileObject current = saves.getCurrentSaveFileObject();
+        RuntimeManager runtime = manager.getRuntimeManager();
+        Payload first = new Payload(1);
+        FailingLoadPayload second = new FailingLoadPayload();
+        second.value = 2;
+        first.registerTo(runtime);
+        second.registerTo(runtime);
+        SaveFileObject next = saves.getSaveFileObject(1);
+        FailingLoadPayload failure = new FailingLoadPayload();
+        failure.value = -1;
+
+        next.save(List.of(new Payload(7), failure));
+        assertThrows(IllegalArgumentException.class, () -> runtime.load(1));
+        assertEquals(1, first.value);
+        assertEquals(2, second.value);
+        assertSame(current, saves.getCurrentSaveFileObject());
+
+        next.save(List.of(new Payload(7), new Payload(8)));
+        assertThrows(IllegalStateException.class, () -> runtime.load(1));
+        assertEquals(1, first.value);
+        assertEquals(2, second.value);
+        assertSame(current, saves.getCurrentSaveFileObject());
+
+        next.save(List.of(new Payload(7), second, new Payload(9)));
+        assertThrows(IllegalStateException.class, () -> runtime.load(1));
+        assertEquals(1, first.value);
+        assertEquals(2, second.value);
+        assertSame(current, saves.getCurrentSaveFileObject());
+
+        next.save(List.of(new Payload(7)));
+        runtime.load(1);
+        assertEquals(7, first.value);
+        assertEquals(2, second.value);
+        assertEquals(next.getPath(), saves.getCurrentSaveFileObject().getPath());
+    }
+
     private static int readGeneration(Path directory, int index) throws Exception {
-        SaveFileContent content = DataCenter.getObjectMapper()
-                .readValue(directory.resolve(Integer.toString(index)).toFile(), SaveFileContent.class);
+        return readGeneration(directory.resolve(Integer.toString(index)));
+    }
+
+    private static int readGeneration(Path path) throws Exception {
+        SaveFileContent content = DataCenter.getObjectMapper().readValue(path.toFile(), SaveFileContent.class);
         return ((Payload) content.getRuntimeVariableStructList().get(0)).value;
     }
 
@@ -191,11 +321,16 @@ class SavePublicationTest {
     }
 
     private static SaveFileObject open(String location) {
+        return new SaveFileObject(manager().getSaveManager(), location);
+    }
+
+    private static GameManager manager() {
         GameManager manager = new GameManager();
         GameSettings settings = new GameSettings(null);
+        settings.setGameName("save-test");
         settings.setGameVersion("test");
         manager.getDataCenter().setGameSettings(settings);
-        return new SaveFileObject(manager.getSaveManager(), location);
+        return manager;
     }
 
     public static class Payload extends RuntimeVariableStruct {
@@ -217,6 +352,34 @@ class SavePublicationTest {
     public static final class BrokenPayload extends Payload {
         public int getBroken() {
             throw new IllegalStateException("Serialization failed");
+        }
+    }
+
+    public static final class ReentrantPayload extends Payload {
+        private SaveFileObject nestedSlot;
+
+        public ReentrantPayload() {
+        }
+
+        ReentrantPayload(int value, SaveFileObject nestedSlot) {
+            super(value);
+            this.nestedSlot = nestedSlot;
+        }
+
+        @JsonProperty(access = JsonProperty.Access.READ_ONLY)
+        public int getNestedValue() {
+            nestedSlot.save(List.of(new Payload(7)));
+            return 7;
+        }
+    }
+
+    public static final class FailingLoadPayload extends Payload {
+        @Override
+        public void loadFrom(Object source) {
+            super.loadFrom(source);
+            if (value < 0) {
+                throw new IllegalArgumentException("Cannot restore a negative value");
+            }
         }
     }
 

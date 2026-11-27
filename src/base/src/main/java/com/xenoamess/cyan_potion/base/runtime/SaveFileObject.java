@@ -25,6 +25,7 @@
 package com.xenoamess.cyan_potion.base.runtime;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.xenoamess.cyan_potion.base.DataCenter;
 import com.xenoamess.cyan_potion.base.io.AtomicFile;
 import com.xenoamess.cyan_potion.base.memory.ResourceManager;
@@ -41,6 +42,7 @@ import java.io.InputStream;
 import java.net.URISyntaxException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -55,7 +57,7 @@ import java.util.Objects;
  * so if user get save file broken we can get a easy repair plan for them.
  * basically path is the path of the folder, and it is with the last / .
  * path+status is a file that contains some infos of this save file.
- * other files with number name, they are json file containing data.
+ * Numbered JSON files and their alternate names contain the generations referenced by the status.
  *
  * @author XenoAmess
  * @version 0.162.3
@@ -73,6 +75,7 @@ public class SaveFileObject {
      * Constant <code>saveFileObjectNum=10</code>
      */
     public static final int SAVE_FILE_OBJECT_NUM = 10;
+    private static final int VALID_ALTERNATE_GENERATION_MASK = (1 << SAVE_FILE_OBJECT_NUM) - 1;
 
     // A fixed set of locks stays valid for every open handle without retaining slot paths.
     private static final Object[] SLOT_LOCKS = new Object[64];
@@ -137,14 +140,16 @@ public class SaveFileObject {
     public List<RuntimeVariableStruct> load() {
         synchronized (slotLock()) {
             try {
-                int index = readStatus().getNowIndex();
+                SaveFileObjectStatus status = readStatus();
+                int index = status.getNowIndex();
                 if (index == -1) {
                     LOGGER.error("cannot load SaveFileContent : index==-1 means save file is empty : {}", getPath());
                     return new ArrayList<>();
                 }
-                Path contentPath = directory.resolve(Integer.toString(index));
+                Path contentPath = generationPath(index, (status.getAlternateGenerationMask() & (1 << index)) != 0);
                 try (InputStream input = Files.newInputStream(contentPath)) {
-                    SaveFileContent content = DataCenter.getObjectMapper().readValue(input, SaveFileContent.class);
+                    SaveFileContent content = DataCenter.getObjectMapper().readerFor(SaveFileContent.class)
+                            .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).readValue(input);
                     if (content == null || content.getRuntimeVariableStructList().stream().anyMatch(Objects::isNull)) {
                         throw new IOException("Invalid runtime data in save");
                     }
@@ -168,21 +173,60 @@ public class SaveFileObject {
         if (saveFileContent.getRuntimeVariableStructList().stream().anyMatch(Objects::isNull)) {
             throw new IllegalArgumentException("A save cannot contain a missing runtime variable");
         }
-        synchronized (slotLock()) {
+        try {
+            Path staged = Files.createTempFile(directory, ".cyan-potion-", ".tmp");
             try {
-                SaveFileObjectStatus next = readStatus();
-                int nextIndex = (next.getNowIndex() + 1) % SAVE_FILE_OBJECT_NUM;
-                long time = System.currentTimeMillis();
-                saveFileContent.setSaveTime(time);
-                next.setLastSaveTime(time);
-                next.setLastLoadTime(time);
-                next.setVersion(gameVersion());
-                next.setNowIndex(nextIndex);
-                writeJson(directory.resolve(Integer.toString(nextIndex)), saveFileContent);
-                writeJson(statusPath, next);
-            } catch (IOException failure) {
-                throw new IllegalStateException("Cannot publish save slot " + path, failure);
+                // Serialization can call back into a save. Pick the generation only after it finishes.
+                saveFileContent.setSaveTime(System.currentTimeMillis());
+                DataCenter.getObjectMapper().writeValue(staged.toFile(), saveFileContent);
+                String version = gameVersion();
+                synchronized (slotLock()) {
+                    publish(staged, saveFileContent.getSaveTime(), version);
+                }
+            } finally {
+                discard(staged);
             }
+        } catch (IOException failure) {
+            throw new IllegalStateException("Cannot publish save slot " + path, failure);
+        }
+    }
+
+    private void publish(Path staged, long saveTime, String version) throws IOException {
+        SaveFileObjectStatus next = readStatus();
+        int index = (next.getNowIndex() + 1) % SAVE_FILE_OBJECT_NUM;
+        int bit = 1 << index;
+        int alternateMask = next.getAlternateGenerationMask();
+        boolean previousAlternate = (alternateMask & bit) != 0;
+        Path previous = generationPath(index, previousAlternate);
+        // A populated generation has to remain readable until the new status is published.
+        boolean alternate = !previousAlternate && Files.isRegularFile(previous);
+        Path destination = generationPath(index, alternate);
+        next.setAlternateGenerationMask(alternate ? alternateMask | bit : alternateMask & ~bit);
+        next.setLastSaveTime(saveTime);
+        next.setLastLoadTime(saveTime);
+        next.setVersion(version);
+        next.setNowIndex(index);
+        Files.move(staged, destination, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        try {
+            writeJson(statusPath, next);
+        } catch (IOException | RuntimeException | Error failure) {
+            discard(destination);
+            throw failure;
+        }
+        if (!previous.equals(destination)) {
+            discard(previous);
+        }
+    }
+
+    private Path generationPath(int index, boolean alternate) {
+        return directory.resolve(alternate ? index + ".alternate" : Integer.toString(index));
+    }
+
+    private static void discard(Path file) {
+        try {
+            Files.deleteIfExists(file);
+        } catch (IOException failure) {
+            LOGGER.warn("Cannot remove obsolete save file {}", file, failure);
         }
     }
 
@@ -192,8 +236,10 @@ public class SaveFileObject {
 
     private SaveFileObjectStatus readStatus() throws IOException {
         try (InputStream input = Files.newInputStream(statusPath)) {
-            SaveFileObjectStatus status = DataCenter.getObjectMapper().readValue(input, SaveFileObjectStatus.class);
-            if (status == null || status.getNowIndex() < -1 || status.getNowIndex() >= SAVE_FILE_OBJECT_NUM) {
+            SaveFileObjectStatus status = DataCenter.getObjectMapper().readerFor(SaveFileObjectStatus.class)
+                    .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).readValue(input);
+            if (status == null || status.getNowIndex() < -1 || status.getNowIndex() >= SAVE_FILE_OBJECT_NUM
+                    || (status.getAlternateGenerationMask() & ~VALID_ALTERNATE_GENERATION_MASK) != 0) {
                 throw new IOException("Invalid rotating save index");
             }
             return status;

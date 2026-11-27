@@ -25,6 +25,7 @@
 package com.xenoamess.cyan_potion.base.runtime;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.xenoamess.cyan_potion.base.DataCenter;
 import com.xenoamess.cyan_potion.base.GameManager;
 import com.xenoamess.cyan_potion.base.SubManager;
 import lombok.EqualsAndHashCode;
@@ -91,7 +92,7 @@ public class RuntimeManager extends SubManager {
      *
      * @param runtimeVariableStruct runtimeVariableStruct
      */
-    public void registerRuntimeVariableStruct(RuntimeVariableStruct runtimeVariableStruct) {
+    public synchronized void registerRuntimeVariableStruct(RuntimeVariableStruct runtimeVariableStruct) {
         runtimeVariableStructList.add(runtimeVariableStruct);
     }
 
@@ -108,21 +109,52 @@ public class RuntimeManager extends SubManager {
      */
     @SuppressWarnings("unused")
     public synchronized void load(int index) {
-        List<RuntimeVariableStruct> loadedRuntimeVariableStructList =
-                this.getGameManager().getSaveManager().pickCurrentSaveFileObject(index).load();
-        for (int i = 0; i < loadedRuntimeVariableStructList.size(); i++) {
-            this.runtimeVariableStructList.get(i).loadFrom(loadedRuntimeVariableStructList.get(i));
-        }
+        SaveManager saveManager = getGameManager().getSaveManager();
+        SaveFileObject slot = saveManager.getSaveFileObject(index);
+        load(slot);
+        saveManager.setCurrentSaveFileObject(slot);
     }
 
     /**
      * load from the current SaveFileObject.
      */
     public synchronized void load() {
-        List<RuntimeVariableStruct> loadedRuntimeVariableStructList =
-                this.getGameManager().getSaveManager().getCurrentSaveFileObject().load();
-        for (int i = 0; i < loadedRuntimeVariableStructList.size(); i++) {
-            this.runtimeVariableStructList.get(i).loadFrom(loadedRuntimeVariableStructList.get(i));
+        load(getGameManager().getSaveManager().getCurrentSaveFileObject());
+    }
+
+    private void load(SaveFileObject slot) {
+        List<RuntimeVariableStruct> loaded = slot.load();
+        if (loaded.size() > runtimeVariableStructList.size()) {
+            throw new IllegalStateException("Save contains more runtime variables than are registered");
+        }
+        for (int index = 0; index < loaded.size(); index++) {
+            if (loaded.get(index).getClass() != runtimeVariableStructList.get(index).getClass()) {
+                throw new IllegalStateException("Incompatible runtime variable type at index " + index);
+            }
+        }
+
+        List<RuntimeVariableStruct> snapshots = new ArrayList<>(loaded.size());
+        for (int index = 0; index < loaded.size(); index++) {
+            RuntimeVariableStruct target = runtimeVariableStructList.get(index);
+            snapshots.add(DataCenter.getObjectMapper().convertValue(target, target.getClass()));
+        }
+
+        int index = 0;
+        try {
+            for (; index < loaded.size(); index++) {
+                runtimeVariableStructList.get(index).loadFrom(loaded.get(index));
+            }
+        } catch (RuntimeException | Error failure) {
+            for (; index >= 0; index--) {
+                try {
+                    runtimeVariableStructList.get(index).loadFrom(snapshots.get(index));
+                } catch (RuntimeException | Error rollbackFailure) {
+                    if (rollbackFailure != failure) {
+                        failure.addSuppressed(rollbackFailure);
+                    }
+                }
+            }
+            throw failure;
         }
     }
 
@@ -140,7 +172,10 @@ public class RuntimeManager extends SubManager {
      */
     @SuppressWarnings("unused")
     public synchronized void save(int index) {
-        this.getGameManager().getSaveManager().pickCurrentSaveFileObject(index).save(this.runtimeVariableStructList);
+        SaveManager saveManager = getGameManager().getSaveManager();
+        SaveFileObject slot = saveManager.getSaveFileObject(index);
+        slot.save(runtimeVariableStructList);
+        saveManager.setCurrentSaveFileObject(slot);
     }
 
     /**

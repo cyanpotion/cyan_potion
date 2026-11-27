@@ -25,6 +25,7 @@
 package com.xenoamess.cyan_potion.base.runtime;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import lombok.Data;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -51,6 +52,10 @@ public class SaveFileObjectStatus {
      */
     private int nowIndex = -1;
 
+    /** Each set bit selects the alternate filename for that generation index. */
+    @JsonInclude(JsonInclude.Include.NON_DEFAULT)
+    private int alternateGenerationMask;
+
     /**
      * <p>Constructor for SaveFileObjectStatus.</p>
      */
@@ -69,6 +74,7 @@ public class SaveFileObjectStatus {
             this.lastSaveTime = saveFileObjectStatus.lastSaveTime;
             this.lastLoadTime = saveFileObjectStatus.lastLoadTime;
             this.nowIndex = saveFileObjectStatus.nowIndex;
+            this.alternateGenerationMask = saveFileObjectStatus.alternateGenerationMask;
         }
     }
 
