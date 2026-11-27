@@ -44,12 +44,13 @@ public final class SimpleMutableArea implements AbstractMutableArea {
     private float height;
 
     /**
-     * <p>Constructor for MutableArea.</p>
+     * Copies the source area's left-top coordinates and size.
      *
      * @param abstractArea area
      */
     public SimpleMutableArea(AbstractArea abstractArea) {
-        this.cover(abstractArea);
+        this(abstractArea.getLeftTopPosX(), abstractArea.getLeftTopPosY(),
+                abstractArea.getWidth(), abstractArea.getHeight());
     }
 
     /**
