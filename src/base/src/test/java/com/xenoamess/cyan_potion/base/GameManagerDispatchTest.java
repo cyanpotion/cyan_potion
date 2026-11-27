@@ -2,6 +2,7 @@ package com.xenoamess.cyan_potion.base;
 
 import com.xenoamess.cyan_potion.base.events.WindowResizeEvent;
 import com.xenoamess.cyan_potion.base.events.Event;
+import com.xenoamess.cyan_potion.base.events.EventsEvent;
 import com.xenoamess.cyan_potion.base.events.MainThreadEvent;
 import com.xenoamess.cyan_potion.base.exceptions.KeyShallBeXenoAmessKeyButItIsNotException;
 import com.xenoamess.cyan_potion.base.game_window_components.AbstractGameWindowComponent;
@@ -135,6 +136,25 @@ class GameManagerDispatchTest {
         manager.eventListAdd(event(calls, "next"));
         manager.solveEvents();
         assertEquals(List.of("current", "next"), calls);
+    }
+
+    @Test
+    void ignoresNullFollowUpsWithoutDroppingTheRestOfTheBatch() {
+        try (var manager = new TestGameManager()) {
+            List<String> calls = new ArrayList<>();
+            var followUps = new EventsEvent();
+            followUps.addEvent(event(calls, "first follow-up"));
+            followUps.addEvent(null);
+            followUps.addEvent(event(calls, "second follow-up"));
+
+            manager.eventListAdd(followUps);
+            manager.solveEvents();
+            assertTrue(calls.isEmpty());
+
+            manager.eventListAdd(event(calls, "independent event"));
+            assertDoesNotThrow(manager::solveEvents);
+            assertEquals(List.of("first follow-up", "second follow-up", "independent event"), calls);
+        }
     }
 
     @Test

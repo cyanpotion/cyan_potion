@@ -891,7 +891,7 @@ public class GameManager implements Closeable {
     /**
      * Polls native input and dispatches one batch on the game thread. Consecutive character
      * events produce a text event before the next ordinary event. Events posted by handlers
-     * stay in the queue for the next batch.
+     * stay in the queue for the next batch. Null follow-ups are ignored.
      */
     public void solveEvents() {
         Thread dispatcher = Thread.currentThread();
@@ -960,7 +960,11 @@ public class GameManager implements Closeable {
         try {
             Set<Event> result = event.apply(this);
             if (result != null && !result.isEmpty()) {
-                eventFollowUps.addAll(result);
+                for (Event followUp : result) {
+                    if (followUp != null) {
+                        eventFollowUps.add(followUp);
+                    }
+                }
             }
         } catch (RuntimeException failure) {
             LOGGER.error("Failed to dispatch {}", event.getClass().getName(), failure);
