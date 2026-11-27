@@ -224,24 +224,28 @@ class SavePublicationTest {
         Path coordination = Files.createDirectory(temp.resolve("lock holder")).toRealPath();
         Path ready = coordination.resolve("ready");
         Path release = coordination.resolve("release");
-        Path log = coordination.resolve("holder.log");
         Path java = Path.of(System.getProperty("java.home"), "bin", "java");
         Path testClasses = Path.of(SavePublicationTest.class.getProtectionDomain().getCodeSource().getLocation().toURI());
         ProcessBuilder builder = new ProcessBuilder(java.toString(), "-Djava.io.tmpdir=" + coordination,
                 "-cp", testClasses.toString(), SlotLockHolderProcess.class.getName(), lock.toString(), coordination.toString())
-                .directory(coordination.toFile()).redirectErrorStream(true).redirectOutput(log.toFile());
+                .directory(coordination.toFile()).redirectErrorStream(true);
         for (String variable : List.of("TEMP", "TMP", "TMPDIR")) {
             builder.environment().put(variable, coordination.toString());
         }
 
         var worker = Executors.newSingleThreadExecutor();
         Process holder = builder.start();
-        try {
+        try (var output = holder.getInputStream()) {
             long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
             while (Files.notExists(ready) && holder.isAlive() && System.nanoTime() < deadline) {
                 Thread.sleep(10);
             }
-            assertTrue(Files.isRegularFile(ready), "Holder did not lock the slot. " + Files.readString(log));
+            if (!Files.isRegularFile(ready)) {
+                stopWriter(holder);
+                String diagnostics = holder.isAlive() ? "" :
+                        new String(output.readNBytes(WRITER_DIAGNOSTIC_BYTES), StandardCharsets.UTF_8);
+                throw new AssertionError("Holder did not lock the slot. " + diagnostics);
+            }
             setLockReadOnly(lock, true);
             assumeFalse(Files.isWritable(lock), "The file system must enforce read-only lock permissions");
 
@@ -256,7 +260,7 @@ class SavePublicationTest {
             Files.createFile(release);
             assertEquals(7, reader.get(10, TimeUnit.SECONDS));
             assertTrue(holder.waitFor(10, TimeUnit.SECONDS), "Holder did not release the slot");
-            assertEquals(0, holder.exitValue(), Files.readString(log));
+            assertEquals(0, holder.exitValue(), new String(output.readNBytes(WRITER_DIAGNOSTIC_BYTES), StandardCharsets.UTF_8));
         } finally {
             try {
                 Files.writeString(release, "");
