@@ -7,6 +7,7 @@ import com.badlogic.gdx.utils.SerializationException;
 import com.esotericsoftware.spine.AnimationState;
 import com.esotericsoftware.spine.Event;
 import com.esotericsoftware.spine.SkeletonData;
+import com.esotericsoftware.spine.attachments.BoundingBoxAttachment;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -22,6 +23,9 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -153,6 +157,71 @@ class SpineDataTest {
         writeBinarySkeleton(export, "hand");
 
         assertDuplicateBoneFailure(export);
+    }
+
+    @Test
+    void rejectsDuplicateJsonSlotNames() throws IOException {
+        Path export = Files.writeString(directory.resolve("duplicate-slots.json"), """
+            {
+              "skeleton": {"spine": "4.2.43"},
+              "bones": [{"name": "root"}, {"name": "left", "parent": "root"}, {"name": "right", "parent": "root"}],
+              "slots": [{"name": "weapon", "bone": "left", "attachment": "marker"},
+                        {"name": "weapon", "bone": "right", "attachment": "marker"}],
+              "skins": [{"name": "default", "attachments": {"weapon": {"marker": {
+                "type": "boundingbox", "vertexCount": 3, "vertices": [0, 0, 1, 0, 0, 1]
+              }}}}]
+            }
+            """);
+
+        assertDuplicateSlotFailure(export);
+    }
+
+    @Test
+    void rejectsDuplicateBinarySlotNames() throws IOException {
+        Path export = directory.resolve("duplicate-slots.skel");
+        try (var output = new DataOutput(Files.newOutputStream(export))) {
+            writeBinarySkeletonHeader(output);
+            output.writeInt(3, true); // Bone count.
+            writeBinaryBone(output, "root", -1, 0);
+            writeBinaryBone(output, "left", 0, 0);
+            writeBinaryBone(output, "right", 0, 0);
+            output.writeInt(2, true); // Slot count.
+            writeBinarySlot(output, "weapon", 1);
+            writeBinarySlot(output, "weapon", 2);
+            // Empty IK/transform/path/physics constraints, skins, events and animations.
+            for (int section = 0; section < 8; section++) {
+                output.writeInt(0, true);
+            }
+        }
+
+        assertDuplicateSlotFailure(export);
+    }
+
+    @Test
+    void resolvesSlotsByExactNameWhenTheirAttachmentsShareAName() throws IOException {
+        Path export = Files.writeString(directory.resolve("unique-slots.json"), """
+            {
+              "skeleton": {"spine": "4.2.43"},
+              "bones": [{"name": "weapon"}, {"name": "right", "parent": "weapon"}],
+              "slots": [{"name": "weapon", "bone": "weapon", "attachment": "marker"},
+                        {"name": "Weapon", "bone": "right", "attachment": "marker"}],
+              "skins": [{"name": "default", "attachments": {
+                "weapon": {"marker": {"type": "boundingbox", "vertexCount": 3, "vertices": [0, 0, 1, 0, 0, 1]}},
+                "Weapon": {"marker": {"type": "boundingbox", "vertexCount": 3, "vertices": [0, 0, 2, 0, 0, 2]}}
+              }}]
+            }
+            """);
+        var skeleton = new SpinePlayback(read(export)).skeleton();
+        var left = skeleton.findSlot("weapon");
+        var right = skeleton.findSlot("Weapon");
+        var leftAttachment = assertInstanceOf(BoundingBoxAttachment.class, left.getAttachment());
+        var rightAttachment = assertInstanceOf(BoundingBoxAttachment.class, right.getAttachment());
+        assertNotSame(leftAttachment, rightAttachment);
+
+        skeleton.setAttachment("Weapon", null);
+
+        assertSame(leftAttachment, left.getAttachment());
+        assertNull(right.getAttachment());
     }
 
     @Test
@@ -355,6 +424,15 @@ class SpineDataTest {
         output.writeBoolean(false); // The bone does not require a skin.
     }
 
+    private static void writeBinarySlot(DataOutput output, String name, int boneIndex) throws IOException {
+        output.writeString(name);
+        output.writeInt(boneIndex, true);
+        output.writeInt(0xffffffff); // White setup color.
+        output.writeInt(-1); // No dark tint.
+        output.writeInt(0, true); // No setup attachment.
+        output.writeInt(0, true); // Normal blending.
+    }
+
     private static void writeBinaryHeader(DataOutput output, String version) throws IOException {
         output.writeLong(0); // No hash.
         output.writeString(version);
@@ -410,6 +488,12 @@ class SpineDataTest {
     private static void assertDuplicateBoneFailure(Path export) {
         var failure = assertThrows(IllegalArgumentException.class, () -> read(export));
         assertTrue(failure.getMessage().contains("Duplicate Spine bone name 'hand'"), failure::getMessage);
+        assertSourcePath(failure, export);
+    }
+
+    private static void assertDuplicateSlotFailure(Path export) {
+        var failure = assertThrows(IllegalArgumentException.class, () -> read(export));
+        assertTrue(failure.getMessage().contains("Duplicate Spine slot name 'weapon'"), failure::getMessage);
         assertSourcePath(failure, export);
     }
 

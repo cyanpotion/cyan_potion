@@ -102,11 +102,11 @@ final class SpineData {
     }
 
     private static SkeletonData finishImport(SkeletonData data, FileHandle file) {
-        var boneNames = new HashSet<String>();
+        var names = new HashSet<String>();
         String rootName = null;
         for (var bone : data.getBones()) {
             String boneName = bone.getName();
-            if (!boneNames.add(boneName)) {
+            if (!names.add(boneName)) {
                 throw new IllegalArgumentException("Duplicate Spine bone name '" + boneName + "' in " + file);
             }
             if (bone.getParent() == null) {
@@ -119,6 +119,13 @@ final class SpineData {
         }
         if (rootName == null) {
             throw new IllegalArgumentException("Spine export has no root bone in " + file);
+        }
+        names.clear();
+        for (var slot : data.getSlots()) {
+            String slotName = slot.getName();
+            if (!names.add(slotName)) {
+                throw new IllegalArgumentException("Duplicate Spine slot name '" + slotName + "' in " + file);
+            }
         }
         for (var animation : data.getAnimations()) {
             float duration = animation.getDuration();
