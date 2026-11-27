@@ -7,6 +7,7 @@ import com.badlogic.gdx.utils.JsonReader;
 import com.badlogic.gdx.utils.JsonValue;
 import com.badlogic.gdx.utils.SerializationException;
 import com.esotericsoftware.spine.Animation;
+import com.esotericsoftware.spine.ConstraintData;
 import com.esotericsoftware.spine.SkeletonBinary;
 import com.esotericsoftware.spine.SkeletonData;
 import com.esotericsoftware.spine.SkeletonJson;
@@ -142,8 +143,38 @@ final class SpineData {
             }
             requireOrderedKeyframes(animation, file);
         }
+        requireConstraintOrders(data, file);
         data.setName(file.nameWithoutExtension());
         return data;
+    }
+
+    private static void requireConstraintOrders(SkeletonData data, FileHandle file) {
+        var ik = data.getIkConstraints();
+        var transforms = data.getTransformConstraints();
+        var paths = data.getPathConstraints();
+        var physics = data.getPhysicsConstraints();
+        var byOrder = new ConstraintData[ik.size + transforms.size + paths.size + physics.size];
+        recordConstraintOrders(ik, byOrder, file);
+        recordConstraintOrders(transforms, byOrder, file);
+        recordConstraintOrders(paths, byOrder, file);
+        recordConstraintOrders(physics, byOrder, file);
+    }
+
+    private static void recordConstraintOrders(Iterable<? extends ConstraintData> constraints, ConstraintData[] byOrder,
+                                               FileHandle file) {
+        for (var constraint : constraints) {
+            int order = constraint.getOrder();
+            if (order < 0 || order >= byOrder.length) {
+                throw new IllegalArgumentException("Spine constraint '" + constraint.getName() + "' has execution order "
+                    + order + " outside 0.." + (byOrder.length - 1) + " in " + file);
+            }
+            var previous = byOrder[order];
+            if (previous != null) {
+                throw new IllegalArgumentException("Spine constraints '" + previous.getName() + "' and '"
+                    + constraint.getName() + "' share execution order " + order + " in " + file);
+            }
+            byOrder[order] = constraint;
+        }
     }
 
     private static void requireOrderedKeyframes(Animation animation, FileHandle file) {

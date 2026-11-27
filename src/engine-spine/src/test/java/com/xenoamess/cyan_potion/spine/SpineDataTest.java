@@ -21,8 +21,10 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -435,6 +437,42 @@ class SpineDataTest {
         assertEquals(1, binaryFile.opens);
     }
 
+    @Test
+    void rejectsConstraintOrderCollisionsAcrossTypes() throws IOException {
+        Path export = directory.resolve("duplicate-constraint-order.json");
+        writeJsonWithConstraintOrders(export, 0, 0);
+
+        var failure = assertThrows(IllegalArgumentException.class, () -> read(export));
+        assertTrue(failure.getMessage().contains("Spine constraints 'aim' and 'sway' share execution order 0"),
+            failure::getMessage);
+        assertSourcePath(failure, export);
+    }
+
+    @Test
+    void rejectsOutOfRangeConstraintOrders() {
+        assertAll(
+            () -> assertInvalidConstraintOrder(-1),
+            () -> assertInvalidConstraintOrder(2));
+    }
+
+    @Test
+    void preservesValidExecutionOrdersAcrossConstraintTypes() throws IOException {
+        Path export = directory.resolve("mixed-constraint-order.json");
+        writeJsonWithConstraintOrders(export, 1, 0);
+        var data = read(export);
+        assertEquals(1, data.getIkConstraints().first().getOrder());
+        assertEquals(0, data.getPhysicsConstraints().first().getOrder());
+        var playback = new SpinePlayback(data);
+        var skeleton = playback.skeleton();
+
+        playback.update(1f / 30);
+
+        assertTrue(skeleton.getIkConstraints().first().isActive());
+        assertTrue(skeleton.getPhysicsConstraints().first().isActive());
+        assertNotEquals(0f, skeleton.findBone("left").getWorldRotationX());
+        assertNotEquals(0f, skeleton.findBone("right").getWorldRotationX());
+    }
+
     private static void writeBinarySkeleton(Path export, String secondHandName) throws IOException {
         try (var output = new DataOutput(Files.newOutputStream(export))) {
             writeBinarySkeletonHeader(output);
@@ -549,6 +587,19 @@ class SpineDataTest {
             """.formatted(endTime));
     }
 
+    private static void writeJsonWithConstraintOrders(Path export, int ikOrder, int physicsOrder) throws IOException {
+        Files.writeString(export, """
+            {
+              "skeleton": {"spine": "4.2.43"},
+              "bones": [{"name": "root"}, {"name": "left", "parent": "root", "length": 10},
+                        {"name": "right", "parent": "root", "length": 10},
+                        {"name": "target", "parent": "root", "x": 4, "y": 3}],
+              "ik": [{"name": "aim", "bones": ["left"], "target": "target", "order": %d}],
+              "physics": [{"name": "sway", "bone": "right", "rotate": 1, "gravity": 1, "fps": 60, "order": %d}]
+            }
+            """.formatted(ikOrder, physicsOrder));
+    }
+
     private static void assertSourcePath(RuntimeException failure, Path export) {
         String source = new FileHandle(export.toFile()).path();
         assertTrue(failure.getMessage().contains(source), failure::getMessage);
@@ -597,6 +648,16 @@ class SpineDataTest {
         assertTrue(failure.getMessage().contains("Spine animation 'slide' has out-of-order TranslateTimeline keyframes"),
             failure::getMessage);
         assertTrue(failure.getMessage().contains("2 and 3 (0.75 > 0.25)"), failure::getMessage);
+        assertSourcePath(failure, export);
+    }
+
+    private void assertInvalidConstraintOrder(int order) throws IOException {
+        Path export = directory.resolve("constraint-order-" + order + ".json");
+        writeJsonWithConstraintOrders(export, 0, order);
+
+        var failure = assertThrows(IllegalArgumentException.class, () -> read(export));
+        assertTrue(failure.getMessage().contains("Spine constraint 'sway' has execution order " + order
+            + " outside 0..1"), failure::getMessage);
         assertSourcePath(failure, export);
     }
 
