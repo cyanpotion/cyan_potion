@@ -30,14 +30,10 @@ import lombok.AccessLevel;
 import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import lombok.Setter;
-import lombok.Synchronized;
 import lombok.ToString;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.FutureTask;
-import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Predicate;
 
@@ -73,52 +69,27 @@ public abstract class NormalResource implements AbstractResource {
     @EqualsAndHashCode.Exclude
     @Getter
     @Setter
-    private long lastUsedFrameIndex;
+    private volatile long lastUsedFrameIndex;
 
-    /**
-     * get ScheduledExecutorService from gameManager
-     *
-     * @return return
-     */
-    private ScheduledExecutorService getScheduledExecutorService() {
-        return this.getResourceManager().getGameManager().getScheduledExecutorService();
-    }
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    private Preload pendingLoad;
 
-//    class ResourceLoadFutureTask extends FutureTask<Void> {
-//        public ResourceLoadFutureTask() {
-//            super(
-//                    () -> {
-//                        AbstractResource.this.load();
-//                        return null;
-//                    }
-//            );
-//        }
-//    }
-
-    private FutureTask<Boolean> loadTask;
-
-    @Synchronized
-    protected FutureTask<Boolean> getLoadTask() {
-        return loadTask;
-    }
-
-    @Synchronized
-    protected void setLoadTask(FutureTask<Boolean> loadTask) {
-        this.loadTask = loadTask;
-    }
-
-    /**
-     * <p>createNewLoadTask.</p>
-     */
-    protected synchronized void createNewLoadTask() {
-        this.setLoadTask(new FutureTask<>(NormalResource.this::loadByLoadTaskOrSelf));
-    }
-
-    /**
-     * <p>destroyLoadTask.</p>
-     */
-    protected synchronized void destroyLoadTask() {
-        this.setLoadTask(null);
+    private final class Preload implements Runnable {
+        @Override
+        public void run() {
+            synchronized (NormalResource.this) {
+                if (pendingLoad != this) {
+                    return;
+                }
+                pendingLoad = null;
+                try {
+                    loadByLoadTaskOrSelf();
+                } catch (RuntimeException failure) {
+                    LOGGER.warn("Preload failed for {}", resourceInfo, failure);
+                }
+            }
+        }
     }
 
     /**
@@ -154,14 +125,16 @@ public abstract class NormalResource implements AbstractResource {
      * if this function did not start the loading, then false.
      */
     public synchronized boolean startLoad() {
-        if (this.getInMemory().get()) {
+        if (isInMemory() || pendingLoad != null) {
             return false;
         }
-        if (this.getLoadTask() != null) {
-            return false;
+        pendingLoad = new Preload();
+        try {
+            resourceManager.getGameManager().getScheduledExecutorService().execute(pendingLoad);
+        } catch (RuntimeException failure) {
+            pendingLoad = null;
+            throw failure;
         }
-        this.createNewLoadTask();
-        getScheduledExecutorService().execute(this.getLoadTask());
         return true;
     }
 
@@ -174,32 +147,12 @@ public abstract class NormalResource implements AbstractResource {
     @Override
     @SuppressWarnings("UnusedReturnValue")
     public synchronized boolean load() {
-        boolean result;
-        if (startLoad()) {
-            try {
-                result = this.getLoadTask().get();
-            } catch (InterruptedException | ExecutionException e) {
-                result = false;
-                LOGGER.debug("load resource by load task failed! Resource:{}", this, e);
-                Thread.currentThread().interrupt();
-            }
-            if (!result) {
-                result = this.loadByLoadTaskOrSelf();
-                if (!result) {
-                    LOGGER.error("load resource by self failed too! This means we can never load this resource! " +
-                            "Resource:{}", this);
-                }
-            }
-        } else {
-            result = true;
-        }
-        this.destroyLoadTask();
-        return result;
+        pendingLoad = null;
+        return loadByLoadTaskOrSelf();
     }
 
     /**
-     * load this Resource.
-     * shall only be invoked by this.loadTask.
+     * Loads or touches this resource while its lifecycle monitor is held.
      *
      * @return a boolean.
      */
@@ -219,8 +172,6 @@ public abstract class NormalResource implements AbstractResource {
         if (this.getMemorySize() == 0) {
             LOGGER.warn("this.memorySize shows 0 here. potential track error? : {}", this.resourceInfo);
         }
-        this.setInMemory(true);
-
         return true;
     }
 
@@ -239,6 +190,7 @@ public abstract class NormalResource implements AbstractResource {
      */
     @Override
     public synchronized void close() {
+        pendingLoad = null;
         if (!this.isInMemory()) {
             return;
         }
@@ -248,7 +200,6 @@ public abstract class NormalResource implements AbstractResource {
         LOGGER.debug("closeResource {}, time {}, memory {}",
                 this.getResourceInfo(), this.getLastUsedFrameIndex(),
                 this.getMemorySize());
-//        this.inMemory = false;
     }
 
     /**

@@ -25,23 +25,25 @@
 package com.xenoamess.cyan_potion.base.runtime;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
-import com.xenoamess.commonx.java.lang.IllegalArgumentExceptionUtilsx;
 import com.xenoamess.cyan_potion.base.DataCenter;
+import com.xenoamess.cyan_potion.base.io.AtomicFile;
 import com.xenoamess.cyan_potion.base.memory.ResourceManager;
 import lombok.AccessLevel;
 import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import lombok.ToString;
 import org.apache.commons.vfs2.FileObject;
-import org.apache.commons.vfs2.FileSystemException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.OutputStream;
+import java.net.URISyntaxException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * SaveFileObject
@@ -80,54 +82,10 @@ public class SaveFileObject {
     @Getter(AccessLevel.PROTECTED)
     private final SaveFileObjectStatus saveFileObjectStatus;
 
-    /**
-     * <p>initStatusFile.</p>
-     */
-    protected synchronized void initStatusFile() {
-        FileObject fileObject = ResourceManager.resolveFile(path + "status");
-        try {
-            if (fileObject.exists()) {
-                return;
-            }
-        } catch (FileSystemException e) {
-            LOGGER.error("cannot create file : {}", fileObject, e);
-        }
-
-        try {
-            fileObject.createFile();
-            try (OutputStream outputStream = fileObject.getContent().getOutputStream()) {
-                SaveFileObjectStatus newCreatedSaveFileObjectStatus = new SaveFileObjectStatus();
-                newCreatedSaveFileObjectStatus.setNowIndex(-1);
-                newCreatedSaveFileObjectStatus.setVersion(saveManager.getGameManager().getDataCenter().getGameSettings().getGameVersion());
-                long time = System.currentTimeMillis();
-                newCreatedSaveFileObjectStatus.setLastSaveTime(time);
-                newCreatedSaveFileObjectStatus.setLastLoadTime(time);
-                DataCenter.getObjectMapper().writeValue(outputStream, newCreatedSaveFileObjectStatus);
-            }
-        } catch (IOException e) {
-            LOGGER.error("cannot create file : {}", fileObject, e);
-        }
-    }
+    private final Path directory;
 
     /**
-     * <p>updateStatusFile.</p>
-     */
-    protected synchronized void updateStatusFile() {
-        FileObject fileObject = ResourceManager.resolveFile(path + "status");
-        try (OutputStream outputStream = fileObject.getContent().getOutputStream()) {
-            DataCenter.getObjectMapper().writeValue(outputStream, this.getSaveFileObjectStatus());
-        } catch (IOException e) {
-            LOGGER.error("cannot save status file : {}", fileObject, e);
-        }
-    }
-
-    /**
-     * build a SaveFileObject
-     * if path + "status" does not exist, then create it as
-     * {version:dataCenter.gameVersion,lastSaveTime:now,lastLoadTime:now,nowIndex:-1}
-     * then load from path + "status".
-     * then set path + "status"'s lastLoadTime be now
-     * (this step will not change the loaded saveFileObjectStatus in memory, just change the file on disk.)
+     * Opens a local rotating save slot and reads its current metadata.
      *
      * @param saveManager saveManager
      * @param path        path
@@ -135,34 +93,41 @@ public class SaveFileObject {
     public SaveFileObject(SaveManager saveManager, String path) {
         this.saveManager = saveManager;
         this.path = path;
-        FileObject fileObject = ResourceManager.resolveFile(path + "status");
-        this.initStatusFile();
-
-        SaveFileObjectStatus loadedSaveFileObjectStatus = null;
-        try (InputStream inputStream = fileObject.getContent().getInputStream()) {
-            loadedSaveFileObjectStatus = DataCenter.getObjectMapper().readValue(
-                    inputStream,
-                    SaveFileObjectStatus.class
-            );
-        } catch (IOException e) {
-            LOGGER.error("cannot create file : {}", fileObject, e);
-        }
-        this.saveFileObjectStatus = loadedSaveFileObjectStatus;
-        try (OutputStream outputStream = fileObject.getContent().getOutputStream()) {
-            SaveFileObjectStatus beSavedSaveFileObjectStatus = new SaveFileObjectStatus(this.getSaveFileObjectStatus());
-            beSavedSaveFileObjectStatus.setLastLoadTime(System.currentTimeMillis());
-            DataCenter.getObjectMapper().writeValue(outputStream, beSavedSaveFileObjectStatus);
-        } catch (IOException e) {
-            LOGGER.error("cannot create file : {}", fileObject, e);
+        try {
+            FileObject location = ResourceManager.resolveFile(path);
+            if (location == null || !"file".equals(location.getName().getScheme())) {
+                throw new IOException("A local save directory is required");
+            }
+            directory = Path.of(location.getURL().toURI());
+            Path statusPath = directory.resolve("status");
+            long now = System.currentTimeMillis();
+            if (Files.notExists(statusPath)) {
+                saveFileObjectStatus = new SaveFileObjectStatus();
+                saveFileObjectStatus.setVersion(gameVersion());
+                saveFileObjectStatus.setLastSaveTime(now);
+                saveFileObjectStatus.setLastLoadTime(now);
+                writeJson(statusPath, saveFileObjectStatus);
+            } else {
+                try (InputStream input = Files.newInputStream(statusPath)) {
+                    saveFileObjectStatus = DataCenter.getObjectMapper().readValue(input, SaveFileObjectStatus.class);
+                }
+                if (saveFileObjectStatus == null || getNowIndex() < -1 || getNowIndex() >= SAVE_FILE_OBJECT_NUM) {
+                    throw new IOException("Invalid rotating save index");
+                }
+                saveFileObjectStatus.setLastLoadTime(now);
+                try {
+                    writeJson(statusPath, saveFileObjectStatus);
+                } catch (IOException failure) {
+                    LOGGER.warn("Cannot update the last access time for {}", statusPath, failure);
+                }
+            }
+        } catch (IOException | URISyntaxException failure) {
+            throw new IllegalStateException("Cannot open save slot " + path, failure);
         }
     }
 
     /**
-     * load from current saveFileObjectStatus.getNowIndex()
-     * notice that this function will not change saveFileObjectStatus.getNowIndex() after load.
-     * please make sure the file [path + saveFileObjectStatus.getNowIndex()] really exist and really have saved
-     * something.
-     * Otherwise bomb.
+     * Loads the currently published generation of the save.
      *
      * @return loaded RuntimeVariableStructList
      */
@@ -171,57 +136,56 @@ public class SaveFileObject {
             LOGGER.error("cannot load SaveFileContent : index==-1 means save file is empty : {}", getPath());
             return new ArrayList<>();
         }
-        FileObject fileObject = ResourceManager.resolveFile(getPath() + getSaveFileObjectStatus().getNowIndex());
-        SaveFileContent saveFileContent = null;
-        try (InputStream inputStream = fileObject.getContent().getInputStream()) {
-            saveFileContent = DataCenter.getObjectMapper().readValue(inputStream, SaveFileContent.class);
-        } catch (IOException e) {
-            LOGGER.error("cannot load SaveFileContent from : {}", fileObject, e);
+        Path contentPath = directory.resolve(Integer.toString(getNowIndex()));
+        try (InputStream input = Files.newInputStream(contentPath)) {
+            SaveFileContent content = DataCenter.getObjectMapper().readValue(input, SaveFileContent.class);
+            if (content == null || content.getRuntimeVariableStructList().stream().anyMatch(Objects::isNull)) {
+                throw new IOException("Invalid runtime data in save");
+            }
+            return content.getRuntimeVariableStructList();
+        } catch (IOException failure) {
+            throw new IllegalStateException("Cannot read save " + contentPath, failure);
         }
-        updateStatusFile();
-        IllegalArgumentExceptionUtilsx.isAnyNullInParamsThenThrowIllegalArgumentException(saveFileContent);
-        List<RuntimeVariableStruct> result = saveFileContent.getRuntimeVariableStructList();
-        for (RuntimeVariableStruct au : result) {
-            IllegalArgumentExceptionUtilsx.isAnyNullInParamsThenThrowIllegalArgumentException(au);
-        }
-        return result;
     }
 
 
     /**
-     * load to current saveFileObjectStatus.getNowIndex()+1
-     * notice that we will first +1 aveFileObjectStatus.getNowIndex(), then save.
-     * so we can leave some backups of save file.
+     * Writes the next generation before publishing its index.
      *
      * @param runtimeVariableStructList list of runtimeVariableStruct to save.
      */
     public synchronized void save(List<RuntimeVariableStruct> runtimeVariableStructList) {
-        pickNextSaveFileObject();
+        Objects.requireNonNull(runtimeVariableStructList);
+        if (runtimeVariableStructList.stream().anyMatch(Objects::isNull)) {
+            throw new IllegalArgumentException("A save cannot contain a missing runtime variable");
+        }
+        int nextIndex = (getNowIndex() + 1) % SAVE_FILE_OBJECT_NUM;
         long time = System.currentTimeMillis();
-        this.getSaveFileObjectStatus().setLastSaveTime(time);
-        this.getSaveFileObjectStatus().setLastLoadTime(time);
-        this.getSaveFileObjectStatus().setVersion(this.getSaveManager().getGameManager().getDataCenter().getGameSettings().getGameVersion());
-
-        FileObject fileObject = ResourceManager.resolveFile(getPath() + getSaveFileObjectStatus().getNowIndex());
+        SaveFileObjectStatus next = new SaveFileObjectStatus(saveFileObjectStatus);
+        next.setLastSaveTime(time);
+        next.setLastLoadTime(time);
+        next.setVersion(gameVersion());
+        next.setNowIndex(nextIndex);
         SaveFileContent saveFileContent = new SaveFileContent();
         saveFileContent.getRuntimeVariableStructList().addAll(runtimeVariableStructList);
-        try (OutputStream outputStream = fileObject.getContent().getOutputStream()) {
-            DataCenter.getObjectMapper().writeValue(outputStream, saveFileContent);
-        } catch (IOException e) {
-            LOGGER.error("cannot save SaveFileContent to : {}", fileObject, e);
+        try {
+            writeJson(directory.resolve(Integer.toString(nextIndex)), saveFileContent);
+            writeJson(directory.resolve("status"), next);
+        } catch (IOException failure) {
+            throw new IllegalStateException("Cannot publish save slot " + path, failure);
         }
-        updateStatusFile();
+        saveFileObjectStatus.setNowIndex(nextIndex);
+        saveFileObjectStatus.setVersion(next.getVersion());
+        saveFileObjectStatus.setLastSaveTime(time);
+        saveFileObjectStatus.setLastLoadTime(time);
     }
 
-    /**
-     * this.getNowIndex() += 1
-     */
-    protected synchronized void pickNextSaveFileObject() {
-        int nextIndex = this.getNowIndex() + 1;
-        if (nextIndex >= SAVE_FILE_OBJECT_NUM) {
-            nextIndex %= SAVE_FILE_OBJECT_NUM;
-        }
-        setNowIndex(nextIndex);
+    private String gameVersion() {
+        return saveManager.getGameManager().getDataCenter().getGameSettings().getGameVersion();
+    }
+
+    private static void writeJson(Path destination, Object value) throws IOException {
+        AtomicFile.replace(destination, output -> DataCenter.getObjectMapper().writeValue(output, value));
     }
 
     /**
@@ -238,18 +202,8 @@ public class SaveFileObject {
      *
      * @return now index
      */
-    public boolean exist() {
+    public synchronized boolean exist() {
         return this.getSaveFileObjectStatus().getNowIndex() != -1;
-    }
-
-
-    /**
-     * get now used fileObject index
-     *
-     * @param index a int.
-     */
-    protected void setNowIndex(int index) {
-        this.getSaveFileObjectStatus().setNowIndex(index);
     }
 
 }

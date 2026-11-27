@@ -30,7 +30,6 @@ import com.xenoamess.cyan_potion.base.GameManager;
 import com.xenoamess.cyan_potion.base.SubManager;
 import lombok.EqualsAndHashCode;
 import lombok.Getter;
-import lombok.Setter;
 import lombok.ToString;
 import org.apache.commons.io.IOUtils;
 import org.apache.commons.vfs2.FileObject;
@@ -48,6 +47,7 @@ import java.lang.reflect.InvocationTargetException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.IdentityHashMap;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
@@ -175,11 +175,11 @@ public class ResourceManager extends SubManager {
     private final GameManager gameManager;
 
     @Getter
-    @Setter
-    private long totalMemorySize = 0;
+    private volatile long totalMemorySize;
 
-    @Getter
-    private final ArrayList<AbstractResource> inMemoryResources = new ArrayList<>();
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    private final Map<NormalResource, Long> residentSizes = new IdentityHashMap<>();
 
     @Getter
     private final ConcurrentHashMap<Class<? extends AbstractResource>, ConcurrentHashMap<ResourceInfo<?
@@ -414,7 +414,7 @@ public class ResourceManager extends SubManager {
      * @param resourceInfo resourceInfo
      * @return resource
      */
-    public <T extends AbstractResource> T fetchResource(Class<T> tClass, ResourceInfo<T> resourceInfo) {
+    public synchronized <T extends AbstractResource> T fetchResource(Class<T> tClass, ResourceInfo<T> resourceInfo) {
         assert (tClass == resourceInfo.getResourceClass());
         T res = null;
         if (this.ifExistResource(resourceInfo)) {
@@ -480,6 +480,9 @@ public class ResourceManager extends SubManager {
     @Override
     public void close() {
         closeMap(defaultResourcesURIMap);
+        for (AbstractResource resource : getInMemoryResources()) {
+            resource.close();
+        }
     }
 
     /**
@@ -537,12 +540,11 @@ public class ResourceManager extends SubManager {
      *
      * @param resource resource
      */
-    public void load(NormalResource resource) {
-        if (resource.isInMemory()) {
-            return;
-        }
-        setTotalMemorySize(getTotalMemorySize() + resource.getMemorySize());
-        getInMemoryResources().add(resource);
+    public synchronized void load(NormalResource resource) {
+        long size = resource.getMemorySize();
+        Long previous = residentSizes.put(resource, size);
+        totalMemorySize += size - (previous == null ? 0L : previous);
+        resource.setLastUsedFrameIndex(gameManager.getNowFrameIndex());
         resource.setInMemory(true);
     }
 
@@ -551,14 +553,22 @@ public class ResourceManager extends SubManager {
      *
      * @param resource resource
      */
-    public void close(NormalResource resource) {
-        if (!resource.isInMemory()) {
-            return;
+    public synchronized void close(NormalResource resource) {
+        Long previous = residentSizes.remove(resource);
+        if (previous != null) {
+            totalMemorySize -= previous;
         }
-        setTotalMemorySize(getTotalMemorySize() - resource.getMemorySize());
         resource.setInMemory(false);
     }
 
+    /**
+     * Returns a snapshot of the currently resident resource instances.
+     *
+     * @return loaded resources
+     */
+    public synchronized ArrayList<AbstractResource> getInMemoryResources() {
+        return new ArrayList<>(residentSizes.keySet());
+    }
 
     /**
      * <p>suggestGc.</p>
@@ -580,30 +590,23 @@ public class ResourceManager extends SubManager {
      * <p>forceGc.</p>
      */
     public void forceGc() {
-        getInMemoryResources().sort(Comparator.comparingLong(AbstractResource::getLastUsedFrameIndex));
-        ArrayList<AbstractResource> newInMemoryResources = new ArrayList<>();
-        for (AbstractResource nowResource : getInMemoryResources()) {
-            if (nowResource.isInMemory()) {
-                if (this.getTotalMemorySize() <= TOTAL_MEMORY_SIZE_DIST_POINT) {
-                    newInMemoryResources.add(nowResource);
-                    continue;
-                }
-                if (this.getTotalMemorySize() <= TOTAL_MEMORY_SIZE_LIMIT_POINT) {
-                    if (this.getGameManager().getNowFrameIndex() - nowResource.getLastUsedFrameIndex() < 3000) {
-                        newInMemoryResources.add(nowResource);
-                    } else {
-                        nowResource.close();
-                    }
-                    continue;
-                }
-                if (this.getGameManager().getNowFrameIndex() - nowResource.getLastUsedFrameIndex() < 50) {
-                    newInMemoryResources.add(nowResource);
-                } else {
-                    nowResource.close();
+        ArrayList<AbstractResource> resources = getInMemoryResources();
+        // Usage can change on a loader thread. Sort by a stable snapshot of the timestamp.
+        Map<AbstractResource, Long> lastUsed = new IdentityHashMap<>();
+        resources.forEach(resource -> lastUsed.put(resource, resource.getLastUsedFrameIndex()));
+        resources.sort(Comparator.comparingLong(lastUsed::get));
+        long frame = gameManager.getNowFrameIndex();
+        for (AbstractResource resource : resources) {
+            long bytes = getTotalMemorySize();
+            if (bytes <= TOTAL_MEMORY_SIZE_DIST_POINT) {
+                break;
+            }
+            synchronized (resource) {
+                long retentionFrames = bytes <= TOTAL_MEMORY_SIZE_LIMIT_POINT ? 3000 : 50;
+                if (frame - resource.getLastUsedFrameIndex() >= retentionFrames) {
+                    resource.close();
                 }
             }
         }
-        this.getInMemoryResources().clear();
-        this.getInMemoryResources().addAll(newInMemoryResources);
     }
 }

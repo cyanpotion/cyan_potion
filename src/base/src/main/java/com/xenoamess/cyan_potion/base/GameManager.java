@@ -182,7 +182,7 @@ public class GameManager implements Closeable {
 
     @Getter
     @Setter
-    private long nowFrameIndex = 0L;
+    private volatile long nowFrameIndex = 0L;
 
     @Getter
     private final Map<String, String> argsMap = new HashMap<>();

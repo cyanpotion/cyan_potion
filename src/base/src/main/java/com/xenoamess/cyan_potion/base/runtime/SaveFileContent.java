@@ -24,7 +24,6 @@
 
 package com.xenoamess.cyan_potion.base.runtime;
 
-import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.core.JsonGenerator;
 import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.databind.DeserializationContext;
@@ -34,12 +33,8 @@ import com.fasterxml.jackson.databind.JsonSerializer;
 import com.fasterxml.jackson.databind.SerializerProvider;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import com.fasterxml.jackson.databind.annotation.JsonSerialize;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.xenoamess.commonx.java.lang.IllegalArgumentExceptionUtilsx;
+import com.xenoamess.cyan_potion.base.DataCenter;
 import lombok.Data;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.util.ArrayList;
@@ -60,11 +55,11 @@ class SaveFileContentSerializer extends JsonSerializer<SaveFileContent> {
             jsonGenerator.writeStartObject();
             jsonGenerator.writeStringField(
                     SaveFileContent.STRING_CLASS_NAME,
-                    runtimeVariableStruct.getClass().getCanonicalName()
+                    runtimeVariableStruct.getClass().getName()
             );
             jsonGenerator.writeStringField(
                     SaveFileContent.STRING_RUNTIME_VARIABLE_STRUCT,
-                    runtimeVariableStruct.saveToString()
+                    DataCenter.getObjectMapper().writeValueAsString(runtimeVariableStruct)
             );
             jsonGenerator.writeEndObject();
         }
@@ -74,10 +69,6 @@ class SaveFileContentSerializer extends JsonSerializer<SaveFileContent> {
 }
 
 class SaveFileContentDeserializer extends JsonDeserializer<SaveFileContent> {
-    @JsonIgnore
-    private static final transient Logger LOGGER =
-            LoggerFactory.getLogger(SaveFileContentDeserializer.class);
-
     /**
      * {@inheritDoc}
      */
@@ -87,28 +78,30 @@ class SaveFileContentDeserializer extends JsonDeserializer<SaveFileContent> {
         SaveFileContent result = new SaveFileContent();
 
         JsonNode node = jp.getCodec().readTree(jp);
-        if (!node.isObject()) {
-            return null;
+        if (node == null || !node.isObject()
+                || !node.path(SaveFileContent.STRING_RUNTIME_VARIABLE_STRUCT_LIST).isArray()) {
+            throw new IOException("Invalid save content");
         }
 
-        result.setSaveTime(node.get(SaveFileContent.STRING_SAVE_TIME).asLong());
-        ArrayNode arrayNode = (ArrayNode) node.get(SaveFileContent.STRING_RUNTIME_VARIABLE_STRUCT_LIST);
-        for (int i = 0, len = arrayNode.size(); i < len; i++) {
-            ObjectNode objectNode = (ObjectNode) arrayNode.get(i);
-            String className = objectNode.get(SaveFileContent.STRING_CLASS_NAME).asText();
-            Class structClass = null;
-            try {
-                structClass = Class.forName(className);
-            } catch (ClassNotFoundException e) {
-                LOGGER.error("RuntimeVariableStruct class not found : {}", className, e);
+        result.setSaveTime(node.path(SaveFileContent.STRING_SAVE_TIME).asLong());
+        for (JsonNode entry : node.path(SaveFileContent.STRING_RUNTIME_VARIABLE_STRUCT_LIST)) {
+            JsonNode className = entry.path(SaveFileContent.STRING_CLASS_NAME);
+            JsonNode contents = entry.path(SaveFileContent.STRING_RUNTIME_VARIABLE_STRUCT);
+            if (!className.isTextual() || !contents.isTextual()) {
+                throw new IOException("Invalid runtime variable entry");
             }
-            RuntimeVariableStruct runtimeVariableStruct = null;
-            runtimeVariableStruct = RuntimeVariableStruct.loadFromString(
-                    objectNode.get(SaveFileContent.STRING_RUNTIME_VARIABLE_STRUCT).asText(),
-                    structClass
-            );
-            IllegalArgumentExceptionUtilsx.isAnyNullInParamsThenThrowIllegalArgumentException(runtimeVariableStruct);
-            result.getRuntimeVariableStructList().add(runtimeVariableStruct);
+            Class<? extends RuntimeVariableStruct> structClass;
+            try {
+                structClass = Class.forName(className.asText(), false, RuntimeVariableStruct.class.getClassLoader())
+                        .asSubclass(RuntimeVariableStruct.class);
+            } catch (ClassNotFoundException | ClassCastException failure) {
+                throw new IOException("Unknown runtime variable type " + className.asText(), failure);
+            }
+            RuntimeVariableStruct value = DataCenter.getObjectMapper().readValue(contents.asText(), structClass);
+            if (value == null) {
+                throw new IOException("Missing runtime variable " + className.asText());
+            }
+            result.getRuntimeVariableStructList().add(value);
         }
         return result;
     }

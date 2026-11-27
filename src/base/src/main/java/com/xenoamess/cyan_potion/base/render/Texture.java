@@ -196,13 +196,8 @@ public class Texture extends NormalResource implements Bindable {
      * @param byteBuffer byteBuffer
      */
     @MainThreadOnly
-    public void bake(int width, int height, ByteBuffer byteBuffer) {
-        this.setWidth(width);
-        this.setHeight(height);
-        generate(byteBuffer);
-
-        this.setMemorySize(1L * width * height * 4);
-        this.getResourceManager().load(this);
+    public synchronized void bake(int width, int height, ByteBuffer byteBuffer) {
+        generate(width, height, byteBuffer);
     }
 
     /**
@@ -218,48 +213,48 @@ public class Texture extends NormalResource implements Bindable {
      */
     @SuppressWarnings("unused")
     @MainThreadOnly
-    public void bake(int singleWidth, int singleHeight, int entireWidth,
+    public synchronized void bake(int singleWidth, int singleHeight, int entireWidth,
                      int entireHeight, int startWidth, int startHeight,
                      int[] pixelsRaw) {
-        this.setWidth(singleWidth);
-        this.setHeight(singleHeight);
-
-        final ByteBuffer byteBuffer = MemoryUtil.memAlloc(getWidth() * getHeight() * 4);
-
-        for (int i = 0; i < getHeight(); i++) {
-            for (int j = 0; j < getWidth(); j++) {
-                int pixel =
-                        pixelsRaw[(startHeight + i) * entireWidth + startWidth + j];
-
-                // RED
-                byteBuffer.put((byte) ((pixel >> 16) & 0xFF));
-
-                // GREEN
-                byteBuffer.put((byte) ((pixel >> 8) & 0xFF));
-
-                // BLUE
-                byteBuffer.put((byte) (pixel & 0xFF));
-
-                // ALPHA
-                byteBuffer.put((byte) ((pixel >> 24) & 0xFF));
+        ByteBuffer byteBuffer = MemoryUtil.memAlloc(Math.multiplyExact(Math.multiplyExact(singleWidth, singleHeight), 4));
+        try {
+            for (int y = 0; y < singleHeight; y++) {
+                for (int x = 0; x < singleWidth; x++) {
+                    int pixel = pixelsRaw[(startHeight + y) * entireWidth + startWidth + x];
+                    byteBuffer.put((byte) (pixel >> 16));
+                    byteBuffer.put((byte) (pixel >> 8));
+                    byteBuffer.put((byte) pixel);
+                    byteBuffer.put((byte) (pixel >> 24));
+                }
             }
+            generate(singleWidth, singleHeight, byteBuffer.flip());
+        } finally {
+            MemoryUtil.memFree(byteBuffer);
         }
-        byteBuffer.flip();
-        generate(byteBuffer);
-        MemoryUtil.memFree(byteBuffer);
-
-        this.setMemorySize(1L * singleWidth * singleHeight * 4);
-        this.getResourceManager().load(this);
     }
 
     @MainThreadOnly
-    private void generate(ByteBuffer byteBuffer) {
-        this.setGlTexture2DInt(glGenTextures());
-        glBindTexture(GL_TEXTURE_2D, this.getGlTexture2DInt());
-        glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-        glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, getWidth(), getHeight(), 0,
-                GL_RGBA, GL_UNSIGNED_BYTE, byteBuffer);
+    private void generate(int width, int height, ByteBuffer byteBuffer) {
+        int texture = glGenTextures();
+        try {
+            glBindTexture(GL_TEXTURE_2D, texture);
+            glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+            glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0,
+                    GL_RGBA, GL_UNSIGNED_BYTE, byteBuffer);
+        } catch (RuntimeException | Error failure) {
+            glDeleteTextures(texture);
+            throw failure;
+        }
+        int previous = getGlTexture2DInt();
+        setGlTexture2DInt(texture);
+        setWidth(width);
+        setHeight(height);
+        if (previous != -1) {
+            glDeleteTextures(previous);
+        }
+        setMemorySize(1L * width * height * 4);
+        getResourceManager().load(this);
     }
 
     /**
