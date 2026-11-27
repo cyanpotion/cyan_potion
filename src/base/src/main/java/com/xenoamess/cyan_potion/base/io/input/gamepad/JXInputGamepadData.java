@@ -328,274 +328,29 @@ public class JXInputGamepadData extends AbstractGamepadData {
      */
     @Override
     public void updateGamepadStatus(GameWindow gameWindow) {
-        XInputComponents components =
-                ((JXInputGamepadDevice) this.getGamepadDevice()).getRawXInputDevice().getComponents();
+        XInputComponents components = ((JXInputGamepadDevice) getGamepadDevice()).getRawXInputDevice().getComponents();
         XInputButtons buttons = components.getButtons();
         XInputAxes axes = components.getAxes();
-//        axes.
-        long window = gameWindow.getWindow();
-        int action;
 
-        if (this.a != buttons.a) {
-            if (buttons.a) {
-                action = 1;
-            } else {
-                action = 0;
-            }
-            gameWindow.getGameManager().eventListAdd(new GamepadButtonEvent(window, JXINPUT_KEY_A, action,
-                    this.getGamepadDevice()));
-        } else if (buttons.a) {
-            action = 2;
-            gameWindow.getGameManager().eventListAdd(new GamepadButtonEvent(window, JXINPUT_KEY_A, action,
-                    this.getGamepadDevice()));
-        }
-
-
-        if (this.b != buttons.b) {
-            if (buttons.b) {
-                action = 1;
-            } else {
-                action = 0;
-            }
-            gameWindow.getGameManager().eventListAdd(new GamepadButtonEvent(window, JXINPUT_KEY_B, action,
-                    this.getGamepadDevice()));
-        } else if (buttons.b) {
-            action = 2;
-            gameWindow.getGameManager().eventListAdd(new GamepadButtonEvent(window, JXINPUT_KEY_B, action,
-                    this.getGamepadDevice()));
-        }
-
-        if (this.x != buttons.x) {
-            if (buttons.x) {
-                action = 1;
-            } else {
-                action = 0;
-            }
-            gameWindow.getGameManager().eventListAdd(new GamepadButtonEvent(window, JXINPUT_KEY_X, action,
-                    this.getGamepadDevice()));
-        } else if (buttons.x) {
-            action = 2;
-            gameWindow.getGameManager().eventListAdd(new GamepadButtonEvent(window, JXINPUT_KEY_X, action,
-                    this.getGamepadDevice()));
-        }
-
-        if (this.y != buttons.y) {
-            if (buttons.y) {
-                action = 1;
-            } else {
-                action = 0;
-            }
-            gameWindow.getGameManager().eventListAdd(new GamepadButtonEvent(window, JXINPUT_KEY_Y, action,
-                    this.getGamepadDevice()));
-        } else if (buttons.y) {
-            action = 2;
-            gameWindow.getGameManager().eventListAdd(new GamepadButtonEvent(window, JXINPUT_KEY_Y, action,
-                    this.getGamepadDevice()));
-        }
-
-        if (this.back != buttons.back) {
-            if (buttons.back) {
-                action = 1;
-            } else {
-                action = 0;
-            }
-            gameWindow.getGameManager().eventListAdd(new GamepadButtonEvent(window, JXINPUT_KEY_BACK, action,
-                    this.getGamepadDevice()));
-        } else if (buttons.back) {
-            action = 2;
-            gameWindow.getGameManager().eventListAdd(new GamepadButtonEvent(window, JXINPUT_KEY_BACK, action,
-                    this.getGamepadDevice()));
-        }
-
-        if (this.start != buttons.start) {
-            if (buttons.start) {
-                action = 1;
-            } else {
-                action = 0;
-            }
-            gameWindow.getGameManager().eventListAdd(new GamepadButtonEvent(window, JXINPUT_KEY_START, action,
-                    this.getGamepadDevice()));
-        } else if (buttons.start) {
-            action = 2;
-            gameWindow.getGameManager().eventListAdd(new GamepadButtonEvent(window, JXINPUT_KEY_START, action,
-                    this.getGamepadDevice()));
-        }
-
-        if (this.lShoulder != buttons.lShoulder) {
-            if (buttons.lShoulder) {
-                action = 1;
-            } else {
-                action = 0;
-            }
-            gameWindow.getGameManager().eventListAdd(new GamepadButtonEvent(window, JXINPUT_KEY_LB, action,
-                    this.getGamepadDevice()));
-        } else if (buttons.lShoulder) {
-            action = 2;
-            gameWindow.getGameManager().eventListAdd(new GamepadButtonEvent(window, JXINPUT_KEY_LB, action,
-                    this.getGamepadDevice()));
-        }
-
-        if (this.rShoulder != buttons.rShoulder) {
-            if (buttons.rShoulder) {
-                action = 1;
-            } else {
-                action = 0;
-            }
-            gameWindow.getGameManager().eventListAdd(new GamepadButtonEvent(window, JXINPUT_KEY_RB, action,
-                    this.getGamepadDevice()));
-        } else if (buttons.rShoulder) {
-            action = 2;
-            gameWindow.getGameManager().eventListAdd(new GamepadButtonEvent(window, JXINPUT_KEY_RB, action,
-                    this.getGamepadDevice()));
-        }
-
-        if (this.lThumb != buttons.lThumb) {
-            if (buttons.lThumb) {
-                action = 1;
-            } else {
-                action = 0;
-            }
-            gameWindow.getGameManager().eventListAdd(new GamepadButtonEvent(window, JXINPUT_KEY_L, action,
-                    this.getGamepadDevice()));
-        } else if (buttons.lThumb) {
-            action = 2;
-            gameWindow.getGameManager().eventListAdd(new GamepadButtonEvent(window, JXINPUT_KEY_L, action,
-                    this.getGamepadDevice()));
-        }
-
-        if (this.rThumb != buttons.rThumb) {
-            if (buttons.rThumb) {
-                action = 1;
-            } else {
-                action = 0;
-            }
-            gameWindow.getGameManager().eventListAdd(new GamepadButtonEvent(window, JXINPUT_KEY_R, action,
-                    this.getGamepadDevice()));
-        } else if (buttons.rThumb) {
-            action = 2;
-            gameWindow.getGameManager().eventListAdd(new GamepadButtonEvent(window, JXINPUT_KEY_R, action,
-                    this.getGamepadDevice()));
-        }
-
-        if (this.up != buttons.up) {
-            if (buttons.up) {
-                action = 1;
-            } else {
-                action = 0;
-            }
-            gameWindow.getGameManager().eventListAdd(new GamepadButtonEvent(window, JXINPUT_KEY_UP, action,
-                    this.getGamepadDevice()));
-        } else if (buttons.up) {
-            action = 2;
-            gameWindow.getGameManager().eventListAdd(new GamepadButtonEvent(window, JXINPUT_KEY_UP, action,
-                    this.getGamepadDevice()));
-        }
-
-        if (this.down != buttons.down) {
-            if (buttons.down) {
-                action = 1;
-            } else {
-                action = 0;
-            }
-            gameWindow.getGameManager().eventListAdd(new GamepadButtonEvent(window, JXINPUT_KEY_DOWN, action,
-                    this.getGamepadDevice()));
-        } else if (buttons.down) {
-            action = 2;
-            gameWindow.getGameManager().eventListAdd(new GamepadButtonEvent(window, JXINPUT_KEY_DOWN, action,
-                    this.getGamepadDevice()));
-        }
-
-        if (this.left != buttons.left) {
-            if (buttons.left) {
-                action = 1;
-            } else {
-                action = 0;
-            }
-            gameWindow.getGameManager().eventListAdd(new GamepadButtonEvent(window, JXINPUT_KEY_LEFT, action,
-                    this.getGamepadDevice()));
-        } else if (buttons.left) {
-            action = 2;
-            gameWindow.getGameManager().eventListAdd(new GamepadButtonEvent(window, JXINPUT_KEY_LEFT, action,
-                    this.getGamepadDevice()));
-        }
-
-        if (this.right != buttons.right) {
-            if (buttons.right) {
-                action = 1;
-            } else {
-                action = 0;
-            }
-            gameWindow.getGameManager().eventListAdd(new GamepadButtonEvent(window, JXINPUT_KEY_RIGHT, action,
-                    this.getGamepadDevice()));
-        } else if (buttons.right) {
-            action = 2;
-            gameWindow.getGameManager().eventListAdd(new GamepadButtonEvent(window, JXINPUT_KEY_RIGHT, action,
-                    this.getGamepadDevice()));
-        }
-
-        if (this.guide != buttons.guide) {
-            if (buttons.guide) {
-                action = 1;
-            } else {
-                action = 0;
-            }
-            gameWindow.getGameManager().eventListAdd(new GamepadButtonEvent(window, JXINPUT_KEY_GUIDE, action,
-                    this.getGamepadDevice()));
-        } else if (buttons.guide) {
-            action = 2;
-            gameWindow.getGameManager().eventListAdd(new GamepadButtonEvent(window, JXINPUT_KEY_GUIDE, action,
-                    this.getGamepadDevice()));
-        }
-
-        if (this.unknown != buttons.unknown) {
-            if (buttons.unknown) {
-                action = 1;
-            } else {
-                action = 0;
-            }
-            gameWindow.getGameManager().eventListAdd(new GamepadButtonEvent(window, JXINPUT_KEY_UNKNOWN, action,
-                    this.getGamepadDevice()));
-        } else if (buttons.unknown) {
-            action = 2;
-            gameWindow.getGameManager().eventListAdd(new GamepadButtonEvent(window, JXINPUT_KEY_UNKNOWN, action,
-                    this.getGamepadDevice()));
-        }
-
-        boolean ifLtNow = (this.lt > 0.5f);
-        boolean ifLtNext = (axes.lt > 0.5f);
-
-        if (ifLtNow != ifLtNext) {
-            if (ifLtNext) {
-                action = 1;
-            } else {
-                action = 0;
-            }
-            gameWindow.getGameManager().eventListAdd(new GamepadButtonEvent(window, JXINPUT_KEY_LT, action,
-                    this.getGamepadDevice()));
-        } else if (ifLtNext) {
-            action = 2;
-            gameWindow.getGameManager().eventListAdd(new GamepadButtonEvent(window, JXINPUT_KEY_LT, action,
-                    this.getGamepadDevice()));
-        }
-
-        boolean ifRtNow = (this.rt > 0.5f);
-        boolean ifRtNext = (axes.rt > 0.5f);
-
-        if (ifRtNow != ifRtNext) {
-            if (ifRtNext) {
-                action = 1;
-            } else {
-                action = 0;
-            }
-            gameWindow.getGameManager().eventListAdd(new GamepadButtonEvent(window, JXINPUT_KEY_RT, action,
-                    this.getGamepadDevice()));
-        } else if (ifRtNext) {
-            action = 2;
-            gameWindow.getGameManager().eventListAdd(new GamepadButtonEvent(window, JXINPUT_KEY_RT, action,
-                    this.getGamepadDevice()));
-        }
-
-        this.copy(buttons);
-        this.copy(axes);
+        updateButton(gameWindow, JXINPUT_KEY_A, buttons.a);
+        updateButton(gameWindow, JXINPUT_KEY_B, buttons.b);
+        updateButton(gameWindow, JXINPUT_KEY_X, buttons.x);
+        updateButton(gameWindow, JXINPUT_KEY_Y, buttons.y);
+        updateButton(gameWindow, JXINPUT_KEY_BACK, buttons.back);
+        updateButton(gameWindow, JXINPUT_KEY_START, buttons.start);
+        updateButton(gameWindow, JXINPUT_KEY_LB, buttons.lShoulder);
+        updateButton(gameWindow, JXINPUT_KEY_RB, buttons.rShoulder);
+        updateButton(gameWindow, JXINPUT_KEY_L, buttons.lThumb);
+        updateButton(gameWindow, JXINPUT_KEY_R, buttons.rThumb);
+        updateButton(gameWindow, JXINPUT_KEY_UP, buttons.up);
+        updateButton(gameWindow, JXINPUT_KEY_DOWN, buttons.down);
+        updateButton(gameWindow, JXINPUT_KEY_LEFT, buttons.left);
+        updateButton(gameWindow, JXINPUT_KEY_RIGHT, buttons.right);
+        updateButton(gameWindow, JXINPUT_KEY_GUIDE, buttons.guide);
+        updateButton(gameWindow, JXINPUT_KEY_UNKNOWN, buttons.unknown);
+        updateButton(gameWindow, JXINPUT_KEY_LT, axes.lt > 0.5f);
+        updateButton(gameWindow, JXINPUT_KEY_RT, axes.rt > 0.5f);
+        copy(buttons);
+        copy(axes);
     }
 }

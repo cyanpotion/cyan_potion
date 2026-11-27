@@ -28,7 +28,6 @@ import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.xenoamess.cyan_potion.base.GameManager;
 import com.xenoamess.cyan_potion.base.events.EmptyEvent;
 import com.xenoamess.cyan_potion.base.events.Event;
-import com.xenoamess.cyan_potion.base.io.input.key.Key;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
 import lombok.ToString;
@@ -120,7 +119,7 @@ public class GamepadButtonEvent implements Event {
         switch (getAction()) {
             case GLFW.GLFW_RELEASE:
             case GLFW.GLFW_PRESS:
-                gameManager.getKeymap().setRawKeyDown(new Key(Key.TYPE_GAMEPAD, getKey()), getAction() == GLFW.GLFW_PRESS);
+                gameManager.getKeymap().setGamepadKeyDown(gamepadDevice, key, action == GLFW.GLFW_PRESS);
                 break;
             case GLFW.GLFW_REPEAT:
                 break;

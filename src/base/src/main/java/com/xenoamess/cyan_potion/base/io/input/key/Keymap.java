@@ -26,6 +26,7 @@ package com.xenoamess.cyan_potion.base.io.input.key;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.xenoamess.cyan_potion.base.exceptions.KeyShallBeXenoAmessKeyButItIsNotException;
+import com.xenoamess.cyan_potion.base.io.input.gamepad.AbstractGamepadDevice;
 import com.xenoamess.cyan_potion.base.io.input.gamepad.JXInputGamepadData;
 import com.xenoamess.cyan_potion.base.io.input.gamepad.JXInputGamepadKeyEnum;
 import com.xenoamess.cyan_potion.base.io.input.gamepad.JamepadGamepadKeyEnum;
@@ -39,8 +40,12 @@ import org.slf4j.LoggerFactory;
 
 import java.lang.reflect.Field;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -152,6 +157,10 @@ public class Keymap {
 
     @Getter
     private final AtomicBoolean[] myKeys = fillNewSelf(new AtomicBoolean[2000]);
+
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    private final Map<Integer, Set<AbstractGamepadDevice>> gamepadKeyOwners = new HashMap<>();
 
     /**
      * <p>get.</p>
@@ -289,6 +298,36 @@ public class Keymap {
         if (!validRawKey(rawKey)) {
             return;
         }
+        if (rawKey.getType() == Key.TYPE_GAMEPAD) {
+            updateGamepadKey(null, rawKey, down);
+        } else {
+            updateRawKey(rawKey, down);
+        }
+    }
+
+    /** Updates one device while keeping the shared key active for other devices. */
+    public synchronized void setGamepadKeyDown(AbstractGamepadDevice device, int key, boolean down) {
+        Key rawKey = new Key(Key.TYPE_GAMEPAD, key);
+        if (validRawKey(rawKey)) {
+            updateGamepadKey(device, rawKey, down);
+        }
+    }
+
+    private void updateGamepadKey(AbstractGamepadDevice device, Key rawKey, boolean down) {
+        int code = rawKey.getKey();
+        if (down) {
+            gamepadKeyOwners.computeIfAbsent(code, ignored -> Collections.newSetFromMap(new IdentityHashMap<>()))
+                    .add(device);
+        } else {
+            Set<AbstractGamepadDevice> owners = gamepadKeyOwners.get(code);
+            if (owners != null && owners.remove(device) && owners.isEmpty()) {
+                gamepadKeyOwners.remove(code);
+            }
+        }
+        updateRawKey(rawKey, gamepadKeyOwners.containsKey(code));
+    }
+
+    private void updateRawKey(Key rawKey, boolean down) {
         rawKeys[rawKey.getType()][rawKey.getKey()].set(down);
         Key mappedKey = keymap.get(rawKey);
         if (mappedKey != null) {

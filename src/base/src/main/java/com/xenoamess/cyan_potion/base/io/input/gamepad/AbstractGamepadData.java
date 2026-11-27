@@ -29,6 +29,12 @@ import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import lombok.ToString;
 
+import java.util.BitSet;
+
+import static org.lwjgl.glfw.GLFW.GLFW_PRESS;
+import static org.lwjgl.glfw.GLFW.GLFW_RELEASE;
+import static org.lwjgl.glfw.GLFW.GLFW_REPEAT;
+
 /**
  * <p>Abstract AbstractGamepadData class.</p>
  *
@@ -43,6 +49,10 @@ public abstract class AbstractGamepadData {
     @ToString.Exclude
     @Getter
     private final AbstractGamepadDevice gamepadDevice;
+
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    private final BitSet pressedButtons = new BitSet();
 
     /**
      * <p>Constructor for AbstractGamepadData.</p>
@@ -77,9 +87,23 @@ public abstract class AbstractGamepadData {
         }
 
         if (gamepadDeviceLocal == null || !gamepadDeviceLocal.isConnected()) {
+            for (int key = pressedButtons.nextSetBit(0); key >= 0; key = pressedButtons.nextSetBit(key + 1)) {
+                updateButton(gameWindow, key, false);
+            }
             this.reset();
         } else {
             updateGamepadStatus(gameWindow);
         }
+    }
+
+    /** Applies the current sample for a button, preserving press, repeat and release order. */
+    protected final void updateButton(GameWindow gameWindow, int key, boolean pressed) {
+        boolean wasPressed = pressedButtons.get(key);
+        if (!wasPressed && !pressed) {
+            return;
+        }
+        int action = pressed ? (wasPressed ? GLFW_REPEAT : GLFW_PRESS) : GLFW_RELEASE;
+        gameWindow.getGameManager().eventListAdd(new GamepadButtonEvent(gameWindow.getWindow(), key, action, gamepadDevice));
+        pressedButtons.set(key, pressed);
     }
 }
