@@ -2,8 +2,11 @@ package com.xenoamess.cyan_potion.base.memory;
 
 import com.xenoamess.cyan_potion.base.audio.WaveData;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 
 import java.io.IOException;
+import java.lang.ref.ReferenceQueue;
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
@@ -88,6 +91,34 @@ class ResourceInfoTest {
                     () -> assertThrows(IllegalArgumentException.class,
                             () -> manager.fetchResource(ResourceFamily.NestedResource.class, json)));
         }
+    }
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "RUN_LONG_TESTS", matches = "true")
+    void descriptorCacheDoesNotKeepRetiredClassLoadersReachable() throws Exception {
+        var collected = new ReferenceQueue<ClassLoader>();
+        var control = new WeakReference<>(isolateWaveDataClass().getClassLoader(), collected);
+        var cached = cacheResourceFromDisposableLoader(collected);
+
+        for (int attempt = 0; attempt < 20 && (!control.refersTo(null) || !cached.refersTo(null)); attempt++) {
+            System.gc();
+            collected.remove(100);
+        }
+
+        assertAll(
+                () -> assertTrue(control.refersTo(null), "the uncached loader should be collected"),
+                () -> assertTrue(cached.refersTo(null), "the closed resource cache should not pin a loader"));
+    }
+
+    private static WeakReference<ClassLoader> cacheResourceFromDisposableLoader(ReferenceQueue<ClassLoader> collected)
+            throws IOException {
+        Class<? extends AbstractResource> type = isolateWaveDataClass();
+        try (var manager = new ResourceManager(null)) {
+            var descriptor = ResourceInfo.of(type, WaveData.STRING_MUSIC, "disposable.ogg");
+            assertNotNull(manager.fetchResource(descriptor));
+            assertSame(descriptor, ResourceInfo.of(type, WaveData.STRING_MUSIC, "disposable.ogg"));
+        }
+        return new WeakReference<>(type.getClassLoader(), collected);
     }
 
     private static Class<? extends AbstractResource> isolateWaveDataClass() throws IOException {

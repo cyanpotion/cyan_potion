@@ -158,11 +158,14 @@ public final class ResourceInfo<T extends AbstractResource> {
     private static final transient Logger LOGGER =
             LoggerFactory.getLogger(ResourceInfo.class);
 
-    private static final ConcurrentHashMap<DescriptorKey, ResourceInfo<?>> DESCRIPTORS =
-            new ConcurrentHashMap<>();
+    private static final ClassValue<ConcurrentHashMap<DescriptorKey, ResourceInfo<?>>> DESCRIPTORS = new ClassValue<>() {
+        @Override
+        protected ConcurrentHashMap<DescriptorKey, ResourceInfo<?>> computeValue(Class<?> type) {
+            return new ConcurrentHashMap<>();
+        }
+    };
 
-    private record DescriptorKey(Class<? extends AbstractResource> resourceClass, String type,
-                                 String fileString, List<String> values) { }
+    private record DescriptorKey(String type, String fileString, List<String> values) { }
 
 
     @Getter
@@ -218,8 +221,8 @@ public final class ResourceInfo<T extends AbstractResource> {
             String fileObjectString,
             String... values
     ) {
-        var key = new DescriptorKey(resourceClass, type, fileObjectString, copyValues(values));
-        return (ResourceInfo<T>) DESCRIPTORS.computeIfAbsent(key,
+        var key = new DescriptorKey(type, fileObjectString, copyValues(values));
+        return (ResourceInfo<T>) DESCRIPTORS.get(resourceClass).computeIfAbsent(key,
                 descriptor -> new ResourceInfo<>(resourceClass, type, fileObjectString, descriptor.values()));
     }
 
