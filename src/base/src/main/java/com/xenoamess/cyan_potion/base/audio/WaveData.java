@@ -300,9 +300,11 @@ public class WaveData extends NormalResource {
     @Override
     public void forceClose() {
         if (this.getAlBufferInt() != -1) {
-            requireNoOpenAlError("Check OpenAL before audio buffer deletion");
-            deleteBuffer("Delete audio buffer");
-            this.setAlBufferInt(-1);
+            getResourceManager().getGameManager().getAudioManager().runWithOpenAlContext(() -> {
+                requireNoOpenAlError("Check OpenAL before audio buffer deletion");
+                deleteBuffer("Delete audio buffer");
+                this.setAlBufferInt(-1);
+            });
         }
         this.setMemorySize(0);
     }

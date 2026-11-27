@@ -37,6 +37,7 @@ import lombok.ToString;
 import org.joml.Vector3f;
 import org.lwjgl.openal.AL;
 import org.lwjgl.openal.AL10;
+import org.lwjgl.openal.ALCapabilities;
 import org.lwjgl.openal.ALC;
 import org.lwjgl.openal.ALC10;
 import org.lwjgl.openal.ALCCapabilities;
@@ -55,6 +56,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 import static org.lwjgl.openal.ALC10.alcCloseDevice;
 import static org.lwjgl.openal.ALC10.alcDestroyContext;
+import static org.lwjgl.openal.ALC10.alcGetContextsDevice;
 import static org.lwjgl.openal.ALC10.alcGetCurrentContext;
 import static org.lwjgl.openal.ALC10.alcMakeContextCurrent;
 import static org.lwjgl.openal.ALC10.alcOpenDevice;
@@ -109,6 +111,13 @@ public class AudioManager extends SubManager {
     @Setter
     private long openalContext = -1L;
 
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    private ALCCapabilities deviceCapabilities;
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    private ALCapabilities audioCapabilities;
+
     /**
      * Position of the listener.
      */
@@ -145,14 +154,13 @@ public class AudioManager extends SubManager {
             throw new IllegalStateException("Failed to open the default " +
                     "device.");
         }
-        ALCCapabilities deviceCaps =
-                ALC.createCapabilities(this.getOpenalDevice());
+        deviceCapabilities = ALC.createCapabilities(this.getOpenalDevice());
         this.setOpenalContext(ALC10.alcCreateContext(this.getOpenalDevice(),
                 (IntBuffer) null));
         if (this.getOpenalContext() == MemoryUtil.NULL || !alcSetThreadContext(this.getOpenalContext())) {
             throw new IllegalStateException("Failed to activate the OpenAL context");
         }
-        AL.createCapabilities(deviceCaps);
+        audioCapabilities = AL.createCapabilities(deviceCapabilities);
         this.setListenerPosition(new Vector3f(0, 0, 0));
         this.setListenerVelocity(new Vector3f(0, 0, 0));
 
@@ -195,26 +203,39 @@ public class AudioManager extends SubManager {
         } finally {
             long context = getOpenalContext();
             long device = getOpenalDevice();
+            long currentContext = isOpenAlHandle(context) || isOpenAlHandle(device)
+                    ? alcGetCurrentContext() : MemoryUtil.NULL;
             setOpenalContext(-1);
             setOpenalDevice(-1);
+            deviceCapabilities = null;
+            audioCapabilities = null;
             try {
-                if (context != -1 && context != MemoryUtil.NULL) {
-                    if (ALC.getCapabilities().ALC_EXT_thread_local_context && alcGetThreadContext() == context) {
-                        alcSetThreadContext(MemoryUtil.NULL);
-                        AL.setCurrentThread(null);
-                    }
-                    if (alcGetCurrentContext() == context) {
-                        alcMakeContextCurrent(MemoryUtil.NULL);
-                        AL.setCurrentProcess(null);
+                if (isOpenAlHandle(context)) {
+                    if (currentContext == context) {
+                        if (ALC.getCapabilities().ALC_EXT_thread_local_context && alcGetThreadContext() == context) {
+                            alcSetThreadContext(MemoryUtil.NULL);
+                            AL.setCurrentThread(null);
+                        }
+                        if (alcGetCurrentContext() == context) {
+                            alcMakeContextCurrent(MemoryUtil.NULL);
+                            AL.setCurrentProcess(null);
+                        }
                     }
                     alcDestroyContext(context);
                 }
             } finally {
-                if (device != -1 && device != MemoryUtil.NULL) {
+                if (isOpenAlHandle(device)) {
                     try {
                         alcCloseDevice(device);
                     } finally {
-                        ALC.setCapabilities(null);
+                        if (currentContext == context || currentContext == MemoryUtil.NULL) {
+                            long remainingContext = alcGetCurrentContext();
+                            if (remainingContext == MemoryUtil.NULL) {
+                                ALC.setCapabilities(null);
+                            } else {
+                                ALC.createCapabilities(alcGetContextsDevice(remainingContext));
+                            }
+                        }
                     }
                 }
             }
@@ -224,9 +245,57 @@ public class AudioManager extends SubManager {
     /** Releases managed sources while their context is current, before the game closes audio buffers. */
     @MainThreadOnly
     public synchronized void closeSources() {
-        closeSources(getUsedSources());
-        closeSources(getUnusedSources());
-        closeSources(getSpecialSources().values());
+        if (getUsedSources().isEmpty() && getUnusedSources().isEmpty() && getSpecialSources().isEmpty()) {
+            return;
+        }
+        runWithOpenAlContext(() -> {
+            closeSources(getUsedSources());
+            closeSources(getUnusedSources());
+            closeSources(getSpecialSources().values());
+        });
+    }
+
+    @MainThreadOnly
+    void runWithOpenAlContext(Runnable action) {
+        long context = getOpenalContext();
+        if (!isOpenAlHandle(context) || alcGetCurrentContext() == context) {
+            action.run();
+            return;
+        }
+
+        ALCCapabilities previousDevice = ALC.getCapabilities();
+        long previousThreadContext = previousDevice.ALC_EXT_thread_local_context
+                ? alcGetThreadContext() : MemoryUtil.NULL;
+        ALCapabilities previousThreadAudio = previousThreadContext == MemoryUtil.NULL ? null : AL.getCapabilities();
+        try {
+            if (deviceCapabilities == null) {
+                deviceCapabilities = ALC.createCapabilities(alcGetContextsDevice(context));
+            } else {
+                ALC.setCapabilities(deviceCapabilities);
+            }
+            if (!deviceCapabilities.ALC_EXT_thread_local_context || !alcSetThreadContext(context)) {
+                throw new IllegalStateException("Failed to activate the audio manager's OpenAL context");
+            }
+            try {
+                if (audioCapabilities == null) {
+                    audioCapabilities = AL.createCapabilities(deviceCapabilities);
+                } else {
+                    AL.setCurrentThread(audioCapabilities);
+                }
+                action.run();
+            } finally {
+                if (!alcSetThreadContext(previousThreadContext)) {
+                    throw new IllegalStateException("Failed to restore the previous OpenAL context");
+                }
+                AL.setCurrentThread(previousThreadAudio);
+            }
+        } finally {
+            ALC.setCapabilities(previousDevice);
+        }
+    }
+
+    private static boolean isOpenAlHandle(long handle) {
+        return handle != -1 && handle != MemoryUtil.NULL;
     }
 
     private static void closeSources(Collection<Source> sources) {

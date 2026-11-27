@@ -531,6 +531,120 @@ public class AudioManagerTest {
         checkShutdownOrder(directory, true);
     }
 
+    @Test
+    @EnabledIfEnvironmentVariable(named = "CYAN_POTION_NATIVE_AUDIO_TESTS", matches = "true")
+    void closingAnInactiveAudioManagerPreservesTheCurrentProcessContext(@TempDir Path directory) {
+        checkForeignAudioContextSurvives(directory, false);
+    }
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "CYAN_POTION_NATIVE_AUDIO_TESTS", matches = "true")
+    void closingAnInactiveAudioManagerPreservesTheCurrentThreadContext(@TempDir Path directory) {
+        checkForeignAudioContextSurvives(directory, true);
+    }
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "CYAN_POTION_NATIVE_AUDIO_TESTS", matches = "true")
+    void gameCleanupReleasesOnlyItsOwnSourcesAndAudioBuffers(@TempDir Path directory) {
+        try (var retiring = new GameManager(); var active = new GameManager(); var stack = MemoryStack.stackPush()) {
+            AudioManager retiringAudio = retiring.getAudioManager();
+            AudioManager activeAudio = active.getAudioManager();
+            openLoopbackAudio(retiringAudio, stack, true);
+            var retiringWave = lookupWave(retiring, directory.resolve("retiring"));
+            retiringWave.bake(stack.shorts((short) 100, (short) 200), AL10.AL_FORMAT_MONO16, 48_000);
+            Source retiringSource = retiringAudio.useSource(retiringWave);
+
+            openLoopbackAudio(activeAudio, stack, false);
+            var liveWave = lookupWave(active, directory.resolve("active"));
+            liveWave.bake(stack.shorts((short) 300, (short) 400), AL10.AL_FORMAT_MONO16, 48_000);
+            Source live = activeAudio.useSource(liveWave);
+            live.setLooping(true);
+            live.play();
+            long activeContext = activeAudio.getOpenalContext();
+            int activeBuffer = liveWave.getAlBufferInt();
+            var activeDeviceCapabilities = ALC.getCapabilities();
+            var activeCapabilities = AL.getCapabilities();
+            assertEquals(retiringSource.getAlSourceInt(), live.getAlSourceInt());
+            assertEquals(retiringWave.getAlBufferInt(), activeBuffer);
+
+            retiring.close();
+            retiring.close();
+
+            assertAll(
+                    () -> assertEquals(-1, retiringSource.getAlSourceInt()),
+                    () -> assertEquals(-1, retiringWave.getAlBufferInt()),
+                    () -> assertFalse(retiringWave.isInMemory()),
+                    () -> assertEquals(0L, retiring.getResourceManager().getTotalMemorySize()),
+                    () -> assertEquals(activeContext, ALC10.alcGetCurrentContext()),
+                    () -> assertSame(activeDeviceCapabilities, ALC.getCapabilities()),
+                    () -> assertSame(activeCapabilities, AL.getCapabilities()),
+                    () -> assertTrue(AL10.alIsBuffer(activeBuffer)),
+                    () -> assertTrue(live.isPlaying()),
+                    () -> assertEquals(AL10.AL_NO_ERROR, AL10.alGetError()));
+        }
+    }
+
+    private static void checkForeignAudioContextSurvives(Path directory, boolean threadLocal) {
+        try (var retiring = new GameManager(); var active = new GameManager(); var stack = MemoryStack.stackPush()) {
+            AudioManager retiringAudio = retiring.getAudioManager();
+            AudioManager activeAudio = active.getAudioManager();
+            openLoopbackAudio(retiringAudio, stack, true);
+            Source retiringSource = retiringAudio.useSource();
+            openLoopbackAudio(activeAudio, stack, threadLocal);
+            var wave = lookupWave(active, directory);
+            wave.bake(stack.shorts((short) 300, (short) 400), AL10.AL_FORMAT_MONO16, 48_000);
+            Source live = activeAudio.useSource(wave);
+            live.setLooping(true);
+            live.play();
+            int sharedName = live.getAlSourceInt();
+            long activeContext = activeAudio.getOpenalContext();
+            var activeDeviceCapabilities = ALC.getCapabilities();
+            var activeCapabilities = AL.getCapabilities();
+            assertNotEquals(retiringAudio.getOpenalContext(), activeContext);
+            assertEquals(retiringSource.getAlSourceInt(), sharedName);
+            assertTrue(live.isPlaying());
+
+            retiringAudio.close();
+            retiringAudio.close();
+
+            assertAll(
+                    () -> assertEquals(-1, retiringSource.getAlSourceInt()),
+                    () -> assertEquals(-1, retiringAudio.getOpenalContext()),
+                    () -> assertEquals(-1, retiringAudio.getOpenalDevice()),
+                    () -> assertEquals(activeContext, ALC10.alcGetCurrentContext()),
+                    () -> assertEquals(threadLocal ? activeContext : 0, EXTThreadLocalContext.alcGetThreadContext()),
+                    () -> assertSame(activeDeviceCapabilities, ALC.getCapabilities()),
+                    () -> assertSame(activeCapabilities, AL.getCapabilities()),
+                    () -> assertTrue(AL10.alIsSource(sharedName)),
+                    () -> assertTrue(live.isPlaying()),
+                    () -> assertEquals(AL10.AL_NO_ERROR, AL10.alGetError()));
+
+            activeAudio.pauseAll();
+            assertTrue(live.isPaused());
+            activeAudio.resumeAll();
+            SOFTLoopback.alcRenderSamplesSOFT(activeAudio.getOpenalDevice(), stack.mallocShort(2 * 64), 64);
+            assertTrue(live.isPlaying());
+            assertTrue(AL10.alIsSource(activeAudio.useSource().getAlSourceInt()));
+            assertEquals(AL10.AL_NO_ERROR, AL10.alGetError());
+        }
+    }
+
+    private static void openLoopbackAudio(AudioManager audio, MemoryStack stack, boolean threadLocal) {
+        long device = SOFTLoopback.alcLoopbackOpenDeviceSOFT((ByteBuffer) null);
+        assertNotEquals(0, device);
+        audio.setOpenalDevice(device);
+        var deviceCapabilities = ALC.createCapabilities(device);
+        long context = ALC10.alcCreateContext(device, stack.ints(
+                SOFTLoopback.ALC_FORMAT_CHANNELS_SOFT, SOFTLoopback.ALC_STEREO_SOFT,
+                SOFTLoopback.ALC_FORMAT_TYPE_SOFT, SOFTLoopback.ALC_SHORT_SOFT,
+                ALC10.ALC_FREQUENCY, 48_000, 0));
+        assertNotEquals(0, context);
+        audio.setOpenalContext(context);
+        assertTrue(threadLocal ? EXTThreadLocalContext.alcSetThreadContext(context)
+                : ALC10.alcMakeContextCurrent(context));
+        AL.createCapabilities(deviceCapabilities);
+    }
+
     private void checkShutdownOrder(Path directory, boolean threadLocal) {
         GameManager game = new GameManager();
         AudioManager audio = game.getAudioManager();
