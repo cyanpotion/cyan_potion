@@ -104,6 +104,8 @@ public final class FramebufferCapture {
         // The read buffer selection belongs to the bound framebuffer, so save the default's selection here.
         int readBuffer = glGetInteger(GL_READ_BUFFER);
         int alignment = glGetInteger(GL_PACK_ALIGNMENT);
+        // Packed BGRA uses one four-byte element per pixel. Only odd rows at alignment 8 need padding removed.
+        int packedAlignment = alignment == 8 && (width & 1) != 0 ? 4 : alignment;
         int rowLength = glGetInteger(GL_PACK_ROW_LENGTH);
         int skipRows = glGetInteger(GL_PACK_SKIP_ROWS);
         int skipPixels = glGetInteger(GL_PACK_SKIP_PIXELS);
@@ -116,12 +118,14 @@ public final class FramebufferCapture {
             if (packBuffer != 0) {
                 glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
             }
-            glReadBuffer(GL_BACK);
-            glPixelStorei(GL_PACK_ALIGNMENT, 1);
-            glPixelStorei(GL_PACK_ROW_LENGTH, 0);
-            glPixelStorei(GL_PACK_SKIP_ROWS, 0);
-            glPixelStorei(GL_PACK_SKIP_PIXELS, 0);
-            glPixelStorei(GL_PACK_SWAP_BYTES, GL_FALSE);
+            if (readBuffer != GL_BACK) {
+                glReadBuffer(GL_BACK);
+            }
+            setPixelStoreIfDifferent(GL_PACK_ALIGNMENT, alignment, packedAlignment);
+            setPixelStoreIfDifferent(GL_PACK_ROW_LENGTH, rowLength, 0);
+            setPixelStoreIfDifferent(GL_PACK_SKIP_ROWS, skipRows, 0);
+            setPixelStoreIfDifferent(GL_PACK_SKIP_PIXELS, skipPixels, 0);
+            setPixelStoreIfDifferent(GL_PACK_SWAP_BYTES, swapBytes, GL_FALSE);
             if (colorTransfer != null) {
                 colorTransfer.useIdentity();
             }
@@ -130,15 +134,23 @@ public final class FramebufferCapture {
             if (colorTransfer != null) {
                 colorTransfer.restore();
             }
-            glReadBuffer(readBuffer);
-            glPixelStorei(GL_PACK_ALIGNMENT, alignment);
-            glPixelStorei(GL_PACK_ROW_LENGTH, rowLength);
-            glPixelStorei(GL_PACK_SKIP_ROWS, skipRows);
-            glPixelStorei(GL_PACK_SKIP_PIXELS, skipPixels);
-            glPixelStorei(GL_PACK_SWAP_BYTES, swapBytes);
+            if (readBuffer != GL_BACK) {
+                glReadBuffer(readBuffer);
+            }
+            setPixelStoreIfDifferent(GL_PACK_ALIGNMENT, packedAlignment, alignment);
+            setPixelStoreIfDifferent(GL_PACK_ROW_LENGTH, 0, rowLength);
+            setPixelStoreIfDifferent(GL_PACK_SKIP_ROWS, 0, skipRows);
+            setPixelStoreIfDifferent(GL_PACK_SKIP_PIXELS, 0, skipPixels);
+            setPixelStoreIfDifferent(GL_PACK_SWAP_BYTES, GL_FALSE, swapBytes);
             if (packBuffer != 0) {
                 glBindBuffer(GL_PIXEL_PACK_BUFFER, packBuffer);
             }
+        }
+    }
+
+    private static void setPixelStoreIfDifferent(int parameter, int current, int desired) {
+        if (current != desired) {
+            glPixelStorei(parameter, desired);
         }
     }
 

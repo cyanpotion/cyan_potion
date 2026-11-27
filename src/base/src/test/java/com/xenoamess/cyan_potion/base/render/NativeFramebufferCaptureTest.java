@@ -119,6 +119,7 @@ class NativeFramebufferCaptureTest {
     void capturesTheDefaultBackBufferAndRestoresPackAndFramebufferState() {
         GameWindow window = createWindow();
         try {
+            window.setRealWindowSize(161, 90);
             window.init();
             window.showWindow();
             assumeTrue(GL.getCapabilities().OpenGL30, "The state sentinels require core framebuffer bindings");
@@ -126,6 +127,7 @@ class NativeFramebufferCaptureTest {
             int width = window.getFramebufferWidth();
             int height = window.getFramebufferHeight();
             paintBackBuffer(width, height);
+            verifyTightlyPackedRows(window, width, height);
             verifyWithStateSentinels(window, width, height);
             assertEquals(GL_NO_ERROR, glGetError());
         } finally {
@@ -143,6 +145,25 @@ class NativeFramebufferCaptureTest {
         glClearColor(0f, 0f, 1f, 192f / 255f);
         glClear(GL_COLOR_BUFFER_BIT);
         glDisable(GL_SCISSOR_TEST);
+    }
+
+    private static void verifyTightlyPackedRows(GameWindow window, int width, int height) {
+        glEnable(GL_SCISSOR_TEST);
+        glScissor(width - 1, 0, 1, height);
+        glClearColor(0f, 1f, 0f, 128f / 255f);
+        glClear(GL_COLOR_BUFFER_BIT);
+        glDisable(GL_SCISSOR_TEST);
+        for (int alignment : new int[]{4, 1, 2, 8}) {
+            glPixelStorei(GL_PACK_ALIGNMENT, alignment);
+            BufferedImage image = FramebufferCapture.readBackBuffer(window, true);
+            assertPixels(image, width, height, BufferedImage.TYPE_INT_ARGB, 0xC00000FF, 0x40FF0000);
+            for (int y = 0; y < height; y++) {
+                assertEquals(0x8000FF00, image.getRGB(width - 1, y), "last pixel in row " + y);
+            }
+            assertEquals(alignment, glGetInteger(GL_PACK_ALIGNMENT));
+            assertEquals(GL_BACK, glGetInteger(GL_READ_BUFFER));
+            assertEquals(GL_NO_ERROR, glGetError());
+        }
     }
 
     private static void verifyWithStateSentinels(GameWindow window, int width, int height) {
