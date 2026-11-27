@@ -95,6 +95,7 @@ public class InputBox extends AbstractControllableGameWindowComponent {
     public static final String NEXT_LINE_STRING = "\n";
     private static final String TAB_SPACES = "  ";
     private static final String ADDITIONAL_LINE_ENDINGS = "\u0085\u2028\u2029";
+    private static final int ZERO_WIDTH_SPACE = '\u200B';
 
     /**
      * the time between every single slash shines.
@@ -685,7 +686,7 @@ public class InputBox extends AbstractControllableGameWindowComponent {
                         for (int space = 0; space < TAB_SPACES.length(); space++) {
                             font.writeGlyphQuad(TAB_SPACES.charAt(space), penX, penY, quad);
                         }
-                    } else if (codePoint >= ' ' && !Font.isVariationSelector(codePoint)) {
+                    } else if (codePoint >= ' ' && codePoint != ZERO_WIDTH_SPACE && !Font.isVariationSelector(codePoint)) {
                         int page = font.writeGlyphQuad(codePoint, penX, penY, quad);
                         if (ifDraw) {
                             if (page != activePage) {

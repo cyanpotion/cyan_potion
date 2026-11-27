@@ -80,6 +80,40 @@ class InputBoxLayoutTest {
     }
 
     @Test
+    void zeroWidthSpaceKeepsAnEditableOffsetWithoutMovingTheCaretOrFollowingGlyphs() {
+        String plain = "A\uD842\uDFB7B";
+        input.setContentString(plain);
+        input.setNowInsertPos(3);
+        Vector2f afterSupplementary = new Vector2f();
+        input.drawTextGivenHeightLeftTopAndGetIndex(Float.NaN, Float.NaN, false, afterSupplementary);
+        input.setNowInsertPos(1);
+        Vector2f afterA = new Vector2f();
+        input.drawTextGivenHeightLeftTopAndGetIndex(Float.NaN, Float.NaN, false, afterA);
+
+        input.setInFocusNow(true);
+        input.process(new TextEvent(0, "\u200B"));
+        assertEquals("A\u200B\uD842\uDFB7B", input.getContentString());
+        assertSelection(2, -1, -1);
+        Vector2f afterSpace = new Vector2f();
+        font.measuredGlyphs = 0;
+        input.drawTextGivenHeightLeftTopAndGetIndex(Float.NaN, Float.NaN, false, afterSpace);
+        assertEquals(afterA, afterSpace);
+        assertEquals(1, font.measuredGlyphs);
+
+        input.setNowInsertPos(4);
+        Vector2f afterBoth = new Vector2f();
+        input.drawTextGivenHeightLeftTopAndGetIndex(Float.NaN, Float.NaN, false, afterBoth);
+        assertEquals(afterSupplementary, afterBoth);
+        int hit = input.drawTextGivenHeightLeftTopAndGetIndex(afterA.x, afterA.y, false, null);
+        assertEquals(2, hit);
+
+        input.setNowInsertPos(hit);
+        navigate(GLFW_KEY_BACKSPACE);
+        assertEquals(plain, input.getContentString());
+        assertSelection(1, -1, -1);
+    }
+
+    @Test
     void losingFocusDuringADragLetsTheReleasePassWithoutChangingTheSelection() {
         for (Runnable loseFocus : List.<Runnable>of(() -> navigate(GLFW_KEY_ESCAPE), () -> input.setInFocusNow(false))) {
             dragToTheEndWithoutReleasing();
