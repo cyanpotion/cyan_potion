@@ -182,6 +182,22 @@ class ColliderSlide2DTest {
     }
 
     @Test
+    void recordsTheObliqueCircleContactWhenTheRadiusSumRoundsToTangency() {
+        var moving = new ColliderShape.Circle(0.1);
+        var target = new ColliderShape.Circle(0.4);
+        Motion motion = ColliderSlide2D.moveAndSlide(moving, -1, -0.5, 3, 4,
+                List.of(new Obstacle(8, target, 0, 0)));
+
+        assertEquals(Status.RESOLVED, motion.status());
+        assertEquals(1, motion.touches().size());
+        Touch contact = motion.touches().get(0);
+        assertEquals(8, contact.obstacleId());
+        assertEquals(-0.8, contact.normalX(), 1e-7);
+        assertEquals(0.6, contact.normalY(), 1e-7);
+        assertNull(CollisionGeometry.between(moving, motion.x(), motion.y(), target, 0, 0));
+    }
+
+    @Test
     void curvedProjectionSearchesASecondObstacleOutsideTheOriginalSweep() {
         Obstacle curve = new Obstacle(9, CIRCLE, 2, -0.6);
         Obstacle ceiling = new Obstacle(2, new ColliderShape.Box(2, 0.1), 2, 1.5);

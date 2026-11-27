@@ -398,6 +398,70 @@ class ColliderCast2DTest {
     }
 
     @Test
+    void obliqueCircleCastKeepsTheChordWhenTheRadiusSumRoundsToTangency() {
+        for (double scale : new double[] {0x1p-800, 1, 0x1p800}) {
+            var moving = new ColliderShape.Circle(0.1 * scale);
+            var target = new ColliderShape.Circle(0.4 * scale);
+            BigDecimal radius = new BigDecimal(moving.radius()).add(new BigDecimal(target.radius()));
+            BigDecimal across = new BigDecimal(0.5 * scale);
+            BigDecimal chord = radius.multiply(radius).subtract(across.multiply(across))
+                    .sqrt(MathContext.DECIMAL128);
+            BigDecimal fiveRadii = radius.multiply(new BigDecimal(5));
+            double expected = new BigDecimal(scale).subtract(chord)
+                    .divide(new BigDecimal(5 * scale), MathContext.DECIMAL128).doubleValue();
+            double normalX = chord.multiply(new BigDecimal(-3)).subtract(across.multiply(new BigDecimal(4)))
+                    .divide(fiveRadii, MathContext.DECIMAL128).doubleValue();
+            double normalY = across.multiply(new BigDecimal(3)).subtract(chord.multiply(new BigDecimal(4)))
+                    .divide(fiveRadii, MathContext.DECIMAL128).doubleValue();
+
+            var hit = ColliderCast2D.cast(moving, -scale, -0.5 * scale, 3 * scale, 4 * scale,
+                    target, 0, 0, 0, 0).orElseThrow();
+            assertEquals(expected, hit.fraction(), Math.ulp(expected));
+            assertHit(hit, expected, normalX, normalY, false);
+        }
+
+        var moving = new ColliderShape.Circle(0.1);
+        var target = new ColliderShape.Circle(0.4);
+        assertTrue(ColliderCast2D.cast(moving, -1, -0.5, 3, 4,
+                target, 0x1p-54, 0x1p-55, 0, 0).isEmpty());
+        assertTrue(ColliderCast2D.cast(moving, -1, -0.5, 3, 4,
+                target, 3 * 0x1p-55, 0x1p-55, 0, 0).isEmpty());
+    }
+
+    @Test
+    void obliqueCircleCastUsesBothMovingCentersToRecoverANarrowChord() {
+        var circle = new ColliderShape.Circle(0.25);
+        double targetX = -0x1p-56;
+
+        var hit = ColliderCast2D.cast(circle, -1, -0.5, 3.125, 3.75,
+                circle, targetX, 0, 0.125, -0.25).orElseThrow();
+
+        assertTrue(hit.fraction() > 0.19 && hit.fraction() < 0.2);
+        assertEquals(-0.8, hit.normalX(), 1e-7);
+        assertEquals(0.6, hit.normalY(), 1e-7);
+        assertTrue(ColliderCast2D.cast(circle, -1, -0.5, 3.125, 3.75,
+                circle, 0, 0, 0.125, -0.25).isEmpty());
+    }
+
+    @Test
+    void obliqueCircleCastChecksTheExactEndOfANearTangentStep() {
+        var moving = new ColliderShape.Circle(0.25);
+        var target = new ColliderShape.Circle(0.375);
+        double startY = Math.nextUp(-0.125);
+        double drift = 0x1p-56;
+
+        assertTrue(ColliderCast2D.cast(moving, -0.875, startY, 0.375, 0.5,
+                target, 0, 0, 0, 0).isEmpty());
+        var touch = ColliderCast2D.cast(moving, -0.875, startY, 0.375, 0.5,
+                target, 0, 0, 0, drift).orElseThrow();
+        assertEquals(1, touch.fraction());
+        assertHit(touch, 1, -0.8, 0.6, false);
+        var earlier = ColliderCast2D.cast(moving, -0.875, startY, 0.375, 0.5,
+                target, 0, 0, 0, 2 * drift).orElseThrow();
+        assertTrue(earlier.fraction() < 1);
+    }
+
+    @Test
     void axialCircleCastKeepsTheChordWhenTheRadiusSumRoundsToTangency() {
         for (double scale : new double[] {0x1p-1010, 0x1p-800, 1, 0x1p800}) {
             var moving = new ColliderShape.Circle(0.1 * scale);

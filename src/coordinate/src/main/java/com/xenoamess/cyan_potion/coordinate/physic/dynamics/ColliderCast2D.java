@@ -140,7 +140,9 @@ public final class ColliderCast2D {
                     movingY, movingX, movingDeltaY, movingCircle.radius(),
                     targetY, targetX, targetDeltaY, targetCircle.radius(), false));
         }
-        return Optional.ofNullable(ColliderCastMath.circle(px, py, dx, dy, combinedHalfWidth));
+        return Optional.ofNullable(ColliderCastMath.circlePair(
+                movingX, movingY, movingDeltaX, movingDeltaY, movingCircle.radius(),
+                targetX, targetY, targetDeltaX, targetDeltaY, targetCircle.radius()));
     }
 
     private static boolean outsideParallelSlab(double offset, double extent, double movingHalf,

@@ -71,9 +71,9 @@ final class ColliderCastMath {
             boolean xEntryNearYExit = uncertainOverlap && closeFractions(enterX, exitY);
             boolean yEntryNearXExit = uncertainOverlap && closeFractions(enterY, exitX);
             if ((nearEntries || xEntryNearYExit || yEntryNearXExit)
-                    && (slabInputsRounded(movingX, movingDeltaX, moving.halfWidth(),
+                    && (axisInputsRounded(movingX, movingDeltaX, moving.halfWidth(),
                     targetX, targetDeltaX, target.halfWidth())
-                    || slabInputsRounded(movingY, movingDeltaY, moving.halfHeight(),
+                    || axisInputsRounded(movingY, movingDeltaY, moving.halfHeight(),
                     targetY, targetDeltaY, target.halfHeight()))) {
                 if (nearEntries) {
                     BoxEndpoint endpoint = checkBoxAtFraction(moving, movingX, movingY, movingDeltaX, movingDeltaY,
@@ -126,7 +126,7 @@ final class ColliderCastMath {
     }
 
     // When the relative inputs are exact, the rounded-fraction predicate already has all the data.
-    private static boolean slabInputsRounded(double movingCenter, double movingDelta, double movingHalf,
+    private static boolean axisInputsRounded(double movingCenter, double movingDelta, double movingHalf,
                                              double targetCenter, double targetDelta, double targetHalf) {
         return CollisionGeometry.additionError(movingCenter, -targetCenter, movingCenter - targetCenter) != 0
                 || CollisionGeometry.additionError(movingDelta, -targetDelta, movingDelta - targetDelta) != 0
@@ -301,27 +301,42 @@ final class ColliderCastMath {
         if (dy == 0) {
             return axialCircle(px, py, dx, radius, true);
         }
+        CircleRay ray = CircleRay.scaled(px, py, dx, dy, radius);
+        return relativeObliqueHit(px, py, dx, dy, radius, ray);
+    }
 
-        // Scale the position and the motion independently so both retain their direction.
-        int positionExponent = Math.getExponent(Math.max(radius, Math.max(Math.abs(px), Math.abs(py))));
-        int motionExponent = Math.getExponent(Math.max(Math.abs(dx), Math.abs(dy)));
-        double x = Math.scalb(px, -positionExponent);
-        double y = Math.scalb(py, -positionExponent);
-        double vx = Math.scalb(dx, -motionExponent);
-        double vy = Math.scalb(dy, -motionExponent);
-        double r = Math.scalb(radius, -positionExponent);
-        double speedSquared = differenceOfProducts(vx, vx, -vy, vy);
-        double speed = Math.sqrt(speedSquared);
-        double projection = differenceOfProducts(-x, vx, y, vy);
-        if (projection <= 0) {
+    static Hit circlePair(double movingX, double movingY, double movingDeltaX, double movingDeltaY,
+                          double movingRadius, double targetX, double targetY,
+                          double targetDeltaX, double targetDeltaY, double targetRadius) {
+        double px = movingX - targetX;
+        double py = movingY - targetY;
+        double dx = movingDeltaX - targetDeltaX;
+        double dy = movingDeltaY - targetDeltaY;
+        double radius = movingRadius + targetRadius;
+        if (dx == 0) {
+            return axialCircle(py, px, dy, radius, false);
+        }
+        if (dy == 0) {
+            return axialCircle(px, py, dx, radius, true);
+        }
+        CircleRay ray = CircleRay.scaled(px, py, dx, dy, radius);
+        if (ray != null && ray.nearTangency()
+                && (axisInputsRounded(movingX, movingDeltaX, movingRadius, targetX, targetDeltaX, targetRadius)
+                || axisInputsRounded(movingY, movingDeltaY, movingRadius, targetY, targetDeltaY, targetRadius))) {
+            return exactObliqueCirclePair(movingX, movingY, movingDeltaX, movingDeltaY, movingRadius,
+                    targetX, targetY, targetDeltaX, targetDeltaY, targetRadius);
+        }
+        return relativeObliqueHit(px, py, dx, dy, radius, ray);
+    }
+
+    private static Hit relativeObliqueHit(double px, double py, double dx, double dy, double radius,
+                                          CircleRay ray) {
+        if (ray == null) {
             return null;
         }
-
-        double perpendicular = differenceOfProducts(vx, y, vy, x) / speed;
         double sine;
         double cosine;
-        if (r < Double.MIN_NORMAL || Math.abs(Math.abs(perpendicular) - r) <= 4 * Math.ulp(r)) {
-            // Near tangency, compare the exact cross product with the radius before dividing.
+        if (ray.nearTangency()) {
             Chord chord = exactChord(px, py, dx, dy, radius);
             if (chord == null) {
                 return null;
@@ -329,20 +344,84 @@ final class ColliderCastMath {
             sine = chord.sine();
             cosine = chord.cosine();
         } else {
-            if (Math.abs(perpendicular) >= r) {
+            if (Math.abs(ray.perpendicular()) >= ray.radius()) {
                 return null;
             }
-            sine = perpendicular / r;
+            sine = ray.perpendicular() / ray.radius();
             cosine = chordCosine(sine);
         }
 
-        double distance = Math.max(0, Math.fma(-r * cosine, speed, projection));
-        double fraction = Math.scalb(distance / speedSquared, positionExponent - motionExponent);
+        double distance = Math.max(0, Math.fma(-ray.radius() * cosine, ray.speed(), ray.projection()));
+        double fraction = Math.scalb(distance / ray.speedSquared(), ray.exponentDifference());
         fraction = verifyCircleEndpoint(fraction, px, py, dx, dy, radius);
         if (!withinStep(fraction)) {
             return null;
         }
-        return hit(fraction, -(vx * cosine + vy * sine) / speed, (vx * sine - vy * cosine) / speed);
+        double vx = ray.vx();
+        double vy = ray.vy();
+        return hit(fraction, -(vx * cosine + vy * sine) / ray.speed(), (vx * sine - vy * cosine) / ray.speed());
+    }
+
+    private record CircleRay(double vx, double vy, double radius, double speedSquared, double speed,
+                             double projection, double perpendicular, int exponentDifference) {
+        static CircleRay scaled(double px, double py, double dx, double dy, double radius) {
+            // Scale position and motion independently so both retain their direction.
+            int positionExponent = Math.getExponent(Math.max(radius, Math.max(Math.abs(px), Math.abs(py))));
+            int motionExponent = Math.getExponent(Math.max(Math.abs(dx), Math.abs(dy)));
+            double x = Math.scalb(px, -positionExponent);
+            double y = Math.scalb(py, -positionExponent);
+            double vx = Math.scalb(dx, -motionExponent);
+            double vy = Math.scalb(dy, -motionExponent);
+            double projection = differenceOfProducts(-x, vx, y, vy);
+            if (projection <= 0) {
+                return null;
+            }
+            double speedSquared = differenceOfProducts(vx, vx, -vy, vy);
+            double speed = Math.sqrt(speedSquared);
+            double perpendicular = differenceOfProducts(vx, y, vy, x) / speed;
+            double r = Math.scalb(radius, -positionExponent);
+            return new CircleRay(vx, vy, r, speedSquared, speed, projection, perpendicular,
+                    positionExponent - motionExponent);
+        }
+
+        boolean nearTangency() {
+            return radius < Double.MIN_NORMAL || Math.abs(Math.abs(perpendicular) - radius) <= 4 * Math.ulp(radius);
+        }
+    }
+
+    private static Hit exactObliqueCirclePair(double movingX, double movingY, double movingDeltaX,
+                                               double movingDeltaY, double movingRadius, double targetX,
+                                               double targetY, double targetDeltaX, double targetDeltaY,
+                                               double targetRadius) {
+        BigDecimal px = exactSum(movingX, -targetX);
+        BigDecimal py = exactSum(movingY, -targetY);
+        BigDecimal dx = exactSum(movingDeltaX, -targetDeltaX);
+        BigDecimal dy = exactSum(movingDeltaY, -targetDeltaY);
+        BigDecimal radius = exactSum(movingRadius, targetRadius);
+        BigDecimal radiusSquared = radius.multiply(radius);
+        BigDecimal speedSquared = squaredLength(dx, dy);
+        BigDecimal cross = dx.multiply(py).subtract(dy.multiply(px));
+        BigDecimal discriminant = radiusSquared.multiply(speedSquared).subtract(cross.multiply(cross));
+        if (discriminant.signum() <= 0) {
+            return null;
+        }
+
+        BigDecimal projection = px.multiply(dx).add(py.multiply(dy)).negate();
+        BigDecimal startExcess = squaredLength(px, py).subtract(radiusSquared);
+        if (projection.signum() <= 0 || startExcess.signum() < 0
+                || (projection.compareTo(speedSquared) > 0
+                && startExcess.add(speedSquared).compareTo(projection.add(projection)) > 0)) {
+            return null;
+        }
+
+        MathContext precision = MathContext.DECIMAL128;
+        BigDecimal root = discriminant.sqrt(precision);
+        // Rationalize the smaller quadratic root to preserve an entry close to the start.
+        double fraction = Math.min(1, startExcess.divide(projection.add(root, precision), precision).doubleValue());
+        BigDecimal denominator = speedSquared.multiply(radius);
+        double normalX = dy.multiply(cross).add(dx.multiply(root)).negate().divide(denominator, precision).doubleValue();
+        double normalY = dx.multiply(cross).subtract(dy.multiply(root)).divide(denominator, precision).doubleValue();
+        return hit(fraction, normalX, normalY);
     }
 
     private record Chord(double sine, double cosine) {
