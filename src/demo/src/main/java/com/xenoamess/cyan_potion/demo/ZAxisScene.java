@@ -59,6 +59,10 @@ public final class ZAxisScene extends AbstractGameWindowComponent implements Aut
     private static final Vector4fc CAPTION_COLOR = new Vector4f(0.9f, 0.94f, 1, 1);
 
     private final AutomationBridge bridge;
+    private final DemoCaption layersCaption = new DemoCaption(20, 518, 20, CAPTION_COLOR,
+            "Z layers: 0, 10, 20, 1000");
+    private final DemoCaption selectionCaption = new DemoCaption(20, 552, 20, CAPTION_COLOR,
+            "Click a panel to see which layer receives it");
     private Integer lastClickedZ;
 
     public ZAxisScene(GameWindow window) throws IOException {
@@ -94,7 +98,10 @@ public final class ZAxisScene extends AbstractGameWindowComponent implements Aut
         layer.setWidth(width);
         layer.setHeight(height);
         layer.registerOnMouseButtonLeftDownCallback(event -> {
-            lastClickedZ = z;
+            if (lastClickedZ == null || lastClickedZ != z) {
+                lastClickedZ = z;
+                selectionCaption.setText("Clicked layer: Z = " + z);
+            }
             return null;
         });
         layer.addToGameWindowComponentTree(getGameWindowComponentTreeNode());
@@ -110,11 +117,9 @@ public final class ZAxisScene extends AbstractGameWindowComponent implements Aut
     public boolean draw() {
         Font font = Font.getDefaultFont();
         if (font != null && font.isInMemory()) {
-            getGameWindow().drawTextLeftTop(font, 20, 518, 20, CAPTION_COLOR,
-                    "Z layers: 0, 10, 20, 1000");
-            String clicked = lastClickedZ == null ? "Click a panel to see which layer receives it"
-                    : "Clicked layer: Z = " + lastClickedZ;
-            getGameWindow().drawTextLeftTop(font, 20, 552, 20, CAPTION_COLOR, clicked);
+            GameWindow window = getGameWindow();
+            layersCaption.draw(window, font);
+            selectionCaption.draw(window, font);
         }
         return true;
     }
