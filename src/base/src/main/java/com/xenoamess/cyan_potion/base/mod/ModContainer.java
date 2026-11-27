@@ -289,16 +289,19 @@ public class ModContainer {
             return;
         }
 
+        setState(ModState.UNLOADING);
         cleanupInstances();
-        instances.clear();
-        setState(ModState.DISABLED);
-        log.info("Mod disabled: {} v{}", metadata.getId(), metadata.getVersion());
+        if (state == ModState.UNLOADING) {
+            instances.clear();
+            setState(ModState.DISABLED);
+            log.info("Mod disabled: {} v{}", metadata.getId(), metadata.getVersion());
+        }
     }
 
     private void cleanupInstances() {
-        for (Map.Entry<String, Object> entry : instances.entrySet()) {
+        // A cleanup callback can unload the mod and clear the instance map.
+        for (Object instance : new ArrayList<>(instances.values())) {
             try {
-                Object instance = entry.getValue();
                 java.lang.reflect.Method cleanupMethod = instance.getClass().getMethod("cleanup");
                 if (cleanupMethod != null) {
                     cleanupMethod.invoke(instance);

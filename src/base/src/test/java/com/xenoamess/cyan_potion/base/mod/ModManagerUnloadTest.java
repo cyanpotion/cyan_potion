@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
@@ -148,28 +149,82 @@ class ModManagerUnloadTest {
         }
     }
 
+    @Test
+    void cleanupCanRequestTheSameDisableWithoutRunningAgain(@TempDir Path directory) throws Exception {
+        try (var manager = new ModManager(directory)) {
+            ModContainer mod = startMod(manager, directory);
+            GroovyObject original = entryInstance(mod);
+            List<ModState> cleanupStates = new ArrayList<>();
+            original.setProperty("cleanupAction", (Runnable) () -> {
+                cleanupStates.add(mod.getState());
+                manager.disableMod(mod.getId());
+            });
+
+            manager.disableMod(mod.getId());
+
+            assertAll(
+                    () -> assertEquals(1, original.getProperty("cleanupCalls")),
+                    () -> assertEquals(List.of(ModState.UNLOADING), cleanupStates),
+                    () -> assertEquals(ModState.DISABLED, mod.getState()),
+                    () -> assertTrue(mod.getInstances().isEmpty()),
+                    () -> assertSame(mod, manager.getMod(mod.getId())));
+            manager.enableMod(mod.getId());
+            assertEquals(ModState.ACTIVE, mod.getState());
+            assertNotSame(original, entryInstance(mod));
+            assertEquals(1, entryInstance(mod).getProperty("initCalls"));
+        }
+    }
+
+    @Test
+    void cleanupCanUnloadTheModWithoutSkippingOtherEntries(@TempDir Path directory) throws Exception {
+        try (var manager = new ModManager(directory)) {
+            ModContainer mod = startMod(manager, directory, "CleanupEntry", "OtherCleanupEntry");
+            List<GroovyObject> entries = mod.getInstances().values().stream().map(GroovyObject.class::cast).toList();
+            entries.get(0).setProperty("cleanupAction", (Runnable) () -> manager.unloadMod(mod.getId()));
+
+            assertAll(
+                    () -> assertDoesNotThrow(() -> manager.disableMod(mod.getId())),
+                    () -> assertEquals(1, entries.get(0).getProperty("cleanupCalls")),
+                    () -> assertEquals(1, entries.get(1).getProperty("cleanupCalls")),
+                    () -> assertEquals(ModState.UNLOADED, mod.getState()),
+                    () -> assertTrue(mod.getLoadedClasses().isEmpty()),
+                    () -> assertTrue(mod.getInstances().isEmpty()),
+                    () -> assertNull(manager.getMod(mod.getId())));
+        }
+    }
+
     private static ModContainer startMod(ModManager manager, Path directory) throws Exception {
-        Files.writeString(directory.resolve("CleanupEntry.groovy"), """
-                import com.xenoamess.cyan_potion.base.mod.annotation.Mod
+        return startMod(manager, directory, "CleanupEntry");
+    }
 
-                @Mod(id = 'cleanup', version = '1.0.0')
-                class CleanupEntry {
-                    int initCalls
-                    int cleanupCalls
+    private static ModContainer startMod(ModManager manager, Path directory, String... entryPoints) throws Exception {
+        for (String entryPoint : entryPoints) {
+            Files.writeString(directory.resolve(entryPoint + ".groovy"), """
+                    import com.xenoamess.cyan_potion.base.mod.annotation.Mod
 
-                    void init() {
-                        initCalls++
+                    @Mod(id = 'cleanup', version = '1.0.0')
+                    class %s {
+                        int initCalls
+                        int cleanupCalls
+                        Runnable cleanupAction
+
+                        void init() {
+                            initCalls++
+                        }
+
+                        void cleanup() {
+                            cleanupCalls++
+                            if (cleanupCalls == 1) {
+                                cleanupAction?.run()
+                            }
+                        }
                     }
-
-                    void cleanup() {
-                        cleanupCalls++
-                    }
-                }
-                """);
+                    """.formatted(entryPoint));
+        }
         ModMetadata metadata = new ModMetadata();
         metadata.setId("cleanup");
         metadata.setVersion("1.0.0");
-        metadata.setEntryPoint("CleanupEntry");
+        metadata.setEntryPoints(List.of(entryPoints));
         ModContainer mod = new ModContainer(metadata, directory);
         manager.loadMod(mod);
         manager.enableMod(mod.getId());
