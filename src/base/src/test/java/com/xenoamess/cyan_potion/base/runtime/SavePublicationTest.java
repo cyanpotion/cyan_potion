@@ -1036,13 +1036,18 @@ class SavePublicationTest {
                 () -> assertEquals(2, second.value),
                 () -> assertEquals(0, current.getNowIndex()),
                 () -> assertEquals(1, loadValue(current)),
-                () -> assertSame(current, saves.getCurrentSaveFileObject()),
+                () -> assertTrue(current == saves.getCurrentSaveFileObject(), "The selected save slot changed"),
                 () -> assertNotNull(second.saveRejected),
-                () -> assertNotNull(second.loadRejected));
+                () -> assertNotNull(second.loadRejected),
+                () -> assertNotNull(second.selectionRejected),
+                () -> {
+                    first.value = 9;
+                    runtime.save();
+                    assertEquals(9, loadValue(current));
+                },
+                () -> assertEquals(42, loadValue(other)));
 
-        first.value = 9;
-        runtime.save();
-        assertEquals(9, loadValue(current));
+        assertSame(saves.pickCurrentSaveFileObject(2), saves.getCurrentSaveFileObject());
         runtime.load(2);
         assertEquals(42, first.value);
         assertEquals(other.getPath(), saves.getCurrentSaveFileObject().getPath());
@@ -1685,6 +1690,7 @@ class SavePublicationTest {
         private RuntimeManager runtime;
         private IllegalStateException saveRejected;
         private IllegalStateException loadRejected;
+        private IllegalStateException selectionRejected;
 
         public ReentrantRestorePayload() {
         }
@@ -1706,6 +1712,11 @@ class SavePublicationTest {
                     runtime.load(2);
                 } catch (IllegalStateException failure) {
                     loadRejected = failure;
+                }
+                try {
+                    runtime.getGameManager().getSaveManager().pickCurrentSaveFileObject(2);
+                } catch (IllegalStateException failure) {
+                    selectionRejected = failure;
                 }
                 throw new IllegalArgumentException("The restore callback rejects the negative value");
             }
