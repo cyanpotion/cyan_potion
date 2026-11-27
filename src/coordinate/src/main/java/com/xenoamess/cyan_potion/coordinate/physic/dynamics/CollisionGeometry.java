@@ -158,7 +158,7 @@ final class CollisionGeometry {
         return new Contact(scaledX / length, scaledY / length, depth);
     }
 
-    private static double axisOverlap(double halfA, double a, double halfB, double b) {
+    static double axisOverlap(double halfA, double a, double halfB, double b) {
         double extent = halfA + halfB;
         double delta = b - a;
         double overlap = extent - Math.abs(delta);
@@ -166,7 +166,7 @@ final class CollisionGeometry {
             return overlap;
         }
         if (overlap == 0) {
-            // Distinguish exactly touching from a small gap lost when the operands rounded.
+            // Recover the sign of a narrow gap or overlap lost when both operands rounded.
             double deltaError = additionError(b, -a, delta);
             return additionError(halfA, halfB, extent) - (delta < 0 ? -deltaError : deltaError);
         }

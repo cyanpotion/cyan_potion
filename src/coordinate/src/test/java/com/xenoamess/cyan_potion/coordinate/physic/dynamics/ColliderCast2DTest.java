@@ -34,6 +34,29 @@ class ColliderCast2DTest {
     }
 
     @Test
+    void boxCastUsesUnroundedExtentAtAParallelSlabBoundary() {
+        var moving = new ColliderShape.Box(0.25, 0.1);
+        var target = new ColliderShape.Box(0.25, 0.4);
+        // Both binary inputs round upward and their exact sum exceeds 0.5.
+        BigDecimal height = new BigDecimal(moving.halfHeight()).add(new BigDecimal(target.halfHeight()));
+        assertTrue(height.compareTo(new BigDecimal(0.5)) > 0);
+
+        var hit = ColliderCast2D.cast(moving, -2, 0.5, 4, 0, target, 0, 0, 0, 0).orElseThrow();
+        assertHit(hit, 0.375, -1, 0, false);
+    }
+
+    @Test
+    void boxCastUsesUnroundedCentersWithParallelCoMotion() {
+        var box = new ColliderShape.Box(0.25, 0.25);
+        double offset = 0x1p-55;
+        // The three separations all round to 0.5, but only the first is strictly inside.
+        var hit = ColliderCast2D.cast(box, -0.5, 2, 0.125, -3, box, -offset, 0, 0.125, 1).orElseThrow();
+        assertHit(hit, 0.375, 0, 1, false);
+        assertTrue(ColliderCast2D.cast(box, -0.5, 2, 0.125, -3, box, 0, 0, 0.125, 1).isEmpty());
+        assertTrue(ColliderCast2D.cast(box, -0.5, 2, 0.125, -3, box, offset, 0, 0.125, 1).isEmpty());
+    }
+
+    @Test
     void boxCastRetainsPositiveOverlapWhenEntryAndExitRoundToTheSameFraction() {
         var hit = ColliderCast2D.cast(UNIT_BOX, -0x1p60, 0, 0x1p61, 0, UNIT_BOX, 0, 0, 0, 0).orElseThrow();
 

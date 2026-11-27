@@ -35,11 +35,6 @@ final class ColliderCastMath {
     }
 
     static Hit boxes(double px, double py, double dx, double dy, double hx, double hy) {
-        // A parallel ray must lie strictly inside the corresponding slab.
-        if ((dx == 0 && Math.abs(px) >= hx) || (dy == 0 && Math.abs(py) >= hy)) {
-            return null;
-        }
-
         double nx = dx > 0 ? -1 : 1;
         double ny = dy > 0 ? -1 : 1;
         double enterX = dx == 0 ? Double.NEGATIVE_INFINITY : fractionTo(nx * hx, px, dx);

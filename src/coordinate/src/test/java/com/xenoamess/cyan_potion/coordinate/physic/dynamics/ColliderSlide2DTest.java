@@ -43,6 +43,18 @@ class ColliderSlide2DTest {
     }
 
     @Test
+    void stopsAtTheEntryFaceWhenAParallelSlabRoundsToTangency() {
+        var moving = new ColliderShape.Box(0.25, 0.1);
+        var target = new ColliderShape.Box(0.25, 0.4);
+        List<Obstacle> obstacles = List.of(new Obstacle(1, target, 0, 0));
+
+        Motion motion = ColliderSlide2D.moveAndSlide(moving, -2, 0.5, 4, 0, obstacles);
+
+        assertMotion(motion, -0.5, 0.5, 1.5, 0, Status.RESOLVED);
+        assertEquals(List.of(new Touch(1, -1, 0)), motion.touches());
+    }
+
+    @Test
     void perpendicularWallsStopBothAxesAndTieOrderIsStable() {
         Obstacle right = new Obstacle(41, new ColliderShape.Box(0.5, 10), 2.5, 0);
         Obstacle top = new Obstacle(3, new ColliderShape.Box(10, 0.5), 0, 2.5);

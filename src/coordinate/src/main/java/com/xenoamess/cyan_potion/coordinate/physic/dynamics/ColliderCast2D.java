@@ -81,7 +81,14 @@ public final class ColliderCast2D {
         }
 
         if (moving instanceof ColliderShape.Box movingBox) {
-            if (target instanceof ColliderShape.Box) {
+            if (target instanceof ColliderShape.Box targetBox) {
+                // A parallel ray must lie strictly inside the corresponding slab.
+                if ((dx == 0 && outsideParallelSlab(px, combinedHalfWidth,
+                        movingBox.halfWidth(), movingX, targetBox.halfWidth(), targetX))
+                        || (dy == 0 && outsideParallelSlab(py, combinedHalfHeight,
+                        movingBox.halfHeight(), movingY, targetBox.halfHeight(), targetY))) {
+                    return Optional.empty();
+                }
                 return Optional.ofNullable(ColliderCastMath.boxes(
                         px, py, dx, dy, combinedHalfWidth, combinedHalfHeight));
             }
@@ -98,6 +105,15 @@ public final class ColliderCast2D {
                     targetBox.halfWidth(), targetBox.halfHeight(), radius));
         }
         return Optional.ofNullable(ColliderCastMath.circle(px, py, dx, dy, combinedHalfWidth));
+    }
+
+    private static boolean outsideParallelSlab(double offset, double extent, double movingHalf,
+                                               double movingCenter, double targetHalf, double targetCenter) {
+        double distance = Math.abs(offset);
+        if (distance != extent) {
+            return distance > extent;
+        }
+        return CollisionGeometry.axisOverlap(movingHalf, movingCenter, targetHalf, targetCenter) <= 0;
     }
 
     private static double halfWidth(ColliderShape shape) {
