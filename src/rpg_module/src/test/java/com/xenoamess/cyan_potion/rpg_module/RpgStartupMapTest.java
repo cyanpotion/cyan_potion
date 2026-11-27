@@ -25,6 +25,7 @@ import com.xenoamess.cyan_potion.rpg_module.render.WalkingAnimation4Dirs;
 import com.xenoamess.cyan_potion.rpg_module.render.WalkingAnimation4DirsResource;
 import com.xenoamess.cyan_potion.rpg_module.units.Unit;
 import com.xenoamess.cyan_potion.rpg_module.world.World;
+import org.joml.Vector2f;
 import org.joml.Vector3f;
 import org.joml.Vector4fc;
 import org.junit.jupiter.api.Test;
@@ -1259,6 +1260,33 @@ class RpgStartupMapTest {
                     assertArrayEquals(new String[]{"0", Integer.toString(6 + index)},
                             frame.getResourceInfo().getValues());
                 }
+            }
+        }
+    }
+
+    @Test
+    void normalizesMovementToThePerUpdateSpeedOnTheBuiltInMap() throws IOException {
+        copyBuiltInMapAssets();
+        try (GameManager manager = new GameManager()) {
+            configureSettingsAndSaves(manager);
+            World world = new World(new GameWindow(manager));
+            var player = world.getPlayer();
+            manager.setTimeToLastUpdate(0.033);
+            float speedLimit = player.getMoveSpeed().getValue();
+            for (var input : List.of(new Vector2f(0.75f, -0.375f), new Vector2f(8.125f, -6.875f))) {
+                float length = input.length();
+                float dx = length > speedLimit ? input.x * speedLimit / length : input.x;
+                float dy = length > speedLimit ? input.y * speedLimit / length : input.y;
+                float expectedX = player.getCenterPosX() + dx;
+                float expectedY = player.getCenterPosY() + dy;
+
+                player.setMovement(input.x, input.y);
+                player.update();
+
+                assertEquals(Float.floatToRawIntBits(expectedX), Float.floatToRawIntBits(player.getCenterPosX()));
+                assertEquals(Float.floatToRawIntBits(expectedY), Float.floatToRawIntBits(player.getCenterPosY()));
+                assertEquals(expectedX, player.getShape().getCenterPosX());
+                assertEquals(expectedY, player.getShape().getCenterPosY());
             }
         }
     }

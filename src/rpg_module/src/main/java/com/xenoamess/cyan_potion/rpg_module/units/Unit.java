@@ -190,7 +190,7 @@ public class Unit extends AbstractDynamicEntity {
             setMoving(true);
             setFaceDir(getFaceDir(getMovementX(), getMovementY()));
 
-            float moveLength = new Vector2f(getMovementX(), getMovementY()).length();
+            float moveLength = Vector2f.length(getMovementX(), getMovementY());
             if (moveLength > getMoveSpeed().getValue()) {
                 this.tryMove(
                         getMovementX() * getMoveSpeed().getValue() / moveLength,
