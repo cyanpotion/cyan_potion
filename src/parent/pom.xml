@@ -42,11 +42,12 @@
             <url>https://github.com/xenoamess</url>
         </developer>
     </developers>
-    <scm>
-        <connection>scm:git:${project.url}.git</connection>
+    <scm child.scm.connection.inherit.append.path="false"
+         child.scm.developerConnection.inherit.append.path="false"
+         child.scm.url.inherit.append.path="false">
+        <connection>scm:git:${source.repository.url}.git</connection>
         <developerConnection>${project.scm.connection}</developerConnection>
-        <url>${project.url}</url>
-        <tag>${project.version}</tag>
+        <url>${source.repository.url}/tree/master/src/${project.artifactId}</url>
     </scm>
     <licenses>
         <license>
@@ -70,6 +71,7 @@
     </repositories>
 
     <properties>
+        <source.repository.url>https://github.com/xenoamess-s-civilization/xenoamess-s-civilization</source.repository.url>
         <maven.compiler.encoding>UTF-8</maven.compiler.encoding>
         <project.build.sourceEncoding>${maven.compiler.encoding}
         </project.build.sourceEncoding>
