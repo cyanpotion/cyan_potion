@@ -31,6 +31,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_A;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_BACKSPACE;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_D;
+import static org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT;
+import static org.lwjgl.glfw.GLFW.GLFW_KEY_RIGHT;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_UNKNOWN;
 import static org.lwjgl.glfw.GLFW.GLFW_PRESS;
 import static org.lwjgl.glfw.GLFW.GLFW_RELEASE;
@@ -182,6 +184,64 @@ class GameManagerDispatchTest {
         manager.solveEvents();
 
         assertEquals("b", inputBox.getContentString());
+    }
+
+    @Test
+    void arrowKeysCollapseTheSelectionBeforeTyping() {
+        TestGameManager manager = new TestGameManager();
+        InputBox input = new InputBox(manager.getGameWindow());
+        input.setInFocusNow(true);
+        input.setContentString("abcd");
+        manager.getGameWindowComponentTree().getRoot().newNode(input);
+        input.setNowSelectStartPos(1);
+        input.setNowSelectEndPos(3);
+        input.setNowInsertPos(1);
+
+        manager.poll = () -> {
+            manager.getCallbackManager().getKeyCallback().invoke(0, GLFW_KEY_RIGHT, 0, GLFW_PRESS, 0);
+            manager.getCallbackManager().getCharCallback().invoke(0, 'x');
+        };
+        manager.solveEvents();
+        assertEquals("abcxd", input.getContentString());
+
+        input.setNowSelectStartPos(4);
+        input.setNowSelectEndPos(1);
+        input.setNowInsertPos(4);
+        manager.poll = () -> {
+            manager.getCallbackManager().getKeyCallback().invoke(0, GLFW_KEY_LEFT, 0, GLFW_PRESS, 0);
+            manager.getCallbackManager().getCharCallback().invoke(0, 'y');
+        };
+        manager.solveEvents();
+        assertEquals("aybcxd", input.getContentString());
+    }
+
+    @Test
+    void replacingTextClampsThePreviousCursorAndSelection() {
+        TestGameManager manager = new TestGameManager();
+        InputBox input = new InputBox(manager.getGameWindow());
+        input.setInFocusNow(true);
+        input.setContentString("long text");
+        input.setNowSelectStartPos(4);
+        input.setNowSelectEndPos(9);
+        input.setNowInsertPos(9);
+        manager.getGameWindowComponentTree().getRoot().newNode(input);
+        input.setContentString("a");
+
+        manager.poll = () -> manager.getCallbackManager().getCharCallback().invoke(0, 'z');
+        manager.solveEvents();
+
+        assertEquals("az", input.getContentString());
+        assertEquals(2, input.getNowInsertPos());
+        assertEquals(-1, input.getNowSelectStartPos());
+
+        input.setContentString("abc");
+        input.setNowInsertPos(3);
+        manager.poll = () -> {
+            manager.getCallbackManager().getKeyCallback().invoke(0, GLFW_KEY_BACKSPACE, 0, GLFW_PRESS, 0);
+            manager.getCallbackManager().getCharCallback().invoke(0, 'x');
+        };
+        manager.solveEvents();
+        assertEquals("abx", input.getContentString());
     }
 
     @Test

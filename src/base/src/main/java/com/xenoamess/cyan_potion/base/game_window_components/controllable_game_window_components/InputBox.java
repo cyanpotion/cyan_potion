@@ -245,6 +245,8 @@ public class InputBox extends AbstractControllableGameWindowComponent {
                                 this.slashStartTime = getGameManager().getCurrentTimeMillis();
 
                                 if (keyboardEvent.getAction() == GLFW_PRESS || keyboardEvent.getAction() == GLFW_REPEAT) {
+                                    limitNowInsertPos();
+                                    limitSelection();
                                     Vector2f insertPos;
                                     switch (keyboardEvent.getKeyRaw().getKey()) {
                                         case GLFW_KEY_ENTER:
@@ -259,7 +261,7 @@ public class InputBox extends AbstractControllableGameWindowComponent {
                                             this.loseFocus();
                                             return null;
                                         case GLFW_KEY_DELETE:
-                                            if (getNowSelectStartPos() != -1) {
+                                            if (hasSelection()) {
                                                 insertStringToBetweenNowSelectStartPosAndNowSelectEndPos("");
                                             } else {
                                                 setContentString(getContentString().substring(0,
@@ -270,23 +272,21 @@ public class InputBox extends AbstractControllableGameWindowComponent {
                                             }
                                             return null;
                                         case GLFW_KEY_BACKSPACE:
-                                            if (getNowSelectStartPos() != -1) {
+                                            if (hasSelection()) {
                                                 insertStringToBetweenNowSelectStartPosAndNowSelectEndPos("");
-                                            } else {
-                                                setContentString((getNowInsertPos() > 1 ?
-                                                        getContentString().substring(0,
-                                                                getNowInsertPos() - 1) : "") + (getNowInsertPos() <= getContentString().length() ? getContentString().substring(getNowInsertPos()) : ""));
-                                                setNowInsertPos(getNowInsertPos() - 1);
+                                            } else if (getNowInsertPos() > 0) {
+                                                int position = getNowInsertPos();
+                                                setContentString(getContentString().substring(0, position - 1)
+                                                        + getContentString().substring(position));
+                                                setNowInsertPos(position - 1);
                                                 this.limitNowInsertPos();
                                             }
                                             return null;
                                         case GLFW_KEY_LEFT:
-                                            setNowInsertPos(getNowInsertPos() - 1);
-                                            this.limitNowInsertPos();
+                                            moveInsertPos(-1);
                                             return null;
                                         case GLFW_KEY_RIGHT:
-                                            setNowInsertPos(getNowInsertPos() + 1);
-                                            this.limitNowInsertPos();
+                                            moveInsertPos(1);
                                             return null;
                                         case GLFW_KEY_UP:
                                             insertPos = new Vector2f();
@@ -311,7 +311,7 @@ public class InputBox extends AbstractControllableGameWindowComponent {
                                             return null;
                                         case GLFW_KEY_C:
                                             if (keyboardEvent.getAction() == GLFW_PRESS && keyboardEvent.getMods() == GLFW_MOD_CONTROL) {
-                                                if (getNowSelectStartPos() != -1) {
+                                                if (hasSelection()) {
                                                     if (getNowSelectEndPos() < getNowSelectStartPos()) {
                                                         int tmpInt = getNowSelectStartPos();
                                                         setNowSelectStartPos(getNowSelectEndPos());
@@ -328,7 +328,7 @@ public class InputBox extends AbstractControllableGameWindowComponent {
                                             return null;
                                         case GLFW_KEY_V:
                                             if (keyboardEvent.getAction() == GLFW_PRESS && keyboardEvent.getMods() == GLFW_MOD_CONTROL) {
-                                                if (getNowSelectStartPos() != -1) {
+                                                if (hasSelection()) {
                                                     insertStringToBetweenNowSelectStartPosAndNowSelectEndPos(ClipboardUtil.getText());
                                                 } else {
                                                     insertStringToInsertPos(ClipboardUtil.getText());
@@ -338,7 +338,7 @@ public class InputBox extends AbstractControllableGameWindowComponent {
                                             return null;
                                         case GLFW_KEY_X:
                                             if (keyboardEvent.getAction() == GLFW_PRESS && keyboardEvent.getMods() == GLFW_MOD_CONTROL) {
-                                                if (getNowSelectStartPos() != -1) {
+                                                if (hasSelection()) {
                                                     if (getNowSelectEndPos() < getNowSelectStartPos()) {
                                                         int tmpInt = getNowSelectStartPos();
                                                         setNowSelectStartPos(getNowSelectEndPos());
@@ -389,13 +389,47 @@ public class InputBox extends AbstractControllableGameWindowComponent {
         }
     }
 
+    private boolean hasSelection() {
+        return getNowSelectStartPos() >= 0 && getNowSelectEndPos() >= 0
+                && getNowSelectStartPos() != getNowSelectEndPos();
+    }
+
+    private void clearSelection() {
+        setNowSelectStartPos(-1);
+        setNowSelectEndPos(-1);
+    }
+
+    private void limitSelection() {
+        if (hasSelection()) {
+            int length = getContentString().length();
+            setNowSelectStartPos(Math.min(getNowSelectStartPos(), length));
+            setNowSelectEndPos(Math.min(getNowSelectEndPos(), length));
+        }
+        if (!hasSelection()) {
+            clearSelection();
+        }
+    }
+
+    private void moveInsertPos(int direction) {
+        if (hasSelection()) {
+            int start = getNowSelectStartPos();
+            int end = getNowSelectEndPos();
+            setNowInsertPos(direction < 0 ? Math.min(start, end) : Math.max(start, end));
+            clearSelection();
+        } else {
+            setNowInsertPos(getNowInsertPos() + direction);
+        }
+        limitNowInsertPos();
+    }
+
     /**
      * <p>insertString.</p>
      *
      * @param insertString insertString
      */
     public void insertString(String insertString) {
-        if (getNowSelectStartPos() == -1) {
+        limitSelection();
+        if (!hasSelection()) {
             this.insertStringToInsertPos(insertString);
         } else {
             this.insertStringToBetweenNowSelectStartPosAndNowSelectEndPos(insertString);
@@ -404,8 +438,9 @@ public class InputBox extends AbstractControllableGameWindowComponent {
 
     private void insertStringToInsertPos(String insertString) {
         limitNowInsertPos();
-        setContentString(getContentString().substring(0, getNowInsertPos()) + insertString + getContentString().substring(getNowInsertPos()));
-        setNowInsertPos(getNowInsertPos() + insertString.length());
+        int position = getNowInsertPos();
+        setContentString(getContentString().substring(0, position) + insertString + getContentString().substring(position));
+        setNowInsertPos(position + insertString.length());
         limitNowInsertPos();
     }
 
@@ -413,18 +448,12 @@ public class InputBox extends AbstractControllableGameWindowComponent {
         if (insertString == null) {
             insertString = "";
         }
-        if (getNowSelectEndPos() < getNowSelectStartPos()) {
-            int tmpInt = getNowSelectStartPos();
-            setNowSelectStartPos(getNowSelectEndPos());
-            setNowSelectEndPos(tmpInt);
-        }
-        setContentString(getContentString().substring(0,
-                getNowSelectStartPos()) + insertString + getContentString().substring(getNowSelectEndPos()
-        ));
-        setNowInsertPos(getNowSelectStartPos() + insertString.length());
+        int start = Math.min(getNowSelectStartPos(), getNowSelectEndPos());
+        int end = Math.max(getNowSelectStartPos(), getNowSelectEndPos());
+        clearSelection();
+        setContentString(getContentString().substring(0, start) + insertString + getContentString().substring(end));
+        setNowInsertPos(start + insertString.length());
         limitNowInsertPos();
-        setNowSelectStartPos(-1);
-        setNowSelectEndPos(-1);
     }
 
 
@@ -805,6 +834,8 @@ public class InputBox extends AbstractControllableGameWindowComponent {
         if (this.isUseDisallowCharSet()) {
             this.applyDisallowCharSet();
         }
+        limitNowInsertPos();
+        limitSelection();
     }
 
     /**
