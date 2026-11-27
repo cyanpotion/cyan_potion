@@ -24,14 +24,12 @@
 
 package com.xenoamess.cyan_potion.rpg_module.jsons;
 
-import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.xenoamess.commons.primitive.collections.lists.array_lists.BooleanArrayList;
 import com.xenoamess.commons.primitive.collections.lists.array_lists.IntArrayList;
 import lombok.Data;
 import org.apache.commons.vfs2.FileObject;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -46,10 +44,6 @@ import java.util.ArrayList;
  */
 @Data
 public class GameSystemJson implements Serializable {
-    @JsonIgnore
-    private static final transient Logger LOGGER =
-            LoggerFactory.getLogger(GameSystemJson.class);
-
     @SuppressWarnings("unused")
     static class ShipJson implements Serializable {
         @SuppressWarnings("unused")
@@ -277,25 +271,28 @@ public class GameSystemJson implements Serializable {
     public IntArrayList windowTone;
 
     /**
-     * <p>getGameSystemJson.</p>
+     * Reads the RPG system settings used at startup.
      *
      * @param objectMapper          a {@link com.fasterxml.jackson.databind.ObjectMapper} object.
      * @param getGameSystemJsonFile getGameSystemJsonFile
-     * @return return
+     * @return the system settings
+     * @throws IllegalStateException if the source cannot be resolved or read as a system object
      */
     public static GameSystemJson getGameSystemJson(ObjectMapper objectMapper,
                                                    FileObject getGameSystemJsonFile) {
-        GameSystemJson res = null;
-        try (InputStream inputStream = getGameSystemJsonFile.getContent().getInputStream()) {
-            res = objectMapper.readValue(inputStream, GameSystemJson.class);
-        } catch (IOException e) {
-            LOGGER.warn("GameSystemJson.getGameSystemJson(" +
-                            "ObjectMapper objectMapper," +
-                            " FileObject getGameSystemJsonFile" +
-                            ") " +
-                            "fails:{},{}",
-                    objectMapper, getGameSystemJsonFile, e);
+        if (getGameSystemJsonFile == null) {
+            throw new IllegalStateException("Cannot resolve RPG System.json location");
         }
-        return res;
+        try (InputStream inputStream = getGameSystemJsonFile.getContent().getInputStream()) {
+            GameSystemJson system = objectMapper.readerFor(GameSystemJson.class)
+                    .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).readValue(inputStream);
+            if (system == null) {
+                throw new IOException("Expected an RPG system object");
+            }
+            return system;
+        } catch (IOException failure) {
+            throw new IllegalStateException("Cannot load RPG system " + getGameSystemJsonFile.getName().getURI(),
+                    failure);
+        }
     }
 }

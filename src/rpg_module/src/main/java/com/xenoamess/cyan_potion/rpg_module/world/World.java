@@ -160,27 +160,24 @@ public class World extends AbstractEntityScene {
     public World(GameWindow gameWindow) {
         super(gameWindow);
 
+        DataCenter dataCenter = getGameManager().getDataCenter();
+        String systemPath = dataCenter.getGameSettings().getDefaultResourcesFolderPath() + "www/data/System.json";
+        GameSystemJson system = GameSystemJson.getGameSystemJson(DataCenter.getObjectMapper(),
+                ResourceManager.resolveFile(systemPath));
+        setRpgModuleDataCenter(new RpgModuleDataCenter(this));
+        getRpgModuleDataCenter().setGameSystemJson(system);
+        LOGGER.debug("GameSystemJson.INIT(this.gameManager)");
+        GameTileset.init(this);
+        LOGGER.debug("GameTileset.INIT(this.gameManager)");
+        GameMap.init(this);
+        LOGGER.debug("GameMap.INIT(this.gameManager);");
 
-        {
-            this.setRpgModuleDataCenter(new RpgModuleDataCenter(this));
-
-            this.getRpgModuleDataCenter().setGameSystemJson(
-                    GameSystemJson.getGameSystemJson(DataCenter.getObjectMapper(),
-                            ResourceManager.resolveFile(
-                                    this.getGameManager().getDataCenter().getGameSettings().getDefaultResourcesFolderPath()
-                                    +"www/data/System.json"
-                            )
-                    )
-            );
-            LOGGER.debug("GameSystemJson.INIT(this.gameManager)");
-            GameTileset.init(this);
-            LOGGER.debug("GameTileset.INIT(this.gameManager)");
-            GameMap.init(this);
-            LOGGER.debug("GameMap.INIT(this.gameManager);");
-
-            //TODO this part would be changed when I making save/load.
-            this.getRpgModuleDataCenter().setGameRuntime(new GameRuntime(this.getGameWindow().getGameManager().getDataCenter()));
+        var maps = getRpgModuleDataCenter().getGameMaps();
+        int startMapId = system.startMapId;
+        if (startMapId < 0 || startMapId >= maps.size() || maps.get(startMapId) == null) {
+            throw new IllegalStateException("RPG system " + systemPath + " references missing startMapId " + startMapId);
         }
+        getRpgModuleDataCenter().setGameRuntime(new GameRuntime(dataCenter));
 
         this.setScale(DataCenter.SCALE);
 
@@ -194,9 +191,7 @@ public class World extends AbstractEntityScene {
         LOGGER.debug("GameMaps: {}", this.getRpgModuleDataCenter().getGameMaps());
         LOGGER.debug("GameMaps.size: {}", this.getRpgModuleDataCenter().getGameMaps().size());
 
-        GameMap gameMapLocal =
-                this.getRpgModuleDataCenter().getGameMaps().get(this.getRpgModuleDataCenter().getGameSystemJson().startMapId);
-        this.loadGameMap(gameMapLocal);
+        this.loadGameMap(maps.get(startMapId));
 
         {
             int startX =
