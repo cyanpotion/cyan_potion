@@ -331,10 +331,17 @@ public abstract class AbstractShape implements AbstractMutableArea {
             return getBoxesForOversizedBounds();
         }
         int boxCount = (int) (columns * rows);
+        if (boxCount == 1 && reusableBoxes != null && reusableBoxes.size() == 1) {
+            var previous = reusableBoxes.iterator().next();
+            if (previous.left == minBoxX && previous.right == minBoxY) {
+                return reusableBoxes;
+            }
+        }
+
         var firstBox = new ImmutablePair<>(minBoxX, minBoxY);
         // Both corners and the count determine equality for rectangular cell coverage.
-        if (reusableBoxes != null && reusableBoxes.size() == boxCount && reusableBoxes.contains(firstBox)
-                && (boxCount == 1 || reusableBoxes.contains(new ImmutablePair<>(maxBoxX, maxBoxY)))) {
+        if (boxCount > 1 && reusableBoxes != null && reusableBoxes.size() == boxCount && reusableBoxes.contains(firstBox)
+                && reusableBoxes.contains(new ImmutablePair<>(maxBoxX, maxBoxY))) {
             return reusableBoxes;
         }
         int initialCapacity = (boxCount * 4 + 2) / 3; // Round up for the default 0.75 load factor.
