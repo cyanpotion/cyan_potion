@@ -191,8 +191,9 @@ public final class AutomationBridge implements AutoCloseable {
                 }
                 JsonNode arguments = request.path("arguments");
                 if (!arguments.isObject()) throw new IllegalArgumentException("arguments must be an object");
+                JsonNode argumentsSnapshot = arguments.deepCopy();
                 JsonNode resultSnapshot = target.execute(name, arguments).deepCopy();
-                appendEvent(name, arguments, resultSnapshot);
+                appendEvent(name, argumentsSnapshot, resultSnapshot);
                 yield resultSnapshot;
             }
             case "events" -> eventsAfter(request.path("after").asLong(0));
@@ -212,12 +213,12 @@ public final class AutomationBridge implements AutoCloseable {
     }
 
     public void record(String name, JsonNode arguments, JsonNode result) {
-        appendEvent(name, arguments, result.deepCopy());
+        appendEvent(name, arguments.deepCopy(), result.deepCopy());
     }
 
-    private void appendEvent(String name, JsonNode arguments, JsonNode resultSnapshot) {
+    private void appendEvent(String name, JsonNode argumentsSnapshot, JsonNode resultSnapshot) {
         ObjectNode event = JSON.createObjectNode().put("sequence", ++sequence).put("time", Instant.now().toString()).put("command", name);
-        event.set("arguments", arguments.deepCopy());
+        event.set("arguments", argumentsSnapshot);
         event.set("result", resultSnapshot);
         events.addLast(event);
         while (events.size() > 256) events.removeFirst();

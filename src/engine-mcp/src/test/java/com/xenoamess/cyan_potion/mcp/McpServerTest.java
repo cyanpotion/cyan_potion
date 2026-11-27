@@ -2,6 +2,7 @@ package com.xenoamess.cyan_potion.mcp;
 
 import com.fasterxml.jackson.annotation.JsonValue;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.sun.nio.file.ExtendedOpenOption;
 import java.awt.image.BufferedImage;
 import java.io.BufferedReader;
@@ -228,6 +229,55 @@ class McpServerTest {
     private static JsonNode readEvents(McpServer server, Object cursor) throws Exception {
         return server.process(rpc(5, "tools/call", Map.of("name", "engine_events", "arguments",
                 Map.of("after", cursor)))).path("result");
+    }
+
+    @Test void commandHistoryCapturesParametersBeforeTheGameNormalizesThem(@TempDir Path directory) throws Exception {
+        Path session = directory.resolve("session.json");
+        AutomationTarget target = new AutomationTarget() {
+            private int position;
+
+            @Override public JsonNode state() {
+                return AutomationBridge.JSON.createObjectNode().put("position", position);
+            }
+
+            @Override public List<Command> commands() {
+                var schema = AutomationBridge.JSON.createObjectNode().put("type", "object");
+                schema.putObject("properties").putObject("motion").put("type", "object");
+                return List.of(new Command("advance", "Advance position", schema));
+            }
+
+            @Override public JsonNode execute(String name, JsonNode arguments) {
+                var motion = (ObjectNode) arguments.path("motion");
+                int applied = Math.min(motion.path("steps").asInt(), 5);
+                motion.put("steps", applied);
+                position += applied;
+                return state();
+            }
+
+            @Override public byte[] screenshot() {
+                return new byte[0];
+            }
+        };
+        var owner = Executors.newSingleThreadScheduledExecutor();
+        try (AutomationBridge bridge = new AutomationBridge(target, session, 0)) {
+            owner.scheduleAtFixedRate(bridge::drain, 0, 5, TimeUnit.MILLISECONDS);
+            var server = new McpServer(session);
+            initialize(server);
+            var commandArguments = Map.of("name", "advance", "arguments", Map.of("motion", Map.of("steps", 7)));
+            JsonNode result = server.process(rpc(2, "tools/call",
+                    Map.of("name", "engine_command", "arguments", commandArguments))).path("result");
+            assertFalse(result.path("isError").asBoolean(), result::toString);
+            assertEquals(5, result.at("/structuredContent/data/position").asInt());
+            JsonNode status = server.process(rpc(3, "tools/call", Map.of("name", "engine_status")));
+            assertEquals(5, status.at("/result/structuredContent/data/position").asInt());
+
+            JsonNode events = readEvents(server, 0).at("/structuredContent/data");
+            assertEquals(1, events.size());
+            assertEquals(7, events.get(0).at("/arguments/motion/steps").asInt());
+            assertEquals(result.at("/structuredContent/data"), events.get(0).path("result"));
+        } finally {
+            owner.shutdownNow();
+        }
     }
 
     @Test void loopbackRequiresOneCompleteJsonRequestBeforeEnqueue(@TempDir Path directory) throws Exception {
