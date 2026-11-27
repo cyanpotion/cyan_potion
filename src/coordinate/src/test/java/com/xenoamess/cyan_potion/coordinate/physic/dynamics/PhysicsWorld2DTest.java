@@ -299,6 +299,69 @@ class PhysicsWorld2DTest {
     }
 
     @Test
+    void staticContactsRefreshOnFilterAndAdditionAndEndImmediatelyOnRemoval() {
+        PhysicsWorld2D world = new PhysicsWorld2D(1, 0, 0);
+        BodyDefinition solid = new BodyDefinition(BodyType.STATIC, CIRCLE, 0, 0, 0, 0, 0,
+                PhysicsMaterial.DEFAULT, false);
+        BodyHandle first = world.createBody(solid);
+        BodyHandle sensor = world.createBody(new BodyDefinition(BodyType.STATIC, CIRCLE, 0, 0, 0, 0, 0,
+                PhysicsMaterial.DEFAULT, true));
+
+        assertEquals(List.of(new ContactEvent(1, ContactEvent.Type.BEGIN, first, sensor, true)), world.step());
+        assertTrue(world.step().isEmpty());
+        world.setCollisionFilter(first, new CollisionFilter(1, 0));
+        assertEquals(List.of(new ContactEvent(3, ContactEvent.Type.END, first, sensor, true)), world.step());
+        world.setCollisionFilter(first, CollisionFilter.DEFAULT);
+        assertEquals(List.of(new ContactEvent(4, ContactEvent.Type.BEGIN, first, sensor, true)), world.step());
+
+        BodyHandle added = world.createBody(solid);
+        assertEquals(List.of(new ContactEvent(5, ContactEvent.Type.BEGIN, first, added, false),
+                new ContactEvent(5, ContactEvent.Type.BEGIN, sensor, added, true)), world.step());
+        assertEquals(List.of(new ContactEvent(5, ContactEvent.Type.END, first, sensor, true),
+                new ContactEvent(5, ContactEvent.Type.END, first, added, false)), world.removeBody(first));
+        assertTrue(world.step().isEmpty());
+        assertEquals(List.of(new ContactEvent(6, ContactEvent.Type.END, sensor, added, true)),
+                world.removeBody(sensor));
+    }
+
+    @Test
+    void filterChangesRemainPendingThroughFailureAndReturnToAStaticWorld() {
+        PhysicsWorld2D world = new PhysicsWorld2D(2, 0, 0);
+        BodyDefinition solid = new BodyDefinition(BodyType.STATIC, CIRCLE, 0, 0, 0, 0, 0,
+                PhysicsMaterial.DEFAULT, false);
+        BodyHandle first = world.createBody(solid);
+        BodyHandle second = world.createBody(solid);
+        BodyHandle moving = world.createBody(new BodyDefinition(BodyType.KINEMATIC, CIRCLE, 10, 0, 0, 0, 0,
+                PhysicsMaterial.DEFAULT, false));
+        assertEquals(List.of(new ContactEvent(1, ContactEvent.Type.BEGIN, first, second, false)), world.step());
+
+        world.setCollisionFilter(first, new CollisionFilter(1, 0));
+        world.setVelocity(moving, Double.MAX_VALUE, 0);
+        assertThrows(ArithmeticException.class, world::step);
+        assertEquals(1, world.tick());
+        assertEquals(10, world.state(moving).x(), EPSILON);
+
+        assertTrue(world.removeBody(moving).isEmpty());
+        assertEquals(List.of(new ContactEvent(2, ContactEvent.Type.END, first, second, false)), world.step());
+        assertTrue(world.step().isEmpty());
+    }
+
+    @Test
+    void aPreviouslyStationaryKinematicBodyStillUpdatesContactsWhenItMoves() {
+        PhysicsWorld2D world = new PhysicsWorld2D(1, 0, 0);
+        BodyHandle wall = world.createBody(new BodyDefinition(BodyType.STATIC, CIRCLE, 0, 0, 0, 0, 0,
+                PhysicsMaterial.DEFAULT, false));
+        BodyHandle moving = world.createBody(new BodyDefinition(BodyType.KINEMATIC, CIRCLE, 2, 0, 0, 0, 0,
+                PhysicsMaterial.DEFAULT, false));
+        assertTrue(world.step().isEmpty());
+
+        world.setVelocity(moving, -2, 0);
+        assertEquals(List.of(new ContactEvent(2, ContactEvent.Type.BEGIN, wall, moving, false)), world.step());
+        world.setVelocity(moving, 2, 0);
+        assertEquals(List.of(new ContactEvent(3, ContactEvent.Type.END, wall, moving, false)), world.step());
+    }
+
+    @Test
     void overflowingStepDoesNotCommitEarlierBodyUpdatesOrConsumeQueuedForce() {
         PhysicsWorld2D world = new PhysicsWorld2D(2, 0, 0);
         BodyHandle first = world.createBody(dynamicCircle(-10, 0, 1));

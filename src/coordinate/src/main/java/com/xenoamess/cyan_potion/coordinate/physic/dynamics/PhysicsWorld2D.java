@@ -46,6 +46,8 @@ public final class PhysicsWorld2D {
     private final ContactTracker contacts = new ContactTracker();
     private ContactSolver.Cache solverCache = ContactSolver.Cache.EMPTY;
     private int contactResponseBodyCount;
+    private int nonStaticBodyCount;
+    private boolean contactsDirty;
     private long lastBodyId;
     private long lastDistanceJointId;
     private long tick;
@@ -76,6 +78,10 @@ public final class PhysicsWorld2D {
         if (body.respondsToContacts()) {
             contactResponseBodyCount++;
         }
+        if (definition.type() != BodyType.STATIC) {
+            nonStaticBodyCount++;
+        }
+        contactsDirty = true;
         lastBodyId = id;
         return handle;
     }
@@ -140,6 +146,7 @@ public final class PhysicsWorld2D {
         Objects.requireNonNull(filter, "filter");
         if (!filter.equals(body.collisionFilter)) {
             body.collisionFilter = filter;
+            contactsDirty = true;
             invalidateWarmStartsFor(body);
         }
     }
@@ -205,12 +212,15 @@ public final class PhysicsWorld2D {
                 body.checkStagedState();
             }
         }
-        List<ContactEvent> events = contacts.update(nextTick, bodies);
+        // Static geometry cannot move, and removal already ends its affected contacts.
+        List<ContactEvent> events = nonStaticBodyCount > 0 || contactsDirty
+                ? contacts.update(nextTick, bodies) : List.of();
         for (Body body : bodies) {
             body.commit();
         }
         solverCache = nextSolverCache;
         tick = nextTick;
+        contactsDirty = false;
         return events;
     }
 
@@ -220,6 +230,9 @@ public final class PhysicsWorld2D {
         List<ContactEvent> ended = contacts.remove(tick, handle);
         bodiesByHandle.remove(handle);
         bodies.remove(body);
+        if (body.definition.type() != BodyType.STATIC) {
+            nonStaticBodyCount--;
+        }
         if (body.respondsToContacts()) {
             contactResponseBodyCount--;
         }
