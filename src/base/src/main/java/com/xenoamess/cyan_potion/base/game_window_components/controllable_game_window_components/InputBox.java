@@ -94,6 +94,7 @@ public class InputBox extends AbstractControllableGameWindowComponent {
      */
     public static final String NEXT_LINE_STRING = "\n";
     private static final String TAB_SPACES = "  ";
+    private static final String ADDITIONAL_LINE_ENDINGS = "\u0085\u2028\u2029";
 
     /**
      * the time between every single slash shines.
@@ -740,23 +741,23 @@ public class InputBox extends AbstractControllableGameWindowComponent {
     private boolean setContentString(String text, int caret, int requiredStart, String incomingText) {
         boolean multiLine = isAllowMultiLine();
         // Stored text already matches the current mode. If needed, normalize the whole splice to merge CR with LF.
-        if (incomingText.indexOf('\r') >= 0 || (!multiLine && incomingText.indexOf('\n') >= 0)) {
+        if (needsLineEndingNormalization(incomingText, multiLine)) {
             StringBuilder normalized = new StringBuilder(text.length());
             int removedBeforeCaret = 0;
             int removedBeforeStart = 0;
             for (int i = 0; i < text.length(); i++) {
                 char unit = text.charAt(i);
-                if (unit == '\r' && multiLine && (i + 1 == text.length() || text.charAt(i + 1) != '\n')) {
+                if (!isLineEnding(unit)) {
+                    normalized.append(unit);
+                } else if (multiLine && (unit != '\r' || i + 1 == text.length() || text.charAt(i + 1) != '\n')) {
                     normalized.append('\n');
-                } else if (unit == '\r' || (unit == '\n' && !multiLine)) {
+                } else {
                     if (i < caret) {
                         removedBeforeCaret++;
                     }
                     if (i < requiredStart) {
                         removedBeforeStart++;
                     }
-                } else {
-                    normalized.append(unit);
                 }
             }
             text = normalized.toString();
@@ -814,6 +815,29 @@ public class InputBox extends AbstractControllableGameWindowComponent {
         limitNowInsertPos();
         limitSelection();
         return true;
+    }
+
+    private static boolean needsLineEndingNormalization(String text, boolean multiLine) {
+        if (text.isEmpty()) {
+            return false;
+        }
+        if (text.length() == 1) {
+            char unit = text.charAt(0);
+            return (!multiLine || unit != '\n') && isLineEnding(unit);
+        }
+        if (text.indexOf('\r') >= 0 || (!multiLine && text.indexOf('\n') >= 0)) {
+            return true;
+        }
+        for (int i = 0; i < ADDITIONAL_LINE_ENDINGS.length(); i++) {
+            if (text.indexOf(ADDITIONAL_LINE_ENDINGS.charAt(i)) >= 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isLineEnding(char unit) {
+        return unit == '\n' || unit == '\r' || (unit >= '\u0080' && ADDITIONAL_LINE_ENDINGS.indexOf(unit) >= 0);
     }
 
     private int contentLengthEnd(String text) {

@@ -412,6 +412,68 @@ class InputBoxLayoutTest {
     }
 
     @Test
+    void unicodeLineEndingsUseTheSameRowsAndCaretAsLineFeeds() {
+        input.setContentString("AB");
+        input.setNowInsertPos(1);
+        input.setInFocusNow(true);
+        input.process(new TextEvent(0, "\u2028\uD842\uDFB7\u0085\u2029Z"));
+
+        assertEquals("A\n\uD842\uDFB7\n\nZB", input.getContentString());
+        assertSelection(7, -1, -1);
+        Vector2f unicodeCaret = new Vector2f();
+        input.drawTextGivenHeightLeftTopAndGetIndex(Float.NaN, Float.NaN, false, unicodeCaret);
+
+        input.setContentString("AB");
+        input.setNowInsertPos(1);
+        input.process(new TextEvent(0, "\n\uD842\uDFB7\n\nZ"));
+        Vector2f lineFeedCaret = new Vector2f();
+        input.drawTextGivenHeightLeftTopAndGetIndex(Float.NaN, Float.NaN, false, lineFeedCaret);
+        assertEquals(90, unicodeCaret.y);
+        assertEquals(lineFeedCaret, unicodeCaret);
+    }
+
+    @Test
+    void singleLineInsertionRemovesUnicodeLineEndingsBeforeLimitingLength() {
+        input.setAllowMultiLine(false);
+        input.setContentString("abcdef");
+        input.setNowInsertPos(1);
+        input.setContentStringLengthLimit(6);
+
+        input.insertString("X\u0085Y\u2028Z\u2029");
+
+        assertEquals("aXYZbc", input.getContentString());
+        assertSelection(4, -1, -1);
+    }
+
+    @Test
+    void singleLineInputOfUnicodeLineEndingsKeepsTheSelectedCharacter() {
+        input.setAllowMultiLine(false);
+        input.setContentString("A\uD842\uDFB7B");
+        input.setNowSelectStartPos(3);
+        input.setNowSelectEndPos(1);
+        input.setNowInsertPos(3);
+
+        input.insertString("\u0085\u2028\u2029");
+
+        assertEquals("A\uD842\uDFB7B", input.getContentString());
+        assertSelection(3, 3, 1);
+    }
+
+    @Test
+    void directlySetUnicodeLineEndingsAreRemovedWhenSwitchingToSingleLine() {
+        input.setContentString("\u0085");
+        assertEquals("\n", input.getContentString());
+        input.setContentString("A\u0085\uD842\uDFB7\u2028\u2029B");
+        assertEquals("A\n\uD842\uDFB7\n\nB", input.getContentString());
+        input.setNowInsertPos(6);
+
+        input.setAllowMultiLine(false);
+
+        assertEquals("A\uD842\uDFB7B", input.getContentString());
+        assertSelection(3, -1, -1);
+    }
+
+    @Test
     void shiftVerticalSelectionFollowsTheColumnAcrossAnEmptyRowAndReverses() {
         String row = "A\uD842\uDFB7B";
         input.setContentString(row + "\n" + row + "\n\n" + row);
