@@ -937,8 +937,12 @@ public class GameManager implements Closeable {
         try {
             getGameWindow().pollEvents();
             synchronized (eventList) {
-                if (!eventList.isEmpty()) {
-                    eventListCache.addAll(eventList);
+                int queuedEvents = eventList.size();
+                if (queuedEvents > 0) {
+                    // Copy directly into the reusable batch without ArrayList.addAll's temporary array.
+                    for (int index = 0; index < queuedEvents; index++) {
+                        eventListCache.add(eventList.get(index));
+                    }
                     eventList.clear();
                 }
             }
