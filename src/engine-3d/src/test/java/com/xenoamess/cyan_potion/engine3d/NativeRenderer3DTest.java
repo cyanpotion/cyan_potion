@@ -77,6 +77,61 @@ class NativeRenderer3DTest {
     }
 
     @Test
+    void rejectedContextChangesDoNotChangeTheNextFrameDefaults() {
+        withContext(() -> {
+            long owner = glfwGetCurrentContext();
+            var ownerCapabilities = GL.getCapabilities();
+            long other = glfwCreateWindow(64, 64, "Other 3D context", 0, 0);
+            assertNotEquals(0, other);
+            Renderer3DImpl renderer = new Renderer3DImpl();
+            try {
+                glDisable(GL_DEPTH_TEST);
+                glDisable(GL_CULL_FACE);
+                renderer.setDepthTest(false);
+                renderer.setFaceCulling(false);
+                renderer.begin();
+                assertFalse(glIsEnabled(GL_DEPTH_TEST));
+                assertFalse(glIsEnabled(GL_CULL_FACE));
+                renderer.setDepthTest(true);
+                renderer.setFaceCulling(true);
+
+                glfwMakeContextCurrent(other);
+                GL.createCapabilities();
+                glEnable(GL_DEPTH_TEST);
+                glEnable(GL_CULL_FACE);
+                assertThrows(IllegalStateException.class, () -> renderer.setDepthTest(false));
+                assertThrows(IllegalStateException.class, () -> renderer.setFaceCulling(false));
+                assertTrue(glIsEnabled(GL_DEPTH_TEST));
+                assertTrue(glIsEnabled(GL_CULL_FACE));
+                assertEquals(GL_NO_ERROR, glGetError());
+
+                glfwMakeContextCurrent(owner);
+                GL.setCapabilities(ownerCapabilities);
+                assertTrue(glIsEnabled(GL_DEPTH_TEST));
+                assertTrue(glIsEnabled(GL_CULL_FACE));
+                renderer.end();
+                assertFalse(glIsEnabled(GL_DEPTH_TEST));
+                assertFalse(glIsEnabled(GL_CULL_FACE));
+
+                renderer.begin();
+                assertAll(
+                        () -> assertTrue(glIsEnabled(GL_DEPTH_TEST), "next-frame depth testing"),
+                        () -> assertTrue(glIsEnabled(GL_CULL_FACE), "next-frame face culling"));
+                renderer.end();
+                assertEquals(GL_NO_ERROR, glGetError());
+            } finally {
+                glfwMakeContextCurrent(owner);
+                GL.setCapabilities(ownerCapabilities);
+                try {
+                    renderer.dispose();
+                } finally {
+                    glfwDestroyWindow(other);
+                }
+            }
+        });
+    }
+
+    @Test
     void restoresFrameBindingsAfterAFailedUploadAndAllowsRetry() {
         withContext(NativeRenderer3DTest::verifyUploadRecovery);
     }

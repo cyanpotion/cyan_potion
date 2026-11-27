@@ -106,16 +106,18 @@ public interface Renderer3D {
     void setCameraPosition(Vector3f position);
 
     /**
-     * Enables or disables depth testing.
+     * Sets depth testing for subsequent frames. Changes during an active frame apply immediately.
      *
      * @param enable true to enable depth testing, false to disable
+     * @throws IllegalStateException during an active frame when the owning thread or context is missing
      */
     void setDepthTest(boolean enable);
 
     /**
-     * Enables or disables face culling.
+     * Sets face culling for subsequent frames. Changes during an active frame apply immediately.
      *
      * @param enable true to enable face culling, false to disable
+     * @throws IllegalStateException during an active frame when the owning thread or context is missing
      */
     void setFaceCulling(boolean enable);
 

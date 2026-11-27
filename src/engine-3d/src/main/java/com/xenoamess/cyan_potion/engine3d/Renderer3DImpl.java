@@ -310,20 +310,20 @@ public class Renderer3DImpl implements Renderer3D {
     
     @Override
     public void setDepthTest(boolean enable) {
-        depthTest = enable;
         if (frame != null) {
             requireContext();
             enable(GL_DEPTH_TEST, enable);
         }
+        depthTest = enable;
     }
     
     @Override
     public void setFaceCulling(boolean enable) {
-        faceCulling = enable;
         if (frame != null) {
             requireContext();
             enable(GL_CULL_FACE, enable);
         }
+        faceCulling = enable;
     }
     
     @Override
