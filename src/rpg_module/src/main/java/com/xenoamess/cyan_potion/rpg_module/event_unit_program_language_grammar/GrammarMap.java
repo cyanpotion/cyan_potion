@@ -29,8 +29,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.lang.reflect.Field;
+import java.util.HashMap;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * <p>GrammarMap class.</p>
@@ -46,11 +46,31 @@ public class GrammarMap {
         //shall never
     }
 
-    private static final Map<Integer, String> METHOD_NUM_TO_METHOD_NAME_MAP =
-            new ConcurrentHashMap<>();
-    private static final Map<String, Integer> METHOD_NAME_TO_METHOD_NUM_MAP =
-            new ConcurrentHashMap<>();
+    private static final Map<Integer, String> METHOD_NUM_TO_METHOD_NAME_MAP;
+    private static final Map<String, Integer> METHOD_NAME_TO_METHOD_NUM_MAP;
 
+    static {
+        Map<Integer, String> namesByCode = new HashMap<>();
+        Map<String, Integer> codesByName = new HashMap<>();
+        for (Field field : Grammar.class.getDeclaredFields()) {
+            if (field.getType() != int.class || !field.getName().startsWith("G_")) {
+                continue;
+            }
+            field.setAccessible(true);
+            try {
+                int methodNum = field.getInt(null);
+                if (methodNum != -1) {
+                    String methodName = field.getName().substring(2);
+                    namesByCode.put(methodNum, methodName);
+                    codesByName.put(methodName, methodNum);
+                }
+            } catch (IllegalAccessException e) {
+                LOGGER.warn("Could not read RPG command {}", field.getName(), e);
+            }
+        }
+        METHOD_NUM_TO_METHOD_NAME_MAP = Map.copyOf(namesByCode);
+        METHOD_NAME_TO_METHOD_NUM_MAP = Map.copyOf(codesByName);
+    }
 
     /**
      * <p>getMethodName.</p>
@@ -59,7 +79,6 @@ public class GrammarMap {
      * @return return
      */
     public static String getMethodName(int methodNum) {
-        checkInit();
         return METHOD_NUM_TO_METHOD_NAME_MAP.get(methodNum);
     }
 
@@ -71,31 +90,6 @@ public class GrammarMap {
      */
     @SuppressWarnings("UnusedReturnValue")
     public static Integer getMethodNum(String methodName) {
-        checkInit();
         return METHOD_NAME_TO_METHOD_NUM_MAP.get(methodName);
-    }
-
-    private static void checkInit() {
-        if (METHOD_NUM_TO_METHOD_NAME_MAP.isEmpty() || METHOD_NAME_TO_METHOD_NUM_MAP.isEmpty()) {
-            for (Field field : Grammar.class.getDeclaredFields()) {
-                if (field.getType().equals(int.class) && field.getName().startsWith("G_")) {
-                    String methodName = field.getName().substring(2);
-                    int methodNum = -1;
-                    field.setAccessible(true);
-                    try {
-                        methodNum = (int) field.get(null);
-                    } catch (IllegalAccessException e) {
-                        LOGGER.warn("IllegalAccessException in GrammarMap.checkInit", e);
-                    }
-
-                    if (methodNum != -1) {
-                        GrammarMap.METHOD_NUM_TO_METHOD_NAME_MAP.put(methodNum,
-                                methodName);
-                        GrammarMap.METHOD_NAME_TO_METHOD_NUM_MAP.put(methodName,
-                                methodNum);
-                    }
-                }
-            }
-        }
     }
 }
