@@ -29,20 +29,22 @@ import com.xenoamess.cyan_potion.base.GameManager;
 import java.util.Map;
 
 /**
- * <p>ForceEntrance class.</p>
+ * Launches a game using the RPG module and game-supplied settings.
  *
  * @author XenoAmess
  * @version 0.162.3
  */
 public class ForceEntrance {
     /**
-     * <p>main.</p>
+     * Starts the game with the supplied options. Pass {@code SettingFilePath=path/to/game-settings.x8l}
+     * as one argument to select a configuration. When omitted, the launcher looks for
+     * {@code settings/RpgModuleSettings.x8l} in the game's working directory.
      *
-     * @param args an array of {@link java.lang.String} objects.
+     * @param args game options in {@code key=value} form
      */
     public static void main(String[] args) {
         Map<String, String> argsMap = GameManager.generateArgsMap(args);
-        argsMap.put("SettingFilePath", "settings/RpgModuleSettings.x8l");
+        argsMap.putIfAbsent("SettingFilePath", "settings/RpgModuleSettings.x8l");
         GameManager gameManager = new GameManager(argsMap);
         gameManager.startup();
     }
