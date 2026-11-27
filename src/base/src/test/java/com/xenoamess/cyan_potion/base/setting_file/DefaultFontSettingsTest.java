@@ -21,11 +21,49 @@ class DefaultFontSettingsTest {
     }
 
     @Test
-    void preservesAnExplicitFontDescriptor() {
+    void derivesPathsFromAResourceDirectoryWithoutATrailingSeparator() {
+        GameSettings settings = readCommonSettings("defaultResourcesFolderPath=custom-assets");
+        assertEquals("custom-assets/", settings.getDefaultResourcesFolderPath());
+        assertEquals("custom-assets/text/text.x8l", settings.getTextFilePath());
+        assertEquals("custom-assets/shaders/", settings.getShaderFolderPath());
+        assertEquals("custom-assets/www/icon/icon.png", settings.getIconFilePath());
+        assertEquals("custom-assets/www/fonts/SourceHanSans-Normal.ttc",
+                ResourceInfo.of(settings.getDefaultFontResourceJsonString()).getFileString());
+    }
+
+    @Test
+    void retainsTheSpellingOfFileUriAndDriveRelativeResourceRoots() {
+        GameSettings uriSettings = readCommonSettings("defaultResourcesFolderPath=file:///assets%%20and%%25");
+        assertEquals("file:///assets%20and%25/", uriSettings.getDefaultResourcesFolderPath());
+        assertEquals("file:///assets%20and%25/text/text.x8l", uriSettings.getTextFilePath());
+
+        GameSettings driveSettings = readCommonSettings("defaultResourcesFolderPath=C:");
+        assertEquals("C:", driveSettings.getDefaultResourcesFolderPath());
+        assertEquals("C:text/text.x8l", driveSettings.getTextFilePath());
+
+        GameSettings windowsSettings = readCommonSettings("defaultResourcesFolderPath=C:\\assets\\");
+        assertEquals("C:\\assets\\", windowsSettings.getDefaultResourcesFolderPath());
+        assertEquals("C:\\assets\\text/text.x8l", windowsSettings.getTextFilePath());
+    }
+
+    @Test
+    void usesWorkingDirectoryPathsForAnEmptyResourceRoot() {
+        GameSettings settings = readCommonSettings("defaultResourcesFolderPath");
+        assertEquals("", settings.getDefaultResourcesFolderPath());
+        assertEquals("text/text.x8l", settings.getTextFilePath());
+    }
+
+    @Test
+    void preservesExplicitResourcePaths() {
         String descriptor = "[\"com.xenoamess.cyan_potion.base.visual.Font\",\"ttfFile\",\"fonts/custom.ttc\"]";
 
-        assertEquals(descriptor, readCommonSettings("defaultFontResourceURI=" + descriptor)
-                .getDefaultFontResourceJsonString());
+        GameSettings settings = readCommonSettings("defaultResourcesFolderPath=custom-assets "
+                + "textFilePath=local/text.x8l shaderFolderPath=local/shaders/ iconFilePath=local/icon.png "
+                + "defaultFontResourceURI=" + descriptor);
+        assertEquals("local/text.x8l", settings.getTextFilePath());
+        assertEquals("local/shaders/", settings.getShaderFolderPath());
+        assertEquals("local/icon.png", settings.getIconFilePath());
+        assertEquals(descriptor, settings.getDefaultFontResourceJsonString());
     }
 
     private static GameSettings readCommonSettings(String attributes) {

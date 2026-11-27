@@ -36,7 +36,8 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * <p>GameSettings class.</p>
+ * Engine settings parsed from an X8l tree.
+ * The configured resource directory provides the prefix for default resource paths.
  *
  * @author XenoAmess
  * @version 0.162.3

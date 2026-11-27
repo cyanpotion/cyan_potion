@@ -148,8 +148,13 @@ public class SettingFileParser_0_3_0 extends AbstractSettingFileParser {
             }
         }
 
-        gameSettings.setDefaultResourcesFolderPath(getString(gameSettings.getCommonSettings(),
-                STRING_DEFAULT_RESOURCES_FOLDER_PATH, "resources/"));
+        String resourcesDirectory = getString(gameSettings.getCommonSettings(), STRING_DEFAULT_RESOURCES_FOLDER_PATH,
+                "resources/");
+        if (!resourcesDirectory.isEmpty() && !resourcesDirectory.endsWith("/") && !resourcesDirectory.endsWith("\\")
+                && !resourcesDirectory.matches("[A-Za-z]:")) {
+            resourcesDirectory += "/";
+        }
+        gameSettings.setDefaultResourcesFolderPath(resourcesDirectory);
         gameSettings.setTitleTextID(getString(gameSettings.getCommonSettings(),
                 STRING_TITLE_TEXT_ID, ""));
         gameSettings.setGameName(getString(gameSettings.getCommonSettings(),

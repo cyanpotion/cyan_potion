@@ -444,7 +444,7 @@ public class GameManagerConfig {
     public static final String STRING_SHADER_FOLDER_PATH = "shaderFolderPath";
 
     /**
-     * The text file's path
+     * The base directory for generated resource paths. A trailing separator is optional in X8l settings.
      *
      * @see GameManager
      */
