@@ -1,0 +1,129 @@
+package com.xenoamess.cyan_potion.coordinate.physic.dynamics;
+
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+class ColliderCast2DTest {
+    private static final double EPSILON = 1e-10;
+    private static final ColliderShape.Box UNIT_BOX = new ColliderShape.Box(0.5, 0.5);
+    private static final ColliderShape.Box LARGE_BOX = new ColliderShape.Box(5, 5);
+    private static final ColliderShape.Circle CIRCLE = new ColliderShape.Circle(1);
+
+    @Test
+    void boxCastUsesRelativeDisplacementAndIgnoresEqualCoMotion() {
+        var hit = ColliderCast2D.cast(UNIT_BOX, -4, 0, 6, 0, UNIT_BOX, 1, 0, -2, 0).orElseThrow();
+
+        assertHit(hit, 0.5, -1, 0, false);
+        assertFalse(ColliderCast2D.cast(UNIT_BOX, -4, 0, 6, 0, UNIT_BOX, 1, 0, 6, 0).isPresent());
+    }
+
+    @Test
+    void boxCastChoosesXForSimultaneousEntryAndRejectsPureGrazing() {
+        var corner = ColliderCast2D.cast(UNIT_BOX, -3, -3, 4, 4, UNIT_BOX, 0, 0, 0, 0).orElseThrow();
+
+        assertHit(corner, 0.5, -1, 0, false);
+        assertFalse(ColliderCast2D.cast(UNIT_BOX, -2, 0, 2, 2, UNIT_BOX, 0, 0, 0, 0).isPresent());
+        assertFalse(ColliderCast2D.cast(UNIT_BOX, -2, 1, 4, 0, UNIT_BOX, 0, 0, 0, 0).isPresent());
+    }
+
+    @Test
+    void boxCastRetainsPositiveOverlapWhenEntryAndExitRoundToTheSameFraction() {
+        var hit = ColliderCast2D.cast(UNIT_BOX, -0x1p60, 0, 0x1p61, 0, UNIT_BOX, 0, 0, 0, 0).orElseThrow();
+
+        assertHit(hit, 0.5, -1, 0, false);
+    }
+
+    @Test
+    void boxCastRejectsAnExactCornerGrazeWhenRoundedSlabTimesAppearDistinct() {
+        double ulp = 0x1p-52;
+        ColliderShape.Box box = new ColliderShape.Box(0x1p-54, 0x1p-54);
+
+        assertFalse(ColliderCast2D.cast(box, -(1.3125 + 11 * ulp), -(1.3125 + 3 * ulp),
+                1.5 + 12 * ulp, 1.5 + 4 * ulp, box, 0, 0, 0, 0).isPresent());
+    }
+
+    @Test
+    void boxCastKeepsNarrowOverlapAndTheExactEntryAxis() {
+        double ulp = 0x1p-52;
+        ColliderShape.Box box = new ColliderShape.Box(3 * ulp / 16, 7 * ulp / 32);
+
+        var hit = ColliderCast2D.cast(box, -(1.09375 + 3 * ulp), -(1.09375 + 4 * ulp),
+                1.25 + 3 * ulp, 1.25 + 5 * ulp, box, 0, 0, 0, 0).orElseThrow();
+
+        assertEquals(0.875, hit.fraction(), 1e-15);
+        assertEquals(-1, hit.normalX(), EPSILON);
+        assertEquals(0, hit.normalY(), EPSILON);
+        assertFalse(hit.initialOverlap());
+    }
+
+    @Test
+    void circleCastFindsImpactAndRejectsTangentPath() {
+        var impact = ColliderCast2D.cast(CIRCLE, -4, 0, 5, 0, CIRCLE, 0, 0, 0, 0).orElseThrow();
+
+        assertHit(impact, 0.4, -1, 0, false);
+        assertFalse(ColliderCast2D.cast(CIRCLE, -4, 2, 5, 0, CIRCLE, 0, 0, 0, 0).isPresent());
+    }
+
+    @Test
+    void touchingCircleOnlyHitsWhenEnteringAndCanHitAtEitherEndpoint() {
+        var start = ColliderCast2D.cast(CIRCLE, -2, 0, 1, 0, CIRCLE, 0, 0, 0, 0).orElseThrow();
+        var end = ColliderCast2D.cast(CIRCLE, -3, 0, 1, 0, CIRCLE, 0, 0, 0, 0).orElseThrow();
+
+        assertHit(start, 0, -1, 0, false);
+        assertHit(end, 1, -1, 0, false);
+        assertFalse(ColliderCast2D.cast(CIRCLE, -2, 0, -1, 0, CIRCLE, 0, 0, 0, 0).isPresent());
+        assertFalse(ColliderCast2D.cast(CIRCLE, -2, 0, 0, 1, CIRCLE, 0, 0, 0, 0).isPresent());
+    }
+
+    @Test
+    void positiveInitialOverlapTakesPrecedenceOverSeparatingMotion() {
+        var initial = ColliderCast2D.cast(CIRCLE, -1.5, 0, -3, 0, CIRCLE, 0, 0, 0, 0).orElseThrow();
+
+        assertHit(initial, 0, -1, 0, true);
+    }
+
+    @Test
+    void circleAgainstBoxRejectsEmptySpaceInsideExpandedCornerBounds() {
+        assertFalse(ColliderCast2D.cast(CIRCLE, -2, -0.99, 1.49, 0, LARGE_BOX, 5, 5, 0, 0).isPresent());
+        assertFalse(ColliderCast2D.cast(CIRCLE, -2, -1, 4, 0, LARGE_BOX, 5, 5, 0, 0).isPresent());
+    }
+
+    @Test
+    void roundedCornerUsesRadialNormalAndReversesItForOppositeShapeOrder() {
+        var circleMoves = ColliderCast2D.cast(CIRCLE, -2, -0.6, 2, 0, LARGE_BOX, 5, 5, 0, 0).orElseThrow();
+        var boxMoves = ColliderCast2D.cast(LARGE_BOX, 5, 5, -2, 0, CIRCLE, -2, -0.6, 0, 0).orElseThrow();
+
+        assertHit(circleMoves, 0.6, -0.8, -0.6, false);
+        assertHit(boxMoves, 0.6, 0.8, 0.6, false);
+    }
+
+    @Test
+    void circleAndBoxReportAxisAlignedFaceImpactWithBothBodiesMoving() {
+        var hit = ColliderCast2D.cast(CIRCLE, -3, 4, 5, 2, LARGE_BOX, 5, 5, 1, 2).orElseThrow();
+
+        assertHit(hit, 0.5, -1, 0, false);
+    }
+
+    @Test
+    void rejectsNonFiniteCentersAndDisplacementsForEitherBody() {
+        assertThrows(IllegalArgumentException.class,
+                () -> ColliderCast2D.cast(CIRCLE, Double.NaN, 0, 1, 0, UNIT_BOX, 2, 0, 0, 0));
+        assertThrows(IllegalArgumentException.class,
+                () -> ColliderCast2D.cast(CIRCLE, 0, 0, 1, Double.POSITIVE_INFINITY, UNIT_BOX, 2, 0, 0, 0));
+        assertThrows(IllegalArgumentException.class,
+                () -> ColliderCast2D.cast(CIRCLE, 0, 0, 1, 0, UNIT_BOX, 2, Double.NEGATIVE_INFINITY, 0, 0));
+        assertThrows(IllegalArgumentException.class,
+                () -> ColliderCast2D.cast(CIRCLE, 0, 0, 1, 0, UNIT_BOX, 2, 0, Double.NaN, 0));
+    }
+
+    private static void assertHit(ColliderCast2D.Hit hit, double fraction, double normalX, double normalY,
+                                  boolean initialOverlap) {
+        assertEquals(fraction, hit.fraction(), EPSILON);
+        assertEquals(normalX, hit.normalX(), EPSILON);
+        assertEquals(normalY, hit.normalY(), EPSILON);
+        assertEquals(initialOverlap, hit.initialOverlap());
+    }
+}

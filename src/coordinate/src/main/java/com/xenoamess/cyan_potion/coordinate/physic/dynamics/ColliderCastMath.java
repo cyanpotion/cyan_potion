@@ -1,0 +1,248 @@
+/*
+ * MIT License
+ *
+ * Copyright (c) 2020 XenoAmess
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ */
+
+package com.xenoamess.cyan_potion.coordinate.physic.dynamics;
+
+import com.xenoamess.cyan_potion.coordinate.physic.dynamics.ColliderCast2D.Hit;
+
+import java.math.BigDecimal;
+import java.math.MathContext;
+
+/** Intersects a ray with the boundary of a convex volume in relative coordinates. */
+final class ColliderCastMath {
+    private ColliderCastMath() {
+    }
+
+    static Hit boxes(double px, double py, double dx, double dy, double hx, double hy) {
+        // A parallel ray must lie strictly inside the corresponding slab.
+        if ((dx == 0 && Math.abs(px) >= hx) || (dy == 0 && Math.abs(py) >= hy)) {
+            return null;
+        }
+
+        double nx = dx > 0 ? -1 : 1;
+        double ny = dy > 0 ? -1 : 1;
+        double enterX = dx == 0 ? Double.NEGATIVE_INFINITY : fractionTo(nx * hx, px, dx);
+        double enterY = dy == 0 ? Double.NEGATIVE_INFINITY : fractionTo(ny * hy, py, dy);
+        double exitX = dx == 0 ? Double.POSITIVE_INFINITY : fractionTo(-nx * hx, px, dx);
+        double exitY = dy == 0 ? Double.POSITIVE_INFINITY : fractionTo(-ny * hy, py, dy);
+        double enter = Math.max(enterX, enterY);
+        double exit = Math.min(exitX, exitY);
+
+        boolean uncertainOverlap = closeFractions(enter, exit);
+        if (!withinStep(enter) || (enter > exit && !uncertainOverlap)) {
+            return null;
+        }
+        if (uncertainOverlap && dx != 0 && dy != 0) {
+            // Each fraction rounds once during subtraction and again during division.
+            if ((closeFractions(enterX, exitY) && compareFractions(nx * hx, px, dx, -ny * hy, py, dy) >= 0)
+                    || (closeFractions(enterY, exitX) && compareFractions(ny * hy, py, dy, -nx * hx, px, dx) >= 0)) {
+                return null;
+            }
+        }
+        boolean xEntersLast = closeFractions(enterX, enterY)
+                ? compareFractions(nx * hx, px, dx, ny * hy, py, dy) >= 0 : enterX >= enterY;
+        return xEntersLast ? hit(enterX, nx, 0) : hit(enterY, 0, ny);
+    }
+
+    static Hit circle(double px, double py, double dx, double dy, double radius) {
+        if (dx == 0) {
+            return axialCircle(py, px, dy, radius, false);
+        }
+        if (dy == 0) {
+            return axialCircle(px, py, dx, radius, true);
+        }
+
+        // Scale the position and the motion independently so both retain their direction.
+        int positionExponent = Math.getExponent(Math.max(radius, Math.max(Math.abs(px), Math.abs(py))));
+        int motionExponent = Math.getExponent(Math.max(Math.abs(dx), Math.abs(dy)));
+        double x = Math.scalb(px, -positionExponent);
+        double y = Math.scalb(py, -positionExponent);
+        double vx = Math.scalb(dx, -motionExponent);
+        double vy = Math.scalb(dy, -motionExponent);
+        double r = Math.scalb(radius, -positionExponent);
+        double speedSquared = differenceOfProducts(vx, vx, -vy, vy);
+        double speed = Math.sqrt(speedSquared);
+        double projection = differenceOfProducts(-x, vx, y, vy);
+        if (projection <= 0) {
+            return null;
+        }
+
+        double perpendicular = differenceOfProducts(vx, y, vy, x) / speed;
+        double sine;
+        double cosine;
+        if (r < Double.MIN_NORMAL || Math.abs(Math.abs(perpendicular) - r) <= 4 * Math.ulp(r)) {
+            // Near tangency, compare the exact cross product with the radius before dividing.
+            Chord chord = exactChord(px, py, dx, dy, radius);
+            if (chord == null) {
+                return null;
+            }
+            sine = chord.sine();
+            cosine = chord.cosine();
+        } else {
+            if (Math.abs(perpendicular) >= r) {
+                return null;
+            }
+            sine = perpendicular / r;
+            cosine = chordCosine(sine);
+        }
+
+        double distance = Math.max(0, Math.fma(-r * cosine, speed, projection));
+        double fraction = Math.scalb(distance / speedSquared, positionExponent - motionExponent);
+        if (Math.abs(fraction - 1) <= 4 * Math.ulp(1.0)) {
+            if (!circleEntersByEndpoint(px, py, dx, dy, radius)) {
+                return null;
+            }
+            fraction = Math.min(1, fraction);
+        }
+        if (!withinStep(fraction)) {
+            return null;
+        }
+        return hit(fraction, -(vx * cosine + vy * sine) / speed, (vx * sine - vy * cosine) / speed);
+    }
+
+    private record Chord(double sine, double cosine) {
+    }
+
+    private static Chord exactChord(double px, double py, double dx, double dy, double radius) {
+        BigDecimal x = new BigDecimal(dx);
+        BigDecimal y = new BigDecimal(dy);
+        BigDecimal r = new BigDecimal(radius);
+        BigDecimal cross = x.multiply(new BigDecimal(py)).subtract(y.multiply(new BigDecimal(px)));
+        BigDecimal limit = squaredLength(x, y).multiply(r.multiply(r));
+        BigDecimal residual = limit.subtract(cross.multiply(cross));
+        if (residual.signum() <= 0) {
+            return null;
+        }
+        MathContext precision = MathContext.DECIMAL128;
+        double sine = cross.divide(limit.sqrt(precision), precision).doubleValue();
+        double cosine = residual.divide(limit, precision).sqrt(precision).doubleValue();
+        return new Chord(sine, cosine);
+    }
+
+    private static boolean circleEntersByEndpoint(double px, double py, double dx, double dy, double radius) {
+        BigDecimal x = new BigDecimal(dx);
+        BigDecimal y = new BigDecimal(dy);
+        BigDecimal endX = new BigDecimal(px).add(x);
+        BigDecimal endY = new BigDecimal(py).add(y);
+        BigDecimal r = new BigDecimal(radius);
+        // The ray's nearest point is already inside the time interval, or the endpoint has entered.
+        return endX.multiply(x).add(endY.multiply(y)).signum() >= 0
+                || squaredLength(endX, endY).compareTo(r.multiply(r)) <= 0;
+    }
+
+    private static BigDecimal squaredLength(BigDecimal x, BigDecimal y) {
+        return x.multiply(x).add(y.multiply(y));
+    }
+
+    private static Hit axialCircle(double along, double across, double movement, double radius, boolean xAxis) {
+        if (movement == 0 || Math.abs(across) >= radius) {
+            return null;
+        }
+        double sine = across / radius;
+        double cosine = chordCosine(sine);
+        double direction = movement > 0 ? -1 : 1;
+        double fraction = fractionTo(direction * radius * cosine, along, movement);
+        if (!withinStep(fraction)) {
+            return null;
+        }
+        return xAxis ? hit(fraction, direction * cosine, sine) : hit(fraction, sine, direction * cosine);
+    }
+
+    private static double chordCosine(double sine) {
+        double magnitude = Math.abs(sine);
+        return Math.sqrt((1 - magnitude) * (1 + magnitude));
+    }
+
+    static Hit roundedBox(double px, double py, double dx, double dy, double hx, double hy, double radius) {
+        Hit xFace = offsetFace(px, py, dx, dy, hx + radius, hy, true);
+        Hit yFace = offsetFace(py, px, dy, dx, hy + radius, hx, false);
+        Hit earliest = earlier(xFace, yFace);
+        for (int sx = -1; sx <= 1; sx += 2) {
+            for (int sy = -1; sy <= 1; sy += 2) {
+                // An overflowing offset cannot reach this corner's outer quarter in one step.
+                double cornerX = px - sx * hx;
+                double cornerY = py - sy * hy;
+                if (!Double.isFinite(cornerX) || !Double.isFinite(cornerY)) {
+                    continue;
+                }
+                Hit corner = circle(cornerX, cornerY, dx, dy, radius);
+                if (corner != null && sx * corner.normalX() >= 0 && sy * corner.normalY() >= 0) {
+                    earliest = earlier(earliest, corner);
+                }
+            }
+        }
+        return earliest;
+    }
+
+    private static Hit offsetFace(double along, double across, double movement, double drift,
+                                  double extent, double halfSpan, boolean xAxis) {
+        if (movement == 0) {
+            return null;
+        }
+        double normal = movement > 0 ? -1 : 1;
+        double fraction = fractionTo(normal * extent, along, movement);
+        if (!withinStep(fraction) || Math.abs(Math.fma(fraction, drift, across)) > halfSpan) {
+            return null;
+        }
+        return xAxis ? hit(fraction, normal, 0) : hit(fraction, 0, normal);
+    }
+
+    private static Hit earlier(Hit first, Hit second) {
+        return first == null || (second != null && second.fraction() < first.fraction()) ? second : first;
+    }
+
+    private static double fractionTo(double boundary, double position, double movement) {
+        double distance = boundary - position;
+        // A delta can overflow even when the quotient is in range.
+        return Double.isFinite(distance) ? distance / movement
+                : (boundary * 0.5 - position * 0.5) / (movement * 0.5);
+    }
+
+    private static int compareFractions(double edgeA, double positionA, double movementA,
+                                        double edgeB, double positionB, double movementB) {
+        BigDecimal distanceA = new BigDecimal(edgeA).subtract(new BigDecimal(positionA));
+        BigDecimal distanceB = new BigDecimal(edgeB).subtract(new BigDecimal(positionB));
+        int order = distanceA.multiply(new BigDecimal(movementB))
+                .compareTo(distanceB.multiply(new BigDecimal(movementA)));
+        return (movementA < 0) == (movementB < 0) ? order : -order;
+    }
+
+    private static boolean closeFractions(double a, double b) {
+        return Double.isFinite(a) && Double.isFinite(b)
+                && Math.abs(a - b) <= 4 * Math.max(Math.ulp(a), Math.ulp(b));
+    }
+
+    private static double differenceOfProducts(double a, double b, double c, double d) {
+        double product = c * d;
+        return Math.fma(a, b, -product) + Math.fma(-c, d, product);
+    }
+
+    private static boolean withinStep(double fraction) {
+        return fraction >= 0 && fraction <= 1;
+    }
+
+    private static Hit hit(double fraction, double nx, double ny) {
+        return new Hit(fraction + 0.0, nx + 0.0, ny + 0.0, false);
+    }
+}
