@@ -179,6 +179,28 @@ class McpServerTest {
         assertEquals(5, afterNotification.path("result").path("tools").size());
     }
 
+    @Test void requestIdsUseExactIntegerValues() {
+        var server = new McpServer(Path.of("missing-session"));
+        String ping = """
+                {"jsonrpc":"2.0","id":%s,"method":"ping"}
+                """;
+        for (String id : List.of("1.0", "2e0", "-3.000", "9007199254740993.0")) {
+            JsonNode reply = server.process(ping.formatted(id));
+            assertTrue(reply.path("result").isObject(), reply::toString);
+            assertTrue(reply.path("id").isNumber(), reply::toString);
+            assertEquals(0, new BigDecimal(id).compareTo(reply.path("id").decimalValue()), id);
+        }
+        JsonNode stringId = server.process(ping.formatted("\"1.50\""));
+        assertEquals("1.50", stringId.path("id").textValue());
+        assertTrue(stringId.path("result").isObject());
+
+        for (String id : List.of("4.5", "9007199254740993.0000000000000000001", "null", "true", "[]", "{}")) {
+            JsonNode reply = server.process(ping.formatted(id));
+            assertEquals(-32600, reply.at("/error/code").asInt(), reply::toString);
+            assertTrue(reply.path("id").isNull(), reply::toString);
+        }
+    }
+
     @Test void theBridgeRemovesItsSessionWhenTheJvmExits(@TempDir Path directory) throws Exception {
         Path session = directory.resolve("exit-session.json");
         Process child = javaFixture(BridgeExitProbe.class, session).redirectErrorStream(true).start();

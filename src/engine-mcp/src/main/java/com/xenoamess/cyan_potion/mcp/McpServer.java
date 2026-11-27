@@ -76,7 +76,8 @@ public final class McpServer {
         try { request = AutomationBridge.REQUEST_DOCUMENTS.readTree(line); }
         catch (Exception invalid) { return error(null, -32700, "Parse error"); }
         if (request == null || !request.isObject() || !"2.0".equals(request.path("jsonrpc").asText())
-                || !request.path("method").isTextual() || (request.has("id") && !request.get("id").isTextual() && !request.get("id").isIntegralNumber())) {
+                || !request.path("method").isTextual()
+                || (request.has("id") && !request.get("id").isTextual() && !request.get("id").canConvertToExactIntegral())) {
             return error(null, -32600, "Invalid request");
         }
         String method = request.path("method").asText();
