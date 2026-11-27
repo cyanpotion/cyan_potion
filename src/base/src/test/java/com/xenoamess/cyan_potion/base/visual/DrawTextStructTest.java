@@ -831,6 +831,63 @@ class DrawTextStructTest {
     }
 
     @Test
+    void bmpOnlyFontSkipsTheSupplementarySourceUntilReplaced(@TempDir Path directory) throws IOException {
+        Path source = assetsPath().resolve("www/fonts/SourceHanSans-Normal.ttc");
+        Path bmpOnly = Files.copy(source, directory.resolve("bmp-only.ttc"));
+        retainOnlyBmpCmap(bmpOnly);
+        String supplementary = "H\uD842\uDFB7H";
+
+        try (Font atlas = fontAt(manager, bmpOnly)) {
+            assertTrue(atlas.load());
+            long bmpMemory = atlas.getMemorySize();
+            Font.TextMetrics replacement = atlas.measureText("H\uFFFDH", 0);
+            assertEquals(replacement, atlas.measureText(supplementary, 0));
+            assertEquals(bmpMemory, atlas.getMemorySize());
+
+            assertTrue(atlas.loadBitmap(font.getResourceInfo().getFileObject()));
+            Font.TextMetrics restored = atlas.measureText(supplementary, 0);
+            assertEquals(font.measureText(supplementary, 0), restored);
+            assertNotEquals(replacement, restored);
+            assertTrue(atlas.getMemorySize() > bmpMemory);
+        }
+    }
+
+    private static void retainOnlyBmpCmap(Path path) throws IOException {
+        try (RandomAccessFile file = new RandomAccessFile(path.toFile(), "rw")) {
+            file.seek(12);
+            int firstFace = file.readInt();
+            file.seek(firstFace + 4L);
+            int tables = file.readUnsignedShort();
+            int cmap = -1;
+            for (int i = 0; i < tables; i++) {
+                file.seek(firstFace + 12L + i * 16L);
+                if (file.readInt() == 0x636d6170) {
+                    file.skipBytes(4);
+                    cmap = file.readInt();
+                    break;
+                }
+            }
+            assertTrue(cmap >= 0, "font fixture has a cmap");
+            file.seek(cmap + 2L);
+            int mappings = file.readUnsignedShort();
+            for (int i = 0; i < mappings; i++) {
+                file.seek(cmap + 8L + i * 8L);
+                int offset = file.readInt();
+                file.seek(cmap + (long) offset);
+                if (file.readUnsignedShort() == 4) {
+                    file.seek(cmap + 2L);
+                    file.writeShort(1);
+                    file.writeShort(3);
+                    file.writeShort(1);
+                    file.writeInt(offset);
+                    return;
+                }
+            }
+            throw new IllegalStateException("Font fixture is missing a format 4 cmap");
+        }
+    }
+
+    @Test
     void interruptedAtlasReplacementDoesNotReadTheFontAndCanBeRetried() throws IOException {
         FileObject source = font.getResourceInfo().getFileObject();
         AtomicInteger reads = new AtomicInteger();

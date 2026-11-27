@@ -477,6 +477,7 @@ public class Font extends NormalResource {
             ttf = readFont(fileObject);
             char narrowNoBreakSpace = NARROW_NO_BREAK_SPACE;
             int digitFallbacks;
+            boolean bmpOnly;
             try (MemoryStack stack = MemoryStack.stackPush()) {
                 int face = stbtt_GetFontOffsetForIndex(ttf, 0);
                 STBTTFontinfo info = STBTTFontinfo.calloc(stack);
@@ -487,11 +488,12 @@ public class Font extends NormalResource {
                     narrowNoBreakSpace = stbtt_FindGlyphIndex(info, THIN_SPACE) != 0 ? THIN_SPACE : ' ';
                 }
                 digitFallbacks = findArabicDigitFallbacks(info);
+                bmpOnly = hasOnlyBmpCmap(ttf, face);
             }
             packPages(ttf, staged);
-            long sourceChecksum = checksum(ttf);
+            long sourceChecksum = bmpOnly ? 0 : checksum(ttf);
             forceClose();
-            supplementary.prepare(fileObject, sourceChecksum);
+            supplementary.prepare(bmpOnly ? null : fileObject, sourceChecksum);
             narrowNoBreakSpaceCharacter = narrowNoBreakSpace;
             arabicDigitFallbacks = digitFallbacks;
             for (AtlasPage page : staged) {
@@ -617,6 +619,45 @@ public class Font extends NormalResource {
             long offset = Integer.toUnsignedLong(font.getInt(record + 8));
             long length = Integer.toUnsignedLong(font.getInt(record + 12));
             if (offset + length > font.limit()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean hasOnlyBmpCmap(ByteBuffer data, int face) {
+        ByteBuffer font = data.duplicate().order(ByteOrder.BIG_ENDIAN);
+        int tables = Short.toUnsignedInt(font.getShort(face + 4));
+        int directory = face + 12;
+        for (int record = directory; record < directory + tables * 16; record += 16) {
+            if (font.getInt(record) == 0x636d6170) { // cmap
+                // readFont already validated these table bounds.
+                ByteBuffer cmap = font.slice(font.getInt(record + 8), font.getInt(record + 12));
+                return hasOnlyBmpSubtables(cmap.order(ByteOrder.BIG_ENDIAN));
+            }
+        }
+        return false;
+    }
+
+    private static boolean hasOnlyBmpSubtables(ByteBuffer cmap) {
+        if (cmap.limit() < 4 || cmap.getShort(0) != 0) {
+            return false;
+        }
+        int count = Short.toUnsignedInt(cmap.getShort(2));
+        int recordsEnd = 4 + count * 8;
+        if (count == 0 || recordsEnd > cmap.limit()) {
+            return false;
+        }
+        for (int record = 4; record < recordsEnd; record += 8) {
+            int offset = cmap.getInt(record + 4);
+            if (offset < recordsEnd || offset > cmap.limit() - 4) {
+                return false;
+            }
+            int format = Short.toUnsignedInt(cmap.getShort(offset));
+            int length = Short.toUnsignedInt(cmap.getShort(offset + 2));
+            // STB reads only byte codes in format 0 and rejects supplementary code points in format 4.
+            if ((format != 0 && format != 4) || length < (format == 0 ? 262 : 24)
+                    || length > cmap.limit() - offset) {
                 return false;
             }
         }
