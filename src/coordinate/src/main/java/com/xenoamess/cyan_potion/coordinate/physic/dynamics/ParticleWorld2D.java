@@ -188,7 +188,9 @@ public final class ParticleWorld2D {
      */
     public void removeParticle(ParticleHandle handle) {
         Particle particle = getParticle(handle);
-        constraints.values().removeIf(constraint -> constraint.a == particle || constraint.b == particle);
+        while (particle.firstConstraint != null) {
+            removeDistanceConstraint(particle.firstConstraint.handle);
+        }
         particles.remove(handle);
     }
 
@@ -248,7 +250,10 @@ public final class ParticleWorld2D {
         }
         long id = Math.incrementExact(lastConstraintId);
         DistanceConstraintHandle handle = new DistanceConstraintHandle(id);
-        constraints.put(handle, new DistanceConstraint(a, b, restLength, compliance, stepSeconds));
+        DistanceConstraint constraint = new DistanceConstraint(handle, a, b, restLength, compliance, stepSeconds);
+        constraints.put(handle, constraint);
+        constraint.linkAt(a);
+        constraint.linkAt(b);
         lastConstraintId = id;
         return handle;
     }
@@ -260,9 +265,12 @@ public final class ParticleWorld2D {
      */
     public void removeDistanceConstraint(DistanceConstraintHandle handle) {
         Objects.requireNonNull(handle, "handle");
-        if (constraints.remove(handle) == null) {
+        DistanceConstraint constraint = constraints.remove(handle);
+        if (constraint == null) {
             throw new IllegalArgumentException("Handle does not refer to an active constraint in this world");
         }
+        constraint.unlinkAt(constraint.a);
+        constraint.unlinkAt(constraint.b);
     }
 
     /**
@@ -509,6 +517,7 @@ public final class ParticleWorld2D {
         private double lastProjectionY;
         private boolean obstacleProjectionComplete;
         private List<Touch> sweepTouches = List.of();
+        private DistanceConstraint firstConstraint;
 
         private Particle(ParticleHandle handle, ParticleDefinition definition) {
             this.handle = handle;
@@ -608,6 +617,7 @@ public final class ParticleWorld2D {
         private static final BigDecimal OVERFLOW_BOUND = new BigDecimal(Double.MAX_VALUE)
                 .add(new BigDecimal(0x1p970));
 
+        private final DistanceConstraintHandle handle;
         private final Particle a;
         private final Particle b;
         private final double restLength;
@@ -617,7 +627,15 @@ public final class ParticleWorld2D {
         private final double denominator;
         private double multiplier;
 
-        private DistanceConstraint(Particle a, Particle b, double restLength, double compliance, double h) {
+        // Each endpoint has its own chain; the world map still defines projection order.
+        private DistanceConstraint previousA;
+        private DistanceConstraint nextA;
+        private DistanceConstraint previousB;
+        private DistanceConstraint nextB;
+
+        private DistanceConstraint(DistanceConstraintHandle handle, Particle a, Particle b,
+                                   double restLength, double compliance, double h) {
+            this.handle = handle;
             this.a = a;
             this.b = b;
             this.restLength = restLength;
@@ -648,6 +666,44 @@ public final class ParticleWorld2D {
                 scaledAlpha = 1;
             }
             denominator = scaledA + scaledB + scaledAlpha;
+        }
+
+        private void linkAt(Particle endpoint) {
+            DistanceConstraint next = endpoint.firstConstraint;
+            setNextAt(endpoint, next);
+            if (next != null) {
+                next.setPreviousAt(endpoint, this);
+            }
+            endpoint.firstConstraint = this;
+        }
+
+        private void unlinkAt(Particle endpoint) {
+            DistanceConstraint previous = endpoint == a ? previousA : previousB;
+            DistanceConstraint next = endpoint == a ? nextA : nextB;
+            if (previous == null) {
+                endpoint.firstConstraint = next;
+            } else {
+                previous.setNextAt(endpoint, next);
+            }
+            if (next != null) {
+                next.setPreviousAt(endpoint, previous);
+            }
+        }
+
+        private void setPreviousAt(Particle endpoint, DistanceConstraint previous) {
+            if (endpoint == a) {
+                previousA = previous;
+            } else {
+                previousB = previous;
+            }
+        }
+
+        private void setNextAt(Particle endpoint, DistanceConstraint next) {
+            if (endpoint == a) {
+                nextA = next;
+            } else {
+                nextB = next;
+            }
         }
 
         private void project() {

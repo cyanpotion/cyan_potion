@@ -385,6 +385,35 @@ class ParticleWorld2DTest {
     }
 
     @Test
+    void removesOnlyTheConstraintsIncidentToAParticleAfterExplicitUnlinking() {
+        var world = new ParticleWorld2D(1, 0, 0);
+        var pin = particle(world, 0, 0, 0, 0, 0, 0.125);
+        var hub = particle(world, 1, 0, 0, 0, 1, 0.125);
+        var leaf = particle(world, 3, 0, 0, 0, 1, 0.125);
+        var other = particle(world, 4, 0, 0, 0, 1, 0.125);
+        var first = world.createDistanceConstraint(pin, hub, 1, 0);
+        var explicit = world.createDistanceConstraint(hub, leaf, 1, 0);
+        var parallel = world.createDistanceConstraint(leaf, hub, 1, 0);
+        var surviving = world.createDistanceConstraint(pin, leaf, 2, 0);
+        var last = world.createDistanceConstraint(hub, other, 1, 0);
+
+        world.removeDistanceConstraint(explicit);
+        world.removeParticle(hub);
+
+        assertThrows(IllegalArgumentException.class, () -> world.removeDistanceConstraint(first));
+        assertThrows(IllegalArgumentException.class, () -> world.removeDistanceConstraint(parallel));
+        assertThrows(IllegalArgumentException.class, () -> world.removeDistanceConstraint(last));
+        world.step();
+        assertEquals(2, world.state(leaf).x());
+        assertEquals(4, world.state(other).x());
+
+        world.removeParticle(leaf);
+        assertThrows(IllegalArgumentException.class, () -> world.removeDistanceConstraint(surviving));
+        world.removeParticle(pin);
+        assertEquals(List.of(world.state(other)), world.particles());
+    }
+
+    @Test
     void validatesWorldOwnershipDefinitionsAndConstraintLifetimes() {
         assertThrows(IllegalArgumentException.class, () -> new ParticleWorld2D(0, 0, 0));
         assertThrows(IllegalArgumentException.class, () -> new ParticleWorld2D(STEP, Double.NaN, 0));
