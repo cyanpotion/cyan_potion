@@ -108,17 +108,10 @@ public final class ColliderCast2D {
                 if (candidate.fraction() <= 1) {
                     return Optional.of(candidate);
                 }
-                if (xEndOrder == 0) {
-                    // A simultaneous entry counts. An exit at the same instant only grazes.
-                    boolean insideY = yEndOrder == 0
-                            || ColliderCastMath.compareBoxEndpoint(movingY, movingDeltaY, movingBox.halfHeight(),
-                            targetY, targetDeltaY, targetBox.halfHeight(), true) < 0;
-                    return insideY ? Optional.of(new Hit(1, dx > 0 ? -1 : 1, 0, false)) : Optional.empty();
-                }
-                if (yEndOrder == 0) {
-                    boolean insideX = ColliderCastMath.compareBoxEndpoint(movingX, movingDeltaX, movingBox.halfWidth(),
-                            targetX, targetDeltaX, targetBox.halfWidth(), true) < 0;
-                    return insideX ? Optional.of(new Hit(1, 0, dy > 0 ? -1 : 1, false)) : Optional.empty();
+                if (xEndOrder == 0 || yEndOrder == 0) {
+                    return Optional.ofNullable(ColliderCastMath.boxImpactAtEndpoint(movingBox, movingX, movingY,
+                            movingDeltaX, movingDeltaY, targetBox, targetX, targetY,
+                            targetDeltaX, targetDeltaY, 1, xEndOrder, yEndOrder));
                 }
                 return Optional.ofNullable(ColliderCastMath.exactBoxImpact(movingBox, movingX, movingY,
                         movingDeltaX, movingDeltaY, targetBox, targetX, targetY, targetDeltaX, targetDeltaY));

@@ -79,6 +79,18 @@ class ColliderSlide2DTest {
     }
 
     @Test
+    void slidesAlongTheTrueEntryFaceWhenRoundedSlabTimesTie() {
+        var moving = new ColliderShape.Box(0.1, 0.25);
+        var target = new ColliderShape.Box(0.4, 0.25);
+        List<Obstacle> obstacles = List.of(new Obstacle(1, target, 0, 0));
+
+        Motion motion = ColliderSlide2D.moveAndSlide(moving, -1, -1, 1, 1, obstacles);
+
+        assertMotion(motion, 0, -0.5, 1, 0.5, Status.RESOLVED);
+        assertEquals(List.of(new Touch(1, 0, -1)), motion.touches());
+    }
+
+    @Test
     void perpendicularWallsStopBothAxesAndTieOrderIsStable() {
         Obstacle right = new Obstacle(41, new ColliderShape.Box(0.5, 10), 2.5, 0);
         Obstacle top = new Obstacle(3, new ColliderShape.Box(10, 0.5), 0, 2.5);

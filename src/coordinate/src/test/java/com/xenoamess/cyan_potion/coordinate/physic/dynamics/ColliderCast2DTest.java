@@ -87,6 +87,50 @@ class ColliderCast2DTest {
     }
 
     @Test
+    void boxCastUsesTheLaterAxisWhenTheRoundedExtentsTie() {
+        var moving = new ColliderShape.Box(0.1, 0.25);
+        var target = new ColliderShape.Box(0.4, 0.25);
+        BigDecimal xEntry = BigDecimal.ONE.subtract(new BigDecimal(moving.halfWidth()))
+                .subtract(new BigDecimal(target.halfWidth()));
+        assertTrue(xEntry.compareTo(new BigDecimal(0.5)) < 0);
+        assertEquals(0.5, xEntry.doubleValue());
+
+        var hit = ColliderCast2D.cast(moving, -1, -1, 1, 1,
+                target, 0, 0, 0, 0).orElseThrow();
+        assertHit(hit, 0.5, 0, -1, false);
+
+        var near = new ColliderShape.Box(0.1, 0.1);
+        var far = new ColliderShape.Box(0.4, 0.4);
+        var tied = ColliderCast2D.cast(near, -1, -1, 1, 1, far, 0, 0, 0, 0).orElseThrow();
+        assertHit(tied, 0.5, -1, 0, false);
+    }
+
+    @Test
+    void boxCastUsesTheLaterAxisWhenRelativeCentersRoundToATie() {
+        var box = new ColliderShape.Box(0.25, 0.25);
+        double targetY = 0x1p-55;
+        BigDecimal yEntry = new BigDecimal(0.5).add(new BigDecimal(targetY));
+        assertTrue(yEntry.compareTo(new BigDecimal(0.5)) > 0);
+        assertEquals(0.5, yEntry.doubleValue());
+
+        var hit = ColliderCast2D.cast(box, -1, -1, 1.125, 1.125,
+                box, 0, targetY, 0.125, 0.125).orElseThrow();
+        assertHit(hit, 0.5, 0, -1, false);
+    }
+
+    @Test
+    void boxCastUsesExactEntryOrderForVerySmallDisplacements() {
+        double scale = 0x1p-1000;
+        var moving = new ColliderShape.Box(0.1 * scale, 0.25 * scale);
+        var target = new ColliderShape.Box(0.4 * scale, 0.25 * scale);
+
+        var hit = ColliderCast2D.cast(moving, -scale, -scale, scale, scale,
+                target, 0, 0, 0, 0).orElseThrow();
+
+        assertHit(hit, 0.5, 0, -1, false);
+    }
+
+    @Test
     void boxCastRetainsPositiveOverlapWhenEntryAndExitRoundToTheSameFraction() {
         var hit = ColliderCast2D.cast(UNIT_BOX, -0x1p60, 0, 0x1p61, 0, UNIT_BOX, 0, 0, 0, 0).orElseThrow();
 

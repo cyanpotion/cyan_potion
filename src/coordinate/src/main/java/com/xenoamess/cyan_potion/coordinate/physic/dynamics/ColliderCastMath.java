@@ -66,14 +66,22 @@ final class ColliderCastMath {
         if (enter > exit && !uncertainOverlap) {
             return null;
         }
-        if (uncertainOverlap && dx != 0 && dy != 0) {
-            boolean xEntryNearYExit = closeFractions(enterX, exitY);
-            boolean yEntryNearXExit = closeFractions(enterY, exitX);
-            if ((xEntryNearYExit || yEntryNearXExit)
+        boolean nearEntries = closeFractions(enterX, enterY);
+        if ((nearEntries || uncertainOverlap) && dx != 0 && dy != 0) {
+            boolean xEntryNearYExit = uncertainOverlap && closeFractions(enterX, exitY);
+            boolean yEntryNearXExit = uncertainOverlap && closeFractions(enterY, exitX);
+            if ((nearEntries || xEntryNearYExit || yEntryNearXExit)
                     && (slabInputsRounded(movingX, movingDeltaX, moving.halfWidth(),
                     targetX, targetDeltaX, target.halfWidth())
                     || slabInputsRounded(movingY, movingDeltaY, moving.halfHeight(),
                     targetY, targetDeltaY, target.halfHeight()))) {
+                if (nearEntries) {
+                    Hit endpoint = boxImpactAtFraction(moving, movingX, movingY, movingDeltaX, movingDeltaY,
+                            target, targetX, targetY, targetDeltaX, targetDeltaY, enter);
+                    if (endpoint != null) {
+                        return endpoint;
+                    }
+                }
                 return exactBoxImpact(moving, movingX, movingY, movingDeltaX, movingDeltaY,
                         target, targetX, targetY, targetDeltaX, targetDeltaY);
             }
@@ -82,7 +90,7 @@ final class ColliderCastMath {
                 return null;
             }
         }
-        boolean xEntersLast = closeFractions(enterX, enterY)
+        boolean xEntersLast = nearEntries
                 ? compareFractions(nx * hx, px, dx, ny * hy, py, dy) >= 0 : enterX >= enterY;
         return xEntersLast ? hit(enterX, nx, 0) : hit(enterY, 0, ny);
     }
@@ -93,6 +101,57 @@ final class ColliderCastMath {
         return CollisionGeometry.additionError(movingCenter, -targetCenter, movingCenter - targetCenter) != 0
                 || CollisionGeometry.additionError(movingDelta, -targetDelta, movingDelta - targetDelta) != 0
                 || CollisionGeometry.additionError(movingHalf, targetHalf, movingHalf + targetHalf) != 0;
+    }
+
+    private static Hit boxImpactAtFraction(ColliderShape.Box moving, double movingX, double movingY,
+                                           double movingDeltaX, double movingDeltaY,
+                                           ColliderShape.Box target, double targetX, double targetY,
+                                           double targetDeltaX, double targetDeltaY, double fraction) {
+        double movingStepX = movingDeltaX * fraction;
+        double movingStepY = movingDeltaY * fraction;
+        double targetStepX = targetDeltaX * fraction;
+        double targetStepY = targetDeltaY * fraction;
+        if (fraction == 0 || !productIsExact(movingDeltaX, fraction, movingStepX)
+                || !productIsExact(movingDeltaY, fraction, movingStepY)
+                || !productIsExact(targetDeltaX, fraction, targetStepX)
+                || !productIsExact(targetDeltaY, fraction, targetStepY)) {
+            return null;
+        }
+        int xEndOrder = compareBoxEndpoint(movingX, movingStepX, moving.halfWidth(),
+                targetX, targetStepX, target.halfWidth(), false);
+        int yEndOrder = compareBoxEndpoint(movingY, movingStepY, moving.halfHeight(),
+                targetY, targetStepY, target.halfHeight(), false);
+        return boxImpactAtEndpoint(moving, movingX, movingY, movingStepX, movingStepY,
+                target, targetX, targetY, targetStepX, targetStepY, fraction, xEndOrder, yEndOrder);
+    }
+
+    private static boolean productIsExact(double displacement, double fraction, double product) {
+        // Allow room for all 106 significand bits before a nonzero residual can underflow.
+        return displacement == 0 || fraction == 1
+                || (Math.abs(product) >= 0x1p-968 && Math.fma(displacement, fraction, -product) == 0);
+    }
+
+    static Hit boxImpactAtEndpoint(ColliderShape.Box moving, double movingX, double movingY,
+                                   double movingDeltaX, double movingDeltaY,
+                                   ColliderShape.Box target, double targetX, double targetY,
+                                   double targetDeltaX, double targetDeltaY,
+                                   double fraction, int xEndOrder, int yEndOrder) {
+        if (xEndOrder > 0 || yEndOrder > 0) {
+            return null;
+        }
+        if (xEndOrder == 0) {
+            // An entry on the other axis counts, but an exit at this instant only grazes.
+            boolean insideY = yEndOrder == 0
+                    || compareBoxEndpoint(movingY, movingDeltaY, moving.halfHeight(),
+                    targetY, targetDeltaY, target.halfHeight(), true) < 0;
+            return insideY ? hit(fraction, movingDeltaX > targetDeltaX ? -1 : 1, 0) : null;
+        }
+        if (yEndOrder == 0) {
+            boolean insideX = compareBoxEndpoint(movingX, movingDeltaX, moving.halfWidth(),
+                    targetX, targetDeltaX, target.halfWidth(), true) < 0;
+            return insideX ? hit(fraction, 0, movingDeltaY > targetDeltaY ? -1 : 1) : null;
+        }
+        return null;
     }
 
     static Hit exactBoxImpact(ColliderShape.Box moving, double movingX, double movingY,
