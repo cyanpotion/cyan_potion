@@ -588,15 +588,55 @@ class SavePublicationTest {
         SaveFileObject slot = open(directory);
         slot.save(List.of(new SavingReadPayload(7)));
 
-        SavingReadPayload.SLOT.set(slot);
+        SavingReadPayload.ON_READ.set(() -> slot.save(List.of(new Payload(8))));
         try {
             assertEquals(7, loadValue(slot));
         } finally {
-            SavingReadPayload.SLOT.remove();
+            SavingReadPayload.ON_READ.remove();
         }
 
         assertEquals(1, slot.getNowIndex());
         assertEquals(8, loadValue(slot));
+    }
+
+    @Test
+    void deserializationCallbackCanWaitForAConcurrentSaveThroughARotation() throws Exception {
+        Path directory = temp.resolve("concurrent publication during decode");
+        SaveFileObject slot = open(directory);
+        int original = 7;
+        int latest = original + SaveFileObject.SAVE_FILE_OBJECT_NUM;
+        slot.save(List.of(new SavingReadPayload(original)));
+
+        var worker = Executors.newSingleThreadExecutor();
+        SavingReadPayload.ON_READ.set(() -> {
+            var published = worker.submit(() -> {
+                for (int value = original + 1; value <= latest; value++) {
+                    slot.save(List.of(new Payload(value)));
+                }
+            });
+            try {
+                published.get(5, TimeUnit.SECONDS);
+            } catch (InterruptedException failure) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("Interrupted while waiting for a concurrent save", failure);
+            } catch (ExecutionException | TimeoutException failure) {
+                throw new IllegalStateException("The concurrent save could not finish during deserialization", failure);
+            }
+        });
+        try {
+            assertEquals(original, loadValue(slot));
+        } finally {
+            SavingReadPayload.ON_READ.remove();
+            worker.shutdownNow();
+            assertTrue(worker.awaitTermination(5, TimeUnit.SECONDS));
+        }
+
+        var status = slot.getSaveFileObjectStatus();
+        assertEquals(0, status.getNowIndex());
+        assertEquals(1, status.getAlternateGenerationMask());
+        assertTrue(status.getLastLoadTime() > 0);
+        assertTrue(Files.isRegularFile(directory.resolve("0.alternate")));
+        assertEquals(latest, loadValue(slot));
     }
 
     @Test
@@ -1302,7 +1342,7 @@ class SavePublicationTest {
     }
 
     public static final class SavingReadPayload extends Payload {
-        private static final ThreadLocal<SaveFileObject> SLOT = new ThreadLocal<>();
+        private static final ThreadLocal<Runnable> ON_READ = new ThreadLocal<>();
 
         public SavingReadPayload() {
         }
@@ -1314,9 +1354,9 @@ class SavePublicationTest {
         @JsonProperty("value")
         public void setValue(int value) {
             this.value = value;
-            SaveFileObject slot = SLOT.get();
-            if (slot != null) {
-                slot.save(List.of(new Payload(8)));
+            Runnable onRead = ON_READ.get();
+            if (onRead != null) {
+                onRead.run();
             }
         }
     }

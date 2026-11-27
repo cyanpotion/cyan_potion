@@ -205,47 +205,70 @@ public class SaveFileObject {
      */
     public List<RuntimeVariableStruct> load() {
         Class<?>[] registeredTypes = saveManager.getGameManager().getRuntimeManager().registeredRuntimeTypeSnapshot();
+        try {
+            PublishedGeneration generation = openPublishedGeneration();
+            if (generation == null) {
+                LOGGER.error("cannot load SaveFileContent : index==-1 means save file is empty : {}", getPath());
+                return new ArrayList<>();
+            }
+            SaveFileContent content;
+            try (InputStream input = generation.input()) {
+                content = DataCenter.getObjectMapper().readerFor(SaveFileContent.class)
+                        .with(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
+                        .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+                        .withAttribute(SaveFileContent.REGISTERED_RUNTIME_TYPES, registeredTypes)
+                        .readValue(input);
+            }
+            if (content == null || content.getRuntimeVariableStructList().stream().anyMatch(Objects::isNull)) {
+                throw new IOException("Invalid runtime data in save");
+            }
+            if (generation.updateLoadTime()) {
+                recordLastLoadTime();
+            }
+            return content.getRuntimeVariableStructList();
+        } catch (IOException failure) {
+            throw new IllegalStateException("Cannot read save slot " + path, failure);
+        }
+    }
+
+    private PublishedGeneration openPublishedGeneration() throws IOException {
         synchronized (slotLock()) {
+            InputStream input = null;
             try (var channel = openSlotLockForReading();
                  var access = channel == null ? null : channel.lock()) {
                 Path contentPath = currentGenerationPath(readStatus());
                 if (contentPath == null) {
-                    LOGGER.error("cannot load SaveFileContent : index==-1 means save file is empty : {}", getPath());
-                    return new ArrayList<>();
+                    return null;
                 }
-                SaveFileContent content;
-                try (InputStream input = Files.newInputStream(contentPath)) {
-                    if (access != null) {
-                        // The opened stream retains this generation during application callbacks.
-                        access.release();
+                // This stream retains the selected generation when the slot locks are released.
+                input = Files.newInputStream(contentPath);
+                return new PublishedGeneration(input, channel != null && channel.writable());
+            } catch (IOException | RuntimeException | Error failure) {
+                if (input != null) {
+                    try {
+                        input.close();
+                    } catch (IOException closingFailure) {
+                        failure.addSuppressed(closingFailure);
                     }
-                    content = DataCenter.getObjectMapper().readerFor(SaveFileContent.class)
-                            .with(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
-                            .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
-                            .withAttribute(SaveFileContent.REGISTERED_RUNTIME_TYPES, registeredTypes)
-                            .readValue(input);
                 }
-                if (content == null || content.getRuntimeVariableStructList().stream().anyMatch(Objects::isNull)) {
-                    throw new IOException("Invalid runtime data in save");
-                }
-                if (channel != null && channel.writable()) {
-                    recordLastLoadTime();
-                }
-                return content.getRuntimeVariableStructList();
-            } catch (IOException failure) {
-                throw new IllegalStateException("Cannot read save slot " + path, failure);
+                throw failure;
             }
         }
     }
 
+    private record PublishedGeneration(InputStream input, boolean updateLoadTime) {
+    }
+
     private void recordLastLoadTime() {
-        try (var channel = openSlotLockChannel(); var access = channel.lock()) {
-            // A callback or another process may have published while this generation was read.
-            SaveFileObjectStatus current = readStatus();
-            current.setLastLoadTime(System.currentTimeMillis());
-            writeJson(statusPath, current);
-        } catch (IOException failure) {
-            LOGGER.warn("Cannot record the last load time for {}", statusPath, failure);
+        synchronized (slotLock()) {
+            try (var channel = openSlotLockChannel(); var access = channel.lock()) {
+                // A newer generation may have been published while this one was being decoded.
+                SaveFileObjectStatus current = readStatus();
+                current.setLastLoadTime(System.currentTimeMillis());
+                writeJson(statusPath, current);
+            } catch (IOException failure) {
+                LOGGER.warn("Cannot record the last load time for {}", statusPath, failure);
+            }
         }
     }
 
