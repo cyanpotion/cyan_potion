@@ -1526,6 +1526,60 @@ public class AudioManagerTest {
 
     @Test
     @EnabledIfEnvironmentVariable(named = "CYAN_POTION_NATIVE_AUDIO_TESTS", matches = "true")
+    void nonFiniteListenerUpdatesPreserveTheNextPlayback(@TempDir Path directory) {
+        checkNonFiniteListenerUpdates(directory, false);
+        checkNonFiniteListenerUpdates(directory, true);
+    }
+
+    private static void checkNonFiniteListenerUpdates(Path directory, boolean threadLocal) {
+        try (var owner = new GameManager(); var caller = new GameManager(); var stack = MemoryStack.stackPush()) {
+            AudioManager listener = owner.getAudioManager();
+            AudioManager unrelated = caller.getAudioManager();
+            openLoopbackAudio(listener, stack, true);
+            var position = new Vector3f(1, 2, 3);
+            var velocity = new Vector3f(4, 5, 6);
+            listener.setListenerPosition(position);
+            listener.setListenerVelocity(velocity);
+            WaveData wave = lookupWave(owner, directory);
+            wave.bake(stack.shorts((short) 100, (short) 200), AL10.AL_FORMAT_MONO16, 48_000);
+
+            openLoopbackAudio(unrelated, stack, threadLocal);
+            var callerPosition = new Vector3f(7, 8, 9);
+            var callerVelocity = new Vector3f(10, 11, 12);
+            unrelated.setListenerPosition(callerPosition);
+            unrelated.setListenerVelocity(callerVelocity);
+            long callerContext = unrelated.getOpenalContext();
+            assertAll(
+                    () -> assertThrows(IllegalArgumentException.class,
+                            () -> listener.setListenerPosition(new Vector3f(Float.NaN, 2, 3))),
+                    () -> assertThrows(IllegalArgumentException.class,
+                            () -> listener.setListenerVelocity(new Vector3f(4, Float.NEGATIVE_INFINITY, 6))),
+                    () -> assertEquals(position, listener.getListenerPosition()),
+                    () -> assertEquals(velocity, listener.getListenerVelocity()),
+                    () -> listener.runWithOpenAlContext(() -> {
+                        assertEquals(position, readListenerVector(stack, AL10.AL_POSITION));
+                        assertEquals(velocity, readListenerVector(stack, AL10.AL_VELOCITY));
+                        Source source = listener.useSource(wave);
+                        source.play();
+                        assertTrue(source.isPlaying());
+                        assertEquals(AL10.AL_NO_ERROR, AL10.alGetError());
+                    }));
+
+            var nextPosition = new Vector3f(13, 14, 15);
+            listener.setListenerPosition(nextPosition);
+            listener.runWithOpenAlContext(() -> assertEquals(nextPosition, readListenerVector(stack, AL10.AL_POSITION)));
+            assertAll(
+                    () -> assertEquals(nextPosition, listener.getListenerPosition()),
+                    () -> assertEquals(callerContext, ALC10.alcGetCurrentContext()),
+                    () -> assertEquals(threadLocal ? callerContext : 0L, EXTThreadLocalContext.alcGetThreadContext()),
+                    () -> assertEquals(callerPosition, readListenerVector(stack, AL10.AL_POSITION)),
+                    () -> assertEquals(callerVelocity, readListenerVector(stack, AL10.AL_VELOCITY)),
+                    () -> assertEquals(AL10.AL_NO_ERROR, AL10.alGetError()));
+        }
+    }
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "CYAN_POTION_NATIVE_AUDIO_TESTS", matches = "true")
     void failedInitializationReleasesItsDeviceAndRestoresTheCaller(@TempDir Path directory) {
         checkFailedInitialization(directory.resolve("process"), false);
         checkFailedInitialization(directory.resolve("thread"), true);

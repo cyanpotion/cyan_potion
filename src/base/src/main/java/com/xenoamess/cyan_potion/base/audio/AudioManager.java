@@ -681,10 +681,12 @@ public class AudioManager extends SubManager {
      * <p>Setter for the field <code>listenerPosition</code>.</p>
      *
      * @param listenerPosition listenerPosition
+     * @throws IllegalArgumentException if any component is nonfinite
      */
     @MainThreadOnly
     public void setListenerPosition(Vector3f listenerPosition) {
         Vector3f position = new Vector3f(listenerPosition);
+        Source.requireFiniteVector(position, "Audio listener position");
         runWithOpenAlContext(() -> AL10.alListener3f(AL10.AL_POSITION, position.x, position.y, position.z));
         this.listenerPosition = position;
     }
@@ -693,10 +695,12 @@ public class AudioManager extends SubManager {
      * <p>Setter for the field <code>listenerVelocity</code>.</p>
      *
      * @param listenerVelocity listenerVelocity
+     * @throws IllegalArgumentException if any component is nonfinite
      */
     @MainThreadOnly
     public void setListenerVelocity(Vector3f listenerVelocity) {
         Vector3f velocity = new Vector3f(listenerVelocity);
+        Source.requireFiniteVector(velocity, "Audio listener velocity");
         runWithOpenAlContext(() -> AL10.alListener3f(AL10.AL_VELOCITY, velocity.x, velocity.y, velocity.z));
         this.listenerVelocity = velocity;
     }
