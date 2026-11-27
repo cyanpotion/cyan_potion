@@ -94,17 +94,46 @@ class ResourceLifecycleTest {
     }
 
     @Test
-    void preloadsAndReloadsRegisteredFontSubclassThroughDeclaredLoader() throws Exception {
-        Path asset = Path.of("resources/www/fonts/SourceHanSans-Normal.ttc");
-        if (!Files.isRegularFile(asset)) {
-            asset = Path.of("../..").resolve(asset).normalize();
-        }
-        assertTrue(Files.isRegularFile(asset), asset.toString());
+    void standaloneManagerAccountsForAndClosesARealFont() {
+        var descriptor = ResourceInfo.of(Font.class, Font.STRING_TTF_FILE, sourceHanSansUri());
+        try (var manager = new ResourceManager(null)) {
+            Font font = manager.fetchResource(descriptor);
+            try {
+                assertTrue(font.loadBitmap(descriptor.getFileObject()));
+                assertTrue(font.isInMemory());
+                assertEquals(List.of(font), manager.getInMemoryResources());
+                long size = manager.getTotalMemorySize();
+                assertTrue(size > 0);
+                assertEquals(font.getMemorySize(), size);
+                assertTrue(font.measureText("H", 0).width() > 0);
 
+                font.setLastUsedFrameIndex(42);
+                assertTrue(font.load());
+                assertEquals(0L, font.getLastUsedFrameIndex());
+                manager.suggestGc();
+                manager.forceGc();
+                assertTrue(font.isInMemory());
+                assertEquals(size, manager.getTotalMemorySize());
+
+                manager.close();
+                assertFalse(font.isInMemory());
+                assertEquals(0L, font.getMemorySize());
+                assertEquals(0L, manager.getTotalMemorySize());
+                assertTrue(manager.getInMemoryResources().isEmpty());
+            } finally {
+                if (!font.isInMemory() && font.getMemorySize() != 0) {
+                    font.forceClose();
+                }
+            }
+        }
+    }
+
+    @Test
+    void preloadsAndReloadsRegisteredFontSubclassThroughDeclaredLoader() throws Exception {
         try (var game = new GameManager()) {
             Font.PUT_FONT_LOADER_TTF_FILE.apply(game);
             var manager = game.getResourceManager();
-            var descriptor = ResourceInfo.of(Font.class, Font.STRING_TTF_FILE, asset.toUri().toString());
+            var descriptor = ResourceInfo.of(Font.class, Font.STRING_TTF_FILE, sourceHanSansUri());
             var variant = new Font(manager, descriptor) { };
             manager.putResource(descriptor, variant);
 
@@ -263,6 +292,15 @@ class ResourceLifecycleTest {
             resource.onRelease = () -> { };
             resource.close();
         }
+    }
+
+    private static String sourceHanSansUri() {
+        Path asset = Path.of("resources/www/fonts/SourceHanSans-Normal.ttc");
+        if (!Files.isRegularFile(asset)) {
+            asset = Path.of("../..").resolve(asset).normalize();
+        }
+        assertTrue(Files.isRegularFile(asset), asset.toString());
+        return asset.toUri().toString();
     }
 
     private static final class TestResource extends NormalResource {

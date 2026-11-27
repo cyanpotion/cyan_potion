@@ -169,7 +169,7 @@ public abstract class NormalResource implements AbstractResource {
      * @return a boolean.
      */
     protected boolean loadByLoadTaskOrSelf() {
-        this.setLastUsedFrameIndex(this.getResourceManager().getGameManager().getNowFrameIndex());
+        this.setLastUsedFrameIndex(this.getResourceManager().currentFrameIndex());
         if (this.isInMemory()) {
             return true;
         }

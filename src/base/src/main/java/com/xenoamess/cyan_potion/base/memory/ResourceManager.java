@@ -187,6 +187,12 @@ public class ResourceManager extends SubManager {
         return gameManager == null ? Thread.currentThread() == constructionThread : gameManager.isGameThread();
     }
 
+    /** Uses a fixed frame for resources managed outside a game loop. */
+    long currentFrameIndex() {
+        GameManager owner = getGameManager();
+        return owner == null ? 0L : owner.getNowFrameIndex();
+    }
+
     @Getter
     private volatile long totalMemorySize;
 
@@ -569,7 +575,7 @@ public class ResourceManager extends SubManager {
     /**
      * <p>Constructor for ResourceManager.</p>
      *
-     * @param gameManager gameManager
+     * @param gameManager game owner, or null for standalone synchronous loading
      */
     public ResourceManager(GameManager gameManager) {
         super(gameManager);
@@ -599,10 +605,11 @@ public class ResourceManager extends SubManager {
      * @param resource resource
      */
     public synchronized void load(NormalResource resource) {
+        long frame = currentFrameIndex();
         long size = resource.getMemorySize();
         Long previous = residentSizes.put(resource, size);
         totalMemorySize += size - (previous == null ? 0L : previous);
-        resource.setLastUsedFrameIndex(gameManager.getNowFrameIndex());
+        resource.setLastUsedFrameIndex(frame);
         resource.setInMemory(true);
     }
 
@@ -632,7 +639,7 @@ public class ResourceManager extends SubManager {
      * <p>suggestGc.</p>
      */
     public void suggestGc() {
-        if (this.getGameManager().getNowFrameIndex() % 1000 == 0) {
+        if (currentFrameIndex() % 1000 == 0) {
             LOGGER.debug("suggestGc at totalMemorySize : {}", this.getTotalMemorySize());
         }
         if (this.getTotalMemorySize() <= TOTAL_MEMORY_SIZE_START_POINT) {
@@ -653,7 +660,7 @@ public class ResourceManager extends SubManager {
         Map<AbstractResource, Long> lastUsed = new IdentityHashMap<>();
         resources.forEach(resource -> lastUsed.put(resource, resource.getLastUsedFrameIndex()));
         resources.sort(Comparator.comparingLong(lastUsed::get));
-        long frame = gameManager.getNowFrameIndex();
+        long frame = currentFrameIndex();
         for (AbstractResource resource : resources) {
             long bytes = getTotalMemorySize();
             if (bytes <= TOTAL_MEMORY_SIZE_DIST_POINT) {
