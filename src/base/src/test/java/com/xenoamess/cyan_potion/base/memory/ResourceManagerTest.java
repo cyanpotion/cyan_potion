@@ -26,6 +26,8 @@ package com.xenoamess.cyan_potion.base.memory;
 
 import com.xenoamess.cyan_potion.base.GameManager;
 import com.xenoamess.cyan_potion.base.audio.WaveData;
+import com.xenoamess.cyan_potion.base.render.Texture;
+import com.xenoamess.cyan_potion.base.visual.Font;
 import org.apache.commons.vfs2.FileObject;
 import org.apache.commons.vfs2.FileSystemException;
 import org.junit.jupiter.api.Test;
@@ -51,6 +53,42 @@ public class ResourceManagerTest {
         assertTrue(manager.ifExistResource(descriptor));
         assertSame(variant, manager.getResource(descriptor));
         assertSame(variant, manager.fetchResource(descriptor));
+    }
+
+    @Test
+    void rejectsMismatchedJsonDescriptorOnLookup() {
+        ResourceManager manager = new GameManager().getResourceManager();
+        String descriptor = ResourceInfo.of(Texture.class, Texture.STRING_PICTURE, "lookup.png").toString();
+
+        assertThrows(IllegalArgumentException.class, () -> manager.getResource(Font.class, descriptor));
+        assertNull(manager.getResource(Texture.class, descriptor));
+    }
+
+    @Test
+    void rejectsMismatchedJsonDescriptorBeforeConstructingResource() {
+        ResourceManager manager = new GameManager().getResourceManager();
+        String descriptor = ResourceInfo.of(Texture.class, Texture.STRING_PICTURE, "uncached.png").toString();
+
+        IllegalArgumentException failure = assertThrows(IllegalArgumentException.class,
+                () -> manager.fetchResource(Font.class, descriptor));
+
+        assertTrue(failure.getMessage().contains(Font.class.getName()));
+        assertTrue(failure.getMessage().contains(Texture.class.getName()));
+        assertNull(manager.getResource(Texture.class, descriptor));
+        assertNull(manager.getResource(ResourceInfo.of(Font.class, Texture.STRING_PICTURE, "uncached.png")));
+    }
+
+    @Test
+    void rejectsMismatchedJsonDescriptorWhenResourceIsAlreadyCached() {
+        ResourceManager manager = new GameManager().getResourceManager();
+        String descriptor = ResourceInfo.of(Texture.class, Texture.STRING_PICTURE, "cached.png").toString();
+        Texture texture = manager.fetchResource(Texture.class, descriptor);
+        assertNotNull(texture);
+
+        assertThrows(IllegalArgumentException.class, () -> manager.fetchResource(Font.class, descriptor));
+
+        assertSame(texture, manager.getResource(Texture.class, descriptor));
+        assertSame(texture, manager.fetchResource(Texture.class, descriptor));
     }
 
     @Test

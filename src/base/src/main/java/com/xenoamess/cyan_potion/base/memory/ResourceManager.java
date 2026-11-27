@@ -342,6 +342,15 @@ public class ResourceManager extends SubManager {
         this.putResource((ResourceInfo<T>) ResourceInfo.of(resourceInfoJson), t);
     }
 
+    private static void requireMatchingResourceClass(Class<? extends AbstractResource> requestedClass,
+                                                     ResourceInfo<?> resourceInfo) {
+        Class<?> declaredClass = resourceInfo.getResourceClass();
+        if (requestedClass != declaredClass) {
+            throw new IllegalArgumentException("Resource class mismatch: requested " + requestedClass
+                    + ", descriptor declares " + declaredClass);
+        }
+    }
+
     /**
      * <p>getResourceFromShortenURI.</p>
      *
@@ -349,12 +358,13 @@ public class ResourceManager extends SubManager {
      * @param tClass       resource class
      * @param resourceInfo resourceInfo
      * @return resource
+     * @throws IllegalArgumentException if the requested class differs from the descriptor class
      */
     public <T extends AbstractResource> T getResource(
             Class<T> tClass,
             ResourceInfo<T> resourceInfo
     ) {
-        assert (tClass == resourceInfo.getResourceClass());
+        requireMatchingResourceClass(tClass, resourceInfo);
         ConcurrentHashMap<ResourceInfo<T>, T> resourceURIMap =
                 defaultResourcesURIMapGet(tClass);
         if (resourceURIMap == null) {
@@ -383,6 +393,7 @@ public class ResourceManager extends SubManager {
      * @param tClass           resource class
      * @param resourceInfoJson resourceInfo
      * @return resource
+     * @throws IllegalArgumentException if the requested class differs from the descriptor class
      */
     @SuppressWarnings({"unused", "unchecked"})
     public <T extends AbstractResource> T getResource(Class<T> tClass,
@@ -426,9 +437,10 @@ public class ResourceManager extends SubManager {
      * @param tClass       resource class
      * @param resourceInfo resourceInfo
      * @return resource
+     * @throws IllegalArgumentException if the requested class differs from the descriptor class
      */
     public synchronized <T extends AbstractResource> T fetchResource(Class<T> tClass, ResourceInfo<T> resourceInfo) {
-        assert (tClass == resourceInfo.getResourceClass());
+        requireMatchingResourceClass(tClass, resourceInfo);
         T res = null;
         if (this.ifExistResource(resourceInfo)) {
             res = this.getResource(tClass, resourceInfo);
@@ -464,6 +476,7 @@ public class ResourceManager extends SubManager {
      * @param tClass           resource class
      * @param resourceInfoJson resource Info Json String
      * @return resource
+     * @throws IllegalArgumentException if the requested class differs from the descriptor class
      */
     @SuppressWarnings("unchecked")
     public <T extends AbstractResource> T fetchResource(Class<T> tClass, String resourceInfoJson) {
