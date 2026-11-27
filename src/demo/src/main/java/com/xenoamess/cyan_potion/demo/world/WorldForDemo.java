@@ -191,19 +191,20 @@ public final class WorldForDemo extends World {
         this.registerProcessor(
                 MouseScrollEvent.class,
                 (MouseScrollEvent mouseScrollEvent) -> {
-                    float newScale = this.getScale();
+                    float currentScale = this.getScale();
+                    float newScale = currentScale;
                     if (mouseScrollEvent.getYoffset() > 0) {
                         newScale += 0.1;
                     } else if (mouseScrollEvent.getYoffset() < 0) {
                         newScale -= 0.1;
+                    } else {
+                        return null;
                     }
 
-                    if (newScale > MAX_SCALE) {
-                        newScale = MAX_SCALE;
-                    } else if (newScale < MIN_SCALE) {
-                        newScale = MIN_SCALE;
+                    newScale = Math.max(MIN_SCALE, Math.min(MAX_SCALE, newScale));
+                    if (newScale != currentScale) {
+                        this.changeScale(newScale);
                     }
-                    this.changeScale(newScale);
                     return null;
                 }
         );
