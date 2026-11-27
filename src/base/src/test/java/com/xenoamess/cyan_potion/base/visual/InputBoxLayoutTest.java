@@ -1,0 +1,118 @@
+package com.xenoamess.cyan_potion.base.visual;
+
+import com.xenoamess.cyan_potion.base.GameManager;
+import com.xenoamess.cyan_potion.base.GameWindow;
+import com.xenoamess.cyan_potion.base.game_window_components.controllable_game_window_components.InputBox;
+import com.xenoamess.cyan_potion.base.io.input.keyboard.KeyboardEvent;
+import com.xenoamess.cyan_potion.base.io.input.mouse.MouseButtonEvent;
+import com.xenoamess.cyan_potion.base.memory.ResourceInfo;
+import org.joml.Vector2f;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.lwjgl.stb.STBTTAlignedQuad;
+
+import java.nio.FloatBuffer;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.lwjgl.glfw.GLFW.GLFW_KEY_DOWN;
+import static org.lwjgl.glfw.GLFW.GLFW_MOUSE_BUTTON_LEFT;
+import static org.lwjgl.glfw.GLFW.GLFW_PRESS;
+
+class InputBoxLayoutTest {
+    private static final String LONG_TAIL = "unchanged filler\n".repeat(256);
+
+    private Font previousFont;
+    private CountingFont font;
+    private InputBox input;
+
+    @BeforeEach
+    void setUp() {
+        previousFont = Font.getCurrentFont();
+        GameManager manager = new GameManager();
+        GameWindow window = new GameWindow(manager);
+        window.setLogicWindowSize(200, 100);
+        window.setRealWindowSize(100, 80);
+        manager.getKeymap().put("GLFW_MOUSE_BUTTON_LEFT", "XENOAMESS_MOUSE_BUTTON_LEFT");
+        input = new InputBox(window);
+        input.init(20, 25, 160, 60);
+        input.setCharHeight(25);
+        Font.PUT_FONT_LOADER_TTF_FILE.apply(manager);
+        font = new CountingFont(manager);
+        Font.setCurrentFont(font);
+    }
+
+    @AfterEach
+    void restoreFont() {
+        Font.setCurrentFont(previousFont);
+        if (font != null) {
+            font.close();
+        }
+    }
+
+    @Test
+    void clickingTheFirstRowMeasuresOnlyItsCodePoints() {
+        input.setContentString("A\uD842\uDFB7B\n" + LONG_TAIL);
+
+        input.process(new MouseButtonEvent(0, GLFW_MOUSE_BUTTON_LEFT, GLFW_PRESS, 0, 160, 30));
+
+        assertEquals(4, input.getNowInsertPos());
+        assertEquals(3, font.measuredGlyphs);
+        assertTrue(font.getFontTextures().isEmpty());
+    }
+
+    @Test
+    void movingAcrossAnEmptyLineMeasuresOnlyTheCaretPrefixAndTargetRow() {
+        input.setContentString("AB\n\nAB\n" + LONG_TAIL);
+        input.setNowInsertPos(1);
+        input.setInFocusNow(true);
+
+        input.process(new KeyboardEvent(0, GLFW_KEY_DOWN, 0, GLFW_PRESS, 0));
+
+        assertEquals(3, input.getNowInsertPos());
+        assertEquals(1, font.measuredGlyphs);
+
+        font.measuredGlyphs = 0;
+        input.process(new KeyboardEvent(0, GLFW_KEY_DOWN, 0, GLFW_PRESS, 0));
+
+        assertEquals(4, input.getNowInsertPos());
+        assertEquals(2, font.measuredGlyphs);
+    }
+
+    @Test
+    void reportsBothTheFirstRowCaretAndTheHitClampedToTheLastRow() {
+        String text = "AB\n" + LONG_TAIL + "Z";
+        input.setContentString(text);
+        input.setNowInsertPos(1);
+        Vector2f caret = new Vector2f();
+
+        int hit = input.drawTextGivenHeightLeftTopAndGetIndex(
+                Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY, false, caret);
+
+        assertEquals(text.length(), hit);
+        assertTrue(caret.x > 10);
+        assertEquals(30f, caret.y);
+        assertEquals(2, font.measuredGlyphs);
+    }
+
+    private static final class CountingFont extends Font {
+        private int measuredGlyphs;
+
+        private CountingFont(GameManager manager) {
+            super(manager.getResourceManager(), ResourceInfo.of(Font.class, STRING_TTF_FILE,
+                    DrawTextStructTest.assetsPath().resolve("www/fonts/SourceHanSans-Normal.ttc").toUri().toString()));
+        }
+
+        @Override
+        protected boolean forceLoad() {
+            return getResourceManager().getResourceLoader(Font.class, STRING_TTF_FILE).test(this);
+        }
+
+        @Override
+        public synchronized int writeGlyphQuad(int codePoint, FloatBuffer penX, FloatBuffer penY, STBTTAlignedQuad quad) {
+            measuredGlyphs++;
+            return super.writeGlyphQuad(codePoint, penX, penY, quad);
+        }
+    }
+}

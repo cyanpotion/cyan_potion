@@ -487,14 +487,19 @@ public class InputBox extends AbstractControllableGameWindowComponent {
             return 0;
         }
 
+        int hitLine = Float.isNaN(distPosX) || Float.isNaN(distPosY) ? -1
+                : Math.max(0, (int) Math.floor((distPosY - top) / rowHeight));
+        boolean needCaret = ifDraw || insertPos != null;
+        if (hitLine < 0 && !needCaret) {
+            return 0;
+        }
+
         Font font = Font.getCurrentFont();
         float scale = font.getScale(rowHeight);
         String text = getContentString();
-        int cursor = textBoundary(getNowInsertPos());
-        int selectionStart = hasSelection() ? Math.min(getNowSelectStartPos(), getNowSelectEndPos()) : -1;
-        int selectionEnd = Math.max(getNowSelectStartPos(), getNowSelectEndPos());
-        int hitLine = Float.isNaN(distPosX) || Float.isNaN(distPosY) ? -1
-                : Math.max(0, (int) Math.floor((distPosY - top) / rowHeight));
+        int cursor = needCaret ? textBoundary(text, getNowInsertPos()) : -1;
+        int selectionStart = ifDraw && hasSelection() ? Math.min(getNowSelectStartPos(), getNowSelectEndPos()) : -1;
+        int selectionEnd = selectionStart < 0 ? -1 : Math.max(getNowSelectStartPos(), getNowSelectEndPos());
         int hit = 0;
         float caretX = left;
         float caretTop = top;
@@ -513,6 +518,10 @@ public class InputBox extends AbstractControllableGameWindowComponent {
                 int newline = text.indexOf('\n', start);
                 int end = newline < 0 ? text.length() : newline;
                 boolean hitRow = line == hitLine || (newline < 0 && hitLine > line);
+                if (!ifDraw && !hitRow && (cursor < start || cursor > end)) {
+                    start = end + 1;
+                    continue;
+                }
                 if (hitRow) {
                     hit = start;
                 }
@@ -520,7 +529,8 @@ public class InputBox extends AbstractControllableGameWindowComponent {
                 float baseline = rowTop + rowHeight * 0.8f;
                 penX.put(0, 0);
                 penY.put(0, 0);
-                for (int offset = start; offset < end;) {
+                int glyphEnd = ifDraw || hitRow ? end : cursor;
+                for (int offset = start; offset < glyphEnd;) {
                     float before = penX.get(0);
                     if (cursor == offset) {
                         caretX = left + before * scale;
@@ -553,9 +563,12 @@ public class InputBox extends AbstractControllableGameWindowComponent {
                     }
                     offset = next;
                 }
-                if (cursor == end) {
+                if (cursor == glyphEnd) {
                     caretX = left + penX.get(0) * scale;
                     caretTop = rowTop;
+                }
+                if (!ifDraw && line >= hitLine && cursor <= end) {
+                    break;
                 }
                 start = end + 1;
             }
