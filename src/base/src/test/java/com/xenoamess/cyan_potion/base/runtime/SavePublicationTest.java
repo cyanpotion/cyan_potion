@@ -25,6 +25,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
@@ -42,6 +43,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SavePublicationTest {
+    private static final int SAVES_PER_PROCESS = 4;
+
     @TempDir
     Path temp;
 
@@ -131,6 +134,39 @@ class SavePublicationTest {
         assertEquals(1, second.getNowIndex());
         assertEquals(latest, loadValue(first));
         assertEquals(latest, loadValue(second));
+    }
+
+    @Test
+    void concurrentProcessesPublishEveryGeneration() throws Exception {
+        Path directory = temp.resolve("cross-process slot");
+        SaveFileObject slot = open(directory);
+        slot.save(List.of(new Payload(0)));
+        Path coordination = Files.createDirectory(temp.resolve("writers"));
+        Path arguments = coordination.resolve("writers.args");
+        String classpath = System.getProperty("surefire.test.class.path", System.getProperty("java.class.path"));
+        Files.writeString(arguments, "-cp\n\"" + classpath.replace("\\", "\\\\").replace("\"", "\\\"") + "\"\n");
+
+        Process first = startWriter(directory.toString(), coordination, arguments, 0);
+        Process second = null;
+        try {
+            second = startWriter(directory.toUri().toString(), coordination, arguments, 1);
+            assertTrue(first.waitFor(35, TimeUnit.SECONDS), "First writer timed out");
+            assertTrue(second.waitFor(35, TimeUnit.SECONDS), "Second writer timed out");
+            assertEquals(0, first.exitValue(), "First writer failed");
+            assertEquals(0, second.exitValue(), "Second writer failed");
+        } finally {
+            stopWriter(first);
+            stopWriter(second);
+        }
+
+        assertEquals(2 * SAVES_PER_PROCESS, slot.getNowIndex());
+        Set<Integer> actual = new HashSet<>();
+        Set<Integer> expected = new HashSet<>();
+        for (int index = 0; index <= 2 * SAVES_PER_PROCESS; index++) {
+            actual.add(readGeneration(directory, index));
+            expected.add(index);
+        }
+        assertEquals(expected, actual);
     }
 
     @Test
@@ -275,7 +311,7 @@ class SavePublicationTest {
             assertEquals(value, readGeneration(directory.resolve(name)));
         }
         try (var files = Files.list(directory)) {
-            assertEquals(SaveFileObject.SAVE_FILE_OBJECT_NUM + 1, files.count());
+            assertEquals(SaveFileObject.SAVE_FILE_OBJECT_NUM + 2, files.count());
         }
     }
 
@@ -290,6 +326,23 @@ class SavePublicationTest {
         assertEquals(1, outer.getNowIndex());
         assertEquals(7, readGeneration(directory, 0));
         assertEquals(8, loadValue(inner));
+    }
+
+    @Test
+    void deserializationCallbackCanPublishWhileReadingAnOpenedGeneration() {
+        Path directory = temp.resolve("save during read");
+        SaveFileObject slot = open(directory);
+        slot.save(List.of(new SavingReadPayload(7)));
+
+        SavingReadPayload.SLOT.set(slot);
+        try {
+            assertEquals(7, loadValue(slot));
+        } finally {
+            SavingReadPayload.SLOT.remove();
+        }
+
+        assertEquals(1, slot.getNowIndex());
+        assertEquals(8, loadValue(slot));
     }
 
     @Test
@@ -617,6 +670,24 @@ class SavePublicationTest {
         return null;
     }
 
+    private static Process startWriter(String slot, Path coordination, Path arguments, int writer) throws IOException {
+        Path java = Path.of(System.getProperty("java.home"), "bin", "java");
+        return new ProcessBuilder(java.toString(), "-Djava.awt.headless=true", "-Djava.io.tmpdir=" + coordination,
+                "@" + arguments, SaveWriterProcess.class.getName(), slot, coordination.toString(),
+                Integer.toString(writer))
+                .directory(coordination.toFile())
+                .redirectErrorStream(true)
+                .redirectOutput(coordination.resolve("writer-" + writer + ".log").toFile())
+                .start();
+    }
+
+    private static void stopWriter(Process process) throws InterruptedException {
+        if (process != null && process.isAlive()) {
+            process.destroyForcibly();
+            process.waitFor(5, TimeUnit.SECONDS);
+        }
+    }
+
     private static SaveFileObject open(Path directory) {
         return open(directory.toString());
     }
@@ -693,6 +764,73 @@ class SavePublicationTest {
         public int getNestedValue() {
             nestedSlot.save(List.of(new Payload(7)));
             return 7;
+        }
+    }
+
+    public static final class SavingReadPayload extends Payload {
+        private static final ThreadLocal<SaveFileObject> SLOT = new ThreadLocal<>();
+
+        public SavingReadPayload() {
+        }
+
+        SavingReadPayload(int value) {
+            super(value);
+        }
+
+        @JsonProperty("value")
+        public void setValue(int value) {
+            this.value = value;
+            SaveFileObject slot = SLOT.get();
+            if (slot != null) {
+                slot.save(List.of(new Payload(8)));
+            }
+        }
+    }
+
+    public static final class SaveWriterProcess {
+        public static void main(String[] args) {
+            SaveFileObject slot = open(args[0]);
+            Path coordination = Path.of(args[1]);
+            int writer = Integer.parseInt(args[2]);
+            for (int attempt = 0; attempt < SAVES_PER_PROCESS; attempt++) {
+                int value = 1 + writer * SAVES_PER_PROCESS + attempt;
+                slot.save(List.of(new ProcessPayload(value, coordination, writer, attempt)));
+            }
+        }
+    }
+
+    public static final class ProcessPayload extends Payload {
+        private Path coordination;
+        private int writer;
+        private int attempt;
+
+        public ProcessPayload() {
+        }
+
+        ProcessPayload(int value, Path coordination, int writer, int attempt) {
+            super(value);
+            this.coordination = coordination;
+            this.writer = writer;
+            this.attempt = attempt;
+        }
+
+        @JsonProperty(access = JsonProperty.Access.READ_ONLY)
+        public int getWriteBarrier() throws IOException, InterruptedException {
+            Path own = Files.createFile(coordination.resolve(attempt + "-ready-" + writer));
+            Path other = coordination.resolve(attempt + "-ready-" + (1 - writer));
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+            while (Files.notExists(other)) {
+                if (System.nanoTime() >= deadline) {
+                    throw new IOException("The other writer did not finish staging " + attempt);
+                }
+                Thread.sleep(1);
+            }
+            long release = Math.max(Files.getLastModifiedTime(own).toMillis(), Files.getLastModifiedTime(other).toMillis())
+                    + 30;
+            while (System.currentTimeMillis() < release) {
+                Thread.onSpinWait();
+            }
+            return 0;
         }
     }
 

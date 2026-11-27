@@ -41,10 +41,12 @@ import org.slf4j.LoggerFactory;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URISyntaxException;
+import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -78,9 +80,10 @@ public class SaveFileObject {
      */
     public static final int SAVE_FILE_OBJECT_NUM = 10;
     static final String STATUS_FILE_NAME = "status";
+    private static final String SLOT_LOCK_FILE_NAME = ".save-slot.lock";
     private static final int VALID_ALTERNATE_GENERATION_MASK = (1 << SAVE_FILE_OBJECT_NUM) - 1;
 
-    // A fixed set of locks stays valid for every open handle without retaining slot paths.
+    // The monitors avoid overlapping file locks inside this JVM without retaining slot paths.
     private static final Object[] SLOT_LOCKS = new Object[64];
 
     static {
@@ -109,21 +112,32 @@ public class SaveFileObject {
             directory = Files.createDirectories(resolveLocalSavePath(path)).toRealPath();
             statusPath = directory.resolve(STATUS_FILE_NAME);
             synchronized (slotLock()) {
-                long now = System.currentTimeMillis();
-                if (Files.notExists(statusPath)) {
-                    initializeEmptyStatus(now);
-                } else {
-                    SaveFileObjectStatus status = readStatus();
-                    status.setLastLoadTime(now);
-                    try {
-                        writeJson(statusPath, status);
-                    } catch (IOException failure) {
-                        LOGGER.warn("Cannot update the last access time for {}", statusPath, failure);
+                try (var channel = openSlotLockForReading();
+                     var access = channel == null ? null : channel.lock()) {
+                    if (access == null) {
+                        readStatus();
+                    } else {
+                        initializeOrTouchStatus();
                     }
                 }
             }
         } catch (IOException | URISyntaxException failure) {
             throw new IllegalStateException("Cannot open save slot " + path, failure);
+        }
+    }
+
+    private void initializeOrTouchStatus() throws IOException {
+        long now = System.currentTimeMillis();
+        if (Files.notExists(statusPath)) {
+            initializeEmptyStatus(now);
+            return;
+        }
+        SaveFileObjectStatus status = readStatus();
+        status.setLastLoadTime(now);
+        try {
+            writeJson(statusPath, status);
+        } catch (IOException failure) {
+            LOGGER.warn("Cannot update the last access time for {}", statusPath, failure);
         }
     }
 
@@ -157,7 +171,8 @@ public class SaveFileObject {
     public List<RuntimeVariableStruct> load() {
         Class<?>[] registeredTypes = saveManager.getGameManager().getRuntimeManager().registeredRuntimeTypeSnapshot();
         synchronized (slotLock()) {
-            try {
+            try (var channel = openSlotLockForReading();
+                 var access = channel == null ? null : channel.lock()) {
                 SaveFileObjectStatus status = readStatus();
                 int index = status.getNowIndex();
                 if (index == -1) {
@@ -166,6 +181,10 @@ public class SaveFileObject {
                 }
                 Path contentPath = generationPath(index, (status.getAlternateGenerationMask() & (1 << index)) != 0);
                 try (InputStream input = Files.newInputStream(contentPath)) {
+                    if (access != null) {
+                        // The opened stream retains this generation during application callbacks.
+                        access.release();
+                    }
                     SaveFileContent content = DataCenter.getObjectMapper().readerFor(SaveFileContent.class)
                             .with(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
                             .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
@@ -202,7 +221,9 @@ public class SaveFileObject {
                 DataCenter.getObjectMapper().writeValue(staged.toFile(), saveFileContent);
                 String version = gameVersion();
                 synchronized (slotLock()) {
-                    publish(staged, saveFileContent.getSaveTime(), version);
+                    try (var channel = openSlotLockChannel(); var access = channel.lock()) {
+                        publish(staged, saveFileContent.getSaveTime(), version);
+                    }
                 }
             } finally {
                 discard(staged);
@@ -253,6 +274,22 @@ public class SaveFileObject {
 
     private Object slotLock() {
         return SLOT_LOCKS[Math.floorMod(directory.hashCode(), SLOT_LOCKS.length)];
+    }
+
+    private FileChannel openSlotLockChannel() throws IOException {
+        return FileChannel.open(directory.resolve(SLOT_LOCK_FILE_NAME), StandardOpenOption.CREATE,
+                StandardOpenOption.WRITE);
+    }
+
+    private FileChannel openSlotLockForReading() throws IOException {
+        try {
+            return openSlotLockChannel();
+        } catch (IOException failure) {
+            if (!Files.isWritable(directory) && Files.isRegularFile(statusPath)) {
+                return null;
+            }
+            throw failure;
+        }
     }
 
     private SaveFileObjectStatus readStatus() throws IOException {
