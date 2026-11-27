@@ -467,6 +467,9 @@ public class Font extends NormalResource {
     }
 
     private boolean packBitmap(FileObject fileObject) {
+        if (Thread.currentThread().isInterrupted()) {
+            return false;
+        }
         AtlasPage[] staged = new AtlasPage[PIC_NUM];
         ByteBuffer ttf = null;
         boolean published = false;
@@ -621,6 +624,9 @@ public class Font extends NormalResource {
     }
 
     private static void packPages(ByteBuffer ttf, AtlasPage[] staged) throws InterruptedException, ExecutionException {
+        if (Thread.currentThread().isInterrupted()) {
+            throw new InterruptedException("Interrupted before packing font atlas pages");
+        }
         int workers = Math.min(PIC_NUM, Math.min(8, Runtime.getRuntime().availableProcessors()));
         ExecutorService executor = Executors.newFixedThreadPool(workers);
         try {

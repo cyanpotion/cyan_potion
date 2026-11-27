@@ -24,6 +24,7 @@ import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -801,6 +802,35 @@ class DrawTextStructTest {
             assertEquals(actual, atlas.measureText(text, 0));
             assertTrue(atlas.getMemorySize() > bmpMemory);
         }
+    }
+
+    @Test
+    void interruptedAtlasReplacementDoesNotReadTheFontAndCanBeRetried() throws IOException {
+        FileObject source = font.getResourceInfo().getFileObject();
+        AtomicInteger reads = new AtomicInteger();
+        FileObject tracked = new DecoratedFileObject(source) {
+            @Override
+            public FileContent getContent() throws FileSystemException {
+                reads.incrementAndGet();
+                return super.getContent();
+            }
+        };
+        Font.TextMetrics expected = font.measureText("Preserved", 0);
+        long memory = font.getMemorySize();
+        Thread.currentThread().interrupt();
+        try {
+            assertFalse(font.loadBitmap(tracked));
+            assertTrue(Thread.currentThread().isInterrupted());
+        } finally {
+            Thread.interrupted();
+        }
+
+        assertEquals(0, reads.get());
+        assertEquals(memory, font.getMemorySize());
+        assertEquals(expected, font.measureText("Preserved", 0));
+        assertTrue(font.loadBitmap(tracked));
+        assertEquals(1, reads.get());
+        assertEquals(expected, font.measureText("Preserved", 0));
     }
 
     @Test
