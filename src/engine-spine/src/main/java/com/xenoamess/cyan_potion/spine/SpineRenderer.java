@@ -125,18 +125,35 @@ public final class SpineRenderer implements AutoCloseable {
     public void close() {
         if (!closed) {
             context.useForDisposal(() -> {
-                try {
-                    assets.forEach(SpineAsset::dispose);
-                } finally {
-                    assets.clear();
-                    closed = true;
-                    try {
-                        batch.dispose();
-                    } finally {
-                        context.clearManagedResources();
-                    }
+                closed = true;
+                Throwable failure = null;
+                for (SpineAsset asset : assets) {
+                    failure = closeResource(asset::dispose, failure);
+                }
+                assets.clear();
+                failure = closeResource(batch::dispose, failure);
+                failure = closeResource(context::clearManagedResources, failure);
+                if (failure instanceof RuntimeException exception) {
+                    throw exception;
+                }
+                if (failure instanceof Error error) {
+                    throw error;
                 }
             });
         }
+    }
+
+    private static Throwable closeResource(Runnable operation, Throwable previousFailure) {
+        try {
+            operation.run();
+        } catch (RuntimeException | Error failure) {
+            if (previousFailure == null) {
+                return failure;
+            }
+            if (previousFailure != failure) {
+                previousFailure.addSuppressed(failure);
+            }
+        }
+        return previousFailure;
     }
 }
