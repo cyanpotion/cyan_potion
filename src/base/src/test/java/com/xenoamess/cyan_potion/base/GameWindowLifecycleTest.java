@@ -11,9 +11,12 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.lwjgl.glfw.GLFWErrorCallback;
 import org.lwjgl.opengl.GL;
+import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL15;
 import org.lwjgl.opengl.GL20;
 import org.lwjgl.opengl.GL30;
+import org.lwjgl.opengl.GL33;
 import org.lwjgl.system.MemoryStack;
 
 import java.nio.file.Files;
@@ -213,6 +216,98 @@ class GameWindowLifecycleTest {
             } finally {
                 glDeleteTextures(texture);
             }
+        }
+    }
+
+    @Test
+    void drawsWithTheTextureParametersAndRestoresCallerSamplers() {
+        try (GameWindow window = createWindow(); MemoryStack stack = MemoryStack.stackPush()) {
+            window.init();
+            var capabilities = GL.getCapabilities();
+            assumeTrue(capabilities.OpenGL33 || capabilities.GL_ARB_sampler_objects);
+            window.bindGlViewportToFullWindow();
+            glClearColor(0, 0, 0, 1);
+            Texture texture = window.getResourceManager().fetchResource(Texture.class,
+                    Texture.STRING_PURE_COLOR, "window-sampler-test", "0,1,0,1");
+            int mipmap = GL33.glGenSamplers();
+            int other = GL33.glGenSamplers();
+            try (texture) {
+                var pixels = stack.malloc(16);
+                for (int i = 0; i < 4; i++) {
+                    pixels.put((byte) 0).put((byte) 255).put((byte) 0).put((byte) 255);
+                }
+                texture.bake(2, 2, pixels.flip());
+                GL33.glSamplerParameteri(mipmap, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_NEAREST_MIPMAP_NEAREST);
+                GL33.glBindSampler(1, other);
+
+                assertEquals(255, drawAndReadGreen(window, texture, stack), "normal texture green");
+
+                GL33.glBindSampler(0, mipmap);
+                texture.bind();
+                assertEquals(mipmap, glGetInteger(GL33.GL_SAMPLER_BINDING), "low-level texture binding");
+                Bindable bindable = new Bindable() {
+                    @Override
+                    public void bind(int sampler) {
+                        texture.bind(sampler);
+                        GL13.glActiveTexture(GL13.GL_TEXTURE1);
+                    }
+
+                    @Override
+                    public void unbind() {
+                        GL13.glActiveTexture(GL13.GL_TEXTURE0);
+                        texture.unbind();
+                        GL13.glActiveTexture(GL13.GL_TEXTURE1);
+                    }
+                };
+                assertAll(
+                        () -> assertEquals(255, drawAndReadGreen(window, bindable, stack), "green with caller sampler"),
+                        () -> assertCallerSamplers(mipmap, other));
+
+                var failure = new IllegalStateException("model failed under sampler scope");
+                Model model = new Model() {
+                    @Override
+                    public void render() {
+                        assertCallerSamplers(0, other);
+                        throw failure;
+                    }
+                };
+                assertSame(failure, assertThrows(IllegalStateException.class,
+                        () -> window.drawBindableRelativeCenter(bindable, 160, 90, 40, 40, model)));
+                assertCallerSamplers(mipmap, other);
+
+                Model deletesCallerSampler = new Model() {
+                    @Override
+                    public void render() {
+                        GL33.glDeleteSamplers(mipmap);
+                    }
+                };
+                window.drawBindableRelativeCenter(bindable, 160, 90, 40, 40, deletesCallerSampler);
+                assertCallerSamplers(0, other);
+            } finally {
+                GL33.glDeleteSamplers(mipmap);
+                GL33.glDeleteSamplers(other);
+            }
+        }
+    }
+
+    private static int drawAndReadGreen(GameWindow window, Bindable bindable, MemoryStack stack) {
+        glClear(GL_COLOR_BUFFER_BIT);
+        window.drawBindableRelativeCenter(bindable, 160, 90, 40, 40);
+        var pixel = stack.malloc(4);
+        glReadPixels(window.getFramebufferWidth() / 2, window.getFramebufferHeight() / 2,
+                1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel);
+        return Byte.toUnsignedInt(pixel.get(1));
+    }
+
+    private static void assertCallerSamplers(int unitZero, int unitOne) {
+        assertEquals(GL13.GL_TEXTURE1, glGetInteger(GL13.GL_ACTIVE_TEXTURE));
+        assertEquals(unitOne, glGetInteger(GL33.GL_SAMPLER_BINDING));
+        GL13.glActiveTexture(GL13.GL_TEXTURE0);
+        try {
+            assertEquals(unitZero, glGetInteger(GL33.GL_SAMPLER_BINDING));
+            assertEquals(GL_NO_ERROR, glGetError());
+        } finally {
+            GL13.glActiveTexture(GL13.GL_TEXTURE1);
         }
     }
 

@@ -108,8 +108,16 @@ import static org.lwjgl.opengl.GL11.glBlendFunc;
 import static org.lwjgl.opengl.GL11.glClear;
 import static org.lwjgl.opengl.GL11.glClearColor;
 import static org.lwjgl.opengl.GL11.glDisable;
+import static org.lwjgl.opengl.GL11.glGetInteger;
 import static org.lwjgl.opengl.GL11.glViewport;
 import static org.lwjgl.opengl.GL11C.glEnable;
+import static org.lwjgl.opengl.GL13.GL_ACTIVE_TEXTURE;
+import static org.lwjgl.opengl.GL13.GL_TEXTURE0;
+import static org.lwjgl.opengl.GL13.glActiveTexture;
+import static org.lwjgl.opengl.GL30.glGetIntegeri;
+import static org.lwjgl.opengl.GL33.GL_SAMPLER_BINDING;
+import static org.lwjgl.opengl.GL33.glBindSampler;
+import static org.lwjgl.opengl.GL33.glIsSampler;
 import static org.lwjgl.opengl.GL43C.glDebugMessageCallback;
 import static org.lwjgl.system.MemoryUtil.NULL;
 
@@ -1144,7 +1152,7 @@ public class GameWindow extends SubManager implements AbstractMutableArea {
             if (model == null) {
                 model = Model.COMMON_MODEL;
             }
-            model.render();
+            renderWithTextureParameters(model);
         } catch (RuntimeException | Error drawingFailure) {
             failure = drawingFailure;
             throw drawingFailure;
@@ -1163,6 +1171,42 @@ public class GameWindow extends SubManager implements AbstractMutableArea {
             } finally {
                 Shader.unbind();
             }
+        }
+    }
+
+    private static void renderWithTextureParameters(Model model) {
+        int sampler = samplerOnUnitZero();
+        if (sampler == 0) {
+            model.render();
+            return;
+        }
+        glBindSampler(0, 0);
+        try {
+            model.render();
+        } finally {
+            if (glIsSampler(sampler)) {
+                glBindSampler(0, sampler);
+            }
+        }
+    }
+
+    private static int samplerOnUnitZero() {
+        GLCapabilities capabilities = GL.getCapabilities();
+        if (!capabilities.OpenGL33 && !capabilities.GL_ARB_sampler_objects) {
+            return 0;
+        }
+        if (capabilities.OpenGL45 || capabilities.GL_ARB_direct_state_access) {
+            return glGetIntegeri(GL_SAMPLER_BINDING, 0);
+        }
+        int activeTexture = glGetInteger(GL_ACTIVE_TEXTURE);
+        if (activeTexture == GL_TEXTURE0) {
+            return glGetInteger(GL_SAMPLER_BINDING);
+        }
+        glActiveTexture(GL_TEXTURE0);
+        try {
+            return glGetInteger(GL_SAMPLER_BINDING);
+        } finally {
+            glActiveTexture(activeTexture);
         }
     }
 
