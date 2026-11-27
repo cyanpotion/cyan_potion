@@ -53,7 +53,9 @@ final class ContactTracker {
         var update = new ContactUpdate(tick, activeContacts);
         BodyBroadPhase.visitCandidates(bodies, Body::allowsContactWith, update::visit);
         List<ContactEvent> result = update.finish();
-        activeContacts = update.nextContacts;
+        if (update.nextContacts != null) {
+            activeContacts = update.nextContacts;
+        }
         return result;
     }
 
@@ -75,8 +77,8 @@ final class ContactTracker {
     private static final class ContactUpdate {
         private final long tick;
         private final List<Pair> previous;
-        private final List<Pair> nextContacts = new ArrayList<>();
-        private final List<ContactEvent> events = new ArrayList<>();
+        private List<Pair> nextContacts;
+        private List<ContactEvent> events;
         private int previousIndex;
 
         private ContactUpdate(long tick, List<Pair> previous) {
@@ -96,23 +98,38 @@ final class ContactTracker {
                 if (order > 0) {
                     break;
                 }
-                previousIndex++;
                 if (order == 0) {
-                    nextContacts.add(contact);
+                    previousIndex++;
+                    if (nextContacts != null) {
+                        nextContacts.add(contact);
+                    }
                     return;
                 }
-                events.add(contact.event(tick, ContactEvent.Type.END));
+                recordChange(contact, ContactEvent.Type.END);
+                previousIndex++;
             }
             var contact = new Pair(first.handle, second.handle, first.definition.sensor() || second.definition.sensor());
+            recordChange(contact, ContactEvent.Type.BEGIN);
             nextContacts.add(contact);
-            events.add(contact.event(tick, ContactEvent.Type.BEGIN));
+        }
+
+        private void recordChange(Pair contact, ContactEvent.Type type) {
+            if (nextContacts == null) {
+                // The pair at previousIndex has yet to be matched. The prefix consists of persistent contacts.
+                nextContacts = new ArrayList<>(previousIndex);
+                for (int i = 0; i < previousIndex; i++) {
+                    nextContacts.add(previous.get(i));
+                }
+                events = new ArrayList<>();
+            }
+            events.add(contact.event(tick, type));
         }
 
         private List<ContactEvent> finish() {
             for (; previousIndex < previous.size(); previousIndex++) {
-                events.add(previous.get(previousIndex).event(tick, ContactEvent.Type.END));
+                recordChange(previous.get(previousIndex), ContactEvent.Type.END);
             }
-            return List.copyOf(events);
+            return events == null ? List.of() : List.copyOf(events);
         }
     }
 }

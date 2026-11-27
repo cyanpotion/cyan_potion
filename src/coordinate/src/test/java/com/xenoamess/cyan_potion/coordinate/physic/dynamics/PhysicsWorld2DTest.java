@@ -421,6 +421,36 @@ class PhysicsWorld2DTest {
     }
 
     @Test
+    void stableContactPrefixSurvivesMiddleChangesAndTrailingEnds() {
+        var world = new PhysicsWorld2D(1, 0, 0);
+        var sensors = List.of(0.0, 0.0, 4.0, 4.0, 4.0, 8.0, 8.0).stream()
+                .map(x -> world.createBody(new BodyDefinition(BodyType.KINEMATIC, CIRCLE,
+                        x, 0, 0, 0, 0, PhysicsMaterial.DEFAULT, true)))
+                .toList();
+        var excluded = new CollisionFilter(1, 0);
+        world.setCollisionFilter(sensors.get(4), excluded);
+
+        assertEquals(List.of(new ContactEvent(1, ContactEvent.Type.BEGIN, sensors.get(0), sensors.get(1), true),
+                new ContactEvent(1, ContactEvent.Type.BEGIN, sensors.get(2), sensors.get(3), true),
+                new ContactEvent(1, ContactEvent.Type.BEGIN, sensors.get(5), sensors.get(6), true)), world.step());
+        assertTrue(world.step().isEmpty());
+
+        world.setCollisionFilter(sensors.get(3), excluded);
+        world.setCollisionFilter(sensors.get(4), CollisionFilter.DEFAULT);
+        world.setCollisionFilter(sensors.get(6), excluded);
+        assertEquals(List.of(new ContactEvent(3, ContactEvent.Type.END, sensors.get(2), sensors.get(3), true),
+                new ContactEvent(3, ContactEvent.Type.BEGIN, sensors.get(2), sensors.get(4), true),
+                new ContactEvent(3, ContactEvent.Type.END, sensors.get(5), sensors.get(6), true)), world.step());
+        assertTrue(world.step().isEmpty());
+
+        world.setCollisionFilter(sensors.get(4), excluded);
+        assertEquals(List.of(new ContactEvent(5, ContactEvent.Type.END, sensors.get(2), sensors.get(4), true)), world.step());
+        assertEquals(List.of(new ContactEvent(5, ContactEvent.Type.END, sensors.get(0), sensors.get(1), true)),
+                world.removeBody(sensors.get(0)));
+        assertTrue(world.step().isEmpty());
+    }
+
+    @Test
     void filterChangesRemainPendingThroughFailureAndReturnToAStaticWorld() {
         PhysicsWorld2D world = new PhysicsWorld2D(2, 0, 0);
         BodyDefinition solid = new BodyDefinition(BodyType.STATIC, CIRCLE, 0, 0, 0, 0, 0,
