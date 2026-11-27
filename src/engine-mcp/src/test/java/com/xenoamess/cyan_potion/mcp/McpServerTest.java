@@ -391,7 +391,9 @@ class McpServerTest {
             owner.scheduleAtFixedRate(bridge::drain, 0, 5, TimeUnit.MILLISECONDS);
             var server = new McpServer(session);
             initialize(server);
-            var commandArguments = Map.of("name", "advance", "arguments", Map.of("motion", Map.of("steps", 7)));
+            var distance = new BigDecimal("640.00000000000000000001");
+            var motion = Map.of("steps", 7, "distance", distance);
+            var commandArguments = Map.of("name", "advance", "arguments", Map.of("motion", motion));
             JsonNode result = server.process(rpc(2, "tools/call",
                     Map.of("name", "engine_command", "arguments", commandArguments))).path("result");
             assertFalse(result.path("isError").asBoolean(), result::toString);
@@ -399,9 +401,13 @@ class McpServerTest {
             JsonNode status = server.process(rpc(3, "tools/call", Map.of("name", "engine_status")));
             assertEquals(5, status.at("/result/structuredContent/data/position").asInt());
 
-            JsonNode events = readEvents(server, 0).at("/structuredContent/data");
+            JsonNode history = readEvents(server, 0);
+            JsonNode events = history.at("/structuredContent/data");
             assertEquals(1, events.size());
             assertEquals(7, events.get(0).at("/arguments/motion/steps").asInt());
+            assertEquals(distance, events.get(0).at("/arguments/motion/distance").decimalValue());
+            String text = history.at("/content/0/text").asText();
+            assertTrue(text.contains(distance.toPlainString()), text);
             assertEquals(result.at("/structuredContent/data"), events.get(0).path("result"));
         } finally {
             owner.shutdownNow();

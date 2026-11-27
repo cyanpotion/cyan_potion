@@ -1,6 +1,8 @@
 package com.xenoamess.cyan_potion.mcp;
 
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectReader;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
@@ -18,6 +20,8 @@ import java.util.Set;
 
 /** MCP stdio transport pinned to the 2025-11-25 handshake protocol. */
 public final class McpServer {
+    private static final ObjectReader EVENT_RESPONSES = AutomationBridge.JSON.reader()
+            .with(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS);
     private static final List<ToolSpec> TOOL_SPECS = List.of(
             tool("engine_status", "Read the running engine and game state", Map.of(), List.of(), true),
             tool("engine_commands", "Discover game commands and their JSON schemas", Map.of(), List.of(), true),
@@ -167,7 +171,9 @@ public final class McpServer {
         HttpRequest request = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(12)).header("Content-Type", "application/json")
                 .header("Authorization", "Bearer " + session.path("token").asText()).POST(HttpRequest.BodyPublishers.ofString(AutomationBridge.JSON.writeValueAsString(operation))).build();
         HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
-        JsonNode body = AutomationBridge.JSON.readTree(response.body());
+        JsonNode body = "events".equals(operation.path("operation").asText())
+                ? EVENT_RESPONSES.readTree(response.body())
+                : AutomationBridge.JSON.readTree(response.body());
         if (response.statusCode() != 200) throw new IllegalStateException(body.path("error").asText("Engine request failed"));
         return body;
     }
