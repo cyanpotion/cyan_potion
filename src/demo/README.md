@@ -20,7 +20,8 @@ Notice that the rpg_module has been started for not long time, it is far from co
 
 ## Physics demo
 
-The standalone native demo shows a ball falling through a sensor and resting on a solid floor.
+The standalone native demo shows a ball falling through a sensor and resting on a solid floor. A flexible rope
+swings from a pinned endpoint and collides with a fixed round peg.
 From the repository root, build and launch it with PowerShell.
 
 ```powershell
@@ -38,14 +39,16 @@ to choose a different session file. The `engine_commands` discovery tool adverti
 
 | Command | Arguments | Result |
 | --- | --- | --- |
-| `step` | `ticks` is an integer from 1 to 240 | Body snapshots and the ordered contact transitions from all ticks in the batch |
-| `reset` | Empty object | Initial body snapshots, tick zero and an empty contact list |
+| `step` | `ticks` is an integer from 1 to 240 | Body and rope snapshots with the ordered rigid contact transitions from all ticks in the batch |
+| `reset` | Empty object | Initial body and rope snapshots, tick zero and an empty contact list |
 
-State includes `tick`, `stepSeconds`, `bodies` and `contacts`. Body snapshots include their shape, center and velocity.
+State includes `tick`, `stepSeconds`, `bodies`, `rope` and `contacts`. Body snapshots include their shape, center and velocity.
+The rope has ordered `nodes` and a `peg`. Each node reports its center, velocity, radius and pinned state.
 Contact records include `tick`, `type`, `firstId`, `secondId` and `sensor`. `engine_events` records both keyboard and
 MCP commands and their results. `engine_screenshot` returns a PNG of the current native framebuffer.
 
 For a native smoke check, screenshot the initial scene, step 25 ticks, screenshot the fallen ball, then step 95 more
 ticks. The sensor begins at tick 42 and ends at tick 53. The floor contact begins at tick 62 and the ball rests at
 approximately `y = 460` at tick 120. Capture the resting pose, inspect `engine_events`, then reset and check tick zero.
+Compare the rope end across screenshots and check that the pinned node keeps its original coordinates.
 `PhysicsDemoSessionTest` checks the same rules and command validation without starting GLFW.

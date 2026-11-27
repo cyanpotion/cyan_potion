@@ -7,7 +7,11 @@ import com.xenoamess.cyan_potion.coordinate.physic.dynamics.BodyDefinition;
 import com.xenoamess.cyan_potion.coordinate.physic.dynamics.BodyState;
 import com.xenoamess.cyan_potion.coordinate.physic.dynamics.BodyType;
 import com.xenoamess.cyan_potion.coordinate.physic.dynamics.ColliderShape;
+import com.xenoamess.cyan_potion.coordinate.physic.dynamics.ColliderSlide2D.Obstacle;
 import com.xenoamess.cyan_potion.coordinate.physic.dynamics.ContactEvent;
+import com.xenoamess.cyan_potion.coordinate.physic.dynamics.ParticleWorld2D;
+import com.xenoamess.cyan_potion.coordinate.physic.dynamics.ParticleWorld2D.ParticleHandle;
+import com.xenoamess.cyan_potion.coordinate.physic.dynamics.ParticleWorld2D.ParticleState;
 import com.xenoamess.cyan_potion.coordinate.physic.dynamics.PhysicsMaterial;
 import com.xenoamess.cyan_potion.coordinate.physic.dynamics.PhysicsWorld2D;
 import com.xenoamess.cyan_potion.mcp.AutomationTarget;
@@ -22,8 +26,12 @@ import static com.xenoamess.cyan_potion.mcp.AutomationBridge.JSON;
 final class PhysicsDemoSession implements AutomationTarget {
     static final String STEP = "step";
     static final String RESET = "reset";
+    static final double PEG_X = 555;
+    static final double PEG_Y = 290;
+    static final double PEG_RADIUS = 26;
     private static final int MAX_TICKS = 240;
     private static final double STEP_SECONDS = 1.0 / 60;
+    private static final double GRAVITY = 600;
 
     @FunctionalInterface
     interface Capture {
@@ -32,6 +40,7 @@ final class PhysicsDemoSession implements AutomationTarget {
 
     private final Capture capture;
     private PhysicsWorld2D world = initialWorld();
+    private ParticleWorld2D rope = initialRope();
     private List<ContactEvent> contacts = List.of();
 
     PhysicsDemoSession(Capture capture) {
@@ -39,7 +48,7 @@ final class PhysicsDemoSession implements AutomationTarget {
     }
 
     private static PhysicsWorld2D initialWorld() {
-        PhysicsWorld2D world = new PhysicsWorld2D(STEP_SECONDS, 0, 600);
+        PhysicsWorld2D world = new PhysicsWorld2D(STEP_SECONDS, 0, GRAVITY);
         world.createBody(new BodyDefinition(BodyType.DYNAMIC, new ColliderShape.Circle(24),
                 400, 140, 0, 0, 1, PhysicsMaterial.DEFAULT, false));
         world.createBody(new BodyDefinition(BodyType.STATIC, new ColliderShape.Box(48, 20),
@@ -49,8 +58,29 @@ final class PhysicsDemoSession implements AutomationTarget {
         return world;
     }
 
+    private static ParticleWorld2D initialRope() {
+        ParticleWorld2D world = new ParticleWorld2D(STEP_SECONDS, 0, GRAVITY,
+                ParticleWorld2D.CollisionDetection.CONTINUOUS);
+        world.setObstacles(List.of(new Obstacle(1, new ColliderShape.Circle(PEG_RADIUS), PEG_X, PEG_Y)));
+        double spacing = 22;
+        ParticleHandle previous = null;
+        for (int i = 0; i < 9; i++) {
+            ParticleHandle current = world.createParticle(new ParticleWorld2D.ParticleDefinition(
+                    515 + spacing * i, 162, 0, 0, i == 0 ? 0 : 1, 4));
+            if (previous != null) {
+                world.createDistanceConstraint(previous, current, spacing, 0.00008);
+            }
+            previous = current;
+        }
+        return world;
+    }
+
     List<BodyState> bodies() {
         return world.bodies();
+    }
+
+    List<ParticleState> ropeNodes() {
+        return rope.particles();
     }
 
     long tick() {
@@ -64,8 +94,8 @@ final class PhysicsDemoSession implements AutomationTarget {
         step.putObject("properties").putObject("ticks").put("type", "integer").put("minimum", 1)
                 .put("maximum", MAX_TICKS);
         ObjectNode reset = JSON.createObjectNode().put("type", "object").put("additionalProperties", false);
-        return List.of(new Command(STEP, "Advance the simulation by a number of 60 Hz ticks", step),
-                new Command(RESET, "Restore the starting bodies and tick", reset));
+        return List.of(new Command(STEP, "Advance the rigid bodies and rope by a number of 60 Hz ticks", step),
+                new Command(RESET, "Restore the starting bodies, rope and tick", reset));
     }
 
     @Override
@@ -83,6 +113,7 @@ final class PhysicsDemoSession implements AutomationTarget {
                     throw new IllegalArgumentException("reset expects no arguments");
                 }
                 world = initialWorld();
+                rope = initialRope();
                 contacts = List.of();
             }
             default -> throw new IllegalArgumentException("Unknown physics demo command: " + command);
@@ -100,6 +131,7 @@ final class PhysicsDemoSession implements AutomationTarget {
         List<ContactEvent> events = new ArrayList<>();
         for (int i = 0; i < count; i++) {
             events.addAll(world.step());
+            rope.step();
         }
         contacts = List.copyOf(events);
     }
@@ -119,6 +151,14 @@ final class PhysicsDemoSession implements AutomationTarget {
             } else if (body.shape() instanceof ColliderShape.Box box) {
                 shape.put("type", "box").put("halfWidth", box.halfWidth()).put("halfHeight", box.halfHeight());
             }
+        }
+        ObjectNode ropeView = state.putObject("rope");
+        ropeView.putObject("peg").put("x", PEG_X).put("y", PEG_Y).put("radius", PEG_RADIUS);
+        ArrayNode nodes = ropeView.putArray("nodes");
+        for (ParticleState node : ropeNodes()) {
+            nodes.addObject().put("id", node.handle().id()).put("x", node.x()).put("y", node.y())
+                    .put("velocityX", node.velocityX()).put("velocityY", node.velocityY())
+                    .put("radius", node.radius()).put("pinned", node.mass() == 0);
         }
         ArrayNode events = state.putArray("contacts");
         for (ContactEvent contact : contacts) {

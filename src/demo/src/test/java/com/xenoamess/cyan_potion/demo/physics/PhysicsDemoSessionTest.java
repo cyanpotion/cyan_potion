@@ -46,6 +46,31 @@ class PhysicsDemoSessionTest {
     }
 
     @Test
+    void ropeSharesTheClockKeepsItsAnchorAndRespectsThePeg() {
+        JsonNode original = session.state();
+        JsonNode startingNodes = original.at("/rope/nodes");
+        assertEquals(9, startingNodes.size());
+        assertTrue(startingNodes.get(0).path("pinned").asBoolean());
+        assertFalse(startingNodes.get(8).path("pinned").asBoolean());
+
+        JsonNode fallen = session.execute("step", ticks(25));
+        JsonNode nodes = fallen.at("/rope/nodes");
+        assertEquals(startingNodes.get(0), nodes.get(0));
+        assertTrue(nodes.get(8).path("y").asDouble() > startingNodes.get(8).path("y").asDouble() + 20);
+
+        for (int i = 0; i < 120; i++) {
+            JsonNode state = session.execute("step", ticks(1));
+            JsonNode peg = state.at("/rope/peg");
+            for (JsonNode node : state.at("/rope/nodes")) {
+                double distance = Math.hypot(node.path("x").asDouble() - peg.path("x").asDouble(),
+                        node.path("y").asDouble() - peg.path("y").asDouble());
+                assertTrue(distance >= peg.path("radius").asDouble() + node.path("radius").asDouble() - 1e-8);
+            }
+        }
+        assertEquals(original, session.execute("reset", JSON.createObjectNode()));
+    }
+
+    @Test
     void rejectsInvalidArgumentsWithoutChangingSnapshots() {
         var commands = session.commands();
         assertEquals(List.of("step", "reset"), commands.stream().map(command -> command.name()).toList());

@@ -12,6 +12,7 @@ import com.xenoamess.cyan_potion.base.visual.Colors;
 import com.xenoamess.cyan_potion.base.visual.Font;
 import com.xenoamess.cyan_potion.coordinate.physic.dynamics.BodyState;
 import com.xenoamess.cyan_potion.coordinate.physic.dynamics.ColliderShape;
+import com.xenoamess.cyan_potion.coordinate.physic.dynamics.ParticleWorld2D.ParticleState;
 import com.xenoamess.cyan_potion.mcp.AutomationBridge;
 import org.joml.Vector4f;
 import org.joml.Vector4fc;
@@ -21,6 +22,7 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.List;
 
 import static com.xenoamess.cyan_potion.mcp.AutomationBridge.JSON;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_ENTER;
@@ -35,6 +37,7 @@ public final class PhysicsDemoScene extends AbstractGameWindowComponent {
     private static final Vector4fc BALL = new Vector4f(0.98f, 0.70f, 0.28f, 1);
     private static final Vector4fc SENSOR = new Vector4f(0.24f, 0.72f, 0.68f, 0.42f);
     private static final Vector4fc FLOOR = new Vector4f(0.34f, 0.43f, 0.54f, 1);
+    private static final Vector4fc ROPE = new Vector4f(0.48f, 0.84f, 0.98f, 1);
     private static final Vector4fc LABEL = new Vector4f(0.78f, 0.84f, 0.92f, 1);
 
     private final PhysicsDemoSession session;
@@ -128,10 +131,34 @@ public final class PhysicsDemoScene extends AbstractGameWindowComponent {
             }
         }
 
+        renderRope(window);
+
         Font font = Font.getDefaultFont();
         if (font != null && font.isInMemory()) {
             window.drawTextLeftTop(font, 32, 26, 20, LABEL, "Physics demo   Tick " + session.tick());
+            window.drawTextLeftTop(font, 512, 116, 16, LABEL, "Flexible rope");
             window.drawTextLeftTop(font, 32, 544, 16, LABEL, "Space  Step   Enter  Step 60   R  Reset");
+        }
+    }
+
+    private void renderRope(GameWindow window) {
+        float pegDiameter = (float) (PhysicsDemoSession.PEG_RADIUS * 2);
+        window.drawBindableRelativeCenter(white, (float) PhysicsDemoSession.PEG_X,
+                (float) PhysicsDemoSession.PEG_Y, pegDiameter, pegDiameter, circle, FLOOR);
+        List<ParticleState> nodes = session.ropeNodes();
+        for (int i = 1; i < nodes.size(); i++) {
+            ParticleState previous = nodes.get(i - 1);
+            ParticleState node = nodes.get(i);
+            double dx = node.x() - previous.x();
+            double dy = node.y() - previous.y();
+            window.drawBindableRelativeCenter(white, (float) (previous.x() + dx / 2),
+                    (float) (previous.y() + dy / 2), (float) Math.hypot(dx, dy), 3,
+                    Model.COMMON_MODEL, ROPE, (float) Math.atan2(-dy, dx));
+        }
+        for (ParticleState node : nodes) {
+            float diameter = (float) (node.radius() * 2);
+            window.drawBindableRelativeCenter(white, (float) node.x(), (float) node.y(),
+                    diameter, diameter, circle, node.mass() == 0 ? BALL : ROPE);
         }
     }
 
