@@ -59,6 +59,19 @@ class EntityDrawOrderTest {
     }
 
     @Test
+    void skipsEntitiesWithoutPicturesAndContinuesDrawingTheirLayer() {
+        var hiddenWall = new StaticEntity(scene, 0, 0, 1, 1, 0, null, null);
+        hiddenWall.setPicture(null);
+        scene.getStaticEntitySetList().addAll(List.of(
+                staticEntity(0, () -> drawn.add("background")), hiddenWall));
+        scene.getDynamicEntityList().add(dynamicEntity(0, () -> drawn.add("actor")));
+
+        order.draw(scene);
+
+        assertEquals(List.of("background", "actor"), drawn);
+    }
+
+    @Test
     void nestedDrawingKeepsTheOuterFrameOrder() {
         AtomicBoolean entered = new AtomicBoolean();
         scene.getStaticEntitySetList().add(staticEntity(0, () -> {

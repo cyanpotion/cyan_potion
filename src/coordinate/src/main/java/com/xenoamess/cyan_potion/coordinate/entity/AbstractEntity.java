@@ -150,9 +150,9 @@ public abstract class AbstractEntity implements AbstractMutableArea {
     }
 
     /**
-     * <p>Getter for the field <code>picture</code>.</p>
+     * Sets the entity's picture, or removes it.
      *
-     * @param picture a {@link com.xenoamess.cyan_potion.base.visual.AbstractPicture} object.
+     * @param picture the picture to cover the entity's current bounds, or null
      */
     public void setPicture(AbstractPictureInterface picture) {
         this.picture = picture;
@@ -167,7 +167,10 @@ public abstract class AbstractEntity implements AbstractMutableArea {
      * @param scene scene
      */
     public void draw(AbstractEntityScene scene) {
-        this.getPicture().draw(scene);
+        AbstractPictureInterface picture = getPicture();
+        if (picture != null) {
+            picture.draw(scene);
+        }
     }
 
     /**

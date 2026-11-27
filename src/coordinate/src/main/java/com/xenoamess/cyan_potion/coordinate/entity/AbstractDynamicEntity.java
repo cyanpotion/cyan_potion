@@ -25,6 +25,7 @@
 package com.xenoamess.cyan_potion.coordinate.entity;
 
 import com.xenoamess.cyan_potion.base.render.Bindable;
+import com.xenoamess.cyan_potion.base.visual.AbstractPictureInterface;
 import com.xenoamess.cyan_potion.coordinate.AbstractEntityScene;
 import com.xenoamess.cyan_potion.coordinate.physic.shapes.AbstractShape;
 import lombok.EqualsAndHashCode;
@@ -104,7 +105,10 @@ public abstract class AbstractDynamicEntity extends AbstractEntity {
 
     private void movePictureAndEntity(float movementX, float movementY) {
         move(movementX, movementY);
-        getPicture().cover(this);
+        AbstractPictureInterface picture = getPicture();
+        if (picture != null) {
+            picture.cover(this);
+        }
     }
 
     /**
