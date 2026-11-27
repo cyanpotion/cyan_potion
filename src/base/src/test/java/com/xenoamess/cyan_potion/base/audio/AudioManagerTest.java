@@ -436,10 +436,14 @@ public class AudioManagerTest {
 
     @Test
     @EnabledIfEnvironmentVariable(named = "CYAN_POTION_NATIVE_AUDIO_TESTS", matches = "true")
-    void poolSkipsAnExplicitlyClosedCheckedOutSource() throws IOException {
+    void poolSkipsAnExplicitlyClosedCheckedOutSource(@TempDir Path directory) throws IOException {
         withLoopback(stack -> {
             try (var game = new GameManager(); var audio = game.getAudioManager()) {
-                Source closed = audio.useSource();
+                WaveData wave = lookupWave(game, directory);
+                wave.bake(stack.shorts((short) 100, (short) 200), AL10.AL_FORMAT_MONO16, 48_000);
+                Source closed = audio.useSource(wave);
+                closed.play();
+                assertTrue(closed.isPlaying());
                 int oldName = closed.getAlSourceInt();
                 closed.close();
                 assertFalse(AL10.alIsSource(oldName));
@@ -450,10 +454,17 @@ public class AudioManagerTest {
 
                 assertAll(
                         () -> assertEquals(AL10.AL_NO_ERROR, controlError),
+                        () -> assertEquals(AL10.AL_STOPPED, closed.getState()),
+                        () -> assertTrue(closed.isStopped()),
+                        () -> assertFalse(closed.isPlaying()),
+                        () -> assertFalse(closed.isPaused()),
+                        () -> assertFalse(closed.isInitial()),
                         () -> {
-                            Source replacement = audio.useSource();
+                            Source replacement = audio.useSource(wave);
                             assertNotSame(closed, replacement);
                             assertTrue(AL10.alIsSource(replacement.getAlSourceInt()));
+                            replacement.play();
+                            assertTrue(replacement.isPlaying());
                             assertEquals(AL10.AL_NO_ERROR, AL10.alGetError());
                         });
             }

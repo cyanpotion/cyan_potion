@@ -303,13 +303,12 @@ public class Source implements Closeable {
         return value == null ? null : new Vector3f(value);
     }
 
-    /**
-     * <p>getState.</p>
-     *
-     * @return a int.
-     */
+    /** @return the current playback state, or {@link AL10#AL_STOPPED} after release */
     @MainThreadOnly
     public int getState() {
+        if (isClosed()) {
+            return AL10.AL_STOPPED;
+        }
         return AL10.alGetSourcei(this.getAlSourceInt(), AL10.AL_SOURCE_STATE);
     }
 
