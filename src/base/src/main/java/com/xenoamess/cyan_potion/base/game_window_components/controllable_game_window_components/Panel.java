@@ -164,19 +164,15 @@ public class Panel extends AbstractControllableGameWindowComponent {
     }
 
     /**
-     * return this.contents.remove(index);
+     * Removes and closes the registered component at the given index.
      *
-     * @param index a int.
-     * @return this.contents.remove(index);
-     * @see #contents
-     * @see List#remove(int)
+     * @param index the content index
+     * @return the removed component
      */
     @SuppressWarnings("unused")
     public AbstractGameWindowComponent removeContent(int index) {
         synchronized (this.contents) {
-            AbstractGameWindowComponent result = this.contents.remove(index);
-            result.close();
-            return result;
+            return removeAndCloseContent(index);
         }
     }
 
@@ -202,9 +198,20 @@ public class Panel extends AbstractControllableGameWindowComponent {
             if (index < 0) {
                 return false;
             }
-            this.contents.remove(index).close();
+            removeAndCloseContent(index);
             return true;
         }
+    }
+
+    private AbstractGameWindowComponent removeAndCloseContent(int index) {
+        var content = contents.remove(index);
+        var node = content.getGameWindowComponentTreeNode();
+        if (node != null && node.getGameWindowComponentTree() == getSubGameWindowComponentTree()) {
+            node.close();
+        } else {
+            content.close();
+        }
+        return content;
     }
 
     /**
