@@ -381,6 +381,56 @@ class RpgStartupMapTest {
     }
 
     @Test
+    void drawsTheBuiltInMapEdgesImmediatelyAfterEnlargingTheWindow() throws IOException {
+        copyBuiltInMapAssets();
+        try (GameManager manager = new GameManager()) {
+            configureSettingsAndSaves(manager).getViews().put(World.STRING_SCALE, "2");
+            WalkingAnimation4DirsResource.PUT_WALKING_ANIMATION_4_DIRS_RESOURCE_LOADERS.apply(manager);
+            var window = new GameWindow(manager) {
+                private float left = Float.POSITIVE_INFINITY;
+                private float top = Float.POSITIVE_INFINITY;
+
+                @Override
+                public void drawBindableRelativeCenter(Bindable bindable, float centerPosX, float centerPosY,
+                                                       float width, float height, Model model, Vector4fc colorScale,
+                                                       float rotateRadius) {
+                    if (bindable instanceof Texture texture
+                            && TextureUtils.STRING_A5.equals(texture.getResourceInfo().getType())) {
+                        left = Math.min(left, centerPosX - width / 2);
+                        top = Math.min(top, centerPosY - height / 2);
+                    }
+                }
+            };
+            window.setLogicWindowSize(320, 240);
+            World world = new World(window);
+            var player = world.getPlayer();
+            assertTrue(player.tryMove(-player.getCenterPosX(), 0));
+            assertTrue(player.tryMove(0, -player.getCenterPosY()));
+            manager.setTimeToLastUpdate(0.5);
+            world.update();
+            world.draw();
+            assertAll(
+                    () -> assertEquals(64, world.getCamera().getPosX()),
+                    () -> assertEquals(44, world.getCamera().getPosY()),
+                    () -> assertEquals(0, window.left),
+                    () -> assertEquals(0, window.top));
+
+            window.setLogicWindowSize(640, 480);
+            window.left = Float.POSITIVE_INFINITY;
+            window.top = Float.POSITIVE_INFINITY;
+            world.draw();
+
+            assertAll(
+                    () -> assertEquals(144, world.getCamera().getPosX()),
+                    () -> assertEquals(104, world.getCamera().getPosY()),
+                    () -> assertEquals(0, window.left),
+                    () -> assertEquals(0, window.top),
+                    () -> assertEquals(0, player.getCenterPosX()),
+                    () -> assertEquals(0, player.getCenterPosY()));
+        }
+    }
+
+    @Test
     void drawsTheSmallerMapImmediatelyAfterSwitching() throws IOException {
         copyBuiltInMapAssets();
         Path data = root.resolve("www/data");

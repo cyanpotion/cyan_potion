@@ -416,6 +416,7 @@ public class World extends AbstractEntityScene {
         GameWindow window = this.getGameWindow();
         if (window.getLogicWindowWidth() != viewLogicalWidth || window.getLogicWindowHeight() != viewLogicalHeight) {
             calculateView(window);
+            correctCamera();
         }
         int tileSize = RpgModuleDataCenter.TILE_SIZE;
         var camera = getCamera();
