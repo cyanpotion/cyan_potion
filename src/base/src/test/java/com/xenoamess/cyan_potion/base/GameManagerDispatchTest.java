@@ -106,6 +106,83 @@ class GameManagerDispatchTest {
     }
 
     @Test
+    void closeDiscardsPendingEventsAndPreventsAnotherPoll() {
+        try (var manager = new TestGameManager()) {
+            List<String> calls = new ArrayList<>();
+            manager.poll = () -> calls.add("poll");
+            manager.eventListAdd(event(calls, "queued before close"));
+            manager.delayMainThreadEventProcess(ignored -> {
+                calls.add("deferred before close");
+                return null;
+            }, Event.EMPTY);
+
+            manager.close();
+            int queuedAfterClose = manager.getEventList().size();
+            manager.eventListAdd(event(calls, "queued after close"));
+            manager.delayMainThreadEventProcess(ignored -> {
+                calls.add("deferred after close");
+                return null;
+            }, Event.EMPTY);
+            int queuedAfterSubmission = manager.getEventList().size();
+            manager.solveEvents();
+
+            assertAll(
+                    () -> assertEquals(0, queuedAfterClose),
+                    () -> assertEquals(0, queuedAfterSubmission),
+                    () -> assertEquals(List.of(), calls));
+        }
+    }
+
+    @Test
+    void closeFromAnEventStopsTheCurrentBatchAndDropsItsFollowUp() {
+        try (var manager = new TestGameManager()) {
+            List<String> calls = new ArrayList<>();
+            manager.eventListAdd(eventManager -> {
+                calls.add("close");
+                eventManager.close();
+                return Set.of(event(calls, "follow-up"));
+            });
+            manager.eventListAdd(event(calls, "ordinary"));
+            manager.eventListAdd((MainThreadEvent) ignored -> {
+                calls.add("main-thread");
+                return Set.of();
+            });
+            manager.delayMainThreadEventProcess(ignored -> {
+                calls.add("deferred");
+                return null;
+            }, Event.EMPTY);
+
+            manager.solveEvents();
+            manager.solveEvents();
+
+            assertEquals(List.of("close"), calls);
+            assertTrue(manager.getEventList().isEmpty());
+        }
+    }
+
+    @Test
+    void closeFromADeferredProcessorStopsOtherDetachedProcessors() {
+        try (var manager = new TestGameManager()) {
+            List<String> calls = new ArrayList<>();
+            manager.delayMainThreadEventProcess(ignored -> {
+                calls.add("close");
+                manager.close();
+                return event(calls, "follow-up");
+            }, Event.EMPTY);
+            manager.delayMainThreadEventProcess(ignored -> {
+                calls.add("deferred");
+                return null;
+            }, Event.EMPTY);
+
+            manager.solveEvents();
+            manager.solveEvents();
+
+            assertEquals(List.of("close"), calls);
+            assertTrue(manager.getEventList().isEmpty());
+        }
+    }
+
+    @Test
     void doesNotPollOrConsumeEventsFromAWorkerDuringStartup() {
         Thread owner = Thread.currentThread();
         var endStartup = new IllegalStateException("fixture completed");

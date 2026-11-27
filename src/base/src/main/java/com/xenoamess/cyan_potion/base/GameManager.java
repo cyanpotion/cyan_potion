@@ -137,7 +137,7 @@ public class GameManager implements Closeable {
 
     @EqualsAndHashCode.Exclude
     @ToString.Exclude
-    private boolean closeStarted;
+    private volatile boolean closeStarted;
 
     @EqualsAndHashCode.Exclude
     @ToString.Exclude
@@ -338,7 +338,7 @@ public class GameManager implements Closeable {
     }
 
     /**
-     * <p>eventListAdd.</p>
+     * Queues an event while the manager accepts dispatch work.
      *
      * @param event event
      */
@@ -347,7 +347,9 @@ public class GameManager implements Closeable {
             return;
         }
         synchronized (eventList) {
-            eventList.add(event);
+            if (!closeStarted) {
+                eventList.add(event);
+            }
         }
     }
 
@@ -585,6 +587,10 @@ public class GameManager implements Closeable {
             closeStarted = true;
         }
         closeStep("running state", () -> setAlive(false));
+        synchronized (eventList) {
+            eventList.clear();
+            deferredEventProcessors.clear();
+        }
         closeStep("worker executor", () -> getScheduledExecutorService().shutdown());
         closeStep("component tree", () -> getGameWindowComponentTree().close());
         closeStep("callbacks", () -> getCallbackManager().close());
@@ -867,6 +873,9 @@ public class GameManager implements Closeable {
      */
     public <T extends Event> void delayMainThreadEventProcess(EventProcessor<? super T> eventProcessor, T event) {
         synchronized (eventList) {
+            if (closeStarted) {
+                return;
+            }
             deferredEventProcessors.add(() -> {
                 Event result = eventProcessor.apply(event);
                 return result == event ? null : result;
@@ -892,12 +901,13 @@ public class GameManager implements Closeable {
      * Polls native input and dispatches one batch on the game thread. Consecutive character
      * events produce a text event before the next ordinary event. Events posted by handlers
      * stay in the queue for the next batch. Null follow-ups are ignored.
+     * Once closing begins, pending dispatch work is discarded.
      */
     public void solveEvents() {
         Thread dispatcher = Thread.currentThread();
         synchronized (eventList) {
             Thread owner = gameThread;
-            if (eventDispatchThread != null || (owner != null && owner != dispatcher)) {
+            if (closeStarted || eventDispatchThread != null || (owner != null && owner != dispatcher)) {
                 return;
             }
             eventDispatchThread = dispatcher;
@@ -935,6 +945,9 @@ public class GameManager implements Closeable {
                 }
             }
             for (Supplier<Event> processor : takeDeferredEventProcessors()) {
+                if (closeStarted) {
+                    break;
+                }
                 try {
                     Event result = processor.get();
                     if (result != null) {
@@ -946,10 +959,10 @@ public class GameManager implements Closeable {
             }
         } finally {
             synchronized (eventList) {
-                if (!eventFollowUps.isEmpty()) {
+                if (!closeStarted && !eventFollowUps.isEmpty()) {
                     eventList.addAll(eventFollowUps);
-                    eventFollowUps.clear();
                 }
+                eventFollowUps.clear();
                 eventListCache.clear();
                 eventDispatchThread = null;
             }
@@ -957,6 +970,9 @@ public class GameManager implements Closeable {
     }
 
     private void applyEvent(Event event) {
+        if (closeStarted) {
+            return;
+        }
         try {
             Set<Event> result = event.apply(this);
             if (result != null && !result.isEmpty()) {
