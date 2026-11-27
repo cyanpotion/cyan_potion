@@ -36,8 +36,10 @@ import com.xenoamess.cyan_potion.base.memory.ResourceManager;
 import com.xenoamess.cyan_potion.base.render.Bindable;
 import com.xenoamess.cyan_potion.coordinate.AbstractEntityScene;
 import com.xenoamess.cyan_potion.coordinate.entity.AbstractDynamicEntity;
+import com.xenoamess.cyan_potion.coordinate.physic.shapes.AbstractShape;
 import com.xenoamess.cyan_potion.rpg_module.GameRuntime;
 import com.xenoamess.cyan_potion.rpg_module.RpgModuleDataCenter;
+import com.xenoamess.cyan_potion.rpg_module.event_unit.EventUnit;
 import com.xenoamess.cyan_potion.rpg_module.game_map.GameMap;
 import com.xenoamess.cyan_potion.rpg_module.game_map.GameTile;
 import com.xenoamess.cyan_potion.rpg_module.game_map.GameTileset;
@@ -57,6 +59,7 @@ import org.slf4j.LoggerFactory;
 
 import java.util.Collections;
 import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 
@@ -100,6 +103,11 @@ public class World extends AbstractEntityScene {
     @Setter
     private GameMap gameMap;
 
+    @JsonIgnore
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    private final Set<EventUnit> activeMapEvents = Collections.newSetFromMap(new IdentityHashMap<>());
+
     @Getter
     @Setter
     private Matrix4f scaleMatrix4f;
@@ -134,21 +142,26 @@ public class World extends AbstractEntityScene {
      */
     public void loadGameMap(GameMap gameMap) {
         Objects.requireNonNull(gameMap);
-        if (getGameMap() != null) {
-            Set<AbstractDynamicEntity> previousEvents = Collections.newSetFromMap(new IdentityHashMap<>());
-            previousEvents.addAll(getGameMap().getEventUnits());
-            for (AbstractDynamicEntity entity : previousEvents) {
-                if (entity.getShape() != null) {
-                    entity.getShape().unregister();
+        List<EventUnit> nextEvents = List.copyOf(gameMap.getEventUnits());
+        for (EventUnit event : activeMapEvents) {
+            synchronized (event.getScene()) {
+                AbstractShape shape = event.getShape();
+                if (shape != null) {
+                    shape.unregister();
                 }
             }
-            getDynamicEntityList().removeIf(previousEvents::contains);
         }
+        getDynamicEntityList().removeIf(activeMapEvents::contains);
+        activeMapEvents.clear();
+
         this.setGameMap(gameMap);
-        for (AbstractDynamicEntity au : gameMap.getEventUnits()) {
-            au.registerShape();
+        for (EventUnit event : nextEvents) {
+            synchronized (event.getScene()) {
+                event.registerShape();
+            }
+            activeMapEvents.add(event);
+            getDynamicEntityList().add(event);
         }
-        this.getDynamicEntityList().addAll(gameMap.getEventUnits());
     }
 
 
