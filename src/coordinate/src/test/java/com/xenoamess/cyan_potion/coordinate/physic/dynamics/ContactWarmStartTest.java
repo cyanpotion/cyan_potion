@@ -43,8 +43,9 @@ class ContactWarmStartTest {
     void failedStepPreservesWarmStartStateForTheNextSuccessfulStep() {
         Stack tested = createStack(20, true, 0);
         Stack control = createStack(20, true, 0);
-        BodyHandle testedRemote = addRemoteBody(tested.world());
-        addRemoteBody(control.world());
+        double smallMass = 0x1p-7;
+        BodyHandle testedRemote = addRemoteBody(tested.world(), smallMass);
+        addRemoteBody(control.world(), smallMass);
         settle(tested.world());
         settle(control.world());
 
@@ -77,8 +78,8 @@ class ContactWarmStartTest {
         Stack tested = createStack(20, true, 0);
         Stack control = createStack(20, true, 0);
         PhysicsWorld2D world = tested.world();
-        BodyHandle remote = addRemoteBody(world);
-        addRemoteBody(control.world());
+        BodyHandle remote = addRemoteBody(world, 0.5);
+        addRemoteBody(control.world(), 0.5);
         settle(world);
         settle(control.world());
 
@@ -160,8 +161,8 @@ class ContactWarmStartTest {
         }
     }
 
-    private static BodyHandle addRemoteBody(PhysicsWorld2D world) {
-        return world.createBody(new BodyDefinition(BodyType.DYNAMIC, BOX, 100, 0, 0, 0, 0.5, MATERIAL, false));
+    private static BodyHandle addRemoteBody(PhysicsWorld2D world, double mass) {
+        return world.createBody(new BodyDefinition(BodyType.DYNAMIC, BOX, 100, 0, 0, 0, mass, MATERIAL, false));
     }
 
     private record Stack(PhysicsWorld2D world, BodyHandle floor, BodyHandle[] boxes) {

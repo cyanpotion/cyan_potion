@@ -447,6 +447,85 @@ class PhysicsWorld2DTest {
     }
 
     @Test
+    void integratesFiniteVelocityWhenAccelerationOverflowsOnBothAxes() {
+        var world = new PhysicsWorld2D(0x1p-6, 0x1p1022, -0x1p1022);
+        var body = world.createBody(new BodyDefinition(BodyType.DYNAMIC, CIRCLE, 0, 0,
+                0x1p1017, -0x1p1017, 0.5, PhysicsMaterial.DEFAULT, false));
+        world.applyForce(body, 0x1.8p1023, -0x1.8p1023);
+
+        world.step();
+
+        var state = world.state(body);
+        assertEquals(1, world.tick());
+        assertEquals(0x1.2p1019, state.velocityX());
+        assertEquals(-0x1.2p1019, state.velocityY());
+        assertEquals(0x1.2p1013, state.x());
+        assertEquals(-0x1.2p1013, state.y());
+    }
+
+    @Test
+    void integratesAnOverflowingAccelerationThatCancelsPartOfTheInitialVelocity() {
+        var world = new PhysicsWorld2D(1, 0, 0);
+        var body = world.createBody(new BodyDefinition(BodyType.DYNAMIC, CIRCLE, 0, 0,
+                -1e308, 0.5, 0.5, PhysicsMaterial.DEFAULT, false));
+        world.applyForce(body, 1e308, 0.125);
+
+        world.step();
+
+        var state = world.state(body);
+        assertEquals(1, world.tick());
+        assertEquals(1e308, state.velocityX());
+        assertEquals(1e308, state.x());
+        assertEquals(0.75, state.velocityY());
+        assertEquals(0.75, state.y());
+    }
+
+    @Test
+    void roundsIntegratedVelocityAtTheOverflowMidpoint() {
+        double max = Double.MAX_VALUE;
+        double halfUlp = Math.ulp(max) * 0.5;
+        for (double gravity : new double[]{Math.nextDown(halfUlp), halfUlp}) {
+            var world = new PhysicsWorld2D(1, gravity, 0);
+            var body = world.createBody(new BodyDefinition(BodyType.DYNAMIC, CIRCLE, 0, 0,
+                    -max, 0, 0.5, PhysicsMaterial.DEFAULT, false));
+            world.applyForce(body, max, 0);
+
+            if (gravity < halfUlp) {
+                world.step();
+                assertEquals(1, world.tick());
+                assertEquals(max, world.state(body).velocityX());
+                assertEquals(max, world.state(body).x());
+            } else {
+                assertThrows(ArithmeticException.class, world::step);
+                assertEquals(0, world.tick());
+                assertEquals(-max, world.state(body).velocityX());
+            }
+        }
+    }
+
+    @Test
+    void unrepresentableIntegratedVelocityKeepsQueuedForcesForRetry() {
+        var world = new PhysicsWorld2D(0.5, 0, 0);
+        var witness = world.createBody(dynamicCircle(0, 0, 0));
+        var overflowing = world.createBody(new BodyDefinition(BodyType.DYNAMIC, CIRCLE, 10, 0, 0, 0, 0.25,
+                PhysicsMaterial.DEFAULT, false));
+        world.applyForce(witness, 2, 0);
+        world.applyForce(overflowing, Double.MAX_VALUE, 0);
+        var before = world.bodies();
+
+        var failure = assertThrows(ArithmeticException.class, world::step);
+        assertEquals("Non-finite state during step for body " + overflowing.id(), failure.getMessage());
+        assertEquals(0, world.tick());
+        assertEquals(before, world.bodies());
+
+        world.removeBody(overflowing);
+        world.step();
+        assertEquals(1, world.tick());
+        assertEquals(1, world.state(witness).velocityX());
+        assertEquals(0.5, world.state(witness).x());
+    }
+
+    @Test
     void overflowingStepDoesNotCommitEarlierBodyUpdatesOrConsumeQueuedForce() {
         PhysicsWorld2D world = new PhysicsWorld2D(2, 0, 0);
         BodyHandle first = world.createBody(dynamicCircle(-10, 0, 1));

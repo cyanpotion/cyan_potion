@@ -24,6 +24,7 @@
 
 package com.xenoamess.cyan_potion.coordinate.physic.dynamics;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
@@ -194,7 +195,6 @@ public final class PhysicsWorld2D {
         long nextTick = Math.incrementExact(tick);
         for (Body body : bodies) {
             body.stageState(gravityX, gravityY, stepSeconds);
-            body.checkStagedState();
         }
         ContactSolver.Step solver = null;
         if (contactResponseBodyCount > 0 || !distanceJoints.isEmpty()) {
@@ -335,7 +335,28 @@ public final class PhysicsWorld2D {
                 double accelerationY = Math.fma(forceY, inverseMass, gravityY);
                 nextVelocityX = Math.fma(accelerationX, stepSeconds, velocityX);
                 nextVelocityY = Math.fma(accelerationY, stepSeconds, velocityY);
+                if (!Double.isFinite(nextVelocityX) || !Double.isFinite(nextVelocityY)) {
+                    recoverVelocity(accelerationX, accelerationY, gravityX, gravityY, stepSeconds);
+                }
             }
+        }
+
+        private void recoverVelocity(double accelerationX, double accelerationY,
+                                     double gravityX, double gravityY, double stepSeconds) {
+            // An overflowing acceleration can still produce a finite velocity over this step.
+            if (!Double.isFinite(accelerationX)) {
+                nextVelocityX = exactIntegratedVelocity(forceX, gravityX, stepSeconds, velocityX);
+            }
+            if (!Double.isFinite(accelerationY)) {
+                nextVelocityY = exactIntegratedVelocity(forceY, gravityY, stepSeconds, velocityY);
+            }
+            checkStagedState();
+        }
+
+        private double exactIntegratedVelocity(double force, double gravity, double stepSeconds, double velocity) {
+            return new BigDecimal(force).multiply(new BigDecimal(inverseMass))
+                    .add(new BigDecimal(gravity)).multiply(new BigDecimal(stepSeconds))
+                    .add(new BigDecimal(velocity)).doubleValue();
         }
 
         private void advancePosition(double stepSeconds) {
