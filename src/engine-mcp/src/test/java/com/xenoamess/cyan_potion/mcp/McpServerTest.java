@@ -429,6 +429,41 @@ class McpServerTest {
         };
     }
 
+    @Test void staleDescriptorReportsConnectionFailureAndCanBeReplaced(@TempDir Path directory) throws Exception {
+        Path session = directory.resolve("session.json");
+        String staleDescriptor;
+        try (var original = new AutomationBridge(targetWithValue(12), session, 0)) {
+            staleDescriptor = Files.readString(session);
+        }
+        Files.writeString(session, staleDescriptor);
+        String token = AutomationBridge.JSON.readTree(staleDescriptor).path("token").textValue();
+
+        var caller = new McpServer(session);
+        initialize(caller);
+        var statusTool = Map.of("name", "engine_status");
+        JsonNode status = caller.process(rpc(2, "tools/call", statusTool)).path("result");
+        JsonNode command = caller.process(rpc(3, "tools/call", Map.of("name", "engine_command",
+                "arguments", Map.of("name", "apply", "arguments", Map.of())))).path("result");
+        for (JsonNode failure : List.of(status, command)) {
+            assertToolError(failure, "Cannot connect to the local engine using session file " + session);
+            String message = failure.at("/content/0/text").textValue();
+            assertTrue(message.contains("Start the game or select its current session file."), message);
+            assertTrue(message.contains("java.net.ConnectException"), message);
+            assertFalse(message.contains("Command outcome is unknown"), message);
+            assertFalse(message.contains(token));
+        }
+
+        var owner = Executors.newSingleThreadScheduledExecutor();
+        try (var replacement = new AutomationBridge(targetWithValue(34), session, 0)) {
+            owner.scheduleAtFixedRate(replacement::drain, 0, 5, TimeUnit.MILLISECONDS);
+            JsonNode recovered = caller.process(rpc(4, "tools/call", statusTool)).path("result");
+            assertFalse(recovered.path("isError").asBoolean(true), recovered::toString);
+            assertEquals(34, recovered.at("/structuredContent/data/value").asInt(-1));
+        } finally {
+            owner.shutdownNow();
+        }
+    }
+
     @Test void lostCommandResponseReportsUnknownOutcome(@TempDir Path directory) throws Exception {
         Path commandSession = directory.resolve("command.json");
         Path observerSession = directory.resolve("observer.json");

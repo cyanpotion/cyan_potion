@@ -242,9 +242,11 @@ public final class McpServer {
         String operationName = operation.path("operation").asText();
         try {
             return client.send(request, HttpResponse.BodyHandlers.ofByteArray());
+        } catch (ConnectException | HttpConnectTimeoutException failure) {
+            throw new IOException("Cannot connect to the local engine using session file " + sessionFile
+                    + ". Start the game or select its current session file. " + failure, failure);
         } catch (IOException failure) {
-            if ("command".equals(operationName) && !(failure instanceof ConnectException)
-                    && !(failure instanceof HttpConnectTimeoutException)) {
+            if ("command".equals(operationName)) {
                 throw new IOException("Command outcome is unknown. Check engine_status or engine_events before retrying. "
                         + failure, failure);
             }
