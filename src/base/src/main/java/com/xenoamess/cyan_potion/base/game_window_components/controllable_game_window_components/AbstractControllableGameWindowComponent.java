@@ -497,9 +497,7 @@ public abstract class AbstractControllableGameWindowComponent extends AbstractGa
      * @return return
      */
     protected final Event onLoseFocus() {
-        this.isMouseButtonLeftPressing = false;
-        this.isMouseButtonMiddlePressing = false;
-        this.isMouseButtonRightPressing = false;
+        clearMousePresses();
         Event res = null;
         if (onLoseFocusEventProcessor != null) {
             res = onLoseFocusEventProcessor.apply(MouseButtonEvent.generateEmptyMouseButtonEvent(this.getGameWindow()));
@@ -778,13 +776,22 @@ public abstract class AbstractControllableGameWindowComponent extends AbstractGa
     }
 
     /**
-     * <p>Setter for the field <code>active</code>.</p>
+     * Enables input and updates, or disables them and cancels any held mouse buttons.
      *
-     * @param active a boolean.
+     * @param active whether the component should handle input and updates
      */
     @SuppressWarnings("unused")
     public void setActive(boolean active) {
+        if (!active) {
+            clearMousePresses();
+        }
         this.active.set(active);
+    }
+
+    private void clearMousePresses() {
+        this.isMouseButtonLeftPressing = false;
+        this.isMouseButtonMiddlePressing = false;
+        this.isMouseButtonRightPressing = false;
     }
 
     /**
