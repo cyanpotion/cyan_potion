@@ -359,6 +359,63 @@ class GameManagerDispatchTest {
     }
 
     @Test
+    void filteredTypingKeepsTheCaretBeforeTheUnchangedSuffix() {
+        TestGameManager manager = new TestGameManager();
+        InputBox input = new InputBox(manager.getGameWindow());
+        input.setContentString("abc");
+        input.getAllowCharSet().addAll(List.of('a', 'b', 'c', 'x', 'y', 'z'));
+        input.getDisallowCharSet().add('x');
+        input.setNowInsertPos(1);
+        input.setInFocusNow(true);
+        manager.getGameWindowComponentTree().getRoot().newNode(input);
+
+        manager.poll = () -> {
+            manager.getCallbackManager().getCharCallback().invoke(0, '!');
+            manager.getCallbackManager().getCharCallback().invoke(0, 'x');
+            manager.getCallbackManager().getCharCallback().invoke(0, 'y');
+        };
+        manager.solveEvents();
+        assertEquals("aybc", input.getContentString());
+        assertEquals(2, input.getNowInsertPos());
+
+        manager.poll = () -> manager.getCallbackManager().getCharCallback().invoke(0, 'z');
+        manager.solveEvents();
+        assertEquals("ayzbc", input.getContentString());
+    }
+
+    @Test
+    void filteredSelectionReplacementKeepsTheCaretAfterTheRetainedCodePoint() {
+        TestGameManager manager = new TestGameManager();
+        InputBox input = new InputBox(manager.getGameWindow());
+        input.setAllowMultiLine(false);
+        input.setContentString("abcd");
+        input.setNowSelectStartPos(3);
+        input.setNowSelectEndPos(1);
+
+        input.insertString("x\n\uD83D\uDE80");
+
+        assertEquals("ax\uD83D\uDE80d", input.getContentString());
+        assertEquals(4, input.getNowInsertPos());
+        assertEquals(-1, input.getNowSelectStartPos());
+        assertEquals(-1, input.getNowSelectEndPos());
+    }
+
+    @Test
+    void tracksTheCaretWhenTheExistingPrefixIsFilteredAfterLimitingLength() {
+        TestGameManager manager = new TestGameManager();
+        InputBox input = new InputBox(manager.getGameWindow());
+        input.setContentString("abcdef");
+        input.getAllowCharSet().addAll(List.of('a', 'c', 'd', 'x'));
+        input.setNowInsertPos(2);
+        input.setContentStringLengthLimit(5);
+
+        input.insertString("x!");
+
+        assertEquals("axc", input.getContentString());
+        assertEquals(2, input.getNowInsertPos());
+    }
+
+    @Test
     void lengthLimitsDoNotLeaveHalfOfASupplementaryCharacter() {
         TestGameManager manager = new TestGameManager();
         InputBox input = new InputBox(manager.getGameWindow());

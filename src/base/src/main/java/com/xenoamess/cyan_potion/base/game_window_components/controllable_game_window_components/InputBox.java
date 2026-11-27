@@ -35,7 +35,6 @@ import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import lombok.Setter;
 import lombok.ToString;
-import org.apache.commons.lang3.StringUtils;
 import org.joml.Vector2f;
 import org.joml.Vector4f;
 import org.joml.Vector4fc;
@@ -263,7 +262,7 @@ public class InputBox extends AbstractControllableGameWindowComponent {
                                                 String text = getContentString();
                                                 int position = getNowInsertPos();
                                                 int end = text.offsetByCodePoints(position, 1);
-                                                setContentString(text.substring(0, position) + text.substring(end));
+                                                replaceRange(position, end, "");
                                             }
                                             return null;
                                         case GLFW_KEY_BACKSPACE:
@@ -273,9 +272,7 @@ public class InputBox extends AbstractControllableGameWindowComponent {
                                                 String text = getContentString();
                                                 int position = getNowInsertPos();
                                                 int start = text.offsetByCodePoints(position, -1);
-                                                setContentString(text.substring(0, start) + text.substring(position));
-                                                setNowInsertPos(start);
-                                                this.limitNowInsertPos();
+                                                replaceRange(start, position, "");
                                             }
                                             return null;
                                         case GLFW_KEY_LEFT:
@@ -368,7 +365,10 @@ public class InputBox extends AbstractControllableGameWindowComponent {
     }
 
     private int textBoundary(int offset) {
-        String text = getContentString();
+        return textBoundary(getContentString(), offset);
+    }
+
+    private static int textBoundary(String text, int offset) {
         int index = Math.max(0, Math.min(offset, text.length()));
         if (index > 0 && index < text.length() && Character.isSurrogatePair(text.charAt(index - 1), text.charAt(index))) {
             return index - 1;
@@ -444,9 +444,7 @@ public class InputBox extends AbstractControllableGameWindowComponent {
     private void insertStringToInsertPos(String insertString) {
         limitNowInsertPos();
         int position = getNowInsertPos();
-        setContentString(getContentString().substring(0, position) + insertString + getContentString().substring(position));
-        setNowInsertPos(position + insertString.length());
-        limitNowInsertPos();
+        replaceRange(position, position, insertString);
     }
 
     private void insertStringToBetweenNowSelectStartPosAndNowSelectEndPos(String insertString) {
@@ -456,9 +454,12 @@ public class InputBox extends AbstractControllableGameWindowComponent {
         int start = Math.min(getNowSelectStartPos(), getNowSelectEndPos());
         int end = Math.max(getNowSelectStartPos(), getNowSelectEndPos());
         clearSelection();
-        setContentString(getContentString().substring(0, start) + insertString + getContentString().substring(end));
-        setNowInsertPos(start + insertString.length());
-        limitNowInsertPos();
+        replaceRange(start, end, insertString);
+    }
+
+    private void replaceRange(int start, int end, String replacement) {
+        String text = getContentString();
+        setContentString(text.substring(0, start) + replacement + text.substring(end), start + replacement.length());
     }
 
 
@@ -586,71 +587,60 @@ public class InputBox extends AbstractControllableGameWindowComponent {
     }
 
     /**
-     * delete all CRLF in this.contentString.
-     */
-    private void deleteAllCRLF() {
-        this.contentString = StringUtils.join(
-                this.contentString.split(
-                        NEXT_LINE_STRING
-                )
-        );
-    }
-
-    /**
      * <p>Setter for the field <code>contentString</code>.</p>
      *
      * @param contentString contentString
      */
     public void setContentString(String contentString) {
-        this.contentString = contentString;
-        if (!this.isAllowMultiLine()) {
-            this.deleteAllCRLF();
+        setContentString(contentString, -1);
+    }
+
+    // A negative caret keeps the existing cursor, clamped after setting the text.
+    private void setContentString(String text, int caret) {
+        if (!isAllowMultiLine()) {
+            int removedBeforeCaret = 0;
+            for (int newline = text.indexOf('\n'); newline >= 0 && newline < caret;
+                 newline = text.indexOf('\n', newline + 1)) {
+                removedBeforeCaret++;
+            }
+            text = text.replace(NEXT_LINE_STRING, "");
+            caret -= removedBeforeCaret;
         }
-        this.applyContentStringLengthLimit();
-        if (this.isUseAllowCharSet()) {
-            this.applyAllowCharSet();
+
+        int end = contentLengthEnd(text);
+        caret = Math.min(caret, end);
+        Set<Character> allowed = getAllowCharSet();
+        Set<Character> disallowed = getDisallowCharSet();
+        boolean filterAllowed = isUseAllowCharSet() && !allowed.isEmpty();
+        boolean filterDisallowed = isUseDisallowCharSet() && !disallowed.isEmpty();
+        if (filterAllowed || filterDisallowed) {
+            StringBuilder filtered = new StringBuilder(end);
+            int filteredCaret = caret;
+            for (int i = 0; i < end; i++) {
+                char unit = text.charAt(i);
+                if ((!filterAllowed || allowed.contains(unit)) && (!filterDisallowed || !disallowed.contains(unit))) {
+                    filtered.append(unit);
+                } else if (i < caret) {
+                    filteredCaret--;
+                }
+            }
+            text = filtered.toString();
+            caret = filteredCaret;
+        } else {
+            text = text.substring(0, end);
         }
-        if (this.isUseDisallowCharSet()) {
-            this.applyDisallowCharSet();
+
+        this.contentString = text;
+        if (caret >= 0) {
+            setNowInsertPos(caret);
         }
         limitNowInsertPos();
         limitSelection();
     }
 
-    /**
-     * apply disallowCharSet on {@link #contentString}
-     * notice that usually you shall check {@link #useDisallowCharSet} before you invoke this.
-     *
-     * @see #disallowCharSet
-     */
-    private void applyDisallowCharSet() {
-        if (!this.getDisallowCharSet().isEmpty()) {
-            StringBuilder stringBuilder = new StringBuilder();
-            for (char chr : this.getContentString().toCharArray()) {
-                if (!this.getDisallowCharSet().contains(chr)) {
-                    stringBuilder.append(chr);
-                }
-            }
-            this.contentString = stringBuilder.toString();
-        }
-    }
-
-    /**
-     * apply allowCharSet on {@link #contentString}
-     * notice that usually you shall check {@link #useAllowCharSet} before you invoke this.
-     *
-     * @see #allowCharSet
-     */
-    private void applyAllowCharSet() {
-        if (!this.getAllowCharSet().isEmpty()) {
-            StringBuilder stringBuilder = new StringBuilder();
-            for (char chr : this.getContentString().toCharArray()) {
-                if (this.getAllowCharSet().contains(chr)) {
-                    stringBuilder.append(chr);
-                }
-            }
-            this.contentString = stringBuilder.toString();
-        }
+    private int contentLengthEnd(String text) {
+        int limit = getContentStringLengthLimit();
+        return limit == -1 || text.length() <= limit ? text.length() : textBoundary(text, limit);
     }
 
     /**
@@ -659,9 +649,8 @@ public class InputBox extends AbstractControllableGameWindowComponent {
      * @see #contentStringLengthLimit
      */
     public void applyContentStringLengthLimit() {
-        if (this.getContentStringLengthLimit() != -1 && this.getContentString().length() > this.getContentStringLengthLimit()) {
-            this.contentString = this.getContentString().substring(0, textBoundary(this.getContentStringLengthLimit()));
-        }
+        String text = getContentString();
+        this.contentString = text.substring(0, contentLengthEnd(text));
     }
 
     /**
