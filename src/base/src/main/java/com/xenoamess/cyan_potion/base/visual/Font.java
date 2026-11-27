@@ -957,7 +957,8 @@ public class Font extends NormalResource {
     }
 
     private static boolean isSkippedInSingleLine(int codePoint) {
-        return codePoint < ' ' || codePoint == '\u200B' || isVariationSelector(codePoint);
+        // Soft hyphens mark optional breaks, so they stay invisible in a single-line layout.
+        return codePoint < ' ' || codePoint == '\u00AD' || codePoint == '\u200B' || isVariationSelector(codePoint);
     }
 
     /**

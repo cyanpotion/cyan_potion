@@ -101,6 +101,32 @@ class DrawTextStructTest {
     }
 
     @Test
+    void singleLineMetricsSkipTheSoftHyphenAndKeepTheVisibleHyphen() {
+        for (float spacing : new float[]{0, -3, 3}) {
+            Font.TextMetrics plain = font.measureText("Autobahn", spacing);
+            assertEquals(plain, font.measureText("Auto\u00ADbahn", spacing));
+            assertTrue(font.measureText("Auto\u2010bahn", spacing).width() > plain.width());
+        }
+    }
+
+    @Test
+    void drawsASoftHyphenOnlyLabelWithoutStartingGraphics() {
+        GameWindow window = new GameWindow(manager);
+        window.setLogicWindowSize(320, 180);
+        window.setRealWindowSize(320, 180);
+        String text = "\u00AD";
+
+        DrawTextStruct label = window.drawTextCenter(font, 80, 45, 24, 0, Colors.WHITE, text);
+
+        assertEquals(text, label.getText());
+        assertEquals(0, label.getWidth(), TOLERANCE);
+        assertEquals(80, label.getLeftTopPosX(), TOLERANCE);
+        assertEquals(45, label.getCenterPosY(), TOLERANCE);
+        assertEquals(24, label.getHeight(), TOLERANCE);
+        assertTrue(font.getFontTextures().isEmpty());
+    }
+
+    @Test
     void fallsBackToAWhitespaceGlyphForNarrowNoBreakSpace() {
         String plain = "100 %";
         String narrow = "100\u202F%";
