@@ -30,6 +30,7 @@ import com.xenoamess.cyan_potion.base.memory.ResourceManager;
 import com.xenoamess.cyan_potion.base.render.Bindable;
 import com.xenoamess.cyan_potion.base.render.Texture;
 import lombok.Data;
+import org.apache.commons.vfs2.provider.UriParser;
 
 import java.io.Serializable;
 
@@ -63,11 +64,12 @@ public class ImageJson implements Serializable {
         } else {
             int tmp = ((this.direction >> 1) - 1) * 3;
             tmp += this.pattern;
+            String resourceRoot = resourceManager.getGameManager().getDataCenter().getGameSettings()
+                    .getDefaultResourcesFolderPath();
             return resourceManager.fetchResource(
                     Texture.class,
                     STRING_CHARACTER,
-                    resourceManager.getGameManager().getDataCenter().getGameSettings().getDefaultResourcesFolderPath()
-                            + "www/img/characters/" + this.characterName + ".png",
+                    resourceRoot + "www/img/characters/" + UriParser.encode(this.characterName) + ".png",
                     Integer.toString(this.characterIndex),
                     Integer.toString(tmp)
             );

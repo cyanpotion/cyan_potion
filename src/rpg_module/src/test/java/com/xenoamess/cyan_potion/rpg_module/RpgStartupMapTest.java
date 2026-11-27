@@ -1,11 +1,14 @@
 package com.xenoamess.cyan_potion.rpg_module;
 
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.xenoamess.cyan_potion.base.DataCenter;
 import com.xenoamess.cyan_potion.base.GameManager;
 import com.xenoamess.cyan_potion.base.GameWindow;
 import com.xenoamess.cyan_potion.base.memory.ResourceManager;
+import com.xenoamess.cyan_potion.base.render.Texture;
 import com.xenoamess.cyan_potion.base.setting_file.GameSettings;
+import com.xenoamess.cyan_potion.base.visual.Picture;
 import com.xenoamess.cyan_potion.rpg_module.event_unit_program_language_grammar.GrammarMap;
 import com.xenoamess.cyan_potion.rpg_module.game_map.GameMap;
 import com.xenoamess.cyan_potion.rpg_module.jsons.GameSystemJson;
@@ -21,6 +24,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -232,6 +236,46 @@ class RpgStartupMapTest {
             assertNotNull(tileset.getGameTilesetTextureByID(1));
             assertTrue(world.getRpgModuleDataCenter().getGameTileset(2).getIdTextureMap().isEmpty());
         }
+    }
+
+    @Test
+    void resolvesLiteralPercentNamesForMapCharacterAndTilesetImages() throws IOException {
+        copyBuiltInMapAssets();
+        String characterName = "r2c_male_test% night";
+        Path characters = root.resolve("www/img/characters");
+        Path character = Files.copy(characters.resolve("r2c_male_test.png"), characters.resolve(characterName + ".png"));
+        String atlasName = "rpd_tileset_A5%23night";
+        Path atlases = root.resolve("www/img/tilesets");
+        Path atlas = Files.copy(atlases.resolve("rpd_tileset_A5.png"), atlases.resolve(atlasName + ".png"));
+        Files.copy(atlas, atlases.resolve("rpd_tileset_A5#night.png"));
+
+        var mapper = DataCenter.getObjectMapper();
+        Path mapFile = root.resolve("www/data/Map001.json");
+        var map = mapper.readTree(mapFile.toFile());
+        var image = (ObjectNode) map.at("/events/1/pages/0/image");
+        image.put("characterName", characterName);
+        mapper.writeValue(mapFile.toFile(), map);
+        Path tilesetFile = root.resolve("www/data/Tilesets.json");
+        var tilesets = mapper.readTree(tilesetFile.toFile());
+        var names = (ArrayNode) tilesets.at("/1/tilesetNames");
+        names.set(4, mapper.getNodeFactory().textNode(atlasName));
+        mapper.writeValue(tilesetFile.toFile(), tilesets);
+
+        try (GameManager manager = new GameManager()) {
+            configureSettingsAndSaves(manager);
+            World world = new World(new GameWindow(manager));
+            Texture terrain = assertInstanceOf(Texture.class, world.getTile(0, 0).getBindables().get(0));
+            Picture eventPicture = assertInstanceOf(Picture.class, world.getGameMap().getEventUnits().get(0).getPicture());
+            Texture sprite = assertInstanceOf(Texture.class, eventPicture.getBindable());
+            assertAll(() -> assertTextureFile(atlas, terrain), () -> assertTextureFile(character, sprite));
+        }
+    }
+
+    private static void assertTextureFile(Path expected, Texture texture) throws IOException {
+        var actual = texture.getResourceInfo().getFileObject();
+        assertNotNull(actual, expected.toString());
+        assertTrue(actual.exists());
+        assertEquals(ResourceManager.resolveFile(expected.toUri().toString()).getName(), actual.getName());
     }
 
     @Test

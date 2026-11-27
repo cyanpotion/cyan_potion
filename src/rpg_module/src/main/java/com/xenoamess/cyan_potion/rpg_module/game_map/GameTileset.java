@@ -36,6 +36,7 @@ import lombok.Getter;
 import lombok.Setter;
 import lombok.ToString;
 import org.apache.commons.vfs2.FileObject;
+import org.apache.commons.vfs2.provider.UriParser;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -68,9 +69,9 @@ public class GameTileset {
     @Getter
     private final Map<Integer, Texture> idTextureMap = new ConcurrentHashMap<>();
 
-    private static String gameTilesetNameToGameTilesetJsonURI(ResourceManager resourceManager, String gameMapInfoName) {
+    private static String gameTilesetNameToGameTilesetJsonURI(ResourceManager resourceManager, String tilesetName) {
         return resourceManager.getGameManager().getDataCenter().getGameSettings().getDefaultResourcesFolderPath()
-                + "www/img/tilesets/" + gameMapInfoName + ".png";
+                + "www/img/tilesets/" + UriParser.encode(tilesetName) + ".png";
     }
 
     private static String atlasNameAt(List<String> names, int slot) {
