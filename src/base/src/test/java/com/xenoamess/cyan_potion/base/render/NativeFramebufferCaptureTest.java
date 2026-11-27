@@ -13,14 +13,19 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 
 import static com.xenoamess.multi_language.MultiLanguageStructure.ENGLISH;
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
+import static org.lwjgl.opengl.GL11.GL_ALPHA_SCALE;
 import static org.lwjgl.opengl.GL11.GL_BACK;
+import static org.lwjgl.opengl.GL11.GL_BLUE_BIAS;
 import static org.lwjgl.opengl.GL11.GL_COLOR_BUFFER_BIT;
 import static org.lwjgl.opengl.GL11.GL_DITHER;
 import static org.lwjgl.opengl.GL11.GL_FRONT;
+import static org.lwjgl.opengl.GL11.GL_MAP_COLOR;
 import static org.lwjgl.opengl.GL11.GL_NO_ERROR;
 import static org.lwjgl.opengl.GL11.GL_PACK_ALIGNMENT;
 import static org.lwjgl.opengl.GL11.GL_PACK_ROW_LENGTH;
@@ -28,6 +33,7 @@ import static org.lwjgl.opengl.GL11.GL_PACK_SKIP_PIXELS;
 import static org.lwjgl.opengl.GL11.GL_PACK_SKIP_ROWS;
 import static org.lwjgl.opengl.GL11.GL_PACK_SWAP_BYTES;
 import static org.lwjgl.opengl.GL11.GL_READ_BUFFER;
+import static org.lwjgl.opengl.GL11.GL_RED_SCALE;
 import static org.lwjgl.opengl.GL11.GL_RGBA8;
 import static org.lwjgl.opengl.GL11.GL_SCISSOR_TEST;
 import static org.lwjgl.opengl.GL11.GL_TRUE;
@@ -36,9 +42,13 @@ import static org.lwjgl.opengl.GL11.glClearColor;
 import static org.lwjgl.opengl.GL11.glDisable;
 import static org.lwjgl.opengl.GL11.glDrawBuffer;
 import static org.lwjgl.opengl.GL11.glEnable;
+import static org.lwjgl.opengl.GL11.glGetBoolean;
 import static org.lwjgl.opengl.GL11.glGetError;
+import static org.lwjgl.opengl.GL11.glGetFloat;
 import static org.lwjgl.opengl.GL11.glGetInteger;
 import static org.lwjgl.opengl.GL11.glPixelStorei;
+import static org.lwjgl.opengl.GL11.glPixelTransferf;
+import static org.lwjgl.opengl.GL11.glPixelTransferi;
 import static org.lwjgl.opengl.GL11.glReadBuffer;
 import static org.lwjgl.opengl.GL11.glScissor;
 import static org.lwjgl.opengl.GL15.GL_STREAM_READ;
@@ -71,6 +81,37 @@ class NativeFramebufferCaptureTest {
     void rejectsAWindowWithoutADrawableFramebuffer() {
         GameWindow window = new GameWindow(new GameManager());
         assertThrows(IllegalStateException.class, () -> FramebufferCapture.readBackBuffer(window, true));
+    }
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "CYAN_POTION_NATIVE_TESTS", matches = "true")
+    void capturesRawColorsAndRestoresLegacyColorTransfer() {
+        try (GameWindow window = createWindow()) {
+            window.init();
+            window.showWindow();
+            var capabilities = GL.getCapabilities();
+            assumeTrue(capabilities.glPixelTransferf != 0 && capabilities.glPixelTransferi != 0,
+                    "Color transfer sentinels require a compatibility context");
+
+            int width = window.getFramebufferWidth();
+            int height = window.getFramebufferHeight();
+            paintBackBuffer(width, height);
+            glPixelTransferf(GL_RED_SCALE, 0.5f);
+            glPixelTransferf(GL_BLUE_BIAS, 0.25f);
+            glPixelTransferf(GL_ALPHA_SCALE, 0.5f);
+            BufferedImage scaled = FramebufferCapture.readBackBuffer(window, true);
+
+            glPixelTransferi(GL_MAP_COLOR, GL_TRUE);
+            BufferedImage mapped = FramebufferCapture.readBackBuffer(window, true);
+            assertAll(
+                    () -> assertPixels(scaled, width, height, BufferedImage.TYPE_INT_ARGB, 0xC00000FF, 0x40FF0000),
+                    () -> assertPixels(mapped, width, height, BufferedImage.TYPE_INT_ARGB, 0xC00000FF, 0x40FF0000),
+                    () -> assertEquals(0.5f, glGetFloat(GL_RED_SCALE)),
+                    () -> assertEquals(0.25f, glGetFloat(GL_BLUE_BIAS)),
+                    () -> assertEquals(0.5f, glGetFloat(GL_ALPHA_SCALE)),
+                    () -> assertTrue(glGetBoolean(GL_MAP_COLOR)),
+                    () -> assertEquals(GL_NO_ERROR, glGetError()));
+        }
     }
 
     @Test
