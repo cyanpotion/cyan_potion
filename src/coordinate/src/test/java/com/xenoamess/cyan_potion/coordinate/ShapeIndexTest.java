@@ -12,6 +12,7 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -90,6 +91,51 @@ class ShapeIndexTest {
         assertTrue(scene.getShapeCollisionSet().isEmpty());
         second.unregister();
         assertEquals(first.getBoxes(), scene.getBoxToShapeMap().keySet());
+    }
+
+    @Test
+    void keepsBothCollisionSetsWhenAnOverlapContinues() {
+        AbstractEntityScene scene = scene();
+        HorizontalRectangle mover = rectangle(scene, 64, 24);
+        HorizontalRectangle neighbor = rectangle(scene, 64, 24);
+        assertTrue(mover.register());
+        assertFalse(neighbor.register());
+        var collisions = scene.getShapeCollisionSet();
+        var moverLinks = collisions.get(mover);
+        var neighborLinks = collisions.get(neighbor);
+
+        assertTrue(mover.tryMove(1, 0));
+
+        assertSame(moverLinks, collisions.get(mover));
+        assertSame(neighborLinks, collisions.get(neighbor));
+        assertEquals(Set.of(neighbor), moverLinks);
+        assertEquals(Set.of(mover), neighborLinks);
+    }
+
+    @Test
+    void updatesOnlyChangedNeighborsWhenForcingAnOverlappingMove() {
+        AbstractEntityScene scene = scene();
+        HorizontalRectangle mover = rectangle(scene, 64, 24);
+        HorizontalRectangle leaving = rectangle(scene, 44, 24);
+        HorizontalRectangle staying = rectangle(scene, 74, 24);
+        HorizontalRectangle entering = rectangle(scene, 104, 24);
+        assertTrue(leaving.register());
+        assertTrue(staying.register());
+        assertTrue(entering.register());
+        assertFalse(mover.register());
+        var collisions = scene.getShapeCollisionSet();
+        var retainedLinks = collisions.get(staying);
+        assertEquals(Set.of(leaving, staying), collisions.get(mover));
+
+        mover.forceMove(20, 0);
+
+        assertEquals(Set.of(staying, entering), collisions.get(mover));
+        assertFalse(collisions.containsKey(leaving));
+        assertSame(retainedLinks, collisions.get(staying));
+        assertEquals(Set.of(mover), retainedLinks);
+        assertEquals(Set.of(mover), collisions.get(entering));
+        mover.unregister();
+        assertTrue(collisions.isEmpty());
     }
 
     @Test

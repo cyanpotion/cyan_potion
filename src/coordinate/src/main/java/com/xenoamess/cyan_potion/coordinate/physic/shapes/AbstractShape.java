@@ -481,18 +481,25 @@ public abstract class AbstractShape implements AbstractMutableArea {
         registeredBoxes = boxes;
 
         var collisionIndex = scene.getShapeCollisionSet();
-        Set<AbstractShape> previous = collisionIndex.remove(this);
-        if (previous != null) {
-            for (AbstractShape other : previous) {
+        Set<AbstractShape> previous = collisionIndex.getOrDefault(this, Set.of());
+        if (collisions.equals(previous)) {
+            return;
+        }
+        if (collisions.isEmpty()) {
+            collisionIndex.remove(this);
+        } else {
+            collisionIndex.put(this, collisions);
+        }
+        for (AbstractShape other : previous) {
+            if (!collisions.contains(other)) {
                 collisionIndex.computeIfPresent(other, (ignored, overlaps) -> {
                     overlaps.remove(this);
                     return overlaps.isEmpty() ? null : overlaps;
                 });
             }
         }
-        if (!collisions.isEmpty()) {
-            collisionIndex.put(this, collisions);
-            for (AbstractShape other : collisions) {
+        for (AbstractShape other : collisions) {
+            if (!previous.contains(other)) {
                 collisionIndex.computeIfAbsent(other, ignored -> newIdentitySet()).add(this);
             }
         }
