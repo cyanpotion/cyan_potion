@@ -315,7 +315,9 @@ public abstract class AbstractShape implements AbstractMutableArea {
         if (rows > MAX_ENUMERATED_BOXES / columns) {
             throw new IllegalArgumentException("Shape covers more than " + MAX_ENUMERATED_BOXES + " spatial index cells");
         }
-        Set<ImmutablePair<Integer, Integer>> boxes = new HashSet<>();
+        int boxCount = (int) (columns * rows);
+        int initialCapacity = (boxCount * 4 + 2) / 3; // Round up for the default 0.75 load factor.
+        Set<ImmutablePair<Integer, Integer>> boxes = new HashSet<>(initialCapacity);
         for (long y = minBoxY; y <= maxBoxY; y++) {
             for (long x = minBoxX; x <= maxBoxX; x++) {
                 boxes.add(new ImmutablePair<>((int) x, (int) y));
