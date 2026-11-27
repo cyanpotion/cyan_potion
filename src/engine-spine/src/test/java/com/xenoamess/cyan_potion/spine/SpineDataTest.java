@@ -447,6 +447,32 @@ class SpineDataTest {
     }
 
     @Test
+    void rejectsJsonMeshesWithTheWrongNumberOfWeightedVertices() throws IOException {
+        var atlas = new TextureAtlas();
+        atlas.addRegion("face", headlessAtlasTexture(), 0, 0, 8, 4);
+        var weights = List.of("1, 0, 0, 0, 1", "1, 0, 8, 0, 1", "1, 0, 8, 4, 1", "1, 0, 0, 4, 1", "1, 0, 4, 2, 1");
+        for (int count : new int[]{3, 5}) {
+            Path export = Files.writeString(directory.resolve("mesh-" + count + "-vertices.json"), """
+                {
+                  "skeleton": {"spine": "4.2.43"},
+                  "bones": [{"name": "root"}],
+                  "slots": [{"name": "head", "bone": "root", "attachment": "face"}],
+                  "skins": [{"name": "default", "attachments": {
+                    "head": {"face": {"type": "mesh", "uvs": [0, 0, 1, 0, 1, 1, 0, 1], "hull": 4,
+                      "triangles": [0, 1, 2, 2, 3, 0], "vertices": [%s]}}
+                  }}]
+                }
+                """.formatted(String.join(", ", weights.subList(0, count))));
+
+            var failure = assertThrows(IllegalArgumentException.class,
+                () -> SpineData.read(new FileHandle(export.toFile()), atlas, 1));
+            assertTrue(failure.getMessage().contains("Spine attachment 'face' in skin 'default' has " + count
+                + " weighted vertices for 8 declared world coordinates at slot 0"), failure::getMessage);
+            assertSourcePath(failure, export);
+        }
+    }
+
+    @Test
     void rejectsJsonWithoutARootBone() throws IOException {
         Path export = Files.writeString(directory.resolve("missing-root.json"), """
             {"skeleton": {"spine": "4.2.43"}, "bones": []}
