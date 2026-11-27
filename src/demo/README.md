@@ -61,6 +61,10 @@ approximately `y = 460` at tick 120. Capture the resting pose, inspect `engine_e
 Compare the rope end across screenshots and check that the pinned node keeps its original coordinates.
 `PhysicsDemoSessionTest` checks the same rules and command validation without starting GLFW.
 
+## Session destinations
+
+Both native demos check `SessionFile` before starting the engine. Choose a file path and let the bridge create missing parent directories when it publishes the session. A directory target, a parent path blocked by an existing file, and the reserved lock filename are rejected at startup.
+
 ## Z-axis example
 
 Start the example in a native engine window after building the demos.

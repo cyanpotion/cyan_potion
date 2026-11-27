@@ -65,6 +65,16 @@ public final class AutomationBridge implements AutoCloseable {
         Object body() throws Exception;
     }
 
+    /**
+     * Checks the session file path without creating files or directories.
+     *
+     * @param sessionFile the configured session destination
+     * @throws IOException if the existing path or filename conflicts with session publication
+     */
+    public static void validateSessionFile(Path sessionFile) throws IOException {
+        SessionDescriptor.validatePath(sessionFile);
+    }
+
     public AutomationBridge(AutomationTarget target, Path sessionFile, int port) throws IOException {
         this.target = target;
         session = new SessionDescriptor(sessionFile);

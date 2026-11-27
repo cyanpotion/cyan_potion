@@ -1,6 +1,7 @@
 package com.xenoamess.cyan_potion.demo.physics;
 
 import com.xenoamess.cyan_potion.base.GameManager;
+import com.xenoamess.cyan_potion.demo.DemoSessionFile;
 
 import java.nio.file.Path;
 import java.util.Map;
@@ -19,15 +20,11 @@ public final class PhysicsDemo {
     public static void main(String[] args) {
         Map<String, String> settings = GameManager.generateArgsMap(args);
         settings.putIfAbsent("SettingFilePath", SETTINGS);
-        sessionFile(settings);
+        DemoSessionFile.validate(sessionFile(settings));
         new GameManager(settings).startup();
     }
 
     static Path sessionFile(Map<String, String> settings) {
-        String path = settings.getOrDefault("SessionFile", SESSION);
-        if (path.isBlank()) {
-            throw new IllegalArgumentException("SessionFile must contain a path");
-        }
-        return Path.of(path);
+        return DemoSessionFile.parse(settings.getOrDefault("SessionFile", SESSION));
     }
 }

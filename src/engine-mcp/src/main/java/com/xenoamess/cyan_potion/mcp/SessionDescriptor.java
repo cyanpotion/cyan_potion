@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import java.io.IOException;
 import java.nio.channels.FileChannel;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
@@ -24,15 +25,32 @@ final class SessionDescriptor {
     private final Path file;
 
     SessionDescriptor(Path configuredPath) throws IOException {
-        Path absolute = configuredPath.toAbsolutePath().normalize();
-        if (absolute.getParent() == null) {
-            throw new IOException("Session must name a file");
-        }
+        Path absolute = validatePath(configuredPath);
         directory = Files.createDirectories(absolute.getParent()).toRealPath();
         file = directory.resolve(absolute.getFileName());
-        if (file.equals(directory.resolve(LOCK_NAME))) {
-            throw new IOException("Session filename is reserved for the directory lock: " + file);
+    }
+
+    static Path validatePath(Path configuredPath) throws IOException {
+        Path absolute = configuredPath.toAbsolutePath().normalize();
+        Path parent = absolute.getParent();
+        if (parent == null) {
+            throw new IOException("Session must name a file");
         }
+        if (absolute.equals(parent.resolve(LOCK_NAME))) {
+            throw new IOException("Session filename is reserved for the directory lock: " + absolute);
+        }
+        if (Files.isDirectory(absolute, LinkOption.NOFOLLOW_LINKS)) {
+            throw new IOException("Session path must name a file: " + absolute);
+        }
+        for (Path ancestor = parent; ancestor != null; ancestor = ancestor.getParent()) {
+            if (Files.isDirectory(ancestor)) {
+                break;
+            }
+            if (Files.exists(ancestor, LinkOption.NOFOLLOW_LINKS)) {
+                throw new IOException("Session parent must be a directory: " + ancestor);
+            }
+        }
+        return absolute;
     }
 
     void publish(Map<String, ?> contents) throws IOException {
