@@ -2,11 +2,13 @@ package com.xenoamess.cyan_potion.base.visual;
 
 import com.xenoamess.cyan_potion.base.GameManager;
 import com.xenoamess.cyan_potion.base.GameWindow;
+import com.xenoamess.cyan_potion.base.game_window_components.AbstractScene;
 import com.xenoamess.cyan_potion.base.memory.ResourceInfo;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 
 class TextPictureTest {
     @Test
@@ -39,16 +41,95 @@ class TextPictureTest {
         assertEquals(4, font.layout.getCharacterSpace());
     }
 
+    @Test
+    void remeasuresAnUnconfiguredPictureWhenTheCurrentFontChanges() {
+        GameManager manager = new GameManager();
+        GameWindow window = new GameWindow(manager);
+        window.setLogicWindowSize(200, 100);
+        window.setRealWindowSize(200, 100);
+        RecordingFont original = new RecordingFont(manager);
+        RecordingFont replacement = new RecordingFont(manager, 60);
+        Font previous = Font.getCurrentFont();
+        try {
+            Font.setCurrentFont(original);
+            TextPicture picture = pictureWithNaturalWidth();
+            int configuredHash = picture.hashCode();
+            picture.draw(window);
+            assertSame(original, picture.getFont());
+            assertNotNull(original.layout);
+            assertEquals(40, original.layout.getWidth());
+
+            Font.setCurrentFont(replacement);
+            picture.draw(window);
+            assertNotNull(replacement.layout);
+            assertSame(replacement, picture.getFont());
+            assertEquals(60, replacement.layout.getWidth());
+            assertEquals(configuredHash, picture.hashCode());
+        } finally {
+            Font.setCurrentFont(previous);
+        }
+    }
+
+    @Test
+    void keepsAnExplicitFontUntilTheOverrideIsCleared() {
+        GameManager manager = new GameManager();
+        GameWindow window = new GameWindow(manager);
+        window.setLogicWindowSize(200, 100);
+        window.setRealWindowSize(200, 100);
+        AbstractScene scene = new AbstractScene(window) { };
+        scene.setScale(2);
+        RecordingFont configured = new RecordingFont(manager);
+        RecordingFont current = new RecordingFont(manager, 60);
+        Font previous = Font.getCurrentFont();
+        try {
+            TextPicture picture = pictureWithNaturalWidth();
+            picture.setFont(configured);
+            Font.setCurrentFont(current);
+
+            picture.draw(scene);
+            assertSame(configured, picture.getFont());
+            assertNotNull(configured.layout);
+            assertEquals(80, configured.layout.getWidth());
+
+            picture.setFont(null);
+            picture.draw(scene);
+            assertNotNull(current.layout);
+            assertEquals(120, current.layout.getWidth());
+        } finally {
+            Font.setCurrentFont(previous);
+        }
+    }
+
+    private static TextPicture pictureWithNaturalWidth() {
+        TextPicture picture = new TextPicture();
+        picture.setText("Layout");
+        picture.setLeftTopPosX(10);
+        picture.setLeftTopPosY(15);
+        picture.setHeight(20);
+        return picture;
+    }
+
     private static final class RecordingFont extends Font {
+        private final float width;
         private DrawTextStruct layout;
 
         RecordingFont(GameManager manager) {
+            this(manager, 40);
+        }
+
+        RecordingFont(GameManager manager, float width) {
             super(manager.getResourceManager(), ResourceInfo.of(Font.class, Font.STRING_TTF_FILE, "layout-test.ttc"));
+            this.width = width;
+        }
+
+        @Override
+        public float getMaxCharHeight() {
+            return 20;
         }
 
         @Override
         public TextMetrics measureText(String text, float characterSpace) {
-            return new TextMetrics(40, 20);
+            return new TextMetrics(width, 20);
         }
 
         @Override

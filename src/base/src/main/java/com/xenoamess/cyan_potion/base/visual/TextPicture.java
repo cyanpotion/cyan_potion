@@ -43,7 +43,7 @@ import org.joml.Vector4fc;
  * @version 0.162.3
  */
 @SuppressWarnings("unused")
-@EqualsAndHashCode(callSuper = true)
+@EqualsAndHashCode(callSuper = true, doNotUseGetters = true)
 @ToString
 public class TextPicture extends AbstractPicture {
 
@@ -55,9 +55,11 @@ public class TextPicture extends AbstractPicture {
     @Setter
     private float centerPosY = Float.NaN;
 
-    @Getter
+    /**
+     * Explicit font override. Set to {@code null} to follow the current font.
+     */
     @Setter
-    private Font font = Font.getCurrentFont();
+    private Font font;
 
     @Getter
     @Setter
@@ -70,6 +72,15 @@ public class TextPicture extends AbstractPicture {
     @Getter
     @Setter
     private String text = "";
+
+    /**
+     * Returns the font used for drawing, or {@code null} if no current font is available.
+     *
+     * @return the explicit font when set, otherwise the current font
+     */
+    public Font getFont() {
+        return font == null ? Font.getCurrentFont() : font;
+    }
 
     /**
      * {@inheritDoc}
