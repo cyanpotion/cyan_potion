@@ -24,7 +24,9 @@
 
 package com.xenoamess.cyan_potion.base.mod;
 
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.ObjectReader;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 
@@ -59,7 +61,8 @@ public class ModContainer {
     /**
      * JSON parser for mod metadata.
      */
-    private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
+    private static final ObjectReader METADATA_READER = new ObjectMapper().readerFor(ModMetadata.class)
+            .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
 
     /**
      * The mod's metadata.
@@ -140,7 +143,10 @@ public class ModContainer {
         }
 
         try {
-            ModMetadata metadata = OBJECT_MAPPER.readValue(modJsonFile, ModMetadata.class);
+            ModMetadata metadata = METADATA_READER.readValue(modJsonFile);
+            if (metadata == null) {
+                throw new IllegalArgumentException("Expected a mod metadata object");
+            }
             metadata.validate();
             return new ModContainer(metadata, modDirectory);
         } catch (IOException e) {
