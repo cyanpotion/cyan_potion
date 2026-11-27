@@ -741,8 +741,7 @@ public class GameWindow extends SubManager implements AbstractMutableArea {
     }
 
     private static float toLogicalCursor(double coordinate, int windowSize, int logicSize) {
-        float logical = (float) (coordinate / Math.max(1, windowSize) * logicSize);
-        return Math.min(Math.max(logical, 0), logicSize);
+        return (float) (coordinate / Math.max(1, windowSize) * logicSize);
     }
 
     /**
@@ -1554,7 +1553,7 @@ public class GameWindow extends SubManager implements AbstractMutableArea {
     //---shortcuts end---
 
     /**
-     * <p>getMousePoint.</p>
+     * Returns the latest logical cursor position, which can be outside the logical window bounds.
      *
      * @return a {@link com.xenoamess.cyan_potion.base.areas.AbstractPoint} object.
      */
