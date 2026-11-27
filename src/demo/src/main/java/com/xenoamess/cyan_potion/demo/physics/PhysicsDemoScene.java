@@ -13,6 +13,7 @@ import com.xenoamess.cyan_potion.base.visual.Font;
 import com.xenoamess.cyan_potion.coordinate.physic.dynamics.BodyState;
 import com.xenoamess.cyan_potion.coordinate.physic.dynamics.ColliderShape;
 import com.xenoamess.cyan_potion.coordinate.physic.dynamics.ParticleWorld2D.ParticleState;
+import com.xenoamess.cyan_potion.demo.DemoCaption;
 import com.xenoamess.cyan_potion.mcp.AutomationBridge;
 import org.joml.Vector4f;
 import org.joml.Vector4fc;
@@ -37,12 +38,18 @@ public final class PhysicsDemoScene extends AbstractGameWindowComponent {
     private static final Vector4fc FLOOR = new Vector4f(0.34f, 0.43f, 0.54f, 1);
     private static final Vector4fc ROPE = new Vector4f(0.48f, 0.84f, 0.98f, 1);
     private static final Vector4fc LABEL = new Vector4f(0.78f, 0.84f, 0.92f, 1);
+    private static final String TICK_CAPTION = "Physics demo   Tick ";
 
     private final PhysicsDemoSession session;
     private final AutomationBridge bridge;
     private final Texture white;
     private final Model circle;
     private final RopeLayout ropeLayout = new RopeLayout();
+    private final DemoCaption tickCaption = new DemoCaption(32, 26, 20, LABEL, TICK_CAPTION + 0);
+    private final DemoCaption ropeCaption = new DemoCaption(512, 116, 16, LABEL, "Flexible rope");
+    private final DemoCaption controlsCaption = new DemoCaption(32, 544, 16, LABEL,
+            "Space  Step   Enter  Step 60   R  Reset");
+    private long captionTick;
     private boolean closed;
 
     /**
@@ -125,9 +132,14 @@ public final class PhysicsDemoScene extends AbstractGameWindowComponent {
 
         Font font = Font.getDefaultFont();
         if (font != null && font.isInMemory()) {
-            window.drawTextLeftTop(font, 32, 26, 20, LABEL, "Physics demo   Tick " + session.tick());
-            window.drawTextLeftTop(font, 512, 116, 16, LABEL, "Flexible rope");
-            window.drawTextLeftTop(font, 32, 544, 16, LABEL, "Space  Step   Enter  Step 60   R  Reset");
+            long tick = session.tick();
+            if (captionTick != tick) {
+                captionTick = tick;
+                tickCaption.setText(TICK_CAPTION + tick);
+            }
+            tickCaption.draw(window, font);
+            ropeCaption.draw(window, font);
+            controlsCaption.draw(window, font);
         }
     }
 
