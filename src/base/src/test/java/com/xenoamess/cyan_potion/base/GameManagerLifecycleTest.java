@@ -1,0 +1,468 @@
+package com.xenoamess.cyan_potion.base;
+
+import com.xenoamess.cyan_potion.base.audio.AudioManager;
+import com.xenoamess.cyan_potion.base.game_window_components.AbstractGameWindowComponent;
+import com.xenoamess.cyan_potion.base.io.input.gamepad.GamepadInputManager;
+import com.xenoamess.cyan_potion.base.memory.ResourceInfo;
+import com.xenoamess.cyan_potion.base.memory.ResourceManager;
+import com.xenoamess.cyan_potion.base.runtime.SaveManager;
+import com.xenoamess.cyan_potion.base.setting_file.GameSettings;
+import com.xenoamess.cyan_potion.base.steam.SteamManager;
+import com.xenoamess.cyan_potion.base.visual.Font;
+import com.xenoamess.multi_language.MultiLanguageStructure;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.junit.jupiter.api.io.TempDir;
+import org.lwjgl.glfw.GLFW;
+import org.lwjgl.openal.AL;
+import org.lwjgl.openal.AL10;
+import org.lwjgl.openal.ALC;
+import org.lwjgl.openal.ALC10;
+import org.lwjgl.openal.SOFTLoopback;
+import org.lwjgl.system.MemoryStack;
+
+import java.nio.ByteBuffer;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import static com.xenoamess.commons.as_final_field.AsFinalFieldUtils.asFinalFieldSet;
+import static com.xenoamess.multi_language.MultiLanguageStructure.ENGLISH;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class GameManagerLifecycleTest {
+    @Test
+    void preservesStartupFailureAndLeavesForeignFontAndColdAudioAlone() {
+        var startupFailure = new IllegalStateException("settings");
+        var cleanupFailure = new IllegalArgumentException("cleanup");
+        var closes = new AtomicInteger();
+        var audioCloses = new AtomicInteger();
+        var foreignFontCloses = new AtomicInteger();
+        var font = new Font(new ResourceManager(null), ResourceInfo.of(Font.class, "test", "")) {
+            @Override
+            public void close() {
+                foreignFontCloses.incrementAndGet();
+            }
+        };
+        Font previousDefault = Font.getDefaultFont();
+        Font previousCurrent = Font.getCurrentFont();
+        asFinalFieldSet(Font.class, "defaultFont", previousDefault, font);
+        Font.setCurrentFont(font);
+        try {
+            var manager = new GameManager() {
+                private final AudioManager audio = new AudioManager(this) {
+                    @Override
+                    public void close() {
+                        audioCloses.incrementAndGet();
+                    }
+                };
+
+                @Override
+                protected void initGameSettings() {
+                    throw startupFailure;
+                }
+
+                @Override
+                public AudioManager getAudioManager() {
+                    return audio;
+                }
+
+                @Override
+                public void close() {
+                    assertTrue(isGameThread());
+                    closes.incrementAndGet();
+                    super.close();
+                    throw cleanupFailure;
+                }
+            };
+
+            assertSame(startupFailure, assertThrows(IllegalStateException.class, manager::startup));
+            assertArrayEquals(new Throwable[]{cleanupFailure}, startupFailure.getSuppressed());
+            assertFalse(manager.isAlive());
+            assertTrue(manager.getScheduledExecutorService().isShutdown());
+            assertThrows(IllegalStateException.class, manager::startup);
+            assertEquals(1, closes.get());
+            assertEquals(0, audioCloses.get());
+            assertEquals(0, foreignFontCloses.get());
+            assertSame(font, Font.getDefaultFont());
+            assertSame(font, Font.getCurrentFont());
+        } finally {
+            asFinalFieldSet(Font.class, "defaultFont", font, previousDefault);
+            Font.setCurrentFont(previousCurrent);
+        }
+    }
+
+    @Test
+    void releasesOwnedDefaultFontForNextManager() {
+        Font previousDefault = Font.getDefaultFont();
+        Font previousCurrent = Font.getCurrentFont();
+        asFinalFieldSet(Font.class, "defaultFont", previousDefault, null);
+        Font.setCurrentFont(null);
+        try {
+            var fontDescriptor = ResourceInfo.of(Font.class, "test", "startup-font");
+            for (int attempt = 0; attempt < 2; attempt++) {
+                var manager = new LifecycleGame(false) {
+                    @Override
+                    protected void initGameSettings() {
+                        super.initGameSettings();
+                        getDataCenter().getGameSettings().setDefaultFontResourceJsonString(fontDescriptor.toString());
+                    }
+                };
+                var fontCloses = new AtomicInteger();
+                var font = new Font(manager.getResourceManager(), fontDescriptor) {
+                    @Override
+                    public synchronized boolean startLoad() {
+                        assertSame(this, Font.getDefaultFont());
+                        return true;
+                    }
+
+                    @Override
+                    public void close() {
+                        fontCloses.incrementAndGet();
+                    }
+                };
+                manager.getResourceManager().putResource(fontDescriptor, font);
+                manager.startup();
+
+                assertEquals(1, manager.draws);
+                assertEquals(1, fontCloses.get());
+                assertNull(Font.getDefaultFont());
+                assertNull(Font.getCurrentFont());
+            }
+        } finally {
+            asFinalFieldSet(Font.class, "defaultFont", Font.getDefaultFont(), previousDefault);
+            Font.setCurrentFont(previousCurrent);
+        }
+    }
+
+    @Test
+    void closesPublishedComponentsBeforeResourcesAndContinuesAfterCleanupFailure() {
+        var primary = new IllegalArgumentException("starting component");
+        var manager = new LifecycleGame(false) {
+            @Override
+            protected void setStartingContent() {
+                new EmptyComponent(getGameWindow()) {
+                    @Override
+                    public void close() {
+                        stages.add("component close");
+                        super.close();
+                    }
+                }.addToGameWindowComponentTree(getGameWindowComponentTree().getRoot());
+                throw primary;
+            }
+        };
+        manager.failResourceClose = true;
+
+        assertSame(primary, assertThrows(IllegalArgumentException.class, manager::startup));
+        assertEquals(List.of("Steam init", "resources init", "window init", "audio init", "gamepad init",
+                "component close", "audio close", "resources close", "window close", "gamepad close", "Steam close"),
+                manager.stages);
+        assertFalse(manager.isAlive());
+        assertTrue(manager.getScheduledExecutorService().isShutdown());
+
+        var freshManager = new LifecycleGame(false);
+        freshManager.startup();
+        assertEquals(1, freshManager.draws);
+        assertEquals(1, freshManager.stages.stream().filter("resources close"::equals).count());
+        assertFalse(freshManager.isAlive());
+        assertTrue(freshManager.getScheduledExecutorService().isShutdown());
+    }
+
+    @Test
+    void standaloneProtectedLoopStillCloses() {
+        var closes = new AtomicInteger();
+        var manager = new GameManager() {
+            @Override
+            public void close() {
+                closes.incrementAndGet();
+                super.close();
+            }
+        };
+        manager.loop();
+        assertEquals(1, closes.get());
+        assertTrue(manager.getScheduledExecutorService().isShutdown());
+    }
+
+    @Test
+    void missingTextAndWindowClassReturnCatchableExceptions(@TempDir Path directory) {
+        var manager = new GameManager();
+        var settings = new GameSettings(null);
+        Path missing = directory.resolve("missing-text.x8l");
+        settings.setTextFilePath(missing.toUri().toString());
+        settings.setGameWindowClassName("missing.GameWindow");
+        manager.getDataCenter().setGameSettings(settings);
+        try {
+            var textFailure = assertThrows(IllegalStateException.class, manager::loadText);
+            assertTrue(textFailure.getMessage().contains(missing.toUri().toString()));
+            assertNotNull(textFailure.getCause());
+
+            var windowFailure = assertThrows(IllegalStateException.class, manager::initGameWindow);
+            assertTrue(windowFailure.getMessage().contains("missing.GameWindow"));
+            assertInstanceOf(ClassNotFoundException.class, windowFailure.getCause());
+        } finally {
+            manager.close();
+        }
+    }
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "CYAN_POTION_NATIVE_AUDIO_TESTS", matches = "true")
+    void earlyFailurePreservesExistingOpenAlContext() {
+        long device = SOFTLoopback.alcLoopbackOpenDeviceSOFT((ByteBuffer) null);
+        assertNotEquals(0L, device);
+        var library = ALC.getFunctionProvider();
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            var deviceCapabilities = ALC.createCapabilities(device);
+            long context = ALC10.alcCreateContext(device, stack.ints(
+                    SOFTLoopback.ALC_FORMAT_CHANNELS_SOFT, SOFTLoopback.ALC_STEREO_SOFT,
+                    SOFTLoopback.ALC_FORMAT_TYPE_SOFT, SOFTLoopback.ALC_SHORT_SOFT,
+                    ALC10.ALC_FREQUENCY, 48000, 0));
+            assertNotEquals(0L, context);
+            try {
+                assertTrue(ALC10.alcMakeContextCurrent(context));
+                AL.createCapabilities(deviceCapabilities);
+                var primary = new IllegalArgumentException("before audio initialization");
+                var manager = new GameManager() {
+                    @Override
+                    protected void initGameSettings() {
+                        throw primary;
+                    }
+                };
+                assertSame(primary, assertThrows(IllegalArgumentException.class, manager::startup));
+                assertSame(library, ALC.getFunctionProvider());
+                assertEquals(context, ALC10.alcGetCurrentContext());
+                assertEquals(AL10.AL_NO_ERROR, AL10.alGetError());
+                assertTrue(manager.getScheduledExecutorService().isShutdown());
+            } finally {
+                if (ALC.getFunctionProvider() == library) {
+                    ALC10.alcMakeContextCurrent(0L);
+                    AL.setCurrentProcess(null);
+                    ALC10.alcDestroyContext(context);
+                }
+            }
+        } finally {
+            if (ALC.getFunctionProvider() == library) {
+                boolean closed = ALC10.alcCloseDevice(device);
+                ALC.setCapabilities(null);
+                assertTrue(closed);
+            }
+        }
+    }
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "CYAN_POTION_NATIVE_TESTS", matches = "true")
+    void closesNativeWindowAfterSceneConstructionFailsAndStartsFreshManager() {
+        var brokenManager = new LifecycleGame(true);
+        brokenManager.logo = FailingComponent.class;
+        try {
+            var failure = assertThrows(IllegalStateException.class, brokenManager::startup);
+            assertTrue(failure.getMessage().contains(FailingComponent.class.getName()));
+            assertSame(FailingComponent.FAILURE, failure.getCause());
+            assertFalse(brokenManager.isAlive());
+            assertTrue(brokenManager.getScheduledExecutorService().isShutdown());
+            assertEquals(0L, brokenManager.getGameWindow().getWindow());
+            GLFW.glfwGetPrimaryMonitor();
+            assertEquals(GLFW.GLFW_NOT_INITIALIZED, GLFW.glfwGetError(null));
+        } finally {
+            brokenManager.getGameWindow().close();
+        }
+
+        var freshManager = new LifecycleGame(true);
+        try {
+            freshManager.startup();
+            assertEquals(1, freshManager.draws);
+            assertEquals(0L, freshManager.getGameWindow().getWindow());
+        } finally {
+            freshManager.getGameWindow().close();
+        }
+    }
+
+    public static class EmptyComponent extends AbstractGameWindowComponent {
+        public EmptyComponent(GameWindow window) {
+            super(window);
+        }
+
+        @Override
+        protected void initProcessors() {
+        }
+    }
+
+    public static final class FailingComponent extends EmptyComponent {
+        private static final RuntimeException FAILURE = new IllegalArgumentException("scene initialization");
+
+        public FailingComponent(GameWindow window) {
+            super(window);
+            assertNotEquals(0L, window.getWindow());
+            assertEquals(window.getWindow(), GLFW.glfwGetCurrentContext());
+            throw FAILURE;
+        }
+    }
+
+    private static class LifecycleGame extends GameManager {
+        final List<String> stages = new ArrayList<>();
+        private final GameWindow window;
+        private final boolean nativeWindow;
+        boolean failResourceClose;
+        int draws;
+        Class<? extends EmptyComponent> logo = EmptyComponent.class;
+
+        private final ResourceManager resources = new ResourceManager(this) {
+            @Override
+            public void init() {
+                stages.add("resources init");
+            }
+
+            @Override
+            public void close() {
+                stages.add("resources close");
+                if (failResourceClose) {
+                    throw new IllegalStateException("resource cleanup");
+                }
+                super.close();
+            }
+        };
+
+        private final SteamManager steam = new SteamManager(this) {
+            @Override
+            public void init() {
+                stages.add("Steam init");
+            }
+
+            @Override
+            public void close() {
+                stages.add("Steam close");
+            }
+        };
+
+        private final AudioManager audio = new AudioManager(this) {
+            @Override
+            public void init() {
+                stages.add("audio init");
+            }
+
+            @Override
+            public void close() {
+                stages.add("audio close");
+            }
+        };
+
+        private final GamepadInputManager gamepad = new GamepadInputManager(this) {
+            @Override
+            public void init() {
+                stages.add("gamepad init");
+            }
+
+            @Override
+            public void close() {
+                stages.add("gamepad close");
+            }
+        };
+
+        private final SaveManager save = new SaveManager(this) {
+            @Override
+            public void init() {
+            }
+        };
+
+        LifecycleGame(boolean nativeWindow) {
+            this.nativeWindow = nativeWindow;
+            window = nativeWindow ? new GameWindow(this) : new GameWindow(this) {
+                @Override
+                public void init() {
+                    stages.add("window init");
+                }
+
+                @Override
+                public void pollEvents() {
+                }
+
+                @Override
+                public void update() {
+                }
+
+                @Override
+                public void close() {
+                    stages.add("window close");
+                }
+            };
+        }
+
+        @Override
+        protected void initGameSettings() {
+            var settings = new GameSettings(null);
+            settings.setNoConsoleThread(true);
+            settings.setLogicWindowWidth(320);
+            settings.setLogicWindowHeight(180);
+            settings.setTitleTextID("lifecycle");
+            settings.setLogoClassName(logo.getName());
+            settings.setAutoShowGameWindowAfterInit(nativeWindow && logo == EmptyComponent.class);
+            if (nativeWindow) {
+                Path assets = Path.of("resources");
+                if (!Files.isDirectory(assets)) {
+                    assets = Path.of("../../resources");
+                }
+                settings.setIconFilePath(assets.resolve("www/icon/icon.png").toUri().toString());
+                settings.setShaderFolderPath(assets.resolve("shaders").toUri().toString());
+            }
+            getDataCenter().setGameSettings(settings);
+        }
+
+        @Override
+        protected void loadText() {
+            var text = new MultiLanguageStructure();
+            text.putText(ENGLISH, "lifecycle", "Cyan Potion lifecycle test");
+            text.setCurrentLanguage(ENGLISH);
+            getDataCenter().setTextStructure(text);
+        }
+
+        @Override
+        protected void draw() {
+            if (nativeWindow) {
+                assertTrue(window.isFramebufferDrawable());
+                super.draw();
+            }
+            draws++;
+            shutdown();
+        }
+
+        @Override
+        public GameWindow getGameWindow() {
+            return window;
+        }
+
+        @Override
+        public ResourceManager getResourceManager() {
+            return resources;
+        }
+
+        @Override
+        public SteamManager getSteamManager() {
+            return steam;
+        }
+
+        @Override
+        public AudioManager getAudioManager() {
+            return audio;
+        }
+
+        @Override
+        public GamepadInputManager getGamepadInputManager() {
+            return gamepad;
+        }
+
+        @Override
+        public SaveManager getSaveManager() {
+            return save;
+        }
+    }
+}

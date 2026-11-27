@@ -244,25 +244,23 @@ public abstract class AbstractGameWindowComponent implements Closeable, Abstract
      * create an instance of gameWindowComponentClassName class.
      * this class must be subclass of AbstractGameWindowComponent
      * and must have a public constructor of [AbstractGameWindowComponent(GameWindow)].
-     * otherwise the engine will exit directly.
      *
      * @param gameWindow                   a {@link com.xenoamess.cyan_potion.base.GameWindow} object.
      * @param gameWindowComponentClassName name of the class.
      * @return return
+     * @throws IllegalStateException when the configured component cannot be constructed
      */
     public static AbstractGameWindowComponent createGameWindowComponentFromClassName(GameWindow gameWindow,
                                                                                      String gameWindowComponentClassName) {
         IllegalArgumentExceptionUtilsx.isAnyNullInParamsThenThrowIllegalArgumentException(gameWindowComponentClassName);
-        AbstractGameWindowComponent gameWindowComponent = null;
         try {
-            gameWindowComponent =
-                    (AbstractGameWindowComponent) DataCenter.class.getClassLoader().loadClass(gameWindowComponentClassName).getConstructor(GameWindow.class).newInstance(gameWindow);
-        } catch (ClassNotFoundException | IllegalAccessException | InstantiationException | NoSuchMethodException | InvocationTargetException e) {
-            LOGGER.error("AbstractGameWindowComponent.createGameWindowComponentFromClassName(GameWindow gameWindow, " +
-                    "String gameWindowComponentClassName) fails:{},{}", gameWindow, gameWindowComponentClassName, e);
-            System.exit(-1);
+            return DataCenter.class.getClassLoader().loadClass(gameWindowComponentClassName)
+                    .asSubclass(AbstractGameWindowComponent.class).getConstructor(GameWindow.class).newInstance(gameWindow);
+        } catch (ReflectiveOperationException | ClassCastException failure) {
+            Throwable cause = failure instanceof InvocationTargetException invocation
+                    ? invocation.getCause() : failure;
+            throw new IllegalStateException("Cannot create game window component " + gameWindowComponentClassName, cause);
         }
-        return gameWindowComponent;
     }
 
 

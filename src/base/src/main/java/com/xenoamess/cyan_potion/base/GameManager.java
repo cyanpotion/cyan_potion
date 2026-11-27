@@ -96,6 +96,7 @@ import static com.xenoamess.cyan_potion.base.plugins.CodePluginPosition.rightBef
 import static com.xenoamess.cyan_potion.base.plugins.CodePluginPosition.rightBeforeResourceManagerCreate;
 import static com.xenoamess.cyan_potion.base.plugins.CodePluginPosition.rightBeforeSolveEvents;
 import static com.xenoamess.cyan_potion.base.plugins.CodePluginPosition.rightBeforeUpdate;
+import static com.xenoamess.commons.as_final_field.AsFinalFieldUtils.asFinalFieldSet;
 
 /**
  * <p>GameManager class.</p>
@@ -123,6 +124,18 @@ public class GameManager implements Closeable {
     @EqualsAndHashCode.Exclude
     @ToString.Exclude
     private volatile Thread gameThread;
+
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    private boolean startupAttempted;
+
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    private boolean audioInitializationStarted;
+
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    private Font startupFont;
 
     @EqualsAndHashCode.Exclude
     @ToString.Exclude
@@ -357,17 +370,33 @@ public class GameManager implements Closeable {
 //    }
 
     /**
-     * <p>startup.</p>
+     * Starts the game and closes its resources on the calling thread when it exits.
+     * Use a new manager for each startup attempt.
      */
     public void startup() {
-        if (this.isAlive()) {
-            return;
+        synchronized (this) {
+            if (gameThread != null || this.isAlive()) {
+                return;
+            }
+            if (startupAttempted || this.getScheduledExecutorService().isShutdown()) {
+                throw new IllegalStateException("Use a new GameManager to start another game");
+            }
+            startupAttempted = true;
+            gameThread = Thread.currentThread();
         }
-        gameThread = Thread.currentThread();
-        setAlive(true);
+        try {
+            runWithCleanup(() -> {
+                setAlive(true);
+                initialize();
+                this.loop();
+            });
+        } finally {
+            alive.set(false);
+            gameThread = null;
+        }
+    }
 
-//        this.registerCyanPotionURLStreamHandlerFactory();
-
+    private void initialize() {
         this.initGameSettings();
 
         this.initKeyMap();
@@ -389,6 +418,7 @@ public class GameManager implements Closeable {
         this.codePluginManager.apply(this, rightAfterGameWindowInit);
 
         this.codePluginManager.apply(this, rightBeforeAudioManagerInit);
+        audioInitializationStarted = true;
         this.getAudioManager().init();
         this.codePluginManager.apply(this, rightAfterAudioManagerInit);
 
@@ -405,12 +435,14 @@ public class GameManager implements Closeable {
                 this.getDataCenter().getGameSettings().getDefaultFontResourceJsonString();
 
         if (!StringUtils.isBlank(defaultFontResourceJsonString)) {
-            Font.setDefaultFont(this.getResourceManager().fetchResource(Font.class, defaultFontResourceJsonString));
-            Font.getDefaultFont().startLoad();
-            Font.setCurrentFont(Font.getDefaultFont());
+            startupFont = this.getResourceManager().fetchResource(Font.class, defaultFontResourceJsonString);
+            if (startupFont == null) {
+                throw new IllegalStateException("Cannot resolve the default font " + defaultFontResourceJsonString);
+            }
+            Font.setDefaultFont(startupFont);
+            startupFont.startLoad();
+            Font.setCurrentFont(startupFont);
         }
-
-        this.loop();
     }
 
     /**
@@ -483,17 +515,11 @@ public class GameManager implements Closeable {
      */
     protected void loadText() {
         MultiLanguageX8lFileUtil multiLanguageUtil = new MultiLanguageX8lFileUtil();
+        String textFilePath = getDataCenter().getGameSettings().getTextFilePath();
         try {
-            multiLanguageUtil.loadFromMerge(
-                    ResourceManager.resolveFile(
-                            getDataCenter().getGameSettings().getTextFilePath()
-                    )
-            );
-        } catch (IOException e) {
-            LOGGER.error("multiLanguageUtil.loadFromMerge(AbstractResource.getFile(this.getDataCenter()" +
-                    ".getTextFilePath())) " +
-                    "fails", e);
-            System.exit(1);
+            multiLanguageUtil.loadFromMerge(ResourceManager.resolveFile(textFilePath));
+        } catch (IOException | RuntimeException failure) {
+            throw new IllegalStateException("Cannot load game text from " + textFilePath, failure);
         }
 
         MultiLanguageStructure multiLanguageStructure = multiLanguageUtil.parse();
@@ -529,82 +555,56 @@ public class GameManager implements Closeable {
      */
     @Override
     public void close() {
+        closeStep("running state", () -> setAlive(false));
+        closeStep("component tree", () -> getGameWindowComponentTree().close());
+        closeStep("audio manager", () -> {
+            AudioManager audio = getAudioManager();
+            if (audioInitializationStarted || audio.getOpenalDevice() != -1 || audio.getOpenalContext() != -1) {
+                audioInitializationStarted = false;
+                audio.close();
+            }
+        });
+        closeStep("callbacks", () -> getCallbackManager().close());
+        closeStep("console", () -> {
+            ConsoleTalkThreadManager console = getConsoleTalkThreadManager();
+            if (console != null) {
+                console.close();
+            }
+        });
+        closeStep("data center", () -> getDataCenter().close());
+        closeStep("resources", () -> getResourceManager().close());
+        closeStep("default font references", this::clearStartupFont);
+        closeStep("window", () -> {
+            GameWindow window = getGameWindow();
+            if (window != null) {
+                window.close();
+            }
+        });
+        closeStep("gamepad manager", () -> getGamepadInputManager().close());
+        closeStep("runtime manager", () -> getRuntimeManager().close());
+        closeStep("save manager", () -> getSaveManager().close());
+        closeStep("Steam manager", () -> getSteamManager().close());
+        closeStep("worker executor", () -> getScheduledExecutorService().shutdown());
+    }
+
+    private void clearStartupFont() {
+        Font font = startupFont;
+        startupFont = null;
+        if (font != null) {
+            if (Font.getDefaultFont() == font) {
+                asFinalFieldSet(Font.class, "defaultFont", font, null);
+            }
+            if (Font.getCurrentFont() == font) {
+                Font.setCurrentFont(null);
+            }
+        }
+    }
+
+    private static void closeStep(String name, Runnable cleanup) {
         try {
-            this.getGameWindowComponentTree().close();
+            cleanup.run();
         } catch (RuntimeException | Error failure) {
-            LOGGER.error("error when closing the component tree", failure);
-        }
-        try {
-            Font font = Font.getDefaultFont();
-            if (font != null) {
-                font.close();
-            }
-        } catch (Error error) {
-            LOGGER.error("error when close", error);
-        }
-        try {
-            this.getAudioManager().close();
-        } catch (Error error) {
-            LOGGER.error("error when close", error);
-        }
-        try {
-            this.getCallbackManager().close();
-        } catch (Error error) {
-            LOGGER.error("error when close", error);
-        }
-        if (this.getConsoleTalkThreadManager() != null) {
-            try {
-                this.getConsoleTalkThreadManager().close();
-            } catch (Error error) {
-                LOGGER.error("error when close", error);
-            }
-        }
-        try {
-            this.getDataCenter().close();
-        } catch (Error error) {
-            LOGGER.error("error when close", error);
-        }
-        try {
-            this.getResourceManager().close();
-        } catch (Error error) {
-            LOGGER.error("error when close", error);
-        }
-        try {
-            if (this.getGameWindow() != null) {
-                this.getGameWindow().close();
-            }
-        } catch (Error error) {
-            LOGGER.error("error when close", error);
-        }
-        try {
-            this.getGamepadInputManager().close();
-        } catch (Error error) {
-            LOGGER.error("error when close", error);
-        }
-        try {
-            this.getRuntimeManager().close();
-        } catch (Error error) {
-            LOGGER.error("error when close", error);
-        }
-        try {
-            this.getSaveManager().close();
-        } catch (Error error) {
-            LOGGER.error("error when close", error);
-        }
-        try {
-            this.getSteamManager().close();
-        } catch (Error error) {
-            LOGGER.error("error when close", error);
-        }
-        try {
-            this.setAlive(false);
-        } catch (Error error) {
-            LOGGER.error("error when close", error);
-        }
-        try {
-            this.getScheduledExecutorService().shutdown();
-        } catch (Error error) {
-            LOGGER.error("error when close", error);
+            LOGGER.error("Error closing {}", name, failure);
         }
     }
 
@@ -623,12 +623,13 @@ public class GameManager implements Closeable {
         if (this.getGameWindow() == null) {
             String gameWindowClassName = this.getDataCenter().getGameSettings().getGameWindowClassName();
             try {
-                GameWindow localGameWindow =
-                        (GameWindow) this.getClass().getClassLoader().loadClass(gameWindowClassName).getConstructor(this.getClass()).newInstance(this);
-                this.gameWindow = localGameWindow;
-            } catch (ClassNotFoundException | IllegalAccessException | InstantiationException | NoSuchMethodException | InvocationTargetException e) {
-                LOGGER.error("GameManager.initGameWindow() fails", e);
-                System.exit(-1);
+                Class<? extends GameWindow> windowClass = this.getClass().getClassLoader()
+                        .loadClass(gameWindowClassName).asSubclass(GameWindow.class);
+                this.gameWindow = windowClass.getConstructor(this.getClass()).newInstance(this);
+            } catch (ReflectiveOperationException | ClassCastException failure) {
+                Throwable cause = failure instanceof InvocationTargetException invocation
+                        ? invocation.getCause() : failure;
+                throw new IllegalStateException("Cannot create game window " + gameWindowClassName, cause);
             }
         }
 
@@ -692,10 +693,31 @@ public class GameManager implements Closeable {
      * the main loop of the game engine.
      */
     protected void loop() {
-        try {
+        if (gameThread == Thread.currentThread()) {
             runLoop(System::nanoTime, LockSupport::parkNanos);
+        } else {
+            runWithCleanup(() -> runLoop(System::nanoTime, LockSupport::parkNanos));
+        }
+    }
+
+    private void runWithCleanup(Runnable action) {
+        Throwable primary = null;
+        try {
+            action.run();
+        } catch (RuntimeException | Error failure) {
+            primary = failure;
+            throw failure;
         } finally {
-            this.close();
+            try {
+                this.close();
+            } catch (RuntimeException | Error cleanupFailure) {
+                if (primary == null) {
+                    throw cleanupFailure;
+                }
+                if (primary != cleanupFailure) {
+                    primary.addSuppressed(cleanupFailure);
+                }
+            }
         }
     }
 
