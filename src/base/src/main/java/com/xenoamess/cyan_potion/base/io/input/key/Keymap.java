@@ -267,6 +267,12 @@ public class Keymap {
      * @return return
      */
     public synchronized Key put(Key rawKey, Key myKey) {
+        requireMappedKeyType(myKey);
+        int mappedCode = myKey.getKey();
+        if (mappedCode < 0 || mappedCode >= myKeys.length) {
+            throw new ArrayIndexOutOfBoundsException(mappedCode);
+        }
+
         Key res = getKeymap().put(rawKey, myKey);
         if (!myKey.equals(res)) {
             if (res != null) {
@@ -336,9 +342,7 @@ public class Keymap {
     }
 
     private void updateMappedKey(Key mappedKey) {
-        if (mappedKey.getType() != Key.TYPE_XENOAMESS_KEY) {
-            throw new KeyShallBeXenoAmessKeyButItIsNotException(mappedKey.toString());
-        }
+        requireMappedKeyType(mappedKey);
         boolean down = false;
         for (Key binding : keymapReverse.get(mappedKey)) {
             if (isKeyDownRaw(binding)) {
@@ -347,6 +351,12 @@ public class Keymap {
             }
         }
         myKeys[mappedKey.getKey()].set(down);
+    }
+
+    private static void requireMappedKeyType(Key mappedKey) {
+        if (mappedKey.getType() != Key.TYPE_XENOAMESS_KEY) {
+            throw new KeyShallBeXenoAmessKeyButItIsNotException(mappedKey.toString());
+        }
     }
 
     private boolean validRawKey(Key key) {

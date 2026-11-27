@@ -3,6 +3,7 @@ package com.xenoamess.cyan_potion.base;
 import com.xenoamess.cyan_potion.base.events.WindowResizeEvent;
 import com.xenoamess.cyan_potion.base.events.Event;
 import com.xenoamess.cyan_potion.base.events.MainThreadEvent;
+import com.xenoamess.cyan_potion.base.exceptions.KeyShallBeXenoAmessKeyButItIsNotException;
 import com.xenoamess.cyan_potion.base.game_window_components.AbstractGameWindowComponent;
 import com.xenoamess.cyan_potion.base.game_window_components.controllable_game_window_components.InputBox;
 import com.xenoamess.cyan_potion.base.game_window_components.controllable_game_window_components.MainThreadEventProcessor;
@@ -192,6 +193,50 @@ class GameManagerDispatchTest {
         manager.solveEvents();
 
         assertEquals(List.of("child consumed", "child passed", "panel", "behind"), calls);
+    }
+
+    @Test
+    void rejectedKeyRebindKeepsThePreviousBindingAndItsEvents() {
+        assertAll(
+                () -> verifyRejectedRebind(new Key(Key.TYPE_MOUSE, GLFW_MOUSE_BUTTON_LEFT),
+                        KeyShallBeXenoAmessKeyButItIsNotException.class),
+                () -> verifyRejectedRebind(new Key(Integer.MAX_VALUE), ArrayIndexOutOfBoundsException.class));
+    }
+
+    private static void verifyRejectedRebind(Key invalid, Class<? extends RuntimeException> expectedFailure) {
+        try (var manager = new TestGameManager()) {
+            var keymap = manager.getKeymap();
+            var raw = new Key(Key.TYPE_KEY, GLFW_KEY_A);
+            var mapped = new Key(123);
+            keymap.put(raw, mapped);
+            List<Boolean> delivered = new ArrayList<>();
+            var listener = new TestComponent(manager.getGameWindow());
+            listener.registerProcessor(KeyboardEvent.class, event -> {
+                delivered.add(keymap.isKeyDown(mapped));
+                return null;
+            });
+            manager.getGameWindowComponentTree().getRoot().newNode(listener);
+
+            manager.poll = () -> manager.getCallbackManager().getKeyCallback()
+                    .invoke(0, GLFW_KEY_A, 0, GLFW_PRESS, 0);
+            manager.solveEvents();
+            assertTrue(keymap.isKeyDown(mapped));
+
+            assertThrows(expectedFailure, () -> keymap.put(raw, invalid));
+            boolean heldAfterRejection = keymap.isKeyDown(mapped);
+
+            manager.poll = () -> manager.getCallbackManager().getKeyCallback()
+                    .invoke(0, GLFW_KEY_A, 0, GLFW_RELEASE, 0);
+            manager.solveEvents();
+
+            assertAll(
+                    () -> assertTrue(heldAfterRejection),
+                    () -> assertSame(mapped, keymap.get(raw)),
+                    () -> assertEquals(List.of(raw), keymap.getKeymapReverse().get(mapped)),
+                    () -> assertFalse(keymap.getKeymapReverse().containsKey(invalid)),
+                    () -> assertEquals(List.of(true, false), delivered),
+                    () -> assertFalse(keymap.isKeyDown(mapped)));
+        }
     }
 
     @Test
