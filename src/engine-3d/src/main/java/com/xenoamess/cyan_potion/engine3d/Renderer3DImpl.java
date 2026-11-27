@@ -222,7 +222,7 @@ public class Renderer3DImpl implements Renderer3D {
         }
         requireContext();
         MeshBuffers buffers = meshes.computeIfAbsent(mesh, Renderer3DImpl::uploadMesh);
-        mesh.recordUpload(this, buffers.vao(), buffers.position(), buffers.normal(), buffers.uv(), buffers.indices());
+        mesh.recordUpload(this, buffers);
         GL20.glUniform3f(uniforms.diffuseColor(),
             material.getDiffuseColor().x,
             material.getDiffuseColor().y,
@@ -373,7 +373,7 @@ public class Renderer3DImpl implements Renderer3D {
         }
     }
 
-    private record MeshBuffers(int vao, int position, int normal, int uv, int indices) {
+    record MeshBuffers(int vao, int position, int normal, int uv, int indices) {
         void delete() {
             GL30.glDeleteVertexArrays(vao);
             GL15.glDeleteBuffers(new int[]{position, normal, uv, indices});

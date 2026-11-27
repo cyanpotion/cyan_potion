@@ -24,6 +24,7 @@
 
 package com.xenoamess.cyan_potion.engine3d;
 
+import com.xenoamess.cyan_potion.engine3d.Renderer3DImpl.MeshBuffers;
 import org.joml.Vector2f;
 import org.joml.Vector3f;
 import org.junit.jupiter.api.Test;
@@ -33,7 +34,9 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class MeshTest {
     private static final float[] POSITIONS = {0, 0, 0, 1, 0, 0, 0, 1, 0};
@@ -67,6 +70,53 @@ class MeshTest {
 
         assertEquals(0, mesh.getVertexCount());
         assertEquals(0, mesh.getIndexCount());
+    }
+
+    @Test
+    void reportsTheSurvivingUploadWhenTheRecentRendererCloses() {
+        Mesh mesh = new Mesh(POSITIONS, NORMALS, TEX_COORDS, INDICES);
+        Renderer3DImpl first = new Renderer3DImpl();
+        Renderer3DImpl second = new Renderer3DImpl();
+        mesh.recordUpload(first, new MeshBuffers(1, 2, 3, 4, 5));
+        mesh.recordUpload(second, new MeshBuffers(6, 7, 8, 9, 10));
+        assertBufferIds(mesh, 6, 7, 8, 9, 10);
+
+        mesh.clearUpload(second);
+
+        assertTrue(mesh.isUploaded());
+        assertBufferIds(mesh, 1, 2, 3, 4, 5);
+        mesh.clearUpload(first);
+        assertFalse(mesh.isUploaded());
+        assertBufferIds(mesh, -1, -1, -1, -1, -1);
+    }
+
+    @Test
+    void tracksTheMostRecentLiveDrawAcrossThreeRenderers() {
+        Mesh mesh = new Mesh(POSITIONS, NORMALS, TEX_COORDS, INDICES);
+        Renderer3DImpl first = new Renderer3DImpl();
+        Renderer3DImpl second = new Renderer3DImpl();
+        Renderer3DImpl third = new Renderer3DImpl();
+        MeshBuffers firstBuffers = new MeshBuffers(1, 2, 3, 4, 5);
+        mesh.recordUpload(first, firstBuffers);
+        mesh.recordUpload(second, new MeshBuffers(6, 7, 8, 9, 10));
+        mesh.recordUpload(third, new MeshBuffers(11, 12, 13, 14, 15));
+
+        mesh.clearUpload(second);
+        assertBufferIds(mesh, 11, 12, 13, 14, 15);
+
+        mesh.recordUpload(first, firstBuffers);
+        assertBufferIds(mesh, 1, 2, 3, 4, 5);
+        mesh.clearUpload(first);
+        assertBufferIds(mesh, 11, 12, 13, 14, 15);
+
+        mesh.clearUpload(third);
+        assertFalse(mesh.isUploaded());
+        assertBufferIds(mesh, -1, -1, -1, -1, -1);
+    }
+
+    private static void assertBufferIds(Mesh mesh, int vao, int position, int normal, int uv, int indices) {
+        assertArrayEquals(new int[]{vao, position, normal, uv, indices}, new int[]{mesh.getVaoId(),
+                mesh.getVboPositionId(), mesh.getVboNormalId(), mesh.getVboTexCoordId(), mesh.getEboId()});
     }
 
     @Test

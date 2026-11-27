@@ -163,13 +163,16 @@ class NativeRenderer3DTest {
             int secondVao = mesh.getVaoId();
             second.end();
             assertNotEquals(firstVao, secondVao);
+            second.dispose();
+            assertFalse(glIsVertexArray(secondVao));
+            assertTrue(glIsVertexArray(firstVao));
+            assertTrue(glIsBuffer(firstBuffer));
+            assertTrue(mesh.isUploaded());
+            assertEquals(firstVao, mesh.getVaoId());
+            assertEquals(firstBuffer, mesh.getVboPositionId());
             first.dispose();
             assertFalse(glIsVertexArray(firstVao));
             assertFalse(glIsBuffer(firstBuffer));
-            assertTrue(glIsVertexArray(secondVao));
-            assertTrue(mesh.isUploaded());
-            second.dispose();
-            assertFalse(glIsVertexArray(secondVao));
             assertFalse(mesh.isUploaded());
 
             first.begin();

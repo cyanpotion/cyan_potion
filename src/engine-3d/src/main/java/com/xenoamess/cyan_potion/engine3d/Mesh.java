@@ -24,6 +24,9 @@
 
 package com.xenoamess.cyan_potion.engine3d;
 
+import com.xenoamess.cyan_potion.engine3d.Renderer3DImpl.MeshBuffers;
+
+import java.util.ArrayList;
 import java.util.Objects;
 
 /**
@@ -39,13 +42,9 @@ public class Mesh {
     private final float[] texCoords;
     private final int[] indices;
 
-    // OpenGL buffers (managed by renderer)
-    private int vaoId = -1;
-    private int vboPositionId = -1;
-    private int vboNormalId = -1;
-    private int vboTexCoordId = -1;
-    private int eboId = -1;
-    private Renderer3DImpl lastUploader;
+    private static final MeshBuffers NOT_UPLOADED = new MeshBuffers(-1, -1, -1, -1, -1);
+    private final ArrayList<Upload> uploads = new ArrayList<>();
+    private volatile MeshBuffers reportedBuffers = NOT_UPLOADED;
 
     /**
      * Creates a new mesh.
@@ -181,66 +180,94 @@ public class Mesh {
     // OpenGL buffer management (used by renderer)
     
     public int getVaoId() {
-        return vaoId;
+        return reportedBuffers.vao();
     }
 
-    public void setVaoId(int vaoId) {
-        this.vaoId = vaoId;
+    public synchronized void setVaoId(int vaoId) {
+        MeshBuffers current = reportedBuffers;
+        reportedBuffers = new MeshBuffers(vaoId, current.position(), current.normal(), current.uv(), current.indices());
     }
 
     public int getVboPositionId() {
-        return vboPositionId;
+        return reportedBuffers.position();
     }
 
-    public void setVboPositionId(int vboPositionId) {
-        this.vboPositionId = vboPositionId;
+    public synchronized void setVboPositionId(int vboPositionId) {
+        MeshBuffers current = reportedBuffers;
+        reportedBuffers = new MeshBuffers(current.vao(), vboPositionId, current.normal(), current.uv(), current.indices());
     }
 
     public int getVboNormalId() {
-        return vboNormalId;
+        return reportedBuffers.normal();
     }
 
-    public void setVboNormalId(int vboNormalId) {
-        this.vboNormalId = vboNormalId;
+    public synchronized void setVboNormalId(int vboNormalId) {
+        MeshBuffers current = reportedBuffers;
+        reportedBuffers = new MeshBuffers(current.vao(), current.position(), vboNormalId, current.uv(), current.indices());
     }
 
     public int getVboTexCoordId() {
-        return vboTexCoordId;
+        return reportedBuffers.uv();
     }
 
-    public void setVboTexCoordId(int vboTexCoordId) {
-        this.vboTexCoordId = vboTexCoordId;
+    public synchronized void setVboTexCoordId(int vboTexCoordId) {
+        MeshBuffers current = reportedBuffers;
+        reportedBuffers = new MeshBuffers(current.vao(), current.position(), current.normal(), vboTexCoordId,
+                current.indices());
     }
 
     public int getEboId() {
-        return eboId;
+        return reportedBuffers.indices();
     }
 
-    public void setEboId(int eboId) {
-        this.eboId = eboId;
+    public synchronized void setEboId(int eboId) {
+        MeshBuffers current = reportedBuffers;
+        reportedBuffers = new MeshBuffers(current.vao(), current.position(), current.normal(), current.uv(), eboId);
     }
 
     /**
-     * Checks if this mesh has been uploaded to the GPU.
+     * Checks if this mesh has been uploaded to the GPU. Buffer ID getters report the latest draw
+     * from a renderer that still owns an allocation for the mesh.
      *
      * @return true if the mesh is uploaded
      */
     public boolean isUploaded() {
-        return vaoId != -1;
+        return reportedBuffers.vao() != -1;
     }
 
-    void recordUpload(Renderer3DImpl renderer, int vao, int position, int normal, int texture, int indices) {
-        lastUploader = renderer;
-        vaoId = vao;
-        vboPositionId = position;
-        vboNormalId = normal;
-        vboTexCoordId = texture;
-        eboId = indices;
-    }
-
-    void clearUpload(Renderer3DImpl renderer) {
-        if (lastUploader == renderer) {
-            recordUpload(null, -1, -1, -1, -1, -1);
+    synchronized void recordUpload(Renderer3DImpl renderer, MeshBuffers buffers) {
+        Upload latest = latestUpload();
+        if (latest == null || latest.renderer() != renderer || latest.buffers() != buffers) {
+            Upload existing = removeUpload(renderer);
+            if (existing == null || existing.buffers() != buffers) {
+                existing = new Upload(renderer, buffers);
+            }
+            uploads.add(existing);
         }
+        reportedBuffers = buffers;
+    }
+
+    synchronized void clearUpload(Renderer3DImpl renderer) {
+        Upload latest = latestUpload();
+        if (latest != null && removeUpload(renderer) == latest) {
+            Upload remaining = latestUpload();
+            reportedBuffers = remaining == null ? NOT_UPLOADED : remaining.buffers();
+        }
+    }
+
+    private Upload latestUpload() {
+        return uploads.isEmpty() ? null : uploads.get(uploads.size() - 1);
+    }
+
+    private Upload removeUpload(Renderer3DImpl renderer) {
+        for (int index = uploads.size() - 1; index >= 0; index--) {
+            if (uploads.get(index).renderer() == renderer) {
+                return uploads.remove(index);
+            }
+        }
+        return null;
+    }
+
+    private record Upload(Renderer3DImpl renderer, MeshBuffers buffers) {
     }
 }
