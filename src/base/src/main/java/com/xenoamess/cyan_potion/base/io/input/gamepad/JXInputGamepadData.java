@@ -184,7 +184,7 @@ public class JXInputGamepadData extends AbstractGamepadData {
     public float lx, ly;
     public float rx, ry;
     public float lt, rt;
-    public int dpad;
+    public int dpad = DPAD_CENTER;
 
 
     /**

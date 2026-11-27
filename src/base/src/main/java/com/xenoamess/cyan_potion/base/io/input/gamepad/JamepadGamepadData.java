@@ -176,7 +176,7 @@ public class JamepadGamepadData extends AbstractGamepadData {
     public float lx, ly;
     public float rx, ry;
     public float lt, rt;
-    public int dpad;
+    public int dpad = DPAD_CENTER;
 
     /**
      * <p>Constructor for JXInputGamepadData.</p>

@@ -76,6 +76,7 @@ public class GamepadInputManagerTest {
             var originalSlots = List.copyOf(input.getGamepadDatas());
             var originalBackend = input.getJamepadControllerManager();
             assertFalse(originalSlots.isEmpty());
+            assertCenteredDirections(originalSlots, useXInput);
             if (!useXInput) {
                 assertNotNull(originalBackend);
             }
@@ -99,12 +100,23 @@ public class GamepadInputManagerTest {
 
             input.init();
             assertEquals(originalSlots.size(), input.getGamepadDatas().size());
+            assertCenteredDirections(input.getGamepadDatas(), useXInput);
             if (!useXInput) {
                 assertNotNull(input.getJamepadControllerManager());
                 assertNotSame(originalBackend, input.getJamepadControllerManager());
             }
             for (int slot = 0; slot < originalSlots.size(); slot++) {
                 assertNotSame(originalSlots.get(slot), input.getGamepadDatas().get(slot));
+            }
+        }
+    }
+
+    private static void assertCenteredDirections(List<AbstractGamepadData> slots, boolean useXInput) {
+        for (AbstractGamepadData slot : slots) {
+            if (useXInput) {
+                assertEquals(JXInputGamepadData.DPAD_CENTER, ((JXInputGamepadData) slot).dpad);
+            } else {
+                assertEquals(JamepadGamepadData.DPAD_CENTER, ((JamepadGamepadData) slot).dpad);
             }
         }
     }
