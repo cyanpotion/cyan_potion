@@ -215,7 +215,10 @@ final class ContactSolver {
                 joint.updateAfterMove();
             }
             solveVelocities(afterMove.values(), joints, settings.velocityIterations());
-            correctPositions(bodies, joints, settings);
+            // Without a contact or joint, the first position correction cannot move a body.
+            if (!afterMove.isEmpty() || !joints.isEmpty()) {
+                correctPositions(bodies, joints, settings);
+            }
             Map<BodyPair, CachedImpulse> impulses = new LinkedHashMap<>();
             for (var entry : afterMove.entrySet()) {
                 VelocityConstraint constraint = entry.getValue();

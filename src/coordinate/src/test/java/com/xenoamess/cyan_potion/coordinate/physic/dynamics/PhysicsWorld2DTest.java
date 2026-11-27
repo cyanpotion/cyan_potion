@@ -316,6 +316,41 @@ class PhysicsWorld2DTest {
     }
 
     @Test
+    void sensorOnlyStepStillReportsContactBeforeTheFirstSolidOverlap() {
+        var settings = new PhysicsSolverSettings(1, 1, 0, 1, 0, 0);
+        var world = new PhysicsWorld2D(0.5, 0, 0, settings);
+        var wall = world.createBody(new BodyDefinition(BodyType.STATIC, new ColliderShape.Box(0.5, 2),
+                0, 0, 0, 0, 0, PhysicsMaterial.DEFAULT, false));
+        var mover = world.createBody(dynamicCircle(-2, 0, 1.5));
+        var sensor = world.createBody(new BodyDefinition(BodyType.STATIC, new ColliderShape.Box(0.125, 0.125),
+                -1.25, 0, 0, 0, 0, PhysicsMaterial.DEFAULT, true));
+
+        assertEquals(List.of(new ContactEvent(1, ContactEvent.Type.BEGIN, mover, sensor, true)), world.step());
+        assertEquals(-1.25, world.state(mover).x());
+        assertEquals(1.5, world.state(mover).velocityX());
+
+        assertEquals(List.of(new ContactEvent(2, ContactEvent.Type.BEGIN, wall, mover, false)), world.step());
+        assertEquals(-0.9, world.state(mover).x(), EPSILON);
+        assertEquals(0, world.state(mover).velocityX());
+    }
+
+    @Test
+    void correctsTheSolidContactCreatedByTheFirstJointDisplacement() {
+        var settings = new PhysicsSolverSettings(1, 1, 0, 4, 0, 0);
+        var world = new PhysicsWorld2D(1, 0, 0, settings);
+        var anchor = world.createBody(new BodyDefinition(BodyType.STATIC, new ColliderShape.Circle(0.125),
+                0, 0, 0, 0, 0, PhysicsMaterial.DEFAULT, true));
+        var wall = world.createBody(new BodyDefinition(BodyType.STATIC, new ColliderShape.Box(0.125, 2),
+                0.625, 0, 0, 0, 0, PhysicsMaterial.DEFAULT, false));
+        var mover = world.createBody(dynamicCircle(3, 0, 0));
+        world.createDistanceJoint(anchor, mover, 1);
+
+        assertEquals(List.of(new ContactEvent(1, ContactEvent.Type.BEGIN, wall, mover, false)), world.step());
+        assertEquals(1.24, world.state(mover).x(), EPSILON);
+        assertEquals(0, world.state(mover).velocityX());
+    }
+
+    @Test
     void finiteColliderSpanningBillionsOfLegacyCellsReportsEveryContactOnce() {
         PhysicsWorld2D world = new PhysicsWorld2D(STEP, 0, 0);
         BodyHandle sensor = world.createBody(new BodyDefinition(BodyType.STATIC, new ColliderShape.Box(1e15, 1e15),
