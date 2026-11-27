@@ -40,9 +40,11 @@ import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.URI;
 import java.net.URISyntaxException;
 import java.nio.channels.FileChannel;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -127,7 +129,38 @@ public class SaveFileObject {
     }
 
     static Path resolveLocalSavePath(String path) throws IOException, URISyntaxException {
-        FileObject location = ResourceManager.resolveFile(path);
+        if (path.regionMatches(true, 0, "file:", 0, "file:".length())) {
+            try {
+                return Path.of(new URI(path)).normalize();
+            } catch (IllegalArgumentException | URISyntaxException unsupported) {
+                return resolveResourcePath(path);
+            }
+        }
+        Path local;
+        try {
+            local = Path.of(path);
+        } catch (InvalidPathException unsupported) {
+            return resolveResourcePath(path);
+        }
+        if (!local.isAbsolute()) {
+            return resolveResourcePath(path);
+        }
+        local = local.normalize();
+        if (path.indexOf('%') >= 0 && Files.notExists(local, LinkOption.NOFOLLOW_LINKS)) {
+            try {
+                Path decoded = resolveResourcePath(path);
+                if (hasSaveFiles(decoded)) {
+                    return decoded;
+                }
+            } catch (IOException | URISyntaxException | InvalidPathException ignored) {
+                // A valid native path may contain characters rejected by the old URI parser.
+            }
+        }
+        return local;
+    }
+
+    private static Path resolveResourcePath(String path) throws IOException, URISyntaxException {
+        FileObject location = ResourceManager.getFILE_SYSTEM_MANAGER().resolveFile(path);
         if (location == null || !"file".equals(location.getName().getScheme())) {
             throw new IOException("A local save directory is required");
         }
@@ -147,6 +180,11 @@ public class SaveFileObject {
         if (index >= 0) {
             throw new IOException(statusError + " while generation " + index + " exists");
         }
+    }
+
+    static boolean hasSaveFiles(Path directory) {
+        return Files.isDirectory(directory) && (Files.isRegularFile(directory.resolve(STATUS_FILE_NAME))
+                || firstExistingGenerationFile(directory) >= 0);
     }
 
     static int firstExistingGenerationFile(Path directory) {

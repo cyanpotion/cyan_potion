@@ -806,6 +806,50 @@ class SavePublicationTest {
     }
 
     @Test
+    void nativeRootKeepsLiteralPercentEscapeAndReopensThroughUri() throws Exception {
+        Path literal = Files.createDirectory(temp.resolve("save%20point"));
+        Path decoded = Files.createDirectory(temp.resolve("save point"));
+        openSaveRoot(literal.toString()).save(List.of(new Payload(7)));
+
+        assertAll(
+                () -> assertEquals(7, readGeneration(literal.resolve("save-test/0"), 0)),
+                () -> assertTrue(Files.notExists(decoded.resolve("save-test/0"))),
+                () -> assertEquals(7, loadValue(openSaveRoot(literal.toUri().toString())))
+        );
+    }
+
+    @Test
+    void rootsWithOrdinaryPercentAndBracketsWorkThroughPathAndUri() throws Exception {
+        Path percent = Files.createDirectory(temp.resolve("save 20% ready"));
+        Path brackets = Files.createDirectory(temp.resolve("save[ready]"));
+        assertAll(() -> saveAndReopenRoot(percent, 7), () -> saveAndReopenRoot(brackets, 8));
+    }
+
+    @Test
+    void oldDecodedSlotRemainsUsableUntilLiteralSlotExists() throws Exception {
+        Path literal = Files.createDirectory(temp.resolve("save%20point"));
+        Path decoded = Files.createDirectory(temp.resolve("save point"));
+        SaveFileObject old = openSaveRoot(decoded.toString());
+        old.save(List.of(new Payload(7)));
+
+        SaveFileObject reopened = openSaveRoot(literal.toString());
+        assertEquals(7, loadValue(reopened));
+        assertTrue(Files.notExists(literal.resolve("save-test/0")));
+        reopened.save(List.of(new Payload(8)));
+        assertEquals(8, readGeneration(decoded.resolve("save-test/0"), 1));
+
+        openSaveRoot(literal.toUri().toString()).save(List.of(new Payload(9)));
+        assertEquals(9, loadValue(openSaveRoot(literal.toString())));
+        assertEquals(8, loadValue(old));
+    }
+
+    private static void saveAndReopenRoot(Path root, int value) throws Exception {
+        openSaveRoot(root.toString()).save(List.of(new Payload(value)));
+        assertEquals(value, readGeneration(root.resolve("save-test/0"), 0));
+        assertEquals(value, loadValue(openSaveRoot(root.toUri().toString())));
+    }
+
+    @Test
     void oldConcatenatedSlotRemainsUsableUntilConfiguredSlotExists() throws Exception {
         Path saveRoot = Files.createDirectory(temp.resolve("legacy root"));
         SaveFileObject legacy = open(temp.resolve("legacy rootsave-test/0"));
