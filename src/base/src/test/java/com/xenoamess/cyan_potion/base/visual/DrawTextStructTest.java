@@ -127,6 +127,50 @@ class DrawTextStructTest {
     }
 
     @Test
+    void missingFigureSpaceUsesTheDigitAdvanceAndAnEmptyQuad() {
+        for (float spacing : new float[]{0, -3, 3}) {
+            assertEquals(font.measureText("032", spacing), font.measureText("\u200732", spacing));
+        }
+
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            var penX = stack.floats(150, 3);
+            var penY = stack.floats(4, 10);
+            var quad = STBTTAlignedQuad.malloc(stack);
+            penX.position(1);
+            penY.position(1);
+            int digitPage = font.writeGlyphQuad('0', penX, penY, quad);
+            float expectedX = penX.get(1);
+            penX.put(1, 3);
+
+            assertEquals(digitPage, font.writeGlyphQuad('\u2007', penX, penY, quad));
+            assertEquals(expectedX, penX.get(1), TOLERANCE);
+            assertEquals(150, penX.get(0), TOLERANCE);
+            assertEquals(10, penY.get(1), TOLERANCE);
+            assertEquals(1, penX.position());
+            assertEquals(1, penY.position());
+            assertEquals(quad.x0(), quad.x1(), TOLERANCE);
+            assertEquals(quad.y0(), quad.y1(), TOLERANCE);
+        }
+    }
+
+    @Test
+    void drawsFigureSpaceWithoutUploadingATexture() {
+        GameWindow window = new GameWindow(manager);
+        window.setLogicWindowSize(320, 180);
+        window.setRealWindowSize(320, 180);
+        String figureSpace = "\u2007";
+
+        DrawTextStruct layout = window.drawTextCenter(font, 80, 45, 24, 0, Colors.WHITE, figureSpace);
+
+        assertEquals(figureSpace, layout.getText());
+        assertTrue(layout.getWidth() > 0);
+        assertEquals(80, layout.getCenterPosX(), TOLERANCE);
+        assertEquals(45, layout.getCenterPosY(), TOLERANCE);
+        assertEquals(24, layout.getHeight(), TOLERANCE);
+        assertTrue(font.getFontTextures().isEmpty());
+    }
+
+    @Test
     void fallsBackToAWhitespaceGlyphForNarrowNoBreakSpace() {
         String plain = "100 %";
         String narrow = "100\u202F%";

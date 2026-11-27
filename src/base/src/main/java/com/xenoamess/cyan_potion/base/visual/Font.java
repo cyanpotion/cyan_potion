@@ -132,7 +132,8 @@ import static org.lwjgl.stb.STBTruetype.stbtt_PackSetSkipMissingCodepoints;
 @EqualsAndHashCode(callSuper = true)
 @ToString(exclude = {
         "maxCharHeight", "supplementary", "textMeasurements", "recentMeasurementMisses",
-        "recentMeasurementLabels", "atlasRevision", "narrowNoBreakSpaceCharacter", "arabicDigitFallbacks"
+        "recentMeasurementLabels", "atlasRevision", "narrowNoBreakSpaceCharacter", "arabicDigitFallbacks",
+        "figureSpaceAdvance"
 })
 public class Font extends NormalResource {
 
@@ -255,12 +256,15 @@ public class Font extends NormalResource {
     private final List<ByteBuffer> bitmaps = new ArrayList<>(PIC_NUM);
     private static final char NARROW_NO_BREAK_SPACE = '\u202F';
     private static final char THIN_SPACE = '\u2009';
+    private static final char FIGURE_SPACE = '\u2007';
     private static final char ARABIC_INDIC_ZERO = '\u0660';
     private static final char EXTENDED_ARABIC_INDIC_ZERO = '\u06F0';
     @EqualsAndHashCode.Exclude
     private char narrowNoBreakSpaceCharacter = NARROW_NO_BREAK_SPACE;
     @EqualsAndHashCode.Exclude
     private int arabicDigitFallbacks;
+    @EqualsAndHashCode.Exclude
+    private float figureSpaceAdvance = Float.NaN;
     @EqualsAndHashCode.Exclude
     private final SupplementaryAtlas supplementary = new SupplementaryAtlas();
     @EqualsAndHashCode.Exclude
@@ -478,6 +482,7 @@ public class Font extends NormalResource {
             char narrowNoBreakSpace = NARROW_NO_BREAK_SPACE;
             int digitFallbacks;
             boolean bmpOnly;
+            boolean needsFigureSpaceFallback;
             try (MemoryStack stack = MemoryStack.stackPush()) {
                 int face = stbtt_GetFontOffsetForIndex(ttf, 0);
                 STBTTFontinfo info = STBTTFontinfo.calloc(stack);
@@ -489,6 +494,8 @@ public class Font extends NormalResource {
                 }
                 digitFallbacks = findArabicDigitFallbacks(info);
                 bmpOnly = hasOnlyBmpCmap(ttf, face);
+                needsFigureSpaceFallback = stbtt_FindGlyphIndex(info, FIGURE_SPACE) == 0
+                        && stbtt_FindGlyphIndex(info, '0') != 0;
             }
             packPages(ttf, staged);
             long sourceChecksum = bmpOnly ? 0 : checksum(ttf);
@@ -496,6 +503,12 @@ public class Font extends NormalResource {
             supplementary.prepare(bmpOnly ? null : fileObject, sourceChecksum);
             narrowNoBreakSpaceCharacter = narrowNoBreakSpace;
             arabicDigitFallbacks = digitFallbacks;
+            if (needsFigureSpaceFallback) {
+                STBTTPackedchar.Buffer firstPage = staged[0].characters();
+                if (hasBlankBounds(firstPage.get(' '))) {
+                    figureSpaceAdvance = firstPage.get('0').xadvance();
+                }
+            }
             for (AtlasPage page : staged) {
                 bitmaps.add(page.bitmap());
                 charDatas.add(page.characters());
@@ -954,7 +967,7 @@ public class Font extends NormalResource {
                     if (checkPackedSpace && !charDatas.isEmpty()) {
                         checkPackedSpace = false;
                         STBTTPackedchar space = charDatas.get(0).get(' ');
-                        if (space.xoff() == space.xoff2() || space.yoff() == space.yoff2()) {
+                        if (hasBlankBounds(space)) {
                             blankSpaceAdvance = space.xadvance();
                         }
                     }
@@ -1002,6 +1015,10 @@ public class Font extends NormalResource {
         return codePoint < ' ' || codePoint == '\u00AD' || codePoint == '\u200B' || isVariationSelector(codePoint);
     }
 
+    private static boolean hasBlankBounds(STBTTPackedchar glyph) {
+        return glyph.xoff() == glyph.xoff2() || glyph.yoff() == glyph.yoff2();
+    }
+
     /**
      * Returns whether the code point has Unicode's Variation_Selector property.
      *
@@ -1039,6 +1056,13 @@ public class Font extends NormalResource {
         }
         char character = codePoint >= 0 && codePoint <= Character.MAX_VALUE && !Character.isSurrogate((char) codePoint)
                 ? (char) codePoint : '\uFFFD';
+        if (character == FIGURE_SPACE && Float.isFinite(figureSpaceAdvance)) {
+            int index = penX.position();
+            float figureEnd = penX.get(index) + figureSpaceAdvance;
+            getPackedQuad(' ', penX, penY, quad);
+            penX.put(index, figureEnd);
+            return ' ' / EACH_CHAR_NUM;
+        }
         if (character == NARROW_NO_BREAK_SPACE) {
             character = narrowNoBreakSpaceCharacter;
         } else if (character >= ARABIC_INDIC_ZERO && character <= EXTENDED_ARABIC_INDIC_ZERO + 9) {
@@ -1278,6 +1302,7 @@ public class Font extends NormalResource {
         maxCharHeight = Float.NaN;
         narrowNoBreakSpaceCharacter = NARROW_NO_BREAK_SPACE;
         arabicDigitFallbacks = 0;
+        figureSpaceAdvance = Float.NaN;
         setMemorySize(0);
     }
 
