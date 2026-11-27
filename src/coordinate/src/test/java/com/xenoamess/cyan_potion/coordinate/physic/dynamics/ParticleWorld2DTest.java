@@ -379,6 +379,95 @@ class ParticleWorld2DTest {
     }
 
     @Test
+    void recoversBothPredictedPositionsWhenTheShortStepScalesAnOverflowingAcceleration() {
+        for (var mode : ParticleWorld2D.CollisionDetection.values()) {
+            var world = new ParticleWorld2D(0x1p-6, 0x1p1021, -0x1p1021, mode);
+            var mover = particle(world, 0, 0, 0, 0, 0.5, 0.125);
+            world.applyForce(mover, 0x1p1023, -0x1p1023);
+
+            world.step();
+
+            assertEquals(new ParticleState(mover, 0x1.2p1012, -0x1.2p1012,
+                    0x1.2p1018, -0x1.2p1018, 0.5, 0.125), world.state(mover));
+        }
+    }
+
+    @Test
+    void recoversWhenInitialVelocityCancelsPartOfAnOverflowingAcceleration() {
+        var world = new ParticleWorld2D(1, 0x1p1021, -0.25);
+        var mover = particle(world, 0, 0.375, -0x1p1023, 0.5, 0.5, 0.125);
+        world.applyForce(mover, 0x1p1023, 0);
+
+        world.step();
+
+        assertEquals(new ParticleState(mover, 0x1.4p1023, 0.625, 0x1.4p1023, 0.25, 0.5, 0.125),
+                world.state(mover));
+    }
+
+    @Test
+    void recoveredPredictionStillSweepsAThinObstacleInContinuousMode() {
+        double radius = 0x1p-980;
+        var wall = new Obstacle(1, new ColliderShape.Box(radius, 16 * radius), 8 * radius, 0);
+        for (var mode : ParticleWorld2D.CollisionDetection.values()) {
+            var world = new ParticleWorld2D(0x1p-1000, 0, 0, mode);
+            world.setObstacles(List.of(wall));
+            var mover = particle(world, 0, 0, 0, 0, 0.5, radius);
+            world.applyForce(mover, 0x1p1023, 0);
+
+            world.step();
+
+            boolean sweeps = mode == ParticleWorld2D.CollisionDetection.CONTINUOUS;
+            assertEquals((sweeps ? 6 : 16) * radius, world.state(mover).x());
+            assertEquals(sweeps ? 0 : 0x1p24, world.state(mover).velocityX());
+        }
+    }
+
+    @Test
+    void truePredictionOverflowPreservesStateAndForceBeforeTheFiniteNeighborSucceeds() {
+        var world = new ParticleWorld2D(1, 0, 0);
+        var witness = particle(world, 0, 0, 0, 0, 1, 0.125);
+        var overflowing = particle(world, 0, 0, -0x1p970, 0, 0.5, 0.125);
+        world.applyForce(witness, 0.5, 0);
+        world.applyForce(overflowing, 0x1p1023, 0);
+        List<ParticleState> before = world.particles();
+
+        var failure = assertThrows(ArithmeticException.class, world::step);
+        assertEquals("Predicted particle position exceeds the finite range", failure.getMessage());
+        assertEquals(0, world.tick());
+        assertEquals(before, world.particles());
+
+        world.removeParticle(overflowing);
+        var finite = particle(world, 0, 0, -Math.nextUp(0x1p970), 0, 0.5, 0.125);
+        world.applyForce(finite, 0x1p1023, 0);
+        world.step();
+
+        assertEquals(1, world.tick());
+        assertEquals(0.5, world.state(witness).velocityX());
+        assertEquals(Double.MAX_VALUE, world.state(finite).x());
+        assertEquals(Double.MAX_VALUE, world.state(finite).velocityX());
+    }
+
+    @Test
+    void recoveredVelocityThatStillOverflowsPositionKeepsTheParticleForce() {
+        var world = new ParticleWorld2D(1, 0, 0);
+        var mover = particle(world, Double.MAX_VALUE, 0, -0x1p1023, 0, 0.5, 0.125);
+        var before = world.state(mover);
+        world.applyForce(mover, 0x1p1023, 0);
+
+        var failure = assertThrows(ArithmeticException.class, world::step);
+        assertEquals("Predicted particle position exceeds the finite range", failure.getMessage());
+        assertEquals(0, world.tick());
+        assertEquals(before, world.state(mover));
+
+        world.applyForce(mover, -0x1p1023, 0);
+        world.step();
+
+        assertEquals(1, world.tick());
+        assertEquals(Double.MAX_VALUE - 0x1p1023, world.state(mover).x());
+        assertEquals(-0x1p1023, world.state(mover).velocityX());
+    }
+
+    @Test
     void unrepresentableReconstructedVelocityRollsBackAndRetainsForce() {
         var world = new ParticleWorld2D(1.5, 0, 0);
         var witness = particle(world, 0, 0, 0, 0, 1, 0.125);

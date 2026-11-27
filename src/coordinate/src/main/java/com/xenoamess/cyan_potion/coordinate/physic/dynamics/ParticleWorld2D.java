@@ -495,7 +495,26 @@ public final class ParticleWorld2D {
             double vy = Math.fma(Math.fma(forceY, inverseMass, gravityY), h, velocityY);
             nextX = Math.fma(vx, h, x);
             nextY = Math.fma(vy, h, y);
+            if (!Double.isFinite(nextX) || !Double.isFinite(nextY)) {
+                recoverPrediction(h, gravityX, gravityY);
+            }
+        }
+
+        private void recoverPrediction(double h, double gravityX, double gravityY) {
+            if (!Double.isFinite(nextX) && !Double.isFinite(Math.fma(forceX, inverseMass, gravityX))) {
+                nextX = positionWithRecoveredVelocity(forceX, gravityX, h, velocityX, x);
+            }
+            if (!Double.isFinite(nextY) && !Double.isFinite(Math.fma(forceY, inverseMass, gravityY))) {
+                nextY = positionWithRecoveredVelocity(forceY, gravityY, h, velocityY, y);
+            }
             checkFinite(nextX, nextY, "Predicted particle position");
+        }
+
+        private double positionWithRecoveredVelocity(double force, double gravity, double h, double velocity,
+                                                     double position) {
+            double recovered = new BigDecimal(force).multiply(new BigDecimal(inverseMass))
+                    .add(new BigDecimal(gravity)).multiply(new BigDecimal(h)).add(new BigDecimal(velocity)).doubleValue();
+            return Math.fma(recovered, h, position);
         }
 
         private void move(double dx, double dy) {
