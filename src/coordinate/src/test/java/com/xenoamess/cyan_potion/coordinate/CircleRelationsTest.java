@@ -2,6 +2,7 @@ package com.xenoamess.cyan_potion.coordinate;
 
 import com.xenoamess.cyan_potion.base.GameManager;
 import com.xenoamess.cyan_potion.base.GameWindow;
+import com.xenoamess.cyan_potion.base.areas.AbstractMutableArea;
 import com.xenoamess.cyan_potion.base.areas.Areas;
 import com.xenoamess.cyan_potion.coordinate.entity.StaticEntity;
 import com.xenoamess.cyan_potion.coordinate.physic.shapes.Circle;
@@ -80,6 +81,61 @@ class CircleRelationsTest {
             assertFalse(scene.getBoxToShapeMap().get(lowerCell).contains(circle));
             assertTrue(scene.getShapeCollisionSet().isEmpty());
         }
+    }
+
+    @Test
+    void bulkResizeUsesOneDiameterChangeAndUpdatesSceneTangency() {
+        try (var manager = new GameManager()) {
+            var scene = new AbstractEntityScene(new GameWindow(manager)) { };
+            var circle = new Circle(null, new Vector3f(64, 120, 0), new Vector3f(8, 3, 9));
+            var pointPosition = new Vector3f(64, 134, 0);
+            var point = new HorizontalRectangle(null, pointPosition, new Vector3f());
+            new StaticEntity(scene, 64, 120, 8, 8, 0, null, circle).registerShape();
+            new StaticEntity(scene, 64, 134, 0, 0, 0, null, point).registerShape();
+            var upperCell = ImmutablePair.of(1, 1);
+            var lowerCell = ImmutablePair.of(1, 2);
+            AbstractMutableArea area = circle;
+
+            area.scaleSize(2);
+            assertEquals(new Vector3f(16, 6, 9), circle.getSize());
+            assertEquals(16f, area.getHeight());
+            assertFalse(circle.ifIn(pointPosition));
+            assertTrue(circle.register());
+            assertEquals(Set.of(upperCell), circle.getBoxes());
+            assertTrue(scene.getShapeCollisionSet().isEmpty());
+
+            area.setSize(28, 6);
+            assertEquals(new Vector3f(28, 6, 9), circle.getSize());
+            assertEquals(28f, area.getHeight());
+            assertTrue(circle.ifIn(pointPosition));
+            assertFalse(circle.register());
+            assertEquals(Set.of(upperCell, lowerCell), circle.getBoxes());
+            assertEquals(Set.of(point), scene.getShapeCollisionSet().get(circle));
+            assertEquals(Set.of(circle), scene.getShapeCollisionSet().get(point));
+
+            area.scaleSize(0.5f);
+            assertEquals(new Vector3f(14, 3, 9), circle.getSize());
+            assertEquals(14f, area.getHeight());
+            assertTrue(circle.register());
+            assertFalse(scene.getBoxToShapeMap().get(lowerCell).contains(circle));
+            assertTrue(scene.getShapeCollisionSet().isEmpty());
+        }
+    }
+
+    @Test
+    void pairedIncrementsUseWidthWhileTheHeightSetterStillResizesTheCircle() {
+        var circle = new Circle(null, new Vector3f(), new Vector3f(8, 3, 0));
+        AbstractMutableArea area = circle;
+
+        area.enlargeSize(4, 1);
+        assertEquals(new Vector3f(12, 4, 0), circle.getSize());
+        assertEquals(12f, area.getHeight());
+
+        area.enlargeSize(-2, -1);
+        assertEquals(new Vector3f(10, 3, 0), circle.getSize());
+        area.scaleHeight(2);
+        assertEquals(new Vector3f(20, 20, 0), circle.getSize());
+        assertEquals(20f, area.getHeight());
     }
 
     @Test

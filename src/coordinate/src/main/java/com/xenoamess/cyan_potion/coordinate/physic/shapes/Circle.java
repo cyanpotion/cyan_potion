@@ -146,8 +146,31 @@ public class Circle extends AbstractShape {
      */
     @Override
     public void setSize(AbstractArea area) {
-        setWidth(area.getWidth());
-        super.setHeight(area.getHeight());
+        setSize(area.getWidth(), area.getHeight());
+    }
+
+    /**
+     * Sets the diameter and the stored vertical component as separate values.
+     *
+     * @param width the diameter
+     * @param height the Y component of the size vector
+     */
+    @Override
+    public void setSize(float width, float height) {
+        setWidth(width);
+        super.setHeight(height);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public void enlargeSize(float enlargedWidth, float enlargedHeight) {
+        setSize(getWidth() + enlargedWidth, getSize().y() + enlargedHeight);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public void scaleSize(float ratio) {
+        setSize(getWidth() * ratio, getSize().y() * ratio);
     }
 
     double radius() {
