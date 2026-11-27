@@ -33,7 +33,6 @@ import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import lombok.Setter;
 import lombok.ToString;
-import org.joml.Math;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -81,6 +80,9 @@ public class Animation extends AbstractPicture {
     @SuppressWarnings("unused")
     @Override
     public void draw(GameWindow gameWindow) {
+        if (getFrameNum() == 0) {
+            return;
+        }
         AbstractPictureInterface pictureInterface = this.getCurrentPicture(gameWindow.getGameManager());
         pictureInterface.cover(this);
         pictureInterface.draw(gameWindow);
@@ -91,29 +93,31 @@ public class Animation extends AbstractPicture {
      */
     @Override
     public void draw(AbstractScene scene) {
+        if (getFrameNum() == 0) {
+            return;
+        }
         AbstractPictureInterface pictureInterface = this.getCurrentPicture(scene.getGameManager());
         pictureInterface.cover(this);
         pictureInterface.draw(scene);
     }
 
     /**
-     * <p>getCurrentPicture.</p>
+     * Advances playback by the current update duration and returns the selected frame.
      *
-     * @param gameManager
-     * @return return
+     * @param gameManager the manager that supplies the update duration
+     * @return the selected frame
+     * @throws IllegalStateException if there are no frames or playback produces a nonfinite pointer
      */
     public AbstractPictureInterface getCurrentPicture(GameManager gameManager) {
+        int frameCount = requireFrameCount();
         if (this.getFpsFrameFloat() == null || this.getFpsFrameFloat().getGameManager() != gameManager) {
             this.setFpsFrameFloat(new FrameFloat(gameManager, this.getFps()));
         }
         if (this.getFpsFrameFloat().getValueFor1Second() != this.getFps()) {
             this.getFpsFrameFloat().setValueFor1Second(this.getFps());
         }
-        float texturePointer = getTexturePointer();
-        float textureAddNum = this.getFpsFrameFloat().getValue();
-        texturePointer += textureAddNum;
-        texturePointer %= this.getFrameNum();
-        setTexturePointer(texturePointer);
+        float nextPointer = getTexturePointer() + this.getFpsFrameFloat().getValue();
+        setTexturePointer(wrapPointer(nextPointer, frameCount));
         final int index = getIndex();
         return this.getFrame(index);
     }
@@ -122,15 +126,47 @@ public class Animation extends AbstractPicture {
         return this.getFrames().size();
     }
 
+    /**
+     * Returns the frame at the supplied index.
+     *
+     * @throws IllegalStateException if there are no frames
+     * @throws IndexOutOfBoundsException if the index is outside the available frames
+     */
     public AbstractPictureInterface getFrame(int index) {
+        requireFrameCount();
         return this.getFrames().get(index);
     }
 
+    /**
+     * Returns the frame index corresponding to the current playback pointer without advancing it.
+     *
+     * @throws IllegalStateException if there are no frames or the pointer is nonfinite
+     */
     public int getIndex() {
-        int tmpIndex = (int) Math.floor(getTexturePointer());
-        while (tmpIndex >= this.getFrameNum()) {
-            tmpIndex -= this.getFrameNum();
+        int frameCount = requireFrameCount();
+        int frameIndex = (int) Math.floor(pointerRemainder(getTexturePointer(), frameCount));
+        return Math.floorMod(frameIndex, frameCount);
+    }
+
+    private int requireFrameCount() {
+        int frameCount = getFrameNum();
+        if (frameCount == 0) {
+            throw new IllegalStateException("Animation has no frames");
         }
-        return tmpIndex;
+        return frameCount;
+    }
+
+    private static float wrapPointer(float pointer, int frameCount) {
+        double wrapped = pointerRemainder(pointer, frameCount);
+        float normalized = (float) (wrapped < 0 ? wrapped + frameCount : wrapped);
+        // A negative remainder close to zero can round up to frameCount.
+        return (double) normalized < frameCount ? normalized : Math.nextDown((float) frameCount);
+    }
+
+    private static double pointerRemainder(float pointer, int frameCount) {
+        if (!Float.isFinite(pointer)) {
+            throw new IllegalStateException("Animation frame pointer must be finite");
+        }
+        return (double) pointer % frameCount;
     }
 }
