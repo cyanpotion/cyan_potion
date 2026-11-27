@@ -8,9 +8,12 @@ import com.xenoamess.cyan_potion.base.io.input.keyboard.KeyboardEvent;
 import com.xenoamess.cyan_potion.base.io.input.keyboard.TextEvent;
 import com.xenoamess.cyan_potion.base.io.input.mouse.MouseButtonEvent;
 import com.xenoamess.cyan_potion.base.io.input.mouse.MouseScrollEvent;
+import com.xenoamess.cyan_potion.base.render.Bindable;
+import com.xenoamess.cyan_potion.base.render.Model;
 import com.xenoamess.cyan_potion.base.render.Texture;
 import com.xenoamess.cyan_potion.base.setting_file.GameSettings;
 import com.xenoamess.cyan_potion.base.steam.SteamTextureUtils;
+import org.joml.Vector4fc;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -214,6 +217,36 @@ class WorldForDemoMenuTest {
         manager.solveEvents();
     }
 
+    @Test
+    void drawsTheOpenMenuAcrossTheCurrentLogicalViewport() throws IOException {
+        writeMap();
+        try (var manager = new HeadlessManager()) {
+            var menu = startDemo(manager).getMenu();
+            var components = manager.getGameWindowComponentTree();
+            components.update();
+            tapEscape(manager);
+            components.update();
+            tapEscape(manager);
+            assertTrue(menu.isShow());
+
+            assertTrue(menu.draw());
+            var initial = new SubmittedPicture(160, 120, 320, 240);
+            assertEquals(initial, manager.lastPicture);
+
+            manager.getGameWindow().setRealWindowSize(960, 720);
+            assertTrue(menu.draw());
+            assertEquals(initial, manager.lastPicture);
+
+            manager.getGameWindow().setLogicWindowSize(640, 480);
+            assertTrue(menu.draw());
+            assertEquals(new SubmittedPicture(320, 240, 640, 480), manager.lastPicture);
+
+            manager.getGameWindow().setLogicWindowSize(240, 160);
+            assertTrue(menu.draw());
+            assertEquals(new SubmittedPicture(120, 80, 240, 160), manager.lastPicture);
+        }
+    }
+
     private WorldForDemo startDemo(HeadlessManager manager) {
         GameSettings settings = new GameSettings(null);
         settings.setDefaultResourcesFolderPath(resources.toUri().toString());
@@ -260,10 +293,21 @@ class WorldForDemoMenuTest {
                 input.getCenterPosX(), input.getCenterPosY()).apply(manager);
     }
 
+    private record SubmittedPicture(float x, float y, float width, float height) {
+    }
+
     private static final class HeadlessManager extends GameManager {
+        private SubmittedPicture lastPicture;
         private final GameWindow window = new GameWindow(this) {
             @Override
             public void pollEvents() {
+            }
+
+            @Override
+            public void drawBindableRelativeCenter(Bindable bindable, float centerPosX, float centerPosY,
+                                                   float width, float height, Model model, Vector4fc colorScale,
+                                                   float rotateRadius) {
+                lastPicture = new SubmittedPicture(centerPosX, centerPosY, width, height);
             }
         };
 

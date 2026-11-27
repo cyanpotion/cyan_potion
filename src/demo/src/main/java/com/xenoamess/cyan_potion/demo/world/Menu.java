@@ -24,6 +24,7 @@
 
 package com.xenoamess.cyan_potion.demo.world;
 
+import com.xenoamess.cyan_potion.base.GameWindow;
 import com.xenoamess.cyan_potion.base.events.Event;
 import com.xenoamess.cyan_potion.base.game_window_components.AbstractGameWindowComponent;
 import com.xenoamess.cyan_potion.base.io.input.key.Keymap;
@@ -75,6 +76,11 @@ public final class Menu extends AbstractGameWindowComponent {
     @Getter
     private final Picture menuBackGroundPicture = new Picture(menuBackGroundTexture);
 
+    @EqualsAndHashCode.Exclude
+    private int viewportWidth;
+    @EqualsAndHashCode.Exclude
+    private int viewportHeight;
+
 
     /**
      * <p>Constructor for Menu.</p>
@@ -84,7 +90,13 @@ public final class Menu extends AbstractGameWindowComponent {
     public Menu(World world) {
         super(world.getGameWindow());
         this.setWorld(world);
-        menuBackGroundPicture.cover(this.getGameWindow());
+        layoutBackdrop(getGameWindow());
+    }
+
+    private void layoutBackdrop(GameWindow window) {
+        menuBackGroundPicture.cover(window);
+        viewportWidth = window.getLogicWindowWidth();
+        viewportHeight = window.getLogicWindowHeight();
     }
 
     /**
@@ -122,7 +134,11 @@ public final class Menu extends AbstractGameWindowComponent {
         if (!isShow()) {
             return false;
         }
-        this.menuBackGroundPicture.draw(this.getGameWindow());
+        GameWindow window = getGameWindow();
+        if (viewportWidth != window.getLogicWindowWidth() || viewportHeight != window.getLogicWindowHeight()) {
+            layoutBackdrop(window);
+        }
+        menuBackGroundPicture.draw(window);
         return true;
     }
 
