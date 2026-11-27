@@ -30,6 +30,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.imageio.ImageIO;
@@ -210,6 +211,57 @@ class McpServerTest {
             @Override public JsonNode execute(String name, JsonNode arguments) { throw new IllegalArgumentException(name); }
             @Override public byte[] screenshot() { return new byte[0]; }
         };
+    }
+
+    @Test void interruptedToolCallKeepsInterrupt(@TempDir Path directory) throws Exception {
+        Path session = directory.resolve("session.json");
+        var statusEntered = new CountDownLatch(1);
+        var allowStatus = new CountDownLatch(1);
+        AutomationTarget target = new AutomationTarget() {
+            @Override public JsonNode state() {
+                statusEntered.countDown();
+                try {
+                    if (!allowStatus.await(10, TimeUnit.SECONDS)) {
+                        throw new IllegalStateException("Test did not release the status query");
+                    }
+                } catch (InterruptedException failure) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException(failure);
+                }
+                return AutomationBridge.JSON.createObjectNode().put("value", 12);
+            }
+
+            @Override public List<Command> commands() { return List.of(); }
+            @Override public JsonNode execute(String name, JsonNode arguments) { throw new IllegalArgumentException(name); }
+            @Override public byte[] screenshot() { return new byte[0]; }
+        };
+        var owner = Executors.newSingleThreadScheduledExecutor();
+        try (AutomationBridge bridge = new AutomationBridge(target, session, 0)) {
+            owner.scheduleAtFixedRate(bridge::drain, 0, 5, TimeUnit.MILLISECONDS);
+            var server = new McpServer(session);
+            initialize(server);
+            String status = rpc(2, "tools/call", Map.of("name", "engine_status"));
+            var request = new FutureTask<>(() -> {
+                JsonNode result = server.process(status).path("result");
+                assertTrue(result.path("isError").asBoolean(), result::toString);
+                return Thread.currentThread().isInterrupted();
+            });
+            Thread caller = new Thread(request, "test-mcp-status-caller");
+            caller.setDaemon(true);
+            caller.start();
+            try {
+                assertTrue(statusEntered.await(5, TimeUnit.SECONDS), "Status request must reach the bridge");
+                caller.interrupt();
+                assertTrue(request.get(5, TimeUnit.SECONDS), "The tool error must preserve the calling thread's interrupt");
+            } finally {
+                allowStatus.countDown();
+            }
+            JsonNode result = server.process(status).path("result");
+            assertFalse(result.path("isError").asBoolean(), result::toString);
+            assertEquals(12, result.at("/structuredContent/data/value").asInt(-1));
+        } finally {
+            owner.shutdownNow();
+        }
     }
 
     private static void assertLiveValue(AutomationBridge bridge, Path session, int value) throws Exception {

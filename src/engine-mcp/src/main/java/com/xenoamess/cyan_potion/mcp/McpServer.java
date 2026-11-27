@@ -147,6 +147,9 @@ public final class McpServer {
             return result(id, Map.of("content", List.of(Map.of("type", "text", "text", AutomationBridge.JSON.writeValueAsString(response))),
                     "structuredContent", Map.of("data", response), "isError", false));
         } catch (Exception failure) {
+            if (failure instanceof InterruptedException) {
+                Thread.currentThread().interrupt();
+            }
             return result(id, Map.of("content", List.of(Map.of("type", "text", "text", failure.getMessage() == null ? failure.toString() : failure.getMessage())), "isError", true));
         }
     }
