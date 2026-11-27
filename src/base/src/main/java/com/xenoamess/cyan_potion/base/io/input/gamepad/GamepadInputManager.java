@@ -54,6 +54,8 @@ public class GamepadInputManager extends SubManager {
     @JsonIgnore
     private static final transient Logger LOGGER =
             LoggerFactory.getLogger(GamepadInputManager.class);
+    private static final int JAMEPAD_SLOT_COUNT = 4;
+
     @Getter
     private final ArrayList<AbstractGamepadData> gamepadDatas = new ArrayList<>();
     @Getter
@@ -88,14 +90,14 @@ public class GamepadInputManager extends SubManager {
                 LOGGER.debug("XInputNotLoadedException", e);
             }
         } else {
-            this.setJamepadControllerManager(new ControllerManager());
-            getJamepadControllerManager().initSDLGamepad();
+            ControllerManager controllerManager = createJamepadControllerManager(JAMEPAD_SLOT_COUNT);
+            this.setJamepadControllerManager(controllerManager);
+            controllerManager.initSDLGamepad();
 
-            int jamepadDeviceNum = getJamepadControllerManager().getNumControllers();
-            for (int i = 0; i < jamepadDeviceNum; i++) {
-                AbstractGamepadDevice jamepadGamepadDevice =
-                        new JamepadGamepadDevice(this.getJamepadControllerManager(), i);
-                getGamepadDatas().add(new JamepadGamepadData(jamepadGamepadDevice));
+            // Poll every slot so Jamepad can report controllers connected after startup.
+            for (int i = 0; i < JAMEPAD_SLOT_COUNT; i++) {
+                var device = new JamepadGamepadDevice(controllerManager, i);
+                getGamepadDatas().add(new JamepadGamepadData(device));
             }
         }
 
@@ -107,6 +109,10 @@ public class GamepadInputManager extends SubManager {
                     steamController.getConnectedControllers(steamControllerHandles);
             LOGGER.debug("steamControllerNum : {}", steamControllerNum);
         }
+    }
+
+    ControllerManager createJamepadControllerManager(int slots) {
+        return new ControllerManager(slots);
     }
 
     /**
@@ -137,11 +143,26 @@ public class GamepadInputManager extends SubManager {
      */
     @Override
     public void update() {
-        for (AbstractGamepadData gamepadData : this.getGamepadDatas()) {
-            gamepadData.update(this.getGameManager().getGameWindow());
+        ControllerManager controllerManager = getJamepadControllerManager();
+        if (controllerManager != null) {
+            controllerManager.update();
         }
-        if (getJamepadControllerManager() != null) {
-            getJamepadControllerManager().update();
+        for (AbstractGamepadData gamepadData : gamepadDatas) {
+            GameWindow window = getGameManager().getGameWindow();
+            if (controllerManager != null
+                    && gamepadData.getGamepadDevice() instanceof JamepadGamepadDevice device
+                    && device.getJamepadControllerManager() == controllerManager
+                    && !isJamepadSlotConnected(controllerManager, device.getJamepadGamepadDeviceIndex())) {
+                // Jamepad supplies its shared disconnected snapshot for an invalid index.
+                device.setJamepadControllerState(controllerManager.getState(-1));
+                gamepadData.disconnect(window);
+            } else {
+                gamepadData.update(window);
+            }
         }
+    }
+
+    boolean isJamepadSlotConnected(ControllerManager controllerManager, int slot) {
+        return slot >= 0 && slot < JAMEPAD_SLOT_COUNT && controllerManager.getControllerIndex(slot).isConnected();
     }
 }

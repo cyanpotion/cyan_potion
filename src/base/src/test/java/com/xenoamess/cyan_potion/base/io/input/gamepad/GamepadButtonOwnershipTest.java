@@ -1,11 +1,15 @@
 package com.xenoamess.cyan_potion.base.io.input.gamepad;
 
+import com.studiohartman.jamepad.ControllerManager;
+import com.studiohartman.jamepad.ControllerState;
 import com.xenoamess.cyan_potion.base.GameManager;
 import com.xenoamess.cyan_potion.base.GameWindow;
 import com.xenoamess.cyan_potion.base.game_window_components.AbstractGameWindowComponent;
 import com.xenoamess.cyan_potion.base.io.input.key.Key;
 import com.xenoamess.cyan_potion.base.setting_file.GameSettings;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -162,6 +166,114 @@ class GamepadButtonOwnershipTest {
             assertEquals(List.of(GLFW_PRESS), events.stream().map(GamepadButtonEvent::getAction).toList());
             assertSame(replacement, events.get(0).getGamepadDevice());
             assertTrue(manager.getKeymap().isKeyDownRaw(rawButton));
+        }
+    }
+
+    @Test
+    @EnabledOnOs(OS.WINDOWS)
+    void discoversAHigherJamepadSlotAfterStartingWithNoControllers() throws ReflectiveOperationException {
+        try (var manager = new TestGameManager()) {
+            var backend = new TestJamepadControllerManager(jamepadSample(false), jamepadSample(true));
+            var window = manager.getGameWindow();
+            var rawButton = new Key(Key.TYPE_GAMEPAD, BUTTON);
+            try (var input = new GamepadInputManager(manager) {
+                @Override
+                ControllerManager createJamepadControllerManager(int slots) {
+                    assertEquals(4, slots);
+                    return backend;
+                }
+
+                @Override
+                boolean isJamepadSlotConnected(ControllerManager controllerManager, int slot) {
+                    return backend.connected && slot == 3;
+                }
+            }) {
+                List<GamepadButtonEvent> events = new ArrayList<>();
+                List<Boolean> buttonStates = new ArrayList<>();
+                var listener = new TestComponent(window);
+                listener.registerProcessor(GamepadButtonEvent.class, event -> {
+                    events.add(event);
+                    buttonStates.add(manager.getKeymap().isKeyDownRaw(rawButton));
+                    return null;
+                });
+                manager.getGameWindowComponentTree().getRoot().newNode(listener);
+
+                input.init();
+                input.update();
+                manager.solveEvents();
+                assertTrue(events.isEmpty());
+
+                for (boolean connected : List.of(true, false, true)) {
+                    backend.pendingConnection = connected;
+                    input.update();
+                    manager.solveEvents();
+                }
+
+                assertAll(
+                        () -> assertEquals(4, input.getGamepadDatas().size()),
+                        () -> assertEquals(List.of(GLFW_PRESS, GLFW_RELEASE, GLFW_PRESS),
+                                events.stream().map(GamepadButtonEvent::getAction).toList()),
+                        () -> assertEquals(List.of(true, false, true), buttonStates),
+                        () -> assertEquals(List.of(3, 3), backend.snapshotReads),
+                        () -> assertEquals(List.of(3, 3, 3), events.stream()
+                                .map(GamepadButtonEvent::getGamepadDevice)
+                                .map(JamepadGamepadDevice.class::cast)
+                                .map(JamepadGamepadDevice::getJamepadGamepadDeviceIndex)
+                                .toList()));
+            }
+        }
+    }
+
+    private static ControllerState jamepadSample(boolean connected) throws ReflectiveOperationException {
+        var constructor = ControllerState.class.getDeclaredConstructor();
+        constructor.setAccessible(true);
+        var sample = constructor.newInstance();
+        for (String fieldName : List.of("isConnected", "a")) {
+            var field = ControllerState.class.getField(fieldName);
+            field.setAccessible(true);
+            field.setBoolean(sample, connected);
+        }
+        return sample;
+    }
+
+    private static final class TestJamepadControllerManager extends ControllerManager {
+        private final ControllerState disconnectedSample;
+        private final ControllerState connectedSample;
+        private final List<Integer> snapshotReads = new ArrayList<>();
+        private boolean pendingConnection;
+        private boolean connected;
+
+        private TestJamepadControllerManager(ControllerState disconnectedSample, ControllerState connectedSample) {
+            super(4);
+            this.disconnectedSample = disconnectedSample;
+            this.connectedSample = connectedSample;
+        }
+
+        @Override
+        public void initSDLGamepad() {
+        }
+
+        @Override
+        public int getNumControllers() {
+            return connected ? 1 : 0;
+        }
+
+        @Override
+        public ControllerState getState(int index) {
+            if (index >= 0) {
+                update();
+                snapshotReads.add(index);
+            }
+            return connected && index == 3 ? connectedSample : disconnectedSample;
+        }
+
+        @Override
+        public void update() {
+            connected = pendingConnection;
+        }
+
+        @Override
+        public void quitSDLGamepad() {
         }
     }
 
