@@ -87,13 +87,16 @@ public class EventUnit extends Unit {
                 null
         );
         this.setEventUnitJson(eventUnitJson);
+        PageJson firstPage = null;
         for (PageJson pageJson : eventUnitJson.pages) {
             getEventPages().add(new EventPage(pageJson, this));
+            if (firstPage == null) {
+                firstPage = pageJson;
+            }
         }
-        if (getEventPages().isEmpty()) {
+        if (firstPage == null) {
             return;
         }
-        PageJson firstPage = getEventPages().get(0).getPageJson();
         switch (firstPage.priorityType) {
             case 0 -> this.setLayer(DEFAULT_UNIT_LAYER - 1);
             case 2 -> this.setLayer(DEFAULT_UNIT_LAYER + 1);

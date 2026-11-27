@@ -16,6 +16,7 @@ import com.xenoamess.cyan_potion.rpg_module.game_map.GameMap;
 import com.xenoamess.cyan_potion.rpg_module.jsons.GameSystemJson;
 import com.xenoamess.cyan_potion.rpg_module.render.TextureUtils;
 import com.xenoamess.cyan_potion.rpg_module.render.WalkingAnimation4DirsResource;
+import com.xenoamess.cyan_potion.rpg_module.units.Unit;
 import com.xenoamess.cyan_potion.rpg_module.world.World;
 import org.joml.Vector4fc;
 import org.junit.jupiter.api.Test;
@@ -34,6 +35,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -415,6 +417,56 @@ class RpgStartupMapTest {
                     () -> assertEquals(loaded.get(0).code, GrammarMap.getMethodNum("COMMENT_0")),
                     () -> assertEquals(loaded.get(1).code, GrammarMap.getMethodNum("CHANGE_GOLD_0")),
                     () -> assertEquals(loaded.get(2).code, GrammarMap.getMethodNum("CHANGE_GOLD_1")));
+        }
+    }
+
+    @Test
+    void preservesEmptyEventPageSlotsAndUsesTheFirstActualPage() throws IOException {
+        copyBuiltInMapAssets();
+        var mapper = DataCenter.getObjectMapper();
+        Path mapFile = root.resolve("www/data/Map001.json");
+        var map = mapper.readTree(mapFile.toFile());
+        var pages = (ArrayNode) map.at("/events/1/pages");
+        var firstPage = (ObjectNode) pages.get(0);
+        var laterPage = firstPage.deepCopy();
+        firstPage.put("through", true);
+        firstPage.put("priorityType", 2);
+        pages.insertNull(0);
+        pages.add(laterPage);
+        pages.addNull();
+        var noPageEvent = mapper.createObjectNode().put("id", 2).put("x", 20).put("y", 20);
+        noPageEvent.putArray("pages").addNull().addNull();
+        ((ArrayNode) map.path("events")).set(2, noPageEvent);
+        mapper.writeValue(mapFile.toFile(), map);
+
+        try (GameManager manager = new GameManager()) {
+            configureSettingsAndSaves(manager);
+            World world = new World(new GameWindow(manager));
+            var events = world.getGameMap().getEventUnits();
+            var event = events.get(0);
+            var eventPages = event.getEventPages();
+            assertEquals(4, eventPages.size());
+            assertNull(eventPages.get(0).getPageJson());
+            assertSame(event.getEventUnitJson().pages.get(1), eventPages.get(1).getPageJson());
+            assertEquals(0, eventPages.get(1).getPageJson().list.get(0).code);
+            assertFalse(eventPages.get(2).getPageJson().through);
+            assertNull(eventPages.get(3).getPageJson());
+            assertEquals(Unit.DEFAULT_UNIT_LAYER + 1, event.getLayer());
+            var picture = assertInstanceOf(Picture.class, event.getPicture());
+            var sprite = assertInstanceOf(Texture.class, picture.getBindable());
+            assertTextureFile(root.resolve("www/img/characters/r2c_male_test.png"), sprite);
+            assertNull(event.getShape());
+
+            var withoutPage = events.get(1);
+            assertEquals(2, withoutPage.getEventPages().size());
+            assertTrue(withoutPage.getEventPages().stream().allMatch(slot -> slot.getPageJson() == null));
+            assertNull(assertInstanceOf(Picture.class, withoutPage.getPicture()).getBindable());
+            assertTrue(withoutPage.getShape().isRegistered());
+            var player = world.getPlayer();
+            assertTrue(player.canMove(event.getCenterPosX() - player.getCenterPosX(),
+                    event.getCenterPosY() - player.getCenterPosY()));
+            assertFalse(player.canMove(withoutPage.getCenterPosX() - player.getCenterPosX(),
+                    withoutPage.getCenterPosY() - player.getCenterPosY()));
         }
     }
 
