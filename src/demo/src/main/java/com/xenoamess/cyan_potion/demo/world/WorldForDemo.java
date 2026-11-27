@@ -38,6 +38,7 @@ import com.xenoamess.cyan_potion.base.memory.ResourceInfo;
 import com.xenoamess.cyan_potion.base.render.Texture;
 import com.xenoamess.cyan_potion.base.steam.SteamManager;
 import com.xenoamess.cyan_potion.rpg_module.RpgModuleDataCenter;
+import com.xenoamess.cyan_potion.rpg_module.units.Unit;
 import com.xenoamess.cyan_potion.rpg_module.world.World;
 import lombok.EqualsAndHashCode;
 import lombok.Getter;
@@ -220,6 +221,15 @@ public final class WorldForDemo extends World {
         this.inputBox.addToGameWindowComponentTree(this.getGameWindowComponentTreeNode());
         this.demoButton.addToGameWindowComponentTree(this.getGameWindowComponentTreeNode());
         this.pureColorBox.addToGameWindowComponentTree(this.getGameWindowComponentTreeNode());
+    }
+
+    @Override
+    public void preparePlayerMovement(Unit player) {
+        if (menu != null && menu.isShow()) {
+            player.setMovement(0, 0);
+        } else {
+            super.preparePlayerMovement(player);
+        }
     }
 
     @Override
