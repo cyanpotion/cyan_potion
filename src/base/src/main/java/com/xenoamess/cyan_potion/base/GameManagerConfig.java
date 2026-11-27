@@ -66,10 +66,10 @@ public class GameManagerConfig {
     }
 
     /**
-     * <p>getInteger.</p>
+     * Parses an integer after discarding surrounding whitespace.
      *
-     * @param value value
-     * @return a boolean.
+     * @param value the configured value
+     * @return the integer, or -1 for a missing or blank value
      */
     public static int getInteger(String value) {
         /*
@@ -80,7 +80,7 @@ public class GameManagerConfig {
             return -1;
         }
 
-        return Integer.parseInt(value);
+        return Integer.parseInt(value.strip());
     }
 
     /**

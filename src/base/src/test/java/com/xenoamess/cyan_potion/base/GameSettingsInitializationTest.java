@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -88,6 +89,27 @@ class GameSettingsInitializationTest {
             manager.getDataCenter().setPatchSettingsTree(new X8lTree());
             manager.initGameSettings();
             assertEquals("base", manager.getDataCenter().getGameSettings().getGameName());
+        }
+    }
+
+    @Test
+    void readsFrameRateWithSurroundingWhitespace(@TempDir Path directory) throws IOException {
+        Path file = directory.resolve("engine-settings.x8l");
+        String paddedRate = " 60 ";
+        Files.writeString(file, BASE_SETTINGS.replace("maxFPS=30", "maxFPS=" + X8lTree.transcodeValue(paddedRate)));
+        try (var manager = managerFor(file)) {
+            manager.initGameSettings();
+            var settings = manager.getDataCenter().getGameSettings();
+            assertEquals(60, settings.getMaxFPS());
+            assertEquals(paddedRate, settings.getCommonSettings().get("maxFPS"));
+
+            for (String invalidRate : List.of("6 0", "2147483648")) {
+                Files.writeString(file, BASE_SETTINGS.replace("maxFPS=30",
+                        "maxFPS=" + X8lTree.transcodeValue(invalidRate)));
+                var failure = assertThrows(IllegalStateException.class, manager::initGameSettings);
+                assertInstanceOf(NumberFormatException.class, failure.getCause());
+                assertSame(settings, manager.getDataCenter().getGameSettings());
+            }
         }
     }
 
