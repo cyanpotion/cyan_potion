@@ -501,7 +501,9 @@ public class GameManager implements Closeable {
         DataCenter dataCenter = getDataCenter();
         X8lTree settingsTree = loadSettingTree(dataCenter);
         try {
-            dataCenter.setGameSettings(SettingFileParsers.parse(settingsTree));
+            var settings = SettingFileParsers.parse(settingsTree);
+            GameManagerConfig.applyLwjglDebug(settings.isDebug());
+            dataCenter.setGameSettings(settings);
         } catch (RuntimeException failure) {
             throw new IllegalStateException("Cannot parse game settings from " + settingFilePath(), failure);
         }

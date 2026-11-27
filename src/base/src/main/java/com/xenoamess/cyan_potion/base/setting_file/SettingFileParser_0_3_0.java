@@ -25,6 +25,7 @@
 package com.xenoamess.cyan_potion.base.setting_file;
 
 import com.xenoamess.cyan_potion.base.DataCenter;
+import com.xenoamess.cyan_potion.base.GameManagerConfig;
 import com.xenoamess.cyan_potion.base.visual.Font;
 import com.xenoamess.commons.version.Version;
 import com.xenoamess.commonx.java.lang.IllegalArgumentExceptionUtilsx;
@@ -37,7 +38,6 @@ import com.xenoamess.x8l.X8lTree;
 import lombok.EqualsAndHashCode;
 import lombok.ToString;
 import org.apache.commons.lang3.tuple.Pair;
-import org.lwjgl.system.Configuration;
 
 import java.awt.GraphicsEnvironment;
 import java.awt.Toolkit;
@@ -105,18 +105,16 @@ public class SettingFileParser_0_3_0 extends AbstractSettingFileParser {
         readViews(gameSettings, settingTree);
         readSteamSettings(gameSettings, settingTree);
         readClassNames(gameSettings, settingTree);
-        setLwjglDebug(gameSettings);
         return gameSettings;
     }
 
+    /**
+     * Applies the debug value from the settings to the process-wide LWJGL options.
+     *
+     * @param gameSettings the settings to apply
+     */
     public void setLwjglDebug(GameSettings gameSettings) {
-        Configuration.DEBUG.set(gameSettings.isDebug());
-        Configuration.DEBUG_LOADER.set(gameSettings.isDebug());
-        Configuration.DEBUG_STREAM.set(gameSettings.isDebug());
-        Configuration.DEBUG_MEMORY_ALLOCATOR.set(gameSettings.isDebug());
-        Configuration.DEBUG_MEMORY_ALLOCATOR_INTERNAL.set(gameSettings.isDebug());
-        Configuration.DEBUG_STACK.set(gameSettings.isDebug());
-        Configuration.DEBUG_FUNCTIONS.set(gameSettings.isDebug());
+        GameManagerConfig.applyLwjglDebug(gameSettings.isDebug());
     }
 
     /**

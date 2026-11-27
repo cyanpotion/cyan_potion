@@ -1,12 +1,15 @@
 package com.xenoamess.cyan_potion.base;
 
+import com.xenoamess.cyan_potion.base.setting_file.SettingFileParsers;
 import com.xenoamess.x8l.X8lTree;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.lwjgl.system.Configuration;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -22,6 +25,35 @@ class GameSettingsInitializationTest {
                 <views logicWindowWidth=640 logicWindowHeight=480>>
             >
             """;
+
+    @Test
+    void inspectingSettingsPreservesLwjglDebugOptions() throws IOException {
+        List<Configuration<?>> options = List.of(Configuration.DEBUG, Configuration.DEBUG_LOADER,
+                Configuration.DEBUG_STREAM, Configuration.DEBUG_MEMORY_ALLOCATOR,
+                Configuration.DEBUG_MEMORY_ALLOCATOR_INTERNAL, Configuration.DEBUG_STACK, Configuration.DEBUG_FUNCTIONS);
+        var before = options.stream().map(Configuration::get).toList();
+        var restore = options.stream().map(GameSettingsInitializationTest::restoreOption).toList();
+        try {
+            for (boolean debug : List.of(false, true)) {
+                var tree = X8lTree.load("""
+                        <settingFile settingFormatVersion=0.3.0>
+                            <debug=%s>>
+                        >
+                        """.formatted(debug ? 1 : 0));
+                tree.trimForce();
+
+                assertEquals(debug, SettingFileParsers.parse(tree).isDebug());
+                assertEquals(before, options.stream().map(Configuration::get).toList());
+            }
+        } finally {
+            restore.forEach(Runnable::run);
+        }
+    }
+
+    private static <T> Runnable restoreOption(Configuration<T> option) {
+        T value = option.get();
+        return () -> option.set(value);
+    }
 
     @Test
     void mergesAllPatchSectionsWithoutReparentingCallerNodes(@TempDir Path directory) throws IOException {

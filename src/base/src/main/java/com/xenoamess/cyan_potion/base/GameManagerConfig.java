@@ -29,6 +29,7 @@ import com.xenoamess.cyan_potion.base.exceptions.ConfigFileBooleanValueStringIsN
 import lombok.EqualsAndHashCode;
 import lombok.ToString;
 import org.apache.commons.lang3.StringUtils;
+import org.lwjgl.system.Configuration;
 
 import java.util.Map;
 
@@ -47,6 +48,21 @@ public class GameManagerConfig {
      */
     private GameManagerConfig() {
         //shall never
+    }
+
+    /**
+     * Applies the game's debug setting to the process-wide LWJGL options.
+     *
+     * @param debug whether to enable debug output and checks
+     */
+    public static void applyLwjglDebug(boolean debug) {
+        Configuration.DEBUG.set(debug);
+        Configuration.DEBUG_LOADER.set(debug);
+        Configuration.DEBUG_STREAM.set(debug);
+        Configuration.DEBUG_MEMORY_ALLOCATOR.set(debug);
+        Configuration.DEBUG_MEMORY_ALLOCATOR_INTERNAL.set(debug);
+        Configuration.DEBUG_STACK.set(debug);
+        Configuration.DEBUG_FUNCTIONS.set(debug);
     }
 
     /**

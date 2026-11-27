@@ -71,10 +71,11 @@ public class SettingFileParsers {
     }
 
     /**
-     * <p>parse.</p>
+     * Reads an X8l tree into typed game settings for inspection.
+     * The game manager applies the LWJGL debug options during startup.
      *
-     * @param settingTree a {@link com.xenoamess.x8l.X8lTree} object.
-     * @return a {@link com.xenoamess.cyan_potion.base.setting_file.GameSettings} object.
+     * @param settingTree the settings tree to read
+     * @return the parsed game settings
      */
     public static GameSettings parse(X8lTree settingTree) {
         Version version = getVersion(settingTree);
