@@ -63,6 +63,9 @@ import java.util.concurrent.atomic.AtomicBoolean;
 @EqualsAndHashCode(callSuper = true)
 @ToString
 public class RadioButton extends Button {
+    private static final Vector4fc SELECTED_PICTURE_TINT = new Vector4f(1F, 1F, 1F, 1F);
+    private static final Vector4fc DESELECTED_PICTURE_TINT = new Vector4f(0.5F, 0.5F, 0.5F, 1F);
+
     private final AtomicBoolean selected = new AtomicBoolean(false);
     @Getter
     private final RadioButtonGroup radioButtonGroup;
@@ -368,22 +371,11 @@ public class RadioButton extends Button {
      */
     protected void updatePictureBindable() {
         Picture buttonPicture = this.getButtonPicture();
-        if (this.getBindableDeselected() != null) {
-            if (this.isSelected()) {
-                buttonPicture.setBindable(this.getBindableSelected());
-            } else {
-                buttonPicture.setBindable(this.getBindableDeselected());
-            }
-        } else {
-            if (this.isSelected()) {
-                buttonPicture.setBindable(this.getBindableSelected());
-                buttonPicture.setColorScale(new Vector4f(1, 1, 1, 1));
-            } else {
-                buttonPicture.setBindable(this.getBindableSelected());
-                Vector4fc oldColorScale = buttonPicture.getColorScale();
-                Vector4f newColorScale = new Vector4f(0.5F, 0.5F, 0.5F, 1).mul(oldColorScale);
-                buttonPicture.setColorScale(newColorScale);
-            }
+        Bindable deselected = this.getBindableDeselected();
+        boolean isSelected = this.isSelected();
+        buttonPicture.setBindable(isSelected || deselected == null ? this.getBindableSelected() : deselected);
+        if (deselected == null) {
+            buttonPicture.setColorScale(isSelected ? SELECTED_PICTURE_TINT : DESELECTED_PICTURE_TINT);
         }
     }
 
