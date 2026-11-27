@@ -6,29 +6,33 @@ game demo for [cyan_potion](https://github.com/cyanpotion/cyan_potion) game engi
 | WARNING:<br/> the picture sized 56.7MB |
 | --- |
 
-I assume everyone who get here is familiar with java, and has ability to use maven.
+## Build the demos
 
-So simply build it and run com.xenoamess.cyan_potion.cyan_potion_demo.ForceEntrance.main, to start the demo.
+From the repository root, use the project Maven Wrapper to build the demo module and prepare its runtime classpath.
 
-Notice that I have only tested this (and the engine itself) on windows, so don't feel weird if it broke on other system.
+```powershell
+.\mvnw.cmd -B -pl src/demo -am package org.apache.maven.plugins:maven-dependency-plugin:3.8.1:build-classpath '-Dmaven.javadoc.skip=true' '-Dmaven.source.skip=true' '-DincludeScope=runtime' '-Dmdep.outputFile=target/runtime-classpath.txt'
+. ./scripts/runtime-classpath.ps1
+$demoClasspath = Get-RuntimeClassPath -Module demo -LocalModules @('base', 'coordinate', 'rpg_module', 'engine-mcp')
+```
 
-It is tested on Win10-x64/Win10-x86 with AdoptOpenJDK12.
+## RPG demo
 
-It should be able to run on some different environments, but I just have no plan to test it.
+Start the RPG demo in a native engine window.
 
-Notice that the rpg_module has been started for not long time, it is far from completed.
+```powershell
+java -cp $demoClasspath com.xenoamess.cyan_potion.cyan_potion_demo.ForceEntrance
+```
+
+The launcher defaults to `settings/RpgModuleDemoSettings.x8l`. To use another settings file, pass `SettingFilePath=path` as one argument. The chosen settings file controls Steam initialization.
 
 ## Physics demo
 
 The standalone native demo shows a ball falling through a sensor and resting on a solid floor. A flexible rope
 swings from a pinned endpoint and collides with a fixed round peg.
-From the repository root, build and launch it with PowerShell.
 
 ```powershell
-.\mvnw.cmd -B -pl src/demo -am package org.apache.maven.plugins:maven-dependency-plugin:3.8.1:build-classpath '-Dmaven.javadoc.skip=true' '-Dmaven.source.skip=true' '-DincludeScope=runtime' '-Dmdep.outputFile=target/runtime-classpath.txt'
-. ./scripts/runtime-classpath.ps1
-$physicsDemoClasspath = Get-RuntimeClassPath -Module demo -LocalModules @('base', 'coordinate', 'rpg_module', 'engine-mcp')
-java -cp $physicsDemoClasspath com.xenoamess.cyan_potion.demo.physics.PhysicsDemo
+java -cp $demoClasspath com.xenoamess.cyan_potion.demo.physics.PhysicsDemo
 ```
 
 Space advances one tick, Enter advances 60 ticks and R resets the scene. The simulation clock advances only when

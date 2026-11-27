@@ -32,7 +32,6 @@ import com.xenoamess.x8l.dealers.XmlDealer;
 
 import java.io.IOException;
 import java.util.Map;
-import java.util.Random;
 
 /**
  * <p>ForceEntrance class.</p>
@@ -41,27 +40,16 @@ import java.util.Random;
  * @version 0.162.3
  */
 public class ForceEntrance {
+    private static final String SETTINGS_BASE = "settings/RpgModuleDemoSettings";
+
     /**
      * <p>main.</p>
      *
      * @param args an array of {@link java.lang.String} objects.
      */
     public static void main(String[] args) {
-        generateJsonAndXml();
         Map<String, String> argsMap = GameManager.generateArgsMap(args);
-        switch (new Random().nextInt(3)) {
-            case 0:
-                argsMap.put("SettingFilePath", "settings/RpgModuleDemoSettings.x8l");
-                break;
-            case 1:
-                argsMap.put("SettingFilePath", "settings/RpgModuleDemoSettings.json");
-                break;
-            case 2:
-                argsMap.put("SettingFilePath", "settings/RpgModuleDemoSettings.xml");
-                break;
-            default:
-                //shall never
-        }
+        argsMap.putIfAbsent("SettingFilePath", SETTINGS_BASE + ".x8l");
         System.out.println(argsMap);
         GameManager gameManager = new GameManager(argsMap);
         gameManager.getDataCenter().setPatchSettingsTree(
@@ -70,18 +58,16 @@ public class ForceEntrance {
     }
 
     /**
-     * <p>generateJsonAndXml.</p>
+     * Exports the default X8L demo settings as JSON and XML.
      */
     public static void generateJsonAndXml() {
         try {
-            final String basePath = "settings/RpgModuleDemoSettings";
-            X8lTree x8lTree = null;
-            x8lTree = X8lTree.load(ResourceManager.resolveFile(basePath + ".x8l"));
+            X8lTree x8lTree = X8lTree.load(ResourceManager.resolveFile(SETTINGS_BASE + ".x8l"));
             x8lTree.trimForce();
             x8lTree.setLanguageDealer(JsonDealer.INSTANCE);
-            X8lTree.save(ResourceManager.resolveFile(basePath + ".json"), x8lTree);
+            X8lTree.save(ResourceManager.resolveFile(SETTINGS_BASE + ".json"), x8lTree);
             x8lTree.setLanguageDealer(XmlDealer.INSTANCE);
-            X8lTree.save(ResourceManager.resolveFile(basePath + ".xml"), x8lTree);
+            X8lTree.save(ResourceManager.resolveFile(SETTINGS_BASE + ".xml"), x8lTree);
         } catch (IOException e) {
             e.printStackTrace();
         }
