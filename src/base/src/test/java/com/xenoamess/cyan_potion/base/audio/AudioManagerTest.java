@@ -1048,6 +1048,62 @@ public class AudioManagerTest {
         }
     }
 
+    @Test
+    @EnabledIfEnvironmentVariable(named = "CYAN_POTION_NATIVE_AUDIO_TESTS", matches = "true")
+    void listenerUpdatesUseTheirOwnOpenAlContext() {
+        checkListenerUpdates(false);
+        checkListenerUpdates(true);
+    }
+
+    private static void checkListenerUpdates(boolean threadLocal) {
+        try (var owner = new GameManager(); var caller = new GameManager(); var stack = MemoryStack.stackPush()) {
+            AudioManager ownerAudio = owner.getAudioManager();
+            AudioManager callerAudio = caller.getAudioManager();
+            openLoopbackAudio(ownerAudio, stack, true);
+            ownerAudio.setListenerPosition(new Vector3f(1, 2, 3));
+            ownerAudio.setListenerVelocity(new Vector3f(4, 5, 6));
+
+            openLoopbackAudio(callerAudio, stack, threadLocal);
+            var callerPosition = new Vector3f(7, 8, 9);
+            var callerVelocity = new Vector3f(10, 11, 12);
+            callerAudio.setListenerPosition(callerPosition);
+            callerAudio.setListenerVelocity(callerVelocity);
+            long callerContext = callerAudio.getOpenalContext();
+            var callerDeviceCapabilities = ALC.getCapabilities();
+            var callerAudioCapabilities = AL.getCapabilities();
+
+            var ownerPosition = new Vector3f(13, 14, 15);
+            var ownerVelocity = new Vector3f(16, 17, 18);
+            ownerAudio.setListenerPosition(ownerPosition);
+            ownerAudio.setListenerVelocity(ownerVelocity);
+            assertAll(
+                    () -> assertEquals(callerContext, ALC10.alcGetCurrentContext()),
+                    () -> assertEquals(threadLocal ? callerContext : 0L, EXTThreadLocalContext.alcGetThreadContext()),
+                    () -> assertSame(callerDeviceCapabilities, ALC.getCapabilities()),
+                    () -> assertSame(callerAudioCapabilities, AL.getCapabilities()),
+                    () -> assertEquals(callerPosition, callerAudio.getListenerPosition()),
+                    () -> assertEquals(callerVelocity, callerAudio.getListenerVelocity()),
+                    () -> assertEquals(callerPosition, readListenerVector(stack, AL10.AL_POSITION)),
+                    () -> assertEquals(callerVelocity, readListenerVector(stack, AL10.AL_VELOCITY)),
+                    () -> assertEquals(AL10.AL_NO_ERROR, AL10.alGetError()));
+
+            ownerAudio.runWithOpenAlContext(() -> assertAll(
+                    () -> assertNotSame(ownerPosition, ownerAudio.getListenerPosition()),
+                    () -> assertNotSame(ownerVelocity, ownerAudio.getListenerVelocity()),
+                    () -> assertEquals(ownerPosition, ownerAudio.getListenerPosition()),
+                    () -> assertEquals(ownerVelocity, ownerAudio.getListenerVelocity()),
+                    () -> assertEquals(ownerPosition, readListenerVector(stack, AL10.AL_POSITION)),
+                    () -> assertEquals(ownerVelocity, readListenerVector(stack, AL10.AL_VELOCITY)),
+                    () -> assertEquals(AL10.AL_NO_ERROR, AL10.alGetError())));
+        }
+    }
+
+    private static Vector3f readListenerVector(MemoryStack stack, int property) {
+        var values = stack.mallocFloat(3);
+        AL10.alGetListenerfv(property, values);
+        return new Vector3f(values.get(0), values.get(1), values.get(2));
+    }
+
     private static void openLoopbackAudio(AudioManager audio, MemoryStack stack, boolean threadLocal) {
         long device = SOFTLoopback.alcLoopbackOpenDeviceSOFT((ByteBuffer) null);
         assertNotEquals(0, device);

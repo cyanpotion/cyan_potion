@@ -624,9 +624,9 @@ public class AudioManager extends SubManager {
      */
     @MainThreadOnly
     public void setListenerPosition(Vector3f listenerPosition) {
-        this.listenerPosition = new Vector3f(listenerPosition);
-        AL10.alListener3f(AL10.AL_POSITION, this.listenerPosition.x,
-                this.listenerPosition.y, this.listenerPosition.z);
+        Vector3f position = new Vector3f(listenerPosition);
+        runWithOpenAlContext(() -> AL10.alListener3f(AL10.AL_POSITION, position.x, position.y, position.z));
+        this.listenerPosition = position;
     }
 
     /**
@@ -636,8 +636,8 @@ public class AudioManager extends SubManager {
      */
     @MainThreadOnly
     public void setListenerVelocity(Vector3f listenerVelocity) {
-        this.listenerVelocity = new Vector3f(listenerVelocity);
-        AL10.alListener3f(AL10.AL_VELOCITY, this.listenerVelocity.x,
-                this.listenerVelocity.y, this.listenerVelocity.z);
+        Vector3f velocity = new Vector3f(listenerVelocity);
+        runWithOpenAlContext(() -> AL10.alListener3f(AL10.AL_VELOCITY, velocity.x, velocity.y, velocity.z));
+        this.listenerVelocity = velocity;
     }
 }
