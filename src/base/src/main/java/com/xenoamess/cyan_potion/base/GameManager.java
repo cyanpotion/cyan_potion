@@ -64,13 +64,11 @@ import java.io.Closeable;
 import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
 import java.util.ArrayList;
-import java.util.Date;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Properties;
 import java.util.Set;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
@@ -332,26 +330,11 @@ public class GameManager implements Closeable {
      */
     public GameManager(Map<String, String> argsMap) {
         super();
-        LOGGER.info(LINE_SEGMENT);
-        LOGGER.info(LINE_SEGMENT);
-        LOGGER.info(LINE_SEGMENT);
-        LOGGER.info("New game start at time : {}", new Date());
         this.setArgsMap(argsMap);
-
-        LOGGER.info(LINE_SEGMENT);
-        LOGGER.info("Args : ->");
-        for (Map.Entry entry : this.getArgsMap().entrySet()) {
-            LOGGER.info("    {} : {}", entry.getKey(), entry.getValue());
+        if (LOGGER.isInfoEnabled()) {
+            LOGGER.info("Cyan Potion {} on {} ({}) with Java {}", PackageVersion.VERSION,
+                    System.getProperty("os.name"), System.getProperty("os.arch"), System.getProperty("java.version"));
         }
-        LOGGER.info(LINE_SEGMENT);
-
-        LOGGER.info("Platform : ->");
-        Properties properties = System.getProperties();
-        for (Map.Entry entry : properties.entrySet()) {
-            LOGGER.info("    {} : {}", entry.getKey(), entry.getValue());
-        }
-        LOGGER.info(LINE_SEGMENT);
-        LOGGER.info("cyan_potion engine version : {}", PackageVersion.VERSION);
     }
 
     /**
@@ -1038,11 +1021,5 @@ public class GameManager implements Closeable {
         if (argsMap != null) {
             this.argsMap.putAll(argsMap);
         }
-        LOGGER.info(LINE_SEGMENT);
-        LOGGER.info("Args : ->");
-        for (Map.Entry entry : this.getArgsMap().entrySet()) {
-            LOGGER.info("    {} : {}", entry.getKey(), entry.getValue());
-        }
-        LOGGER.info(LINE_SEGMENT);
     }
 }
