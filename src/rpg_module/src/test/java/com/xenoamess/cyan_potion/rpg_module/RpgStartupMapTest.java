@@ -17,6 +17,7 @@ import java.nio.file.Path;
 import java.util.Collections;
 import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -169,14 +170,7 @@ class RpgStartupMapTest {
 
     @Test
     void rejectsDuplicateTilesetIdsBeforeOpeningSheetsAndCanRetry() throws IOException {
-        Path resources = Files.isDirectory(Path.of("resources")) ? Path.of("resources") : Path.of("../../resources");
-        for (String path : List.of("www/data/System.json", "www/data/MapInfos.json", "www/data/Map001.json",
-                "www/img/tilesets/rpd_tileset_A5.png", "www/img/tilesets/rpd_tileset_B.png",
-                "www/img/characters/r2c_male_test.png")) {
-            Path destination = root.resolve(path);
-            Files.createDirectories(destination.getParent());
-            Files.copy(resources.resolve(path), destination);
-        }
+        copyBuiltInMapAssets();
         Path tilesets = root.resolve("www/data/Tilesets.json");
         String ground = """
                 {"id":1,"tilesetNames":["","","","","rpd_tileset_A5","rpd_tileset_B","","",""]}
@@ -207,6 +201,45 @@ class RpgStartupMapTest {
             assertSame(expectedTexture, world.getTile(0, 0).getBindables().get(0));
             manager.getRuntimeManager().save();
             assertEquals(1, manager.getSaveManager().getCurrentSaveFileObject().load().size());
+        }
+    }
+
+    @Test
+    void loadsTheBuiltInMapWithOmittedAndNullAtlasSlots() throws IOException {
+        copyBuiltInMapAssets();
+        assertAll(
+                () -> assertBuiltInMapWithTilesetNames("""
+                        ["", "", "", "", "rpd_tileset_A5", "rpd_tileset_B"]
+                        """),
+                () -> assertBuiltInMapWithTilesetNames("""
+                        ["", null, "", "", "rpd_tileset_A5", "rpd_tileset_B", null, "", ""]
+                        """));
+    }
+
+    private void assertBuiltInMapWithTilesetNames(String names) throws IOException {
+        Files.writeString(root.resolve("www/data/Tilesets.json"), """
+                [null,{"id":1,"tilesetNames":%s},{"id":2}]
+                """.formatted(names));
+        try (GameManager manager = new GameManager()) {
+            configureSettingsAndSaves(manager);
+            World world = new World(new GameWindow(manager));
+            var tileset = world.getGameMap().getGameTileset();
+            var terrain = tileset.getGameTilesetTextureByID(1603);
+            assertNotNull(terrain);
+            assertSame(terrain, world.getTile(0, 0).getBindables().get(0));
+            assertNotNull(tileset.getGameTilesetTextureByID(1));
+            assertTrue(world.getRpgModuleDataCenter().getGameTileset(2).getIdTextureMap().isEmpty());
+        }
+    }
+
+    private void copyBuiltInMapAssets() throws IOException {
+        Path resources = Files.isDirectory(Path.of("resources")) ? Path.of("resources") : Path.of("../../resources");
+        for (String path : List.of("www/data/System.json", "www/data/MapInfos.json", "www/data/Map001.json",
+                "www/img/tilesets/rpd_tileset_A5.png", "www/img/tilesets/rpd_tileset_B.png",
+                "www/img/characters/r2c_male_test.png")) {
+            Path destination = root.resolve(path);
+            Files.createDirectories(destination.getParent());
+            Files.copy(resources.resolve(path), destination);
         }
     }
 

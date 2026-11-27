@@ -43,6 +43,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -72,9 +73,17 @@ public class GameTileset {
                 + "www/img/tilesets/" + gameMapInfoName + ".png";
     }
 
+    private static String atlasNameAt(List<String> names, int slot) {
+        if (names == null || slot >= names.size()) {
+            return "";
+        }
+        return Objects.requireNonNullElse(names.get(slot), "");
+    }
+
     private GameTileset(ResourceManager resourceManager,
                         GameTilesetJson gameTilesetJson) {
         this.setGameTilesetJson(gameTilesetJson);
+        List<String> atlasNames = gameTilesetJson.tilesetNames;
         int ti;
         String ts;
         List<Texture> textures;
@@ -85,7 +94,7 @@ public class GameTileset {
 
         {
             //A5
-            ts = this.getGameTilesetJson().tilesetNames.get(5 - 1);
+            ts = atlasNameAt(atlasNames, 5 - 1);
             String gameTilesetJsonURI = gameTilesetNameToGameTilesetJsonURI(resourceManager, ts);
             LOGGER.debug(gameTilesetJsonURI);
 
@@ -103,7 +112,7 @@ public class GameTileset {
 
         {
             //B
-            ts = this.getGameTilesetJson().tilesetNames.get(6 - 1);
+            ts = atlasNameAt(atlasNames, 6 - 1);
             String gameTilesetJsonURI = gameTilesetNameToGameTilesetJsonURI(resourceManager, ts);
             LOGGER.debug(gameTilesetJsonURI);
 
@@ -121,7 +130,7 @@ public class GameTileset {
 
         {
             //C
-            ts = this.getGameTilesetJson().tilesetNames.get(7 - 1);
+            ts = atlasNameAt(atlasNames, 7 - 1);
             String gameTilesetJsonURI = gameTilesetNameToGameTilesetJsonURI(resourceManager, ts);
             LOGGER.debug(gameTilesetJsonURI);
 
@@ -139,7 +148,7 @@ public class GameTileset {
 
         {
             //A2
-            ts = this.getGameTilesetJson().tilesetNames.get(2 - 1);
+            ts = atlasNameAt(atlasNames, 2 - 1);
             String gameTilesetJsonURI = gameTilesetNameToGameTilesetJsonURI(resourceManager, ts);
             LOGGER.debug(gameTilesetJsonURI);
 
