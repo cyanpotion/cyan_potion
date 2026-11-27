@@ -14,6 +14,7 @@ import com.xenoamess.cyan_potion.base.game_window_components.controllable_game_w
 import com.xenoamess.cyan_potion.base.game_window_components.controllable_game_window_components.RadioButtonsPanel;
 import com.xenoamess.cyan_potion.base.game_window_components.zsupport.CoordinateSystemMode;
 import com.xenoamess.cyan_potion.base.io.DropFilesEvent;
+import com.xenoamess.cyan_potion.base.io.input.gamepad.GamepadButtonEvent;
 import com.xenoamess.cyan_potion.base.io.input.key.Key;
 import com.xenoamess.cyan_potion.base.io.input.key.Keymap;
 import com.xenoamess.cyan_potion.base.io.input.keyboard.CharEvent;
@@ -84,6 +85,63 @@ import static org.lwjgl.glfw.GLFW.GLFW_RELEASE;
 import static org.lwjgl.glfw.GLFW.GLFW_REPEAT;
 
 class GameManagerDispatchTest {
+    @Test
+    void inputDispatchWorksBeforeGameSettingsAreInstalled() {
+        try (var manager = new TestGameManager(false)) {
+            List<String> calls = new ArrayList<>();
+            var listener = new TestComponent(manager.getGameWindow());
+            listener.registerProcessor(KeyboardEvent.class, event -> {
+                assertTrue(manager.getKeymap().isKeyDownRaw(event.getKeyRaw()));
+                calls.add("key");
+                return null;
+            });
+            listener.registerProcessor(CharEvent.class, event -> {
+                calls.add("char");
+                return null;
+            });
+            listener.registerProcessor(TextEvent.class, event -> {
+                calls.add(event.getContentString());
+                return null;
+            });
+            listener.registerProcessor(MouseButtonEvent.class, event -> {
+                calls.add("mouse");
+                return null;
+            });
+            listener.registerProcessor(GamepadButtonEvent.class, event -> {
+                calls.add("gamepad");
+                return null;
+            });
+            listener.registerProcessor(DropFilesEvent.class, event -> {
+                calls.addAll(event.getFileNames());
+                return null;
+            });
+            manager.getGameWindowComponentTree().getRoot().newNode(listener);
+
+            var callbacks = manager.getCallbackManager();
+            manager.poll = () -> {
+                callbacks.getKeyCallback().invoke(0, GLFW_KEY_A, 0, GLFW_PRESS, 0);
+                callbacks.getCharCallback().invoke(0, 'a');
+                callbacks.getCharCallback().invoke(0, 'b');
+                callbacks.getMouseButtonCallback().invoke(0, GLFW_MOUSE_BUTTON_LEFT, GLFW_PRESS, 0);
+                manager.eventListAdd(new GamepadButtonEvent(0, 0, GLFW_PRESS, null));
+                try (var stack = MemoryStack.stackPush()) {
+                    var names = stack.pointers(stack.UTF8("dropped.txt"));
+                    callbacks.getDropCallback().invoke(0, 1, MemoryUtil.memAddress(names));
+                }
+            };
+
+            manager.solveEvents();
+
+            assertEquals(List.of("key", "char", "char", "ab", "mouse", "gamepad", "dropped.txt"), calls);
+            assertFalse(manager.getDataCenter().isDebugEnabled());
+            var settings = new GameSettings(null);
+            manager.getDataCenter().setGameSettings(settings);
+            assertFalse(manager.getDataCenter().isDebugEnabled());
+            settings.setDebug(true);
+            assertTrue(manager.getDataCenter().isDebugEnabled());
+        }
+    }
+
     @Test
     void pollsAndDispatchesOnTheOwnerThreadInOneBatch() {
         TestGameManager manager = new TestGameManager();
@@ -1938,7 +1996,13 @@ class GameManagerDispatchTest {
         };
 
         TestGameManager() {
-            getDataCenter().setGameSettings(new GameSettings(null));
+            this(true);
+        }
+
+        TestGameManager(boolean installSettings) {
+            if (installSettings) {
+                getDataCenter().setGameSettings(new GameSettings(null));
+            }
             getGameWindowComponentTree().init();
         }
 

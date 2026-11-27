@@ -141,6 +141,16 @@ public class DataCenter extends SubManager {
         //do nothing
     }
 
+    /**
+     * Returns whether debug output is enabled by the installed game settings.
+     *
+     * @return false until game settings are installed
+     */
+    public boolean isDebugEnabled() {
+        GameSettings settings = getGameSettings();
+        return settings != null && settings.isDebug();
+    }
+
     private static class JsonMapperHolder {
         private static final ObjectMapper INSTANCE = new ObjectMapper().enable(JsonParser.Feature.ALLOW_COMMENTS);
     }

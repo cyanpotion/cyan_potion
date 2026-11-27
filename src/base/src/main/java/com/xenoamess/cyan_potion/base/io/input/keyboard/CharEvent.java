@@ -101,7 +101,7 @@ public class CharEvent implements Event {
     @Override
     @GuardedBy("gameManager")
     public Set<Event> apply(GameManager gameManager) {
-        if (gameManager.getDataCenter().getGameSettings().isDebug()) {
+        if (gameManager.getDataCenter().isDebugEnabled()) {
             LOGGER.debug("{}", this);
         }
         return gameManager.getGameWindowComponentTree().process(this);

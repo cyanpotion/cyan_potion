@@ -113,7 +113,7 @@ public class GamepadButtonEvent implements Event {
     @Override
     @GuardedBy("gameManager.keyMap")
     public Set<Event> apply(GameManager gameManager) {
-        if (gameManager.getDataCenter().getGameSettings().isDebug() && getAction() != GLFW.GLFW_REPEAT) {
+        if (gameManager.getDataCenter().isDebugEnabled() && getAction() != GLFW.GLFW_REPEAT) {
             LOGGER.debug("{}", this);
         }
         switch (getAction()) {

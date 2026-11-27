@@ -201,7 +201,7 @@ public class KeyboardEvent implements Event {
     @Override
     @GuardedBy("gameManager.keyMap")
     public Set<Event> apply(GameManager gameManager) {
-        if (gameManager.getDataCenter().getGameSettings().isDebug()) {
+        if (gameManager.getDataCenter().isDebugEnabled()) {
             LOGGER.debug("{}", this);
         }
         switch (getAction()) {

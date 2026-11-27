@@ -105,7 +105,7 @@ public class DropFilesEvent implements Event {
      */
     @Override
     public Set<Event> apply(GameManager gameManager) {
-        if (gameManager.getDataCenter().getGameSettings().isDebug()) {
+        if (gameManager.getDataCenter().isDebugEnabled()) {
             LOGGER.debug("{}", this);
         }
         return gameManager.getGameWindowComponentTree().process(this);
