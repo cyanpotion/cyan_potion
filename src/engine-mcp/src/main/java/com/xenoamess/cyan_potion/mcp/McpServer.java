@@ -75,13 +75,19 @@ public final class McpServer {
         JsonNode request;
         try { request = AutomationBridge.REQUEST_DOCUMENTS.readTree(line); }
         catch (Exception invalid) { return error(null, -32700, "Parse error"); }
-        if (request == null || !request.isObject() || !"2.0".equals(request.path("jsonrpc").asText())
-                || !request.path("method").isTextual()
-                || (request.has("id") && !request.get("id").isTextual() && !request.get("id").canConvertToExactIntegral())) {
+        if (request == null || !request.isObject()) {
             return error(null, -32600, "Invalid request");
         }
-        String method = request.path("method").asText();
-        if (!request.has("id")) {
+        JsonNode id = request.get("id");
+        if (id != null && !id.isTextual() && !id.canConvertToExactIntegral()) {
+            return error(null, -32600, "Invalid request");
+        }
+        JsonNode methodNode = request.path("method");
+        if (!"2.0".equals(request.path("jsonrpc").textValue()) || !methodNode.isTextual()) {
+            return error(id, -32600, "Invalid request");
+        }
+        String method = methodNode.textValue();
+        if (id == null) {
             JsonNode parameters = request.path("params");
             if ("notifications/initialized".equals(method) && initialized
                     && (parameters.isMissingNode() || parameters.isObject())) {
@@ -89,7 +95,6 @@ public final class McpServer {
             }
             return null;
         }
-        JsonNode id = request.get("id");
         try {
             if ("initialize".equals(method)) {
                 if (initialized) return error(id, -32600, "Already initialized");

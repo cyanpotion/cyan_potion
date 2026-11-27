@@ -215,6 +215,25 @@ class McpServerTest {
         assertEquals(5, afterNotification.path("result").path("tools").size());
     }
 
+    @Test void invalidRequestEnvelopeRetainsAnIdentifiableId() throws Exception {
+        var server = new McpServer(Path.of("missing-session"));
+        for (String message : List.of(
+                "{\"jsonrpc\":\"2.0\",\"id\":\"bad-method\",\"method\":null}",
+                "{\"jsonrpc\":\"2.0\",\"id\":17}",
+                "{\"jsonrpc\":\"1.0\",\"id\":\"wrong-version\",\"method\":\"ping\"}",
+                "{\"jsonrpc\":2.0,\"id\":18.0,\"method\":\"ping\"}")) {
+            JsonNode reply = server.process(message);
+            assertEquals(-32600, reply.at("/error/code").asInt(), reply::toString);
+            assertEquals(AutomationBridge.REQUEST_DOCUMENTS.readTree(message).path("id"), reply.path("id"));
+        }
+        JsonNode invalidId = server.process("{\"jsonrpc\":\"1.0\",\"id\":3.5,\"method\":\"ping\"}");
+        assertEquals(-32600, invalidId.at("/error/code").asInt());
+        assertTrue(invalidId.path("id").isNull());
+        JsonNode unparsed = server.process("{\"jsonrpc\":\"2.0\",\"id\":\"incomplete\",\"method\":");
+        assertEquals(-32700, unparsed.at("/error/code").asInt());
+        assertTrue(unparsed.path("id").isNull());
+    }
+
     @Test void requestIdsUseExactIntegerValues() {
         var server = new McpServer(Path.of("missing-session"));
         String ping = """
