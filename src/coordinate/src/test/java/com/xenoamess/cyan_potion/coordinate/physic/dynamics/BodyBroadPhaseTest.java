@@ -56,6 +56,29 @@ class BodyBroadPhaseTest {
     }
 
     @Test
+    void retainsVerticalTangenciesAndReportsChangesInBodyOrder() {
+        PhysicsWorld2D world = new PhysicsWorld2D(0.1, 0, 0);
+        ColliderShape box = new ColliderShape.Box(1, 1);
+        ColliderShape circle = new ColliderShape.Circle(1);
+        for (int i = 0; i < 500; i++) {
+            world.createBody(new BodyDefinition(BodyType.STATIC, box, 0, 50 + i * 10.0, 0, 0, 0, MATERIAL, false));
+        }
+        // The higher contacts have lower IDs, opposite to the vertical sweep order.
+        BodyHandle a = world.createBody(new BodyDefinition(BodyType.KINEMATIC, box, 0, -2, 0, 0, 0, MATERIAL, false));
+        BodyHandle b = world.createBody(new BodyDefinition(BodyType.STATIC, circle, 0, -4, 0, 0, 0, MATERIAL, false));
+        BodyHandle c = world.createBody(new BodyDefinition(BodyType.KINEMATIC, circle, 0, -10, 0, 0, 0, MATERIAL, true));
+        BodyHandle d = world.createBody(new BodyDefinition(BodyType.STATIC, box, 0, -12, 0, 0, 0, MATERIAL, false));
+
+        assertEquals(List.of(new ContactEvent(1, ContactEvent.Type.BEGIN, a, b, false),
+                new ContactEvent(1, ContactEvent.Type.BEGIN, c, d, true)), world.step());
+
+        world.setVelocity(a, 0, 30);
+        world.setVelocity(c, 0, 30);
+        assertEquals(List.of(new ContactEvent(2, ContactEvent.Type.END, a, b, false),
+                new ContactEvent(2, ContactEvent.Type.END, c, d, true)), world.step());
+    }
+
+    @Test
     void denseFallbackStillVisitsPairsInBodyOrder() {
         PhysicsWorld2D world = new PhysicsWorld2D(0.1, 0, 0);
         ColliderShape circle = new ColliderShape.Circle(1);
