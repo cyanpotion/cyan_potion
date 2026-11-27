@@ -33,6 +33,7 @@ import lombok.ToString;
 
 import java.io.File;
 import java.io.IOException;
+import java.net.URI;
 import java.net.URISyntaxException;
 import java.nio.file.DirectoryIteratorException;
 import java.nio.file.Files;
@@ -104,21 +105,52 @@ public class SaveManager extends SubManager {
     private String resolveSlotPath(int index) {
         String root = currentSaveFilePath;
         String relativeSlot = getGameManager().getDataCenter().getGameSettings().getGameName() + "/" + index + "/";
-        String concatenated = root + relativeSlot;
-        if (root == null || root.isEmpty() || root.endsWith("/") || root.endsWith(File.separator)) {
-            return concatenated;
+        if (root == null || root.isEmpty()) {
+            return root + relativeSlot;
         }
-        return chooseSlotPath(root + "/" + relativeSlot, concatenated);
+        boolean separated = root.endsWith("/") || root.endsWith(File.separator);
+        String prefix = separated ? root : root + "/";
+        String configured = prefix + relativeSlot;
+        String concatenated = separated ? null : root + relativeSlot;
+        if (root.regionMatches(true, 0, "file:", 0, "file:".length())) {
+            String escapedSlot = escapeSlotPathForUri(relativeSlot);
+            if (!escapedSlot.equals(relativeSlot)) {
+                return chooseSlotPath(prefix + escapedSlot, configured, concatenated);
+            }
+        }
+        return separated ? configured : chooseSlotPath(configured, null, concatenated);
     }
 
-    private static String chooseSlotPath(String configured, String legacy) {
+    private static String escapeSlotPathForUri(String relativeSlot) {
         try {
-            if (isMissingOrEmptyDirectory(SaveFileObject.resolveLocalSavePath(configured)) && hasLegacySaveFiles(legacy)) {
-                return legacy;
+            String prefix = "./";
+            return new URI(null, null, prefix + relativeSlot, null).getRawPath().substring(prefix.length());
+        } catch (URISyntaxException failure) {
+            throw new IllegalStateException("Cannot encode save slot path " + relativeSlot, failure);
+        }
+    }
+
+    private static String chooseSlotPath(String configured, String unescapedUri, String concatenated) {
+        try {
+            Path directory = SaveFileObject.resolveLocalSavePath(configured);
+            if (unescapedUri != null && Files.notExists(directory, LinkOption.NOFOLLOW_LINKS)
+                    && hasUnescapedUriGeneration(unescapedUri)) {
+                return unescapedUri;
+            }
+            if (concatenated != null && isMissingOrEmptyDirectory(directory) && hasLegacySaveFiles(concatenated)) {
+                return concatenated;
             }
             return configured;
         } catch (IOException | URISyntaxException failure) {
             throw new IllegalStateException("Cannot resolve save slot " + configured, failure);
+        }
+    }
+
+    private static boolean hasUnescapedUriGeneration(String unescapedUri) {
+        try {
+            return SaveFileObject.firstExistingGenerationFile(Path.of(new URI(unescapedUri)).normalize()) >= 0;
+        } catch (URISyntaxException | IllegalArgumentException ignored) {
+            return false;
         }
     }
 

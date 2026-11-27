@@ -1386,6 +1386,63 @@ class SavePublicationTest {
     }
 
     @Test
+    void fileUriPreservesGameNameCharactersInTheSaveSlot() throws Exception {
+        Path root = Files.createDirectory(temp.resolve("game root%20name"));
+        assertAll(
+                () -> saveAndReopenGame(root, "winter%20town", 7),
+                () -> saveAndReopenGame(root, "town[west]", 9),
+                () -> saveAndReopenGame(root, "town 20% ready", 11)
+        );
+        assertTrue(Files.notExists(root.resolve("winter town")));
+    }
+
+    private static void saveAndReopenGame(Path root, String gameName, int value) throws Exception {
+        openSaveRoot(root.toString() + File.separator, gameName).save(List.of(new Payload(value)));
+        Path directory = root.resolve(gameName).resolve("0");
+        assertEquals(value, readGeneration(directory, 0));
+
+        String uri = root.toUri().toString();
+        SaveFileObject reopened = openSaveRoot(uri, gameName);
+        assertEquals(value, loadValue(reopened));
+        reopened.save(List.of(new Payload(value + 1)));
+
+        assertEquals(value + 1, readGeneration(directory, 1));
+        assertEquals(value + 1, loadValue(openSaveRoot(uri.substring(0, uri.length() - 1), gameName)));
+    }
+
+    @Test
+    void legacyDecodedGameSlotRemainsUsableUntilTheLiteralSlotExists() throws Exception {
+        Path root = Files.createDirectory(temp.resolve("old URI game"));
+        SaveFileObject legacy = openSaveRoot(root.toString(), "winter town");
+        legacy.save(List.of(new Payload(7)));
+
+        String uri = root.toUri().toString();
+        SaveFileObject reopened = openSaveRoot(uri, "winter%20town");
+        assertEquals(7, loadValue(reopened));
+        reopened.save(List.of(new Payload(8)));
+        assertEquals(8, loadValue(legacy));
+
+        Path literal = Files.createDirectories(root.resolve("winter%20town/0"));
+        open(literal.toUri().toString()).save(List.of(new Payload(9)));
+        assertEquals(9, loadValue(openSaveRoot(uri, "winter%20town")));
+        assertEquals(8, loadValue(legacy));
+    }
+
+    @Test
+    void emptyLegacyDecodedGameSlotLeavesNewSaveInTheLiteralDirectory() throws Exception {
+        Path root = Files.createDirectory(temp.resolve("empty old URI game"));
+        SaveFileObject empty = openSaveRoot(root.toString(), "winter town");
+        Path oldStatus = root.resolve("winter town/0/status");
+        String untouched = Files.readString(oldStatus);
+
+        openSaveRoot(root.toUri().toString(), "winter%20town").save(List.of(new Payload(7)));
+
+        assertEquals(7, readGeneration(root.resolve("winter%20town/0"), 0));
+        assertFalse(empty.exist());
+        assertEquals(untouched, Files.readString(oldStatus));
+    }
+
+    @Test
     void nativeRootKeepsLiteralPercentEscapeAndReopensThroughUri() throws Exception {
         Path literal = Files.createDirectory(temp.resolve("save%20point"));
         Path decoded = Files.createDirectory(temp.resolve("save point"));
@@ -1637,7 +1694,13 @@ class SavePublicationTest {
     }
 
     private static SaveFileObject openSaveRoot(String root) {
-        SaveManager saves = manager().getSaveManager();
+        return openSaveRoot(root, "save-test");
+    }
+
+    private static SaveFileObject openSaveRoot(String root, String gameName) {
+        GameManager manager = manager();
+        manager.getDataCenter().getGameSettings().setGameName(gameName);
+        SaveManager saves = manager.getSaveManager();
         saves.setCurrentSaveFilePath(root);
         saves.init();
         return saves.getCurrentSaveFileObject();
