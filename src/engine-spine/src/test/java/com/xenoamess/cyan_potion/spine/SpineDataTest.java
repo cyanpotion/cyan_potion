@@ -436,6 +436,30 @@ class SpineDataTest {
     }
 
     @Test
+    void rejectsJsonNaNKeyframeBeforeAFiniteEndTime() throws IOException {
+        Path export = directory.resolve("nan-keyframe.json");
+        writeJsonWithKeyframeTimes(export, "0", "NaN");
+
+        assertNonfiniteKeyframeTime(export, 2, Float.NaN);
+    }
+
+    @Test
+    void rejectsJsonFirstKeyframeThatOverflowsToNegativeInfinity() throws IOException {
+        Path export = directory.resolve("infinite-first-keyframe.json");
+        writeJsonWithKeyframeTimes(export, "-1e40", "0.5");
+
+        assertNonfiniteKeyframeTime(export, 1, Float.NEGATIVE_INFINITY);
+    }
+
+    @Test
+    void rejectsBinaryNaNKeyframeBeforeAFiniteEndTime() throws IOException {
+        Path export = directory.resolve("nan-keyframe.skel");
+        writeBinaryTranslation(export, 0, Float.NaN, 1);
+
+        assertNonfiniteKeyframeTime(export, 2, Float.NaN);
+    }
+
+    @Test
     void rejectsOutOfOrderJsonAnimationKeyframes() throws IOException {
         Path export = Files.writeString(directory.resolve("out-of-order.json"), """
             {
@@ -739,6 +763,18 @@ class SpineDataTest {
             """.formatted(endTime));
     }
 
+    private static void writeJsonWithKeyframeTimes(Path export, String firstTime, String middleTime) throws IOException {
+        Files.writeString(export, """
+            {
+              "skeleton": {"spine": "4.2.43"},
+              "bones": [{"name": "root"}],
+              "animations": {"slide": {"bones": {"root": {"translate": [
+                {"time": %s, "x": 5}, {"time": %s, "x": 10}, {"time": 1, "x": 15}
+              ]}}}}
+            }
+            """.formatted(firstTime, middleTime));
+    }
+
     private static void writeJsonWithConstraintOrders(Path export, int ikOrder, int physicsOrder) throws IOException {
         Files.writeString(export, """
             {
@@ -822,6 +858,13 @@ class SpineDataTest {
         var failure = assertThrows(IllegalArgumentException.class, () -> read(export));
         assertTrue(failure.getMessage().contains("Spine animation 'slide' has a nonfinite duration " + duration),
             failure::getMessage);
+        assertSourcePath(failure, export);
+    }
+
+    private static void assertNonfiniteKeyframeTime(Path export, int frame, float time) {
+        var failure = assertThrows(IllegalArgumentException.class, () -> read(export));
+        assertTrue(failure.getMessage().contains("Spine animation 'slide' has nonfinite TranslateTimeline keyframe "
+            + frame + " time " + time), failure::getMessage);
         assertSourcePath(failure, export);
     }
 

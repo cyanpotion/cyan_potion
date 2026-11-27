@@ -172,7 +172,7 @@ final class SpineData {
                 throw new IllegalArgumentException("Spine animation '" + animation.getName()
                     + "' has a nonfinite duration " + duration + " in " + file);
             }
-            requireOrderedKeyframes(animation, file);
+            requireValidKeyframeTimes(animation, file);
         }
         requireConstraintOrders(data, file);
         data.setName(file.nameWithoutExtension());
@@ -208,13 +208,18 @@ final class SpineData {
         }
     }
 
-    private static void requireOrderedKeyframes(Animation animation, FileHandle file) {
+    private static void requireValidKeyframeTimes(Animation animation, FileHandle file) {
         for (var timeline : animation.getTimelines()) {
             float[] frames = timeline.getFrames();
             int frameEntries = timeline.getFrameEntries();
-            for (int offset = frameEntries; offset < frames.length; offset += frameEntries) {
-                float previousTime = frames[offset - frameEntries];
+            float previousTime = Float.NEGATIVE_INFINITY;
+            for (int offset = 0; offset < frames.length; offset += frameEntries) {
                 float time = frames[offset];
+                if (!Float.isFinite(time)) {
+                    throw new IllegalArgumentException("Spine animation '" + animation.getName()
+                        + "' has nonfinite " + timeline.getClass().getSimpleName() + " keyframe "
+                        + (offset / frameEntries + 1) + " time " + time + " in " + file);
+                }
                 if (time < previousTime) {
                     int previousFrame = offset / frameEntries;
                     throw new IllegalArgumentException("Spine animation '" + animation.getName()
@@ -222,6 +227,7 @@ final class SpineData {
                         + previousFrame + " and " + (previousFrame + 1)
                         + " (" + previousTime + " > " + time + ") in " + file);
                 }
+                previousTime = time;
             }
         }
     }
