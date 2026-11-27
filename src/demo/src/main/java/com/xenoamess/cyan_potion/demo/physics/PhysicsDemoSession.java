@@ -16,6 +16,9 @@ import com.xenoamess.cyan_potion.coordinate.physic.dynamics.PhysicsMaterial;
 import com.xenoamess.cyan_potion.coordinate.physic.dynamics.PhysicsWorld2D;
 import com.xenoamess.cyan_potion.mcp.AutomationTarget;
 
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
@@ -35,7 +38,7 @@ final class PhysicsDemoSession implements AutomationTarget {
 
     @FunctionalInterface
     interface Capture {
-        byte[] png() throws IOException;
+        BufferedImage frame() throws IOException;
     }
 
     private final Capture capture;
@@ -171,6 +174,18 @@ final class PhysicsDemoSession implements AutomationTarget {
 
     @Override
     public byte[] screenshot() throws IOException {
-        return capture.png();
+        return encodePng(capture.frame());
+    }
+
+    @Override
+    public PreparedScreenshot prepareScreenshot() throws IOException {
+        BufferedImage image = capture.frame();
+        return () -> encodePng(image);
+    }
+
+    private static byte[] encodePng(BufferedImage image) throws IOException {
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        ImageIO.write(image, "png", output);
+        return output.toByteArray();
     }
 }

@@ -17,9 +17,7 @@ import com.xenoamess.cyan_potion.mcp.AutomationBridge;
 import org.joml.Vector4f;
 import org.joml.Vector4fc;
 
-import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
@@ -162,16 +160,13 @@ public final class PhysicsDemoScene extends AbstractGameWindowComponent {
         }
     }
 
-    private byte[] capture() throws IOException {
+    private BufferedImage capture() throws IOException {
         GameWindow window = getGameWindow();
         if (!window.isFramebufferDrawable()) {
             throw new IOException("Screenshot unavailable while the window framebuffer is not drawable");
         }
         render();
-        BufferedImage image = FramebufferCapture.readBackBuffer(window, false);
-        ByteArrayOutputStream output = new ByteArrayOutputStream();
-        ImageIO.write(image, "png", output);
-        return output.toByteArray();
+        return FramebufferCapture.readBackBuffer(window, false);
     }
 
     private static Model createCircle() {
