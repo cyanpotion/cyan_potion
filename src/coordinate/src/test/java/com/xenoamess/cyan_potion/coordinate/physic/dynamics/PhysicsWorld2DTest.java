@@ -236,6 +236,24 @@ class PhysicsWorld2DTest {
     }
 
     @Test
+    void circleCorrectionCanCreateAnotherContactWithinTheSamePass() {
+        var settings = new PhysicsSolverSettings(1, 1, 0, 1, 0, 0);
+        var world = new PhysicsWorld2D(STEP, 0, 0, settings);
+        world.createBody(new BodyDefinition(BodyType.STATIC, CIRCLE, 0, 0, 0, 0, 0,
+                PhysicsMaterial.DEFAULT, false));
+        BodyHandle body = world.createBody(dynamicCircle(0.5, 0, 0));
+        world.createBody(new BodyDefinition(BodyType.STATIC, CIRCLE, 1.65, 0.125, 0, 0, 0,
+                PhysicsMaterial.DEFAULT, false));
+
+        world.step();
+
+        double distance = Math.hypot(1.65 - 0.9, 0.125);
+        double correction = 0.8 * (1 - distance);
+        assertEquals(0.9 - correction * (1.65 - 0.9) / distance, world.state(body).x(), EPSILON);
+        assertEquals(-correction * 0.125 / distance, world.state(body).y(), EPSILON);
+    }
+
+    @Test
     void positionCorrectionChecksLaterPairsAtTheirUpdatedPositions() {
         var settings = new PhysicsSolverSettings(1, 1, 0, 1, 0, 0);
         var world = new PhysicsWorld2D(STEP, 0, 0, settings);

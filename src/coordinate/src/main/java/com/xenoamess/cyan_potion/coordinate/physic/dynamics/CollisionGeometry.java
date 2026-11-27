@@ -100,6 +100,10 @@ final class CollisionGeometry {
         if (x == 0) {
             return alongAxis(axisOverlap(radiusA, ay, radiusB, by), y, false);
         }
+        // Strict ordering of the rounded values proves separation on that axis.
+        if ((Math.abs(x) > radius || Math.abs(y) > radius) && Double.isFinite(x) && Double.isFinite(y)) {
+            return null;
+        }
         double distance = Math.hypot(x, y);
         if (hasReliableDepth(radius, distance, distance)) {
             return radialContact(x, y, radius - distance);

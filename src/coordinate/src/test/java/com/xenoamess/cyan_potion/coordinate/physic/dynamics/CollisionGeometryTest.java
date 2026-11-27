@@ -82,6 +82,19 @@ class CollisionGeometryTest {
     }
 
     @Test
+    void keepsDiagonalCircleOverlapWhenAnAxisGapRoundsToTheRadiusSum() {
+        var first = new ColliderShape.Circle(0.125);
+        var second = new ColliderShape.Circle(Math.nextUp(0.375));
+        assertEquals(0.5, first.radius() + second.radius());
+
+        var contact = CollisionGeometry.between(first, 0, 0, second, 0.5, 0x1p-30);
+
+        assertNotNull(contact);
+        assertTrue(contact.depth() > 0);
+        assertTrue(contact.normalY() > 0);
+    }
+
+    @Test
     void distinguishesRoundedBoxCornersFromActualCircleContact() {
         var box = new ColliderShape.Box(1, 1);
         var circle = new ColliderShape.Circle(1);
