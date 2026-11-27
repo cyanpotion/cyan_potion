@@ -4,6 +4,7 @@ import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.graphics.g2d.TextureAtlas;
 import com.badlogic.gdx.utils.DataInput;
 import com.badlogic.gdx.utils.JsonReader;
+import com.badlogic.gdx.utils.JsonValue;
 import com.badlogic.gdx.utils.SerializationException;
 import com.esotericsoftware.spine.SkeletonBinary;
 import com.esotericsoftware.spine.SkeletonData;
@@ -11,6 +12,9 @@ import com.esotericsoftware.spine.SkeletonJson;
 
 import java.io.BufferedInputStream;
 import java.io.IOException;
+import java.io.PushbackReader;
+import java.io.Reader;
+import java.nio.charset.StandardCharsets;
 import java.util.HashSet;
 import java.util.Locale;
 
@@ -25,7 +29,7 @@ final class SpineData {
         String name = file.name().toLowerCase(Locale.ROOT);
         try {
             if (name.endsWith(".json")) {
-                var root = new JsonReader().parse(file);
+                var root = readJson(file);
                 var header = root.get("skeleton");
                 requireVersion(header == null ? null : header.getString("spine", null), file);
 
@@ -45,6 +49,30 @@ final class SpineData {
             throw failure;
         }
         throw new IllegalArgumentException("Expected a Spine .skel or .json export: " + file);
+    }
+
+    private static JsonValue readJson(FileHandle file) {
+        Reader source;
+        try {
+            source = file.reader(StandardCharsets.UTF_8.name());
+        } catch (RuntimeException failure) {
+            throw new SerializationException("Error reading file: " + file, failure);
+        }
+
+        JsonValue root;
+        try (var reader = new PushbackReader(source)) {
+            int first = reader.read();
+            if (first != -1 && first != '\uFEFF') {
+                reader.unread(first);
+            }
+            root = new JsonReader().parse(reader);
+        } catch (IOException | RuntimeException failure) {
+            throw new SerializationException("Error parsing file: " + file, failure);
+        }
+        if (root == null) {
+            throw new SerializationException("Empty Spine JSON document in " + file);
+        }
+        return root;
     }
 
     private static SkeletonData readBinary(FileHandle file, TextureAtlas atlas, float scale) {

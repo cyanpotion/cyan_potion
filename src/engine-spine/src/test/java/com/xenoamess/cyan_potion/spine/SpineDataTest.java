@@ -65,6 +65,42 @@ class SpineDataTest {
     }
 
     @Test
+    void importsUtf8JsonWithAByteOrderMark() throws IOException {
+        String boneName = "root-\uFEFF\uD83C\uDF1F";
+        Path export = Files.writeString(directory.resolve("marked.json"), "\uFEFF" + """
+            {
+              "skeleton": {"spine": "4.2.43"},
+              "bones": [{"name": "%s", "x": 4}]
+            }
+            """.formatted(boneName));
+        var file = new CountingFileHandle(export);
+
+        SkeletonData data = SpineData.read(file, new TextureAtlas(), 2);
+
+        assertEquals("marked", data.getName());
+        assertEquals(8, data.findBone(boneName).getX());
+        assertEquals(1, file.opens);
+    }
+
+    @Test
+    void reportsTheSourceOfAnEmptyJsonDocument() throws IOException {
+        Path export = Files.writeString(directory.resolve("empty.json"), "\uFEFF");
+
+        var failure = assertThrows(SerializationException.class, () -> read(export));
+        assertTrue(failure.getMessage().contains("Empty Spine JSON document"), failure::getMessage);
+        assertSourcePath(failure, export);
+    }
+
+    @Test
+    void reportsTheSourceOfMalformedJsonWithAByteOrderMark() throws IOException {
+        Path export = Files.writeString(directory.resolve("bad.json"), "\uFEFF{]");
+
+        var failure = assertThrows(SerializationException.class, () -> read(export));
+        assertInstanceOf(SerializationException.class, failure.getCause());
+        assertSourcePath(failure, export);
+    }
+
+    @Test
     void rejectsDuplicateJsonBoneNames() throws IOException {
         Path export = Files.writeString(directory.resolve("duplicate-bones.json"), """
             {
