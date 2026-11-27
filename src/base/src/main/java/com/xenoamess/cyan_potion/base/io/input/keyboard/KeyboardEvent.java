@@ -77,6 +77,7 @@ import static org.lwjgl.glfw.GLFW.GLFW_KEY_KP_7;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_KP_8;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_KP_9;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_L;
+import static org.lwjgl.glfw.GLFW.GLFW_KEY_LAST;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT_BRACKET;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_M;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_MINUS;
@@ -94,6 +95,7 @@ import static org.lwjgl.glfw.GLFW.GLFW_KEY_SPACE;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_T;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_TAB;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_U;
+import static org.lwjgl.glfw.GLFW.GLFW_KEY_UNKNOWN;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_V;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_W;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_X;
@@ -116,6 +118,14 @@ public class KeyboardEvent implements Event {
     @JsonIgnore
     private static final transient Logger LOGGER =
             LoggerFactory.getLogger(KeyboardEvent.class);
+
+    private static final Key[] STANDARD_RAW_KEYS = new Key[GLFW_KEY_LAST - GLFW_KEY_UNKNOWN + 1];
+
+    static {
+        for (int key = GLFW_KEY_UNKNOWN; key <= GLFW_KEY_LAST; key++) {
+            STANDARD_RAW_KEYS[key - GLFW_KEY_UNKNOWN] = new Key(Key.TYPE_KEY, key);
+        }
+    }
 
     private static class EmptyKeyboardEvent extends KeyboardEvent implements EmptyEvent {
         EmptyKeyboardEvent() {
@@ -217,12 +227,16 @@ public class KeyboardEvent implements Event {
     }
 
     /**
-     * <p>getKeyRaw.</p>
+     * Returns the raw keyboard key. GLFW-range numbers share an immutable key.
      *
-     * @return return
+     * @return the raw keyboard key
      */
     public Key getKeyRaw() {
-        return new Key(Key.TYPE_KEY, this.getKey());
+        int key = getKey();
+        if (key >= GLFW_KEY_UNKNOWN && key <= GLFW_KEY_LAST) {
+            return STANDARD_RAW_KEYS[key - GLFW_KEY_UNKNOWN];
+        }
+        return new Key(Key.TYPE_KEY, key);
     }
 
     /**

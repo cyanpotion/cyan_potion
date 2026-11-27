@@ -67,6 +67,7 @@ import static org.lwjgl.glfw.GLFW.GLFW_KEY_ENTER;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_HOME;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_KP_ENTER;
+import static org.lwjgl.glfw.GLFW.GLFW_KEY_LAST;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_RIGHT;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_UNKNOWN;
@@ -561,6 +562,48 @@ class GameManagerDispatchTest {
             var up = new MouseButtonEvent(0, button, GLFW_RELEASE, 0, 100, 120);
             assertEquals(new Key(Key.TYPE_MOUSE, button), down.getKeyRaw());
             assertSame(down.getKeyRaw(), up.getKeyRaw());
+        }
+    }
+
+    @Test
+    void standardKeyboardNumbersReuseTheRawKeyAcrossActions() {
+        for (int key = GLFW_KEY_UNKNOWN; key <= GLFW_KEY_LAST; key++) {
+            var down = new KeyboardEvent(0, key, 0, GLFW_PRESS, 0);
+            var held = new KeyboardEvent(0, key, 0, GLFW_REPEAT, 0);
+            var up = new KeyboardEvent(0, key, 0, GLFW_RELEASE, 0);
+            Key raw = down.getKeyRaw();
+            assertEquals(new Key(Key.TYPE_KEY, key), raw);
+            assertSame(raw, held.getKeyRaw());
+            assertSame(raw, up.getKeyRaw());
+        }
+    }
+
+    @Test
+    void outOfRangeKeyboardNumbersKeepTheirProgrammaticBindings() {
+        try (var manager = new TestGameManager()) {
+            var keymap = manager.getKeymap();
+            var mapped = new Key(Keymap.XENOAMESS_KEY_LEFT);
+            var expected = new ArrayList<Key>();
+            var received = new ArrayList<Key>();
+            var component = new TestComponent(manager.getGameWindow());
+            component.registerProcessor(KeyboardEvent.class, event -> {
+                assertSame(mapped, event.getKeyTranslated(keymap));
+                assertFalse(keymap.isKeyDown(mapped));
+                received.add(event.getKeyRaw());
+                return null;
+            });
+            manager.getGameWindowComponentTree().getRoot().newNode(component);
+
+            var callback = manager.getCallbackManager().getKeyCallback();
+            for (int key : new int[]{Integer.MIN_VALUE, GLFW_KEY_UNKNOWN - 1, GLFW_KEY_LAST + 1, Integer.MAX_VALUE}) {
+                var raw = new Key(Key.TYPE_KEY, key);
+                keymap.put(raw, mapped);
+                expected.add(raw);
+                callback.invoke(0, key, 0, GLFW_PRESS, 0);
+            }
+            manager.solveEvents();
+
+            assertEquals(expected, received);
         }
     }
 
