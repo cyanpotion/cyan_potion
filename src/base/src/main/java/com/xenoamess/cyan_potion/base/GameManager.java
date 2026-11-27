@@ -651,10 +651,14 @@ public class GameManager implements Closeable {
             eventList.clear();
         }
 
-        this.getGameWindow().setLogicWindowWidth(this.getDataCenter().getGameSettings().getLogicWindowWidth());
-        this.getGameWindow().setLogicWindowHeight(this.getDataCenter().getGameSettings().getLogicWindowHeight());
-        this.getGameWindow().setRealWindowWidth(this.getGameWindow().getLogicWindowWidth());
-        this.getGameWindow().setRealWindowHeight(this.getGameWindow().getLogicWindowHeight());
+        var settings = getDataCenter().getGameSettings();
+        int logicWidth = settings.getLogicWindowWidth();
+        int logicHeight = settings.getLogicWindowHeight();
+        int realWidth = settings.getRealWindowWidth();
+        int realHeight = settings.getRealWindowHeight();
+        getGameWindow().setLogicWindowSize(logicWidth, logicHeight);
+        getGameWindow().setRealWindowSize(realWidth > 0 ? realWidth : logicWidth,
+                realHeight > 0 ? realHeight : logicHeight);
 
         this.getGameWindow().setFullScreen(this.getDataCenter().getGameSettings().isFullScreen());
         this.getGameWindowComponentTree().init(gameWindow);

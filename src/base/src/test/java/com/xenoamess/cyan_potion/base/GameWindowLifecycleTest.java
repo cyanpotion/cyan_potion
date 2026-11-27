@@ -95,6 +95,27 @@ class GameWindowLifecycleTest {
     }
 
     @Test
+    void startupUsesConfiguredClientSizeForADifferentLogicalCanvas() {
+        try (GameWindow window = createWindow()) {
+            GameManager manager = window.getGameManager();
+            GameSettings settings = manager.getDataCenter().getGameSettings();
+            settings.setLogicWindowWidth(1280);
+            settings.setLogicWindowHeight(800);
+            settings.setRealWindowWidth(360);
+            settings.setRealWindowHeight(260);
+            settings.setAutoShowGameWindowAfterInit(false);
+
+            manager.initGameWindow();
+
+            assertEquals(1280, window.getLogicWindowWidth());
+            assertEquals(800, window.getLogicWindowHeight());
+            assertEquals(360, window.getRealWindowWidth());
+            assertEquals(260, window.getRealWindowHeight());
+            assertDrawsRedPixel(window);
+        }
+    }
+
+    @Test
     void modelUploadAndDrawPreserveTheCallerVertexArray() {
         try (GameWindow window = createWindow(); Model model = new Model()) {
             window.init();
@@ -317,7 +338,8 @@ class GameWindowLifecycleTest {
             texture.bake(1, 1, stack.bytes((byte) 255, (byte) 0, (byte) 0, (byte) 255));
             glClearColor(0, 0, 0, 1);
             glClear(GL_COLOR_BUFFER_BIT);
-            window.drawBindableRelativeCenter(texture, 160, 90, 100, 36, model, null, 0.4f);
+            window.drawBindableRelativeCenter(texture, window.getLogicWindowWidth() / 2f,
+                    window.getLogicWindowHeight() / 2f, 100, 36, model, null, 0.4f);
             var pixel = stack.malloc(4);
             glReadPixels(width / 2, height / 2, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel);
             assertEquals(255, Byte.toUnsignedInt(pixel.get(0)));

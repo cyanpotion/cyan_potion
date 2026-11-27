@@ -39,6 +39,7 @@ import lombok.ToString;
 import org.apache.commons.lang3.tuple.Pair;
 import org.lwjgl.system.Configuration;
 
+import java.awt.GraphicsEnvironment;
 import java.awt.Toolkit;
 
 import static com.xenoamess.cyan_potion.base.GameManagerConfig.STRING_AUTO_SHOW_GAME_WINDOW_AFTER_INIT;
@@ -236,54 +237,32 @@ public class SettingFileParser_0_3_0 extends AbstractSettingFileParser {
 
     private void readViews(GameSettings gameSettings, X8lTree settingTree) {
         IllegalArgumentExceptionUtilsx.isAnyNullInParamsThenThrowIllegalArgumentException(settingTree);
-        gameSettings.setLogicWindowWidth(
-                Integer.parseInt(
-                        getString(
-                                gameSettings.getViews(),
-                                STRING_LOGIC_WINDOW_WIDTH, "1280"
-                        )
-                )
-        );
+        var views = gameSettings.getViews();
+        int logicWidth = positiveDimension(getString(views, STRING_LOGIC_WINDOW_WIDTH, "1280"),
+                STRING_LOGIC_WINDOW_WIDTH);
+        int logicHeight = positiveDimension(getString(views, STRING_LOGIC_WINDOW_HEIGHT, "1024"),
+                STRING_LOGIC_WINDOW_HEIGHT);
+        gameSettings.setLogicWindowWidth(logicWidth);
+        gameSettings.setLogicWindowHeight(logicHeight);
 
-        gameSettings.setLogicWindowHeight(
-                Integer.parseInt(
-                        getString(
-                                gameSettings.getViews(),
-                                STRING_LOGIC_WINDOW_HEIGHT, "1024"
-                        )
-                )
-        );
-
-        gameSettings.setLogicWindowHeight(
-                Integer.parseInt(
-                        getString(
-                                gameSettings.getViews(),
-                                STRING_LOGIC_WINDOW_HEIGHT, "1024"
-                        )
-                )
-        );
-        gameSettings.setRealWindowWidth(gameSettings.getLogicWindowWidth());
-        gameSettings.setRealWindowHeight(gameSettings.getLogicWindowHeight());
-
-        {
-            String tmpString;
-            if ((tmpString = getString(gameSettings.getViews(), STRING_REAL_WINDOW_WIDTH)) != null) {
-                gameSettings.setRealWindowWidth(Integer.parseInt(tmpString));
-                gameSettings.setRealWindowHeight((int) (1f * gameSettings.getRealWindowWidth() / gameSettings.getLogicWindowWidth() * gameSettings.getRealWindowHeight()));
-            }
-            if ((tmpString = getString(gameSettings.getViews(), STRING_REAL_WINDOW_HEIGHT)) != null) {
-                gameSettings.setRealWindowHeight(Integer.parseInt(tmpString));
-                gameSettings.setRealWindowWidth((int) (1f * gameSettings.getRealWindowHeight() / gameSettings.getLogicWindowHeight() * gameSettings.getLogicWindowWidth()));
-            }
-            if (gameSettings.getRealWindowHeight() > Toolkit.getDefaultToolkit().getScreenSize().getHeight()) {
-                gameSettings.setRealWindowHeight((int) Toolkit.getDefaultToolkit().getScreenSize().getHeight());
-                gameSettings.setRealWindowWidth((int) (1f * gameSettings.getRealWindowHeight() / gameSettings.getLogicWindowHeight() * gameSettings.getLogicWindowWidth()));
-            }
-            if (gameSettings.getRealWindowWidth() > Toolkit.getDefaultToolkit().getScreenSize().getWidth()) {
-                gameSettings.setRealWindowWidth((int) Toolkit.getDefaultToolkit().getScreenSize().getWidth());
-                gameSettings.setRealWindowHeight((int) (1f * gameSettings.getRealWindowWidth() / gameSettings.getLogicWindowWidth() * gameSettings.getRealWindowHeight()));
-            }
+        String requestedWidth = getString(views, STRING_REAL_WINDOW_WIDTH);
+        String requestedHeight = getString(views, STRING_REAL_WINDOW_HEIGHT);
+        int realWidth = requestedWidth == null ? logicWidth : positiveDimension(requestedWidth, STRING_REAL_WINDOW_WIDTH);
+        int realHeight = requestedHeight == null ? logicHeight : positiveDimension(requestedHeight, STRING_REAL_WINDOW_HEIGHT);
+        if (requestedWidth == null && requestedHeight != null) {
+            realWidth = scaledDimension(realHeight, logicWidth, logicHeight);
         }
+        if (requestedHeight == null && requestedWidth != null) {
+            realHeight = scaledDimension(realWidth, logicHeight, logicWidth);
+        }
+        if (!GraphicsEnvironment.isHeadless()) {
+            var screen = Toolkit.getDefaultToolkit().getScreenSize();
+            double scale = Math.min(1, Math.min(screen.getWidth() / realWidth, screen.getHeight() / realHeight));
+            realWidth = Math.max(1, (int) (realWidth * scale));
+            realHeight = Math.max(1, (int) (realHeight * scale));
+        }
+        gameSettings.setRealWindowWidth(realWidth);
+        gameSettings.setRealWindowHeight(realHeight);
         gameSettings.setFullScreen(
                 getBoolean(
                         gameSettings.getViews(), STRING_FULL_SCREEN
@@ -296,6 +275,18 @@ public class SettingFileParser_0_3_0 extends AbstractSettingFileParser {
                         STRING_AUTO_SHOW_GAME_WINDOW_AFTER_INIT, true
                 )
         );
+    }
+
+    private static int positiveDimension(String value, String setting) {
+        int dimension = Integer.parseInt(value);
+        if (dimension <= 0) {
+            throw new IllegalArgumentException(setting + " must be positive");
+        }
+        return dimension;
+    }
+
+    private static int scaledDimension(int dimension, int numerator, int denominator) {
+        return Math.toIntExact(Math.max(1, (long) dimension * numerator / denominator));
     }
 
     private void readSteamSettings(GameSettings gameSettings, X8lTree settingTree) {
