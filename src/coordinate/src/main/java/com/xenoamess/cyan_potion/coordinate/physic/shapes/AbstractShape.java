@@ -459,17 +459,31 @@ public abstract class AbstractShape implements AbstractMutableArea {
 
     private Set<AbstractShape> findCollisions(AbstractEntityScene scene, AbstractShape candidate,
                                               Set<ImmutablePair<Integer, Integer>> boxes) {
-        Set<AbstractShape> visited = newIdentitySet();
-        Set<AbstractShape> collisions = newIdentitySet();
-        visited.add(this);
+        boolean canRepeatCandidates = boxes.size() > 1;
+        Set<AbstractShape> visited = null;
+        Set<AbstractShape> collisions = null;
         for (var box : boxes) {
             for (AbstractShape other : scene.getBoxToShapeMap().getOrDefault(box, Set.of())) {
-                if (visited.add(other) && candidate.relation(other, true) == RELATION_COLLIDE) {
+                if (other == this) {
+                    continue;
+                }
+                if (canRepeatCandidates) {
+                    if (visited == null) {
+                        visited = newIdentitySet();
+                    }
+                    if (!visited.add(other)) {
+                        continue;
+                    }
+                }
+                if (candidate.relation(other, true) == RELATION_COLLIDE) {
+                    if (collisions == null) {
+                        collisions = newIdentitySet();
+                    }
                     collisions.add(other);
                 }
             }
         }
-        return collisions;
+        return collisions == null ? Set.of() : collisions;
     }
 
     private void updateRegistration(AbstractEntityScene scene, Set<ImmutablePair<Integer, Integer>> boxes,
