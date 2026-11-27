@@ -1,0 +1,108 @@
+package com.xenoamess.cyan_potion.rpg_module.world;
+
+import com.xenoamess.cyan_potion.base.GameManager;
+import com.xenoamess.cyan_potion.base.GameWindow;
+import com.xenoamess.cyan_potion.base.render.Texture;
+import com.xenoamess.cyan_potion.base.setting_file.GameSettings;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class WorldTilesetLayoutTest {
+    @TempDir
+    Path root;
+
+    @Test
+    void rejectsPartialA5GridsBeforeConstructingAMap() throws IOException {
+        for (int[] size : new int[][]{{7, 1}, {9, 2}, {16, 3}}) {
+            String name = "partial-" + size[0] + "-" + size[1];
+            Path file = writeAtlas(name, size[0], size[1]);
+            try (GameManager manager = new GameManager()) {
+                var failure = assertThrows(IllegalArgumentException.class, () -> loadWorld(manager, name, "", ""));
+                assertTrue(failure.getMessage().contains(file.getFileName().toString()));
+                assertTrue(failure.getMessage().contains(size[0] + " × " + size[1]));
+                assertTrue(manager.getResourceManager().getInMemoryResources().isEmpty());
+            }
+        }
+    }
+
+    @Test
+    void reportsTheUnreadableAtlasOnTheWorldStartupPath() throws IOException {
+        Files.createDirectories(root.resolve("www/img/tilesets"));
+        try (GameManager manager = new GameManager()) {
+            var failure = assertThrows(IllegalStateException.class, () -> loadWorld(manager, "missing", "", ""));
+            assertTrue(failure.getMessage().contains("missing.png"));
+            assertNotNull(failure.getCause());
+        }
+    }
+
+    @Test
+    void preservesTheBuiltInA5AndBGridsAndTheSmallestCGrid() throws IOException {
+        Path resources = Files.isDirectory(Path.of("resources")) ? Path.of("resources") : Path.of("../../resources");
+        Path atlasDirectory = Files.createDirectories(root.resolve("www/img/tilesets"));
+        for (String name : List.of("rpd_tileset_A5", "rpd_tileset_B")) {
+            Files.copy(resources.resolve("www/img/tilesets").resolve(name + ".png"),
+                    atlasDirectory.resolve(name + ".png"));
+        }
+        writeAtlas("one-row-c", 16, 1);
+        try (GameManager manager = new GameManager()) {
+            World world = loadWorld(manager, "rpd_tileset_A5", "rpd_tileset_B", "one-row-c");
+
+            assertEquals(400, world.getGameMap().getGameTileset().getIdTextureMap().size());
+            assertTile(world, 0, 0, "A5", "0", "0");
+            assertTile(world, 1, 0, "A5", "0", "127");
+            assertTile(world, 2, 0, "B", "0", "0");
+            assertTile(world, 0, 1, "B", "1", "127");
+            assertTile(world, 1, 1, "C", "0", "0");
+            assertTile(world, 2, 1, "C", "1", "7");
+        }
+    }
+
+    private static void assertTile(World world, int x, int y, String type, String group, String frame) {
+        Texture tile = assertInstanceOf(Texture.class, world.getTile(x, y).getBindables().get(0));
+        assertEquals(type, tile.getResourceInfo().getType());
+        assertArrayEquals(new String[]{group, frame}, tile.getResourceInfo().getValues());
+    }
+
+    private Path writeAtlas(String name, int width, int height) throws IOException {
+        Path file = Files.createDirectories(root.resolve("www/img/tilesets")).resolve(name + ".png");
+        assertTrue(ImageIO.write(new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB), "png", file.toFile()));
+        return file;
+    }
+
+    private World loadWorld(GameManager manager, String a5, String b, String c) throws IOException {
+        Path data = Files.createDirectories(root.resolve("www/data"));
+        Files.writeString(data.resolve("System.json"), """
+                {"startMapId":1,"startX":0,"startY":0}
+                """);
+        Files.writeString(data.resolve("MapInfos.json"), """
+                [null,{"id":1,"name":"Field"}]
+                """);
+        Files.writeString(data.resolve("Tilesets.json"), """
+                [null,{"id":1,"tilesetNames":["","","","","%s","%s","%s","",""]}]
+                """.formatted(a5, b, c));
+        Files.writeString(data.resolve("Map001.json"), """
+                {"width":3,"height":2,"tilesetId":1,"data":[1536,1663,0,255,256,271],"events":[null]}
+                """);
+
+        GameSettings settings = new GameSettings(null);
+        settings.setDefaultResourcesFolderPath(root.toUri().toString());
+        manager.getDataCenter().setGameSettings(settings);
+        GameWindow window = new GameWindow(manager);
+        window.setLogicWindowSize(320, 240);
+        return new World(window);
+    }
+}

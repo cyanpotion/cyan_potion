@@ -32,6 +32,7 @@ import com.xenoamess.cyan_potion.base.exceptions.URITypeNotDefinedException;
 import com.xenoamess.cyan_potion.base.memory.ResourceInfo;
 import com.xenoamess.cyan_potion.base.memory.ResourceManager;
 import com.xenoamess.cyan_potion.base.render.Texture;
+import org.apache.commons.vfs2.FileObject;
 import org.lwjgl.system.MemoryUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -190,28 +191,11 @@ public class TextureUtils {
                 throw new URITypeNotDefinedException(texture.getResourceInfo());
         }
 
-        var source = resourceInfo.getFileObject();
         String atlasPath = resourceInfo.getFileString();
-        if (source == null) {
-            throw new IllegalArgumentException("Cannot resolve RPG tile atlas " + atlasPath);
-        }
-        BufferedImage bufferedImage;
-        try (InputStream inputStream = source.getContent().getInputStream()) {
-            bufferedImage = ImageIO.read(inputStream);
-        } catch (IOException failure) {
-            throw new IllegalStateException("Cannot read RPG tile atlas " + atlasPath, failure);
-        }
-        if (bufferedImage == null) {
-            throw new IllegalArgumentException("Unsupported image for RPG tile atlas " + atlasPath);
-        }
+        BufferedImage bufferedImage = readTilesetAtlas(resourceInfo.getFileObject(), atlasPath);
         final int entireWidth = bufferedImage.getWidth();
         final int entireHeight = bufferedImage.getHeight();
-        final int cellsAcross = columnNum * 8;
-        final int singleWidth = entireWidth / cellsAcross;
-        if (singleWidth == 0 || entireWidth % cellsAcross != 0 || entireHeight % singleWidth != 0) {
-            throw new IllegalArgumentException("Invalid RPG tile atlas dimensions " + entireWidth + " × "
-                    + entireHeight + " for " + atlasPath);
-        }
+        final int singleWidth = tilesetCellSize(entireWidth, entireHeight, columnNum, atlasPath);
         final int singleHeight = singleWidth;
         final int rows = entireHeight / singleHeight;
 
@@ -263,6 +247,32 @@ public class TextureUtils {
         }
 
         return true;
+    }
+
+    private static BufferedImage readTilesetAtlas(FileObject source, String atlasPath) {
+        if (source == null) {
+            throw new IllegalArgumentException("Cannot resolve RPG tile atlas " + atlasPath);
+        }
+        BufferedImage image;
+        try (InputStream inputStream = source.getContent().getInputStream()) {
+            image = ImageIO.read(inputStream);
+        } catch (IOException failure) {
+            throw new IllegalStateException("Cannot read RPG tile atlas " + atlasPath, failure);
+        }
+        if (image == null) {
+            throw new IllegalArgumentException("Unsupported image for RPG tile atlas " + atlasPath);
+        }
+        return image;
+    }
+
+    private static int tilesetCellSize(int width, int height, int columnNum, String atlasPath) {
+        long cellsAcross = (long) columnNum * 8;
+        int cellSize = cellsAcross > 0 ? (int) (width / cellsAcross) : 0;
+        if (cellSize == 0 || width % cellsAcross != 0 || height % cellSize != 0) {
+            throw new IllegalArgumentException("Invalid RPG tile atlas dimensions " + width + " × "
+                    + height + " for " + atlasPath);
+        }
+        return cellSize;
     }
 
     // Quadrants in top-left, top-right, bottom-left, bottom-right order for each variant.
@@ -527,24 +537,14 @@ public class TextureUtils {
             tilesetTexturesFilepath, int columnNum) {
         final List<Texture> res = new ArrayList<>();
 
-        BufferedImage bufferedImage = null;
-
-        try (InputStream inputStream =
-                     ResourceManager.resolveFile(tilesetTexturesFilepath).getContent().getInputStream()) {
-            bufferedImage = ImageIO.read(inputStream);
-        } catch (IOException e) {
-            LOGGER.error("TextureUtils.getTilesetTextures8(ResourceManager resourceManager, String resourceType, " +
-                            "String tilesetTexturesFilepath, int columnNum) fails:{},{},{},{}",
-                    resourceManager, resourceType, tilesetTexturesFilepath, columnNum, e);
-        }
-        IllegalArgumentExceptionUtilsx.isAnyNullInParamsThenThrowIllegalArgumentException(bufferedImage);
-        final int entireWidth = bufferedImage.getWidth();
+        BufferedImage bufferedImage = readTilesetAtlas(ResourceManager.resolveFile(tilesetTexturesFilepath),
+                tilesetTexturesFilepath);
         final int entireHeight = bufferedImage.getHeight();
-        final int singleWidth = entireWidth / columnNum / 8;
-        final int singleHeight = singleWidth;
+        final int cellSize = tilesetCellSize(bufferedImage.getWidth(), entireHeight, columnNum, tilesetTexturesFilepath);
+        final int rows = entireHeight / cellSize;
 
         for (int k = 0; k < columnNum; k++) {
-            for (int i = 0; i < entireHeight / singleHeight; i++) {
+            for (int i = 0; i < rows; i++) {
                 for (int j = 0; j < 8; j++) {
                     res.add(
                             resourceManager.fetchResource(
