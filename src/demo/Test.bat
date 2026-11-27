@@ -1,2 +1,4 @@
-jre\bin\java.exe -Dfile.encoding=UTF-8 -classpath bin;lib/*;resources com.xenoamess.cyan_potion.base.GameEntrance SettingFilePath=/settings/GamepadMassageGuiSettings.x8l
-pause
+@echo off
+setlocal EnableExtensions DisableDelayedExpansion
+powershell.exe -NoLogo -NoProfile -NonInteractive -File "%~dp0..\..\scripts\run-rpg-demo.ps1" %*
+exit /b %errorlevel%

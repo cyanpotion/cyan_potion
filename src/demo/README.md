@@ -26,6 +26,8 @@ java -cp $demoClasspath com.xenoamess.cyan_potion.cyan_potion_demo.ForceEntrance
 
 The launcher defaults to `settings/RpgModuleDemoSettings.x8l`. To use another settings file, pass `SettingFilePath=path` as one argument. The chosen file controls Steam initialization and the engine's debug setting. Set `<debug=0>>` to disable debug event logging and LWJGL diagnostics.
 
+On Windows, `src\demo\Test.bat` launches the built RPG demo using `JAVA_HOME` or Java on `PATH`. It starts from the repository root, so relative settings and resource paths resolve there even when you invoke the batch file from another directory.
+
 ## Physics demo
 
 The standalone native demo shows a ball falling through a sensor and resting on a solid floor. A flexible rope
