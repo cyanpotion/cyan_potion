@@ -167,6 +167,9 @@ public final class McpServer {
     }
 
     private JsonNode call(JsonNode id, JsonNode parameters) {
+        if (!parameters.isObject()) {
+            return error(id, -32602, "tools/call params must be an object.");
+        }
         if (parameters.has("task")) {
             return error(id, -32601, "Task-augmented tools/call is unavailable. Retry without params.task.");
         }
@@ -180,7 +183,11 @@ public final class McpServer {
                 return error(id, -32602, "tools/call params._meta.progressToken must be a string or number.");
             }
         }
-        String tool = parameters.path("name").asText();
+        JsonNode toolName = parameters.path("name");
+        if (!toolName.isTextual()) {
+            return error(id, -32602, "tools/call params.name must be a string.");
+        }
+        String tool = toolName.textValue();
         ToolSpec specification = TOOL_SPECS.stream().filter(spec -> spec.name().equals(tool)).findFirst().orElse(null);
         if (specification == null) return error(id, -32602, "Unknown tool: " + tool);
         JsonNode arguments = parameters.path("arguments");

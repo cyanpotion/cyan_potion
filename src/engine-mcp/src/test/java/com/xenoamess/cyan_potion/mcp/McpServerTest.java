@@ -74,6 +74,34 @@ class McpServerTest {
         assertNull(server.process("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/cancelled\"}"));
     }
 
+    @Test void toolCallsRequireObjectParametersAndAStringToolName() throws Exception {
+        var server = new McpServer(Path.of("missing-session"));
+        initialize(server);
+        String paramsError = "tools/call params must be an object.";
+        String nameError = "tools/call params.name must be a string.";
+        var invalid = Map.of(
+                "", paramsError,
+                ",\"params\":null", paramsError,
+                ",\"params\":[]", paramsError,
+                ",\"params\":\"engine_status\"", paramsError,
+                ",\"params\":{}", nameError,
+                ",\"params\":{\"name\":null}", nameError,
+                ",\"params\":{\"name\":12}", nameError);
+        String request = "{\"jsonrpc\":\"2.0\",\"id\":%d,\"method\":\"tools/call\"%s}";
+        int id = 1;
+        for (var entry : invalid.entrySet()) {
+            JsonNode reply = server.process(request.formatted(++id, entry.getKey()));
+            assertEquals(id, reply.path("id").asInt(-1));
+            assertEquals(-32602, reply.at("/error/code").asInt());
+            assertEquals(entry.getValue(), reply.at("/error/message").asText());
+        }
+        JsonNode unknown = server.process(rpc(++id, "tools/call", Map.of("name", "12")));
+        assertEquals(-32602, unknown.at("/error/code").asInt());
+        assertEquals("Unknown tool: 12", unknown.at("/error/message").asText());
+        assertTrue(server.process(rpc(++id, "tools/call", Map.of("name", "engine_status")))
+                .at("/result/isError").asBoolean());
+    }
+
     @Test void toolDiscoveryRejectsUnknownCursorsAndAllowsARetry() throws Exception {
         var server = new McpServer(Path.of("missing-session"));
         var cursor = Map.of("cursor", "stale-page-token");
