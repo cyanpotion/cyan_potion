@@ -31,6 +31,7 @@ import com.xenoamess.cyan_potion.base.GameManager;
 import com.xenoamess.cyan_potion.base.exceptions.FailedToOpenOggVorbisFileException;
 import com.xenoamess.cyan_potion.base.exceptions.UnexpectedBufferClassTypeException;
 import com.xenoamess.cyan_potion.base.memory.NormalResource;
+import com.xenoamess.cyan_potion.base.memory.ResourceInUseException;
 import com.xenoamess.cyan_potion.base.memory.ResourceInfo;
 import com.xenoamess.cyan_potion.base.memory.ResourceManager;
 import lombok.EqualsAndHashCode;
@@ -112,8 +113,7 @@ public class WaveData extends NormalResource {
             int bytes = AL10.alGetBufferi(buffer, AL10.AL_SIZE);
             requireNoOpenAlError("Read audio buffer size");
             if (getAlBufferInt() != -1) {
-                alDeleteBuffers(getAlBufferInt());
-                requireNoOpenAlError("Delete previous audio buffer");
+                deleteBuffer("Delete previous audio buffer");
             }
 
             setAlBufferInt(buffer);
@@ -185,8 +185,20 @@ public class WaveData extends NormalResource {
         }
     }
 
-    private void requireNoOpenAlError(String operation) {
+    private void deleteBuffer(String operation) {
+        alDeleteBuffers(getAlBufferInt());
         int error = AL10.alGetError();
+        if (error == AL10.AL_INVALID_OPERATION) {
+            throw new ResourceInUseException(operation + " while an OpenAL source holds " + getResourceInfo());
+        }
+        requireNoOpenAlError(operation, error);
+    }
+
+    private void requireNoOpenAlError(String operation) {
+        requireNoOpenAlError(operation, AL10.alGetError());
+    }
+
+    private void requireNoOpenAlError(String operation, int error) {
         if (error != AL10.AL_NO_ERROR) {
             throw new IllegalStateException(operation + " failed for " + getResourceInfo()
                     + " with OpenAL error 0x" + Integer.toHexString(error));
@@ -289,8 +301,7 @@ public class WaveData extends NormalResource {
     public void forceClose() {
         if (this.getAlBufferInt() != -1) {
             requireNoOpenAlError("Check OpenAL before audio buffer deletion");
-            alDeleteBuffers(this.getAlBufferInt());
-            requireNoOpenAlError("Delete audio buffer");
+            deleteBuffer("Delete audio buffer");
             this.setAlBufferInt(-1);
         }
         this.setMemorySize(0);

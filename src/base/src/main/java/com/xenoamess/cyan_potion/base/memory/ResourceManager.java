@@ -649,7 +649,11 @@ public class ResourceManager extends SubManager {
             synchronized (resource) {
                 long retentionFrames = bytes <= TOTAL_MEMORY_SIZE_LIMIT_POINT ? 3000 : 50;
                 if (frame - resource.getLastUsedFrameIndex() >= retentionFrames) {
-                    resource.close();
+                    try {
+                        resource.close();
+                    } catch (ResourceInUseException inUse) {
+                        // The backend can release it in a later pass once the reference is gone.
+                    }
                 }
             }
         }

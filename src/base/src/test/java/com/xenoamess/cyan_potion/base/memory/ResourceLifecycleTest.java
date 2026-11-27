@@ -142,6 +142,25 @@ class ResourceLifecycleTest {
         assertEquals(0L, manager.getTotalMemorySize());
     }
 
+    @Test
+    void reportsUnexpectedFailuresDuringEviction() {
+        var game = new GameManager();
+        var resource = new TestResource(game, 4L * 1024 * 1024 * 1024, () -> true);
+        var manager = game.getResourceManager();
+        var failure = new IllegalStateException("unexpected release failure");
+        resource.onRelease = () -> { throw failure; };
+        assertTrue(resource.load());
+        game.setNowFrameIndex(4_000);
+
+        try {
+            assertSame(failure, assertThrows(IllegalStateException.class, manager::forceGc));
+            assertTrue(resource.isInMemory());
+        } finally {
+            resource.onRelease = () -> { };
+            resource.close();
+        }
+    }
+
     private static final class TestResource extends NormalResource {
         private final long size;
         private final BooleanSupplier loader;

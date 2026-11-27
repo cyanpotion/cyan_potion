@@ -198,6 +198,49 @@ public class AudioManagerTest {
         });
     }
 
+    @Test
+    @EnabledIfEnvironmentVariable(named = "CYAN_POTION_NATIVE_AUDIO_TESTS", matches = "true")
+    void evictionSkipsAnAttachedBufferAndCanRetryAfterDetach(@TempDir Path directory) throws IOException {
+        withLoopback(stack -> {
+            try (var game = new GameManager(); var source = new Source()) {
+                var manager = game.getResourceManager();
+                var attached = lookupWave(game, directory.resolve("attached"));
+                var unbound = lookupWave(game, directory.resolve("unbound"));
+                long reportedSize = 4L * 1024 * 1024 * 1024;
+                attached.bake(stack.shorts((short) 1, (short) 2), AL10.AL_FORMAT_MONO16, 48000);
+                int heldBuffer = attached.getAlBufferInt();
+                attached.setMemorySize(reportedSize);
+                manager.load(attached);
+                source.setLooping(true);
+                source.play(attached);
+
+                game.setNowFrameIndex(1);
+                unbound.bake(stack.shorts((short) 3, (short) 4), AL10.AL_FORMAT_MONO16, 48000);
+                int unboundBuffer = unbound.getAlBufferInt();
+                unbound.setMemorySize(reportedSize);
+                manager.load(unbound);
+                game.setNowFrameIndex(4_000);
+
+                manager.forceGc();
+
+                assertTrue(source.isPlaying());
+                assertTrue(attached.isInMemory());
+                assertTrue(AL10.alIsBuffer(heldBuffer));
+                assertFalse(unbound.isInMemory());
+                assertFalse(AL10.alIsBuffer(unboundBuffer));
+                assertEquals(reportedSize, manager.getTotalMemorySize());
+                assertEquals(AL10.AL_NO_ERROR, AL10.alGetError());
+
+                source.detachWaveData();
+                manager.forceGc();
+                assertFalse(attached.isInMemory());
+                assertFalse(AL10.alIsBuffer(heldBuffer));
+                assertEquals(0L, manager.getTotalMemorySize());
+                assertEquals(AL10.AL_NO_ERROR, AL10.alGetError());
+            }
+        });
+    }
+
     private static WaveData lookupWave(GameManager game, Path directory) {
         return game.getResourceManager().fetchResource(WaveData.class, WaveData.STRING_MUSIC,
                 directory.resolve("buffer.wav").toUri().toString());
