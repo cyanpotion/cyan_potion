@@ -400,6 +400,8 @@ public class Source implements Closeable {
 
     /**
      * {@inheritDoc}
+     * Drops the attached wave and completion event after deleting the native source.
+     *
      * @throws IllegalStateException if an open source is closed outside its OpenAL context
      */
     @MainThreadOnly
@@ -410,6 +412,8 @@ public class Source implements Closeable {
             this.stop();
             AL10.alDeleteSources(getAlSourceInt());
             this.setAlSourceInt(-1);
+            this.currentWaveData = null;
+            this.playOverEvent = null;
         }
     }
 }

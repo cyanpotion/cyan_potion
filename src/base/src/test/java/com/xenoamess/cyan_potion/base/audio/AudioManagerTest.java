@@ -1477,6 +1477,9 @@ public class AudioManagerTest {
             openLoopbackAudio(ownerAudio, stack, true);
             Source own = playLoopingSource(owner, directory.resolve("owner"), stack);
             Source pooled = playLoopingSource(owner, directory.resolve("bulk"), stack);
+            Event completion = ignored -> null;
+            own.setPlayOverEvent(completion);
+            pooled.setPlayOverEvent(completion);
             int ownerName = own.getAlSourceInt();
             int pooledName = pooled.getAlSourceInt();
             WaveData ownerWave = own.getCurrentWaveData();
@@ -1506,13 +1509,18 @@ public class AudioManagerTest {
                 assertAll(
                         () -> assertEquals(ownerName, own.getAlSourceInt()),
                         () -> assertSame(ownerWave, own.getCurrentWaveData()),
+                        () -> assertSame(completion, own.getPlayOverEvent()),
                         () -> assertTrue(own.isPlaying()),
                         () -> assertEquals(ownerWave.getAlBufferInt(), AL10.alGetSourcei(ownerName, AL10.AL_BUFFER)));
                 own.close();
-                assertTrue(own.isClosed());
-                assertFalse(AL10.alIsSource(ownerName));
-                assertTrue(pooled.isPlaying());
-                assertEquals(AL10.AL_NO_ERROR, AL10.alGetError());
+                assertAll(
+                        () -> assertTrue(own.isClosed()),
+                        () -> assertNull(own.getCurrentWaveData()),
+                        () -> assertNull(own.getPlayOverEvent()),
+                        () -> assertFalse(AL10.alIsSource(ownerName)),
+                        () -> assertTrue(AL10.alIsBuffer(ownerWave.getAlBufferInt())),
+                        () -> assertTrue(pooled.isPlaying()),
+                        () -> assertEquals(AL10.AL_NO_ERROR, AL10.alGetError()));
             });
             own.close();
             checkCaller.run();
@@ -1521,6 +1529,8 @@ public class AudioManagerTest {
             checkCaller.run();
             ownerAudio.runWithOpenAlContext(() -> assertAll(
                     () -> assertTrue(pooled.isClosed()),
+                    () -> assertNull(pooled.getCurrentWaveData()),
+                    () -> assertNull(pooled.getPlayOverEvent()),
                     () -> assertFalse(AL10.alIsSource(pooledName)),
                     () -> assertEquals(AL10.AL_NO_ERROR, AL10.alGetError())));
         }
