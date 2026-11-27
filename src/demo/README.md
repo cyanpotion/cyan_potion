@@ -16,12 +16,14 @@ From the repository root, use the project Maven Wrapper to build the demo module
 $demoClasspath = Get-RuntimeClassPath -Module demo -LocalModules @('base', 'coordinate', 'rpg_module', 'engine-mcp')
 ```
 
+Run the examples below in the same PowerShell session. They use the Java executable from `JAVA_HOME` when set and fall back to `java` on `PATH`.
+
 ## RPG demo
 
 Start the RPG demo in a native engine window.
 
 ```powershell
-java -cp $demoClasspath com.xenoamess.cyan_potion.cyan_potion_demo.ForceEntrance
+Invoke-RuntimeJava -cp $demoClasspath com.xenoamess.cyan_potion.cyan_potion_demo.ForceEntrance
 ```
 
 The launcher defaults to `settings/RpgModuleDemoSettings.x8l`. To use another settings file, pass `SettingFilePath=path` as one argument. The chosen file controls Steam initialization and the engine's debug setting. Set `<debug=0>>` to disable debug event logging and LWJGL diagnostics.
@@ -34,7 +36,7 @@ The standalone native demo shows a ball falling through a sensor and resting on 
 swings from a pinned endpoint and collides with a fixed round peg.
 
 ```powershell
-java -cp $demoClasspath com.xenoamess.cyan_potion.demo.physics.PhysicsDemo
+Invoke-RuntimeJava -cp $demoClasspath com.xenoamess.cyan_potion.demo.physics.PhysicsDemo
 ```
 
 Space advances one tick, Enter advances 60 ticks and R resets the scene. The simulation clock advances only when
@@ -64,7 +66,7 @@ Compare the rope end across screenshots and check that the pinned node keeps its
 Start the example in a native engine window after building the demos.
 
 ```powershell
-java -cp $demoClasspath com.xenoamess.cyan_potion.demo.ZAxisExample
+Invoke-RuntimeJava -cp $demoClasspath com.xenoamess.cyan_potion.demo.ZAxisExample
 ```
 
 The four colored panels have Z values of 0, 10, 20, and 1000. Click a panel to see the Z value of the top layer at that point.
