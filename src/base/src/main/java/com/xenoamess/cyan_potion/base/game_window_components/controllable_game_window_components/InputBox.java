@@ -655,7 +655,7 @@ public class InputBox extends AbstractControllableGameWindowComponent {
         }
         String text = getContentString();
         int cursor = needCaret ? textBoundary(text, getNowInsertPos()) : -1;
-        if (!ifDraw && (text.isEmpty() || (hitLine < 0 && cursor == 0))) {
+        if ((!drawCaret && text.isEmpty()) || (!ifDraw && hitLine < 0 && cursor == 0)) {
             if (insertPos != null) {
                 insertPos.set(left, top + rowHeight / 2);
             }

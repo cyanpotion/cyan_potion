@@ -365,6 +365,19 @@ class InputBoxLayoutTest {
     }
 
     @Test
+    void drawingAnUnfocusedEmptyInputKeepsTheFontUnloaded() {
+        assertFalse(input.isInFocusNow());
+        assertFalse(font.isInMemory());
+        assertTrue(input.ifVisibleThenDraw());
+
+        Vector2f caret = new Vector2f(Float.NaN, Float.NaN);
+        assertEquals(0, input.drawTextGivenHeightLeftTopAndGetIndex(20, 55, true, caret));
+        assertEquals(new Vector2f(10, 30), caret);
+        assertFalse(font.isInMemory());
+        assertTrue(font.getFontTextures().isEmpty());
+    }
+
+    @Test
     void clickingAnEmptyInputKeepsTheFontUnloaded() {
         assertFalse(font.isInMemory());
         input.process(new MouseButtonEvent(0, GLFW_MOUSE_BUTTON_LEFT, GLFW_PRESS, 0, 22, 32));
