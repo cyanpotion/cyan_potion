@@ -169,6 +169,34 @@ class McpServerTest {
         assertEquals(5, server.process(rpc(7, "tools/list", Map.of())).at("/result/tools").size());
     }
 
+    @Test void invalidClientFieldsLeaveInitializationAvailable() throws Exception {
+        var server = new McpServer(Path.of("missing-session"));
+        String initialize = """
+                {"jsonrpc":"2.0","id":%d,"method":"initialize","params":{"protocolVersion":"2025-11-25",%s}}
+                """;
+        int id = 1;
+        for (String field : List.of(
+                "\"capabilities\":[]", "\"capabilities\":null", "\"capabilities\":17",
+                "\"clientInfo\":[]", "\"clientInfo\":null", "\"clientInfo\":{}",
+                "\"clientInfo\":{\"name\":\"client\"}", "\"clientInfo\":{\"name\":false,\"version\":\"1\"}",
+                "\"clientInfo\":{\"name\":\"client\",\"version\":1}")) {
+            JsonNode reply = server.process(initialize.formatted(id, field));
+            assertEquals(id++, reply.path("id").asInt());
+            assertEquals(-32602, reply.at("/error/code").asInt(), reply::toString);
+        }
+
+        String initialized = "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}";
+        assertNull(server.process(initialized));
+        assertEquals(-32002, server.process(rpc(id++, "tools/list", Map.of())).at("/error/code").asInt());
+        JsonNode corrected = server.process(rpc(id++, "initialize", Map.of("protocolVersion", "2025-11-25",
+                "capabilities", Map.of("customCapability", Map.of()),
+                "clientInfo", Map.of("name", "client", "version", "1", "title", "Game client"))));
+        assertEquals("2025-11-25", corrected.at("/result/protocolVersion").asText(), corrected::toString);
+        assertEquals(-32002, server.process(rpc(id++, "tools/list", Map.of())).at("/error/code").asInt());
+        assertNull(server.process(initialized));
+        assertEquals(5, server.process(rpc(id, "tools/list", Map.of())).at("/result/tools").size());
+    }
+
     @Test void invalidInitializedNotificationParametersDoNotMakeToolsAvailable() throws Exception {
         var server = new McpServer(Path.of("missing-session"));
         JsonNode handshake = server.process(rpc(1, "initialize", Map.of("protocolVersion", "2025-11-25")));

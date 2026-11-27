@@ -98,8 +98,18 @@ public final class McpServer {
         try {
             if ("initialize".equals(method)) {
                 if (initialized) return error(id, -32600, "Already initialized");
-                if (!request.path("params").path("protocolVersion").isTextual()) {
+                JsonNode parameters = request.path("params");
+                if (!parameters.path("protocolVersion").isTextual()) {
                     return error(id, -32602, "initialize requires a string protocolVersion");
+                }
+                JsonNode capabilities = parameters.path("capabilities");
+                if (!capabilities.isMissingNode() && !capabilities.isObject()) {
+                    return error(id, -32602, "initialize capabilities must be an object when provided");
+                }
+                JsonNode clientInfo = parameters.path("clientInfo");
+                if (!clientInfo.isMissingNode() && (!clientInfo.isObject()
+                        || !clientInfo.path("name").isTextual() || !clientInfo.path("version").isTextual())) {
+                    return error(id, -32602, "initialize clientInfo requires an object with a string name and version");
                 }
                 initialized = true;
                 return result(id, Map.of("protocolVersion", "2025-11-25", "capabilities", Map.of("tools", Map.of()),
