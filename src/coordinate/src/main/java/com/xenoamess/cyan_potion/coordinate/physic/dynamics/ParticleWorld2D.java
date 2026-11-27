@@ -546,6 +546,9 @@ public final class ParticleWorld2D {
     }
 
     private static final class DistanceConstraint {
+        private static final BigDecimal OVERFLOW_BOUND = new BigDecimal(Double.MAX_VALUE)
+                .add(new BigDecimal(0x1p970));
+
         private final Particle a;
         private final Particle b;
         private final double restLength;
@@ -603,6 +606,12 @@ public final class ParticleWorld2D {
                 nx = x / length;
                 ny = y / length;
                 error = length * scale - restLength;
+                if (!Double.isFinite(error)) {
+                    WideProjection projection = wideObliqueProjection();
+                    nx = projection.nx();
+                    ny = projection.ny();
+                    error = projection.error();
+                }
             }
             double delta = -Math.fma(scaledAlpha, multiplier, error) / denominator;
             multiplier += delta;
@@ -617,6 +626,34 @@ public final class ParticleWorld2D {
             }
         }
 
+        private WideProjection wideObliqueProjection() {
+            // Halving before subtraction makes each center difference representable.
+            double dx = b.nextX * 0.5 - a.nextX * 0.5;
+            double dy = b.nextY * 0.5 - a.nextY * 0.5;
+            double scale = Math.max(Math.abs(dx), Math.abs(dy));
+            double x = dx / scale;
+            double y = dy / scale;
+            double length = Math.hypot(x, y);
+            return new WideProjection(x / length, y / length, wideObliqueError());
+        }
+
+        private double wideObliqueError() {
+            BigDecimal dx = new BigDecimal(b.nextX).subtract(new BigDecimal(a.nextX));
+            BigDecimal dy = new BigDecimal(b.nextY).subtract(new BigDecimal(a.nextY));
+            BigDecimal squared = dx.multiply(dx).add(dy.multiply(dy));
+            BigDecimal rest = new BigDecimal(restLength);
+            BigDecimal length = squared.sqrt(MathContext.DECIMAL128);
+            // Rationalize the difference so subtracting a large rest length retains the small error.
+            double error = squared.subtract(rest.multiply(rest))
+                    .divide(length.add(rest), MathContext.DECIMAL128).doubleValue();
+            if (error >= Double.MAX_VALUE) {
+                // At the midpoint above MAX_VALUE, ties round to positive infinity.
+                BigDecimal limit = rest.add(OVERFLOW_BOUND);
+                return squared.compareTo(limit.multiply(limit)) < 0 ? Double.MAX_VALUE : Double.POSITIVE_INFINITY;
+            }
+            return error;
+        }
+
         private double axialError(double distance, double start, double end) {
             if (Double.isFinite(distance)) {
                 return distance - restLength;
@@ -624,6 +661,9 @@ public final class ParticleWorld2D {
             // The rest length can bring an overflowing center distance back into range.
             return new BigDecimal(end).subtract(new BigDecimal(start)).abs()
                     .subtract(new BigDecimal(restLength)).doubleValue();
+        }
+
+        private record WideProjection(double nx, double ny, double error) {
         }
     }
 }

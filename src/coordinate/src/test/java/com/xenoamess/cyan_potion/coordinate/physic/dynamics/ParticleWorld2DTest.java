@@ -443,6 +443,62 @@ class ParticleWorld2DTest {
     }
 
     @Test
+    void projectsAnObliqueDistanceThatAloneExceedsTheFiniteRange() {
+        double unit = 13 * 0x1p1018;
+        var world = new ParticleWorld2D(1, 0, 0);
+        var a = particle(world, -1.5 * unit, -2 * unit, 0, 0, 1, 0.125);
+        var b = particle(world, 1.5 * unit, 2 * unit, 0, 0, 1, 0.125);
+        world.createDistanceConstraint(a, b, 3.75 * unit, 0);
+
+        world.step();
+
+        assertEquals(new ParticleState(a, -1.125 * unit, -1.5 * unit,
+                0.375 * unit, 0.5 * unit, 1, 0.125), world.state(a));
+        assertEquals(new ParticleState(b, 1.125 * unit, 1.5 * unit,
+                -0.375 * unit, -0.5 * unit, 1, 0.125), world.state(b));
+    }
+
+    @Test
+    void projectsAnOverflowingObliqueComponentWithTheJointReversed() {
+        double unit = 5 * 0x1p1020;
+        var world = new ParticleWorld2D(1, 0, 0);
+        var anchor = particle(world, -1.5 * unit, -2 * unit, 0, 0, 0, 0.125);
+        var moving = particle(world, 1.5 * unit, 2 * unit, 0, 0, 1, 0.125);
+        var fixed = world.state(anchor);
+        world.createDistanceConstraint(moving, anchor, 2.5 * unit, 0);
+
+        world.step();
+
+        assertEquals(fixed, world.state(anchor));
+        assertEquals(new ParticleState(moving, 0, 0, -1.5 * unit, -2 * unit, 1, 0.125), world.state(moving));
+    }
+
+    @Test
+    void obliqueConstraintHandlesTheFiniteErrorRoundingBoundaryOnRetry() {
+        var world = new ParticleWorld2D(1, 0, 0);
+        var witness = particle(world, 0, 0, 0, 0, 1, 0.125);
+        var a = particle(world, -0x1p1023, 0, 0, 0, 1, 0.125);
+        var b = particle(world, 0x1p1023, Double.MIN_VALUE, 0, 0, 1, 0.125);
+        var constraint = world.createDistanceConstraint(a, b, 0x1p970, 0);
+        var before = world.particles();
+        world.applyForce(witness, 0.125, 0);
+
+        var failure = assertThrows(ArithmeticException.class, world::step);
+        assertEquals("Particle distance constraint exceeds the finite range", failure.getMessage());
+        assertEquals(0, world.tick());
+        assertEquals(before, world.particles());
+
+        world.removeDistanceConstraint(constraint);
+        double rest = Math.nextUp(0x1p970);
+        world.createDistanceConstraint(a, b, rest, 0);
+        world.step();
+
+        assertEquals(1, world.tick());
+        assertEquals(rest, world.state(b).x() - world.state(a).x());
+        assertEquals(0.125, world.state(witness).velocityX());
+    }
+
+    @Test
     void failedProjectionLeavesTickParticleStatesAndPendingForceAvailableForRetry() {
         ParticleWorld2D world = new ParticleWorld2D(STEP, 0, 0);
         ParticleHandle moving = particle(world, 0, 0, 0, 0, 1, 0.125);
