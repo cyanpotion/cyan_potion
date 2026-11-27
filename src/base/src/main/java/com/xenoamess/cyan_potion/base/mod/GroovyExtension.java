@@ -48,6 +48,7 @@ import java.util.function.Function;
  * </p>
  * <pre>
  * {@code
+ * import com.xenoamess.cyan_potion.base.GameManager
  * import com.xenoamess.cyan_potion.base.mod.GroovyExtension
  * import com.xenoamess.cyan_potion.base.mod.annotation.Mod
  *
@@ -55,7 +56,7 @@ import java.util.function.Function;
  * class MyMod extends GroovyExtension {
  *     @Override
  *     void onInitialize(GameManager gameManager) {
- *         log.info("My mod initialized!")
+ *         getModLogger().info("My mod initialized!")
  *     }
  *
  *     @Override
