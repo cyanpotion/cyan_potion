@@ -81,11 +81,12 @@ public class GlRectfRectanglePicture extends AbstractPicture {
     @Override
     public void draw(AbstractScene scene) {
         Vector4fc drawColor = this.getColor().mul(this.getColorScale(), new Vector4f());
+        float scale = scene.getScale();
         GlRectfRectanglePicture.drawRectangleLeftTop(
                 scene.absolutePosToRelativeX(this.getLeftTopPosX()),
                 scene.absolutePosToRelativeY(this.getLeftTopPosY()),
-                this.getWidth(),
-                this.getHeight(),
+                this.getWidth() * scale,
+                this.getHeight() * scale,
                 drawColor
         );
     }
@@ -109,7 +110,7 @@ public class GlRectfRectanglePicture extends AbstractPicture {
     ) {
         glDisable(GL_TEXTURE_2D);
         glColor4f(color.x(), color.y(), color.z(), color.w());
-        glRectf(leftTopPosX, leftTopPosY, leftTopPosX + width, leftTopPosX + height);
+        glRectf(leftTopPosX, leftTopPosY, leftTopPosX + width, leftTopPosY + height);
     }
 
     /**
