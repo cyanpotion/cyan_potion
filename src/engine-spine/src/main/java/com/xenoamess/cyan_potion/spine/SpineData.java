@@ -127,6 +127,13 @@ final class SpineData {
                 throw new IllegalArgumentException("Duplicate Spine slot name '" + slotName + "' in " + file);
             }
         }
+        names.clear();
+        for (var skin : data.getSkins()) {
+            String skinName = skin.getName();
+            if (!names.add(skinName)) {
+                throw new IllegalArgumentException("Duplicate Spine skin name '" + skinName + "' in " + file);
+            }
+        }
         for (var animation : data.getAnimations()) {
             float duration = animation.getDuration();
             if (!Float.isFinite(duration)) {

@@ -225,6 +225,56 @@ class SpineDataTest {
     }
 
     @Test
+    void rejectsDuplicateDefaultSkinsInJson() throws IOException {
+        Path export = directory.resolve("duplicate-default.json");
+        writeJsonSkins(export, "default");
+
+        assertDuplicateSkinFailure(export, "default");
+    }
+
+    @Test
+    void rejectsDuplicateNamedSkinsInBinary() throws IOException {
+        Path export = directory.resolve("duplicate-named-skins.skel");
+        try (var output = new DataOutput(Files.newOutputStream(export))) {
+            writeBinarySkeletonHeader(output);
+            output.writeInt(1, true); // Bone count.
+            writeBinaryBone(output, "root", -1, 0);
+            // Empty slots, IK/transform/path/physics constraints and default skin.
+            for (int section = 0; section < 6; section++) {
+                output.writeInt(0, true);
+            }
+            output.writeInt(2, true); // Named skin count.
+            writeEmptyBinarySkin(output, "alternate");
+            writeEmptyBinarySkin(output, "alternate");
+            output.writeInt(0, true); // No event definitions.
+            output.writeInt(0, true); // No animations.
+        }
+
+        assertDuplicateSkinFailure(export, "alternate");
+    }
+
+    @Test
+    void keepsImplicitAndExplicitDefaultSkinAttachmentsConsistent() throws IOException {
+        Path export = directory.resolve("unique-skins.json");
+        writeJsonSkins(export, "Default");
+        var data = read(export);
+        var skeleton = new SpinePlayback(data).skeleton();
+        var slot = skeleton.findSlot("hitbox");
+        var implicit = assertInstanceOf(BoundingBoxAttachment.class, slot.getAttachment());
+        assertEquals(2, implicit.getVertices()[2]);
+        assertSame(data.getDefaultSkin(), data.findSkin("default"));
+
+        skeleton.setSkin("default");
+        skeleton.setSlotsToSetupPose();
+        assertSame(implicit, slot.getAttachment());
+
+        skeleton.setSkin("Default");
+        skeleton.setSlotsToSetupPose();
+        var alternate = assertInstanceOf(BoundingBoxAttachment.class, slot.getAttachment());
+        assertEquals(4, alternate.getVertices()[2]);
+    }
+
+    @Test
     void rejectsJsonWithoutARootBone() throws IOException {
         Path export = Files.writeString(directory.resolve("missing-root.json"), """
             {"skeleton": {"spine": "4.2.43"}, "bones": []}
@@ -433,6 +483,14 @@ class SpineDataTest {
         output.writeInt(0, true); // Normal blending.
     }
 
+    private static void writeEmptyBinarySkin(DataOutput output, String name) throws IOException {
+        output.writeString(name);
+        // Empty bones, IK/transform/path/physics constraints and slots in this skin.
+        for (int section = 0; section < 6; section++) {
+            output.writeInt(0, true);
+        }
+    }
+
     private static void writeBinaryHeader(DataOutput output, String version) throws IOException {
         output.writeLong(0); // No hash.
         output.writeString(version);
@@ -459,6 +517,24 @@ class SpineDataTest {
               "animations": {"%s": {"bones": {"root": {"translate": [{"x": 5}]}}}}
             }
             """.formatted(animationName);
+    }
+
+    private static void writeJsonSkins(Path export, String secondSkinName) throws IOException {
+        Files.writeString(export, """
+            {
+              "skeleton": {"spine": "4.2.43"},
+              "bones": [{"name": "root"}],
+              "slots": [{"name": "hitbox", "bone": "root", "attachment": "bounds"}],
+              "skins": [
+                {"name": "default", "attachments": {"hitbox": {"bounds": {
+                  "type": "boundingbox", "vertexCount": 3, "vertices": [0, 0, 1, 0, 0, 1]
+                }}}},
+                {"name": "%s", "attachments": {"hitbox": {"bounds": {
+                  "type": "boundingbox", "vertexCount": 3, "vertices": [0, 0, 2, 0, 0, 2]
+                }}}}
+              ]
+            }
+            """.formatted(secondSkinName));
     }
 
     private static void writeJsonWithAnimation(Path export, String endTime) throws IOException {
@@ -494,6 +570,12 @@ class SpineDataTest {
     private static void assertDuplicateSlotFailure(Path export) {
         var failure = assertThrows(IllegalArgumentException.class, () -> read(export));
         assertTrue(failure.getMessage().contains("Duplicate Spine slot name 'weapon'"), failure::getMessage);
+        assertSourcePath(failure, export);
+    }
+
+    private static void assertDuplicateSkinFailure(Path export, String skinName) {
+        var failure = assertThrows(IllegalArgumentException.class, () -> read(export));
+        assertTrue(failure.getMessage().contains("Duplicate Spine skin name '" + skinName + "'"), failure::getMessage);
         assertSourcePath(failure, export);
     }
 
