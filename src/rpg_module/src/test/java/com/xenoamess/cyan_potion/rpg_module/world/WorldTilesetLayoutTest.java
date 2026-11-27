@@ -57,6 +57,33 @@ class WorldTilesetLayoutTest {
     }
 
     @Test
+    void rejectsBAndCAtlasesThatExceedTheirTileIdRanges() throws IOException {
+        Path resources = Files.isDirectory(Path.of("resources")) ? Path.of("resources") : Path.of("../../resources");
+        BufferedImage stockB = ImageIO.read(resources.resolve("www/img/tilesets/rpd_tileset_B.png").toFile());
+        int width = stockB.getWidth();
+        int height = stockB.getHeight();
+        var oversized = new BufferedImage(width, height + width / 16, BufferedImage.TYPE_INT_ARGB);
+        oversized.setRGB(0, 0, width, height, stockB.getRGB(0, 0, width, height, null, 0, width), 0, width);
+        String name = "oversized-regular-atlas";
+        String atlasUri = writeAtlas(name, oversized).toUri().toString();
+        for (String type : List.of("B", "C")) {
+            String sheetB = type.equals("B") ? name : "";
+            String sheetC = type.equals("C") ? name : "";
+            try (GameManager manager = new GameManager()) {
+                var failure = assertThrows(IllegalArgumentException.class,
+                        () -> loadWorld(manager, "", sheetB, sheetC));
+                assertTrue(failure.getMessage().contains("RPG " + type + " tile atlas"));
+                assertTrue(failure.getMessage().contains(width + " × " + oversized.getHeight()));
+                assertTrue(failure.getMessage().contains("16-row limit"));
+                assertTrue(failure.getMessage().contains(atlasUri));
+                var descriptors = manager.getResourceManager().getDefaultResourcesURIMap().get(Texture.class);
+                assertTrue(descriptors == null || descriptors.keySet().stream()
+                        .noneMatch(info -> atlasUri.equals(info.getFileString())));
+            }
+        }
+    }
+
+    @Test
     void preservesTheBuiltInA5AndBGridsAndTheSmallestCGrid() throws IOException {
         Path resources = Files.isDirectory(Path.of("resources")) ? Path.of("resources") : Path.of("../../resources");
         Path atlasDirectory = Files.createDirectories(root.resolve("www/img/tilesets"));

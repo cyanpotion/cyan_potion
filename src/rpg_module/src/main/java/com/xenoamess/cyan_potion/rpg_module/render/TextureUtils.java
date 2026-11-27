@@ -61,6 +61,7 @@ public class TextureUtils {
     public static final String STRING_CHARACTER = "characters";
     private static final int WALKING_ATLAS_CHARACTER_COUNT = 8;
     private static final int WALKING_CHARACTER_FRAME_COUNT = 12;
+    private static final int MAX_B_C_ATLAS_ROWS = 16;
     /**
      * Constant <code>STRING_A5="A5"</code>
      */
@@ -213,7 +214,7 @@ public class TextureUtils {
         BufferedImage bufferedImage = readTilesetAtlas(resourceInfo.getFileObject(), atlasPath);
         final int entireWidth = bufferedImage.getWidth();
         final int entireHeight = bufferedImage.getHeight();
-        final int tileSize = tilesetCellSize(entireWidth, entireHeight, columnNum, atlasPath);
+        final int tileSize = tilesetCellSize(entireWidth, entireHeight, columnNum, resourceType, atlasPath);
         final int rows = entireHeight / tileSize;
 
         final int[] pixelsRaw = bufferedImage.getRGB(0, 0, entireWidth,
@@ -277,12 +278,17 @@ public class TextureUtils {
         return image;
     }
 
-    private static int tilesetCellSize(int width, int height, int columnNum, String atlasPath) {
+    private static int tilesetCellSize(int width, int height, int columnNum, String resourceType, String atlasPath) {
         long cellsAcross = (long) columnNum * 8;
         int cellSize = cellsAcross > 0 ? (int) (width / cellsAcross) : 0;
         if (cellSize == 0 || width % cellsAcross != 0 || height % cellSize != 0) {
             throw new IllegalArgumentException("Invalid RPG tile atlas dimensions " + width + " × "
                     + height + " for " + atlasPath);
+        }
+        if ((STRING_B.equals(resourceType) || STRING_C.equals(resourceType))
+                && height / cellSize > MAX_B_C_ATLAS_ROWS) {
+            throw new IllegalArgumentException("RPG " + resourceType + " tile atlas dimensions " + width + " × "
+                    + height + " exceed the " + MAX_B_C_ATLAS_ROWS + "-row limit for " + atlasPath);
         }
         return cellSize;
     }
@@ -514,7 +520,7 @@ public class TextureUtils {
      * @return return
      */
     public static List<Texture> getTilesetTexturesB(ResourceManager resourceManager, String tilesetTexturesFilepath) {
-        return getTilesetTextures8(resourceManager, "B",
+        return getTilesetTextures8(resourceManager, STRING_B,
                 tilesetTexturesFilepath, 2);
     }
 
@@ -546,7 +552,8 @@ public class TextureUtils {
         BufferedImage bufferedImage = readTilesetAtlas(ResourceManager.resolveFile(tilesetTexturesFilepath),
                 tilesetTexturesFilepath);
         final int entireHeight = bufferedImage.getHeight();
-        final int cellSize = tilesetCellSize(bufferedImage.getWidth(), entireHeight, columnNum, tilesetTexturesFilepath);
+        final int cellSize = tilesetCellSize(bufferedImage.getWidth(), entireHeight, columnNum, resourceType,
+                tilesetTexturesFilepath);
         final int rows = entireHeight / cellSize;
 
         for (int k = 0; k < columnNum; k++) {
