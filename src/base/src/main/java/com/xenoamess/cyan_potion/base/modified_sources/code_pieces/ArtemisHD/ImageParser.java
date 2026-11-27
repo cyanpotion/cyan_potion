@@ -42,20 +42,19 @@ XenoAmess 2018/01/29
 
 package com.xenoamess.cyan_potion.base.modified_sources.code_pieces.ArtemisHD;
 
-import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.xenoamess.commons.io.FileObjectUtilsx;
 import org.apache.commons.vfs2.FileObject;
 import org.lwjgl.glfw.GLFWImage;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 import java.io.Closeable;
 import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
 
 import static org.lwjgl.glfw.GLFW.glfwSetWindowIcon;
+import static org.lwjgl.stb.STBImage.stbi_failure_reason;
+import static org.lwjgl.stb.STBImage.stbi_image_free;
 import static org.lwjgl.stb.STBImage.stbi_load_from_memory;
 
 /**
@@ -66,10 +65,6 @@ import static org.lwjgl.stb.STBImage.stbi_load_from_memory;
  * @version 0.162.3
  */
 public class ImageParser implements Closeable {
-    @JsonIgnore
-    private static final transient Logger LOGGER =
-            LoggerFactory.getLogger(ImageParser.class);
-
     private ByteBuffer image;
     private int width;
     private int height;
@@ -85,47 +80,59 @@ public class ImageParser implements Closeable {
      */
     @Override
     public void close() {
-        MemoryUtil.memFree(this.getImage());
+        ByteBuffer pixels = this.image;
+        this.image = null;
+        if (pixels != null) {
+            stbi_image_free(pixels.duplicate().clear());
+        }
     }
 
     /**
-     * <p>loadImage.</p>
+     * Loads an image as four-channel RGBA pixels.
      *
      * @param fileObject fileObject
-     * @return return
+     * @return the decoded image, which the caller must close
+     * @throws IllegalArgumentException if the image cannot be decoded
      */
     public static ImageParser loadImage(FileObject fileObject) {
-        ByteBuffer image;
-        int width;
-        int height;
+        ByteBuffer encoded = FileObjectUtilsx.loadBuffer(fileObject, false);
+        if (encoded == null || !encoded.hasRemaining()) {
+            throw new IllegalArgumentException("No image data in " + fileObject);
+        }
 
         try (MemoryStack stack = MemoryStack.stackPush()) {
-            IntBuffer comp = stack.mallocInt(1);
             IntBuffer w = stack.mallocInt(1);
             IntBuffer h = stack.mallocInt(1);
-            ByteBuffer byteBuffer = FileObjectUtilsx.loadBuffer(fileObject, false);
-            image = stbi_load_from_memory(byteBuffer, w, h, comp, 4);
-            if (image == null) {
-                LOGGER.error("Could not load image resources : fileObject = {}", fileObject);
+            IntBuffer channels = stack.mallocInt(1);
+            ByteBuffer pixels = stbi_load_from_memory(encoded, w, h, channels, 4);
+            if (pixels == null) {
+                throw new IllegalArgumentException("Could not decode image " + fileObject + ": "
+                        + stbi_failure_reason());
             }
-            width = w.get();
-            height = h.get();
+            return new ImageParser(w.get(0), h.get(0), pixels);
         }
-        return new ImageParser(width, height, image);
     }
 
     /**
-     * <p>getGLFWImage.</p>
+     * Loads a standalone GLFW image with its pixels stored in the same allocation.
      *
      * @param fileObject fileObject
-     * @return return
+     * @return the GLFW image, which the caller must close to release both the struct and pixels
      */
     public static GLFWImage getGLFWImage(FileObject fileObject) {
-        ImageParser imageparser = loadImage(fileObject);
-        GLFWImage res = GLFWImage.malloc().set(imageparser.getWidth(),
-                imageparser.getHeight(), imageparser.getImage());
-        imageparser.close();
-        return res;
+        try (ImageParser decoded = loadImage(fileObject)) {
+            ByteBuffer pixels = decoded.getImage();
+            ByteBuffer storage = MemoryUtil.memAlloc(Math.addExact(GLFWImage.SIZEOF, pixels.remaining()));
+            try {
+                ByteBuffer copy = storage.slice(GLFWImage.SIZEOF, pixels.remaining());
+                copy.put(pixels.duplicate()).flip();
+                return GLFWImage.create(MemoryUtil.memAddress(storage))
+                        .set(decoded.getWidth(), decoded.getHeight(), copy);
+            } catch (RuntimeException | Error failure) {
+                MemoryUtil.memFree(storage);
+                throw failure;
+            }
+        }
     }
 
     /**
@@ -135,12 +142,10 @@ public class ImageParser implements Closeable {
      * @param fileObject fileObject
      */
     public static void setWindowIcon(long window, FileObject fileObject) {
-        try (
-                GLFWImage gameWindowIcon = getGLFWImage(fileObject);
-                GLFWImage.Buffer gameWindowIconBuffer =
-                        GLFWImage.malloc(1).put(0, gameWindowIcon)
-        ) {
-            glfwSetWindowIcon(window, gameWindowIconBuffer);
+        try (ImageParser decoded = loadImage(fileObject); MemoryStack stack = MemoryStack.stackPush()) {
+            GLFWImage.Buffer icon = GLFWImage.malloc(1, stack);
+            icon.width(decoded.getWidth()).height(decoded.getHeight()).pixels(decoded.getImage());
+            glfwSetWindowIcon(window, icon);
         }
     }
 
