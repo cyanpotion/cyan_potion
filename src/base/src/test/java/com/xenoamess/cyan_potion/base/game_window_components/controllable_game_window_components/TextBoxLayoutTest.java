@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class TextBoxLayoutTest {
@@ -120,12 +121,67 @@ class TextBoxLayoutTest {
         }
     }
 
-    private static TextBox narrowTextBox() {
+    @Test
+    void existingTextBoxUsesTheCurrentLanguageForEachLayout() {
+        TextBox box = narrowTextBox();
+        MultiLanguageStructure texts = box.getGameWindow().getGameManager().getDataCenter().getTextStructure();
+        try (Font font = fixtureFont(box)) {
+            float realWidth = font.measureText("A B", 0).width() * font.getScale(20) + 1;
+            box.setWidth(realWidth * 2);
+
+            List<Glyph> english = layout(box, font, "A \nBC");
+            assertEquals(english, layout(box, font, "A BC"));
+
+            assertTrue(texts.setCurrentLanguage(MultiLanguageStructure.SCHINESE));
+            List<Glyph> chinese = layout(box, font, "A B\nC");
+            assertEquals(chinese, layout(box, font, "A BC"));
+
+            assertTrue(texts.setCurrentLanguage(MultiLanguageStructure.ENGLISH));
+            assertEquals(english, layout(box, font, "A BC"));
+        }
+    }
+
+    @Test
+    void explicitWordWrappingSurvivesLanguageChanges() {
+        TextBox box = narrowTextBox();
+        MultiLanguageStructure texts = box.getGameWindow().getGameManager().getDataCenter().getTextStructure();
+        try (Font font = fixtureFont(box)) {
+            float realWidth = font.measureText("A B", 0).width() * font.getScale(20) + 1;
+            box.setWidth(realWidth * 2);
+            box.setWordWrap(true);
+
+            List<Glyph> wordWrapped = layout(box, font, "A \nBC");
+            assertTrue(texts.setCurrentLanguage(MultiLanguageStructure.SCHINESE));
+            assertEquals(wordWrapped, layout(box, font, "A BC"));
+
+            box.setWordWrap(false);
+            List<Glyph> codePointWrapped = layout(box, font, "A B\nC");
+            assertTrue(texts.setCurrentLanguage(MultiLanguageStructure.ENGLISH));
+            assertEquals(codePointWrapped, layout(box, font, "A BC"));
+        }
+    }
+
+    @Test
+    void canConstructATextBoxBeforeInitializingLanguages() {
         GameManager manager = new GameManager();
+        TextBox box = new TextBox(new GameWindow(manager));
+        assertFalse(box.isWordWrap());
+
+        manager.getDataCenter().setTextStructure(testLanguages());
+        assertTrue(box.isWordWrap());
+    }
+
+    private static MultiLanguageStructure testLanguages() {
         MultiLanguageStructure texts = new MultiLanguageStructure();
         texts.putText(MultiLanguageStructure.ENGLISH, "text-box-test", "Text box layout");
+        texts.putText(MultiLanguageStructure.SCHINESE, "text-box-test", "\u6587\u672C\u6846");
         texts.setCurrentLanguage(MultiLanguageStructure.ENGLISH);
-        manager.getDataCenter().setTextStructure(texts);
+        return texts;
+    }
+
+    private static TextBox narrowTextBox() {
+        GameManager manager = new GameManager();
+        manager.getDataCenter().setTextStructure(testLanguages());
         Font.PUT_FONT_LOADER_TTF_FILE.apply(manager);
         GameWindow window = new GameWindow(manager);
         window.setLogicWindowSize(200, 100);

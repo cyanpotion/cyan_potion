@@ -26,6 +26,7 @@ package com.xenoamess.cyan_potion.base.game_window_components.controllable_game_
 
 import com.xenoamess.cyan_potion.base.GameWindow;
 import com.xenoamess.cyan_potion.base.visual.Font;
+import com.xenoamess.multi_language.MultiLanguageStructure;
 import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import lombok.Setter;
@@ -55,9 +56,7 @@ import static org.lwjgl.opengl.GL11.glEnd;
 @ToString
 public class TextBox extends AbstractControllableGameWindowComponent {
 
-    @Getter
-    @Setter
-    private boolean wordWrap;
+    private Boolean wordWrapOverride;
 
     @Getter
     @Setter
@@ -79,7 +78,32 @@ public class TextBox extends AbstractControllableGameWindowComponent {
     @SuppressWarnings("unused")
     public TextBox(GameWindow gameWindow) {
         super(gameWindow);
-        this.setWordWrap(this.getGameWindow().getGameManager().getDataCenter().getTextStructure().ifLanguageNeedWordWrap(this.getGameWindow().getGameManager().getDataCenter().getTextStructure().getCurrentLanguage()));
+    }
+
+    /**
+     * Returns whether this text box wraps at word boundaries.
+     *
+     * @return the configured mode, or the current language's mode by default
+     */
+    public boolean isWordWrap() {
+        if (wordWrapOverride != null) {
+            return wordWrapOverride;
+        }
+        MultiLanguageStructure texts = getGameWindow().getGameManager().getDataCenter().getTextStructure();
+        if (texts == null) {
+            return false;
+        }
+        String language = texts.getCurrentLanguage();
+        return language != null && texts.ifLanguageNeedWordWrap(language);
+    }
+
+    /**
+     * Sets an explicit wrapping mode.
+     *
+     * @param wordWrap whether to wrap at word boundaries
+     */
+    public void setWordWrap(boolean wordWrap) {
+        wordWrapOverride = wordWrap;
     }
 
     /**
@@ -121,6 +145,7 @@ public class TextBox extends AbstractControllableGameWindowComponent {
         float width = getWidth() / window.getLogicWindowWidth() * window.getRealWindowWidth();
         float lineHeight = getCharHeight() / window.getLogicWindowHeight() * window.getRealWindowHeight();
         float scale = font.getScale(lineHeight);
+        boolean wordWrap = isWordWrap();
 
         try (MemoryStack stack = MemoryStack.stackPush()) {
             var penX = stack.floats(0);
@@ -148,7 +173,7 @@ public class TextBox extends AbstractControllableGameWindowComponent {
                         font.writeGlyphQuad(codePoint, penX, penY, quad);
                         runRight = quad.x1();
                     }
-                    if (isWordWrap()) {
+                    if (wordWrap) {
                         while (runEnd < text.length()) {
                             int next = text.codePointAt(runEnd);
                             if (Character.isWhitespace(next)) {
