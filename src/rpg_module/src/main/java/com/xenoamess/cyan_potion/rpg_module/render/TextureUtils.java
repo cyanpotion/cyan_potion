@@ -174,7 +174,7 @@ public class TextureUtils {
             return false;
         }
 
-        ResourceInfo resourceInfo = texture.getResourceInfo();
+        ResourceInfo<Texture> resourceInfo = texture.getResourceInfo();
         final String resourceType = resourceInfo.getType();
         int columnNum;
         switch (resourceType) {
@@ -189,21 +189,30 @@ public class TextureUtils {
                 throw new URITypeNotDefinedException(texture.getResourceInfo());
         }
 
-        BufferedImage bufferedImage = null;
-
-        try (InputStream inputStream = resourceInfo.getFileObject().getContent().getInputStream()) {
-            bufferedImage =
-                    ImageIO.read(inputStream);
-        } catch (IOException e) {
-            LOGGER.error("TextureUtils.loadAsTilesetTextures8(Texture texture) " +
-                            "fails:{},{}",
-                    texture, resourceInfo, e);
+        var source = resourceInfo.getFileObject();
+        String atlasPath = resourceInfo.getFileString();
+        if (source == null) {
+            throw new IllegalArgumentException("Cannot resolve RPG tile atlas " + atlasPath);
         }
-        IllegalArgumentExceptionUtilsx.isAnyNullInParamsThenThrowIllegalArgumentException(bufferedImage);
+        BufferedImage bufferedImage;
+        try (InputStream inputStream = source.getContent().getInputStream()) {
+            bufferedImage = ImageIO.read(inputStream);
+        } catch (IOException failure) {
+            throw new IllegalStateException("Cannot read RPG tile atlas " + atlasPath, failure);
+        }
+        if (bufferedImage == null) {
+            throw new IllegalArgumentException("Unsupported image for RPG tile atlas " + atlasPath);
+        }
         final int entireWidth = bufferedImage.getWidth();
         final int entireHeight = bufferedImage.getHeight();
-        final int singleWidth = entireWidth / columnNum / 8;
+        final int cellsAcross = columnNum * 8;
+        final int singleWidth = entireWidth / cellsAcross;
+        if (singleWidth == 0 || entireWidth % cellsAcross != 0 || entireHeight % singleWidth != 0) {
+            throw new IllegalArgumentException("Invalid RPG tile atlas dimensions " + entireWidth + " × "
+                    + entireHeight + " for " + atlasPath);
+        }
         final int singleHeight = singleWidth;
+        final int rows = entireHeight / singleHeight;
 
         final int[] pixelsRaw = bufferedImage.getRGB(0, 0, entireWidth,
                 entireHeight, null, 0, entireWidth);
@@ -216,7 +225,7 @@ public class TextureUtils {
         for (int k = 0; k < columnNum; k++) {
             nowPosX = startPosX;
             nowPosY = startPosY;
-            for (int i = 0; i < entireHeight / singleHeight; i++) {
+            for (int i = 0; i < rows; i++) {
 
                 nowPosX = startPosX;
                 for (int j = 0; j < 8; j++) {
@@ -232,11 +241,7 @@ public class TextureUtils {
                             && nowTexture.getResourceInfo().equals(texture.getResourceInfo())
                             && nowTexture != texture
                     ) {
-                        boolean a = nowTexture.getResourceInfo().equals(texture.getResourceInfo());
-                        boolean b = nowTexture.getResourceInfo().hashCode() == texture.getResourceInfo().hashCode();
-                        LOGGER.error("severe error! get two different Texture object for one same resourceInfo, " +
-                                "equals:{}, hashCode:{}", a, b);
-                        System.exit(1);
+                        throw new IllegalStateException("Multiple textures share one RPG tile descriptor " + resourceInfo);
                     }
 
                     if (!nowTexture.isInMemory()) {
