@@ -505,6 +505,43 @@ class GameManagerDispatchTest {
     }
 
     @Test
+    void allowListKeepsACompleteSupplementaryCodePointOrRejectsIt() {
+        TestGameManager manager = new TestGameManager();
+        InputBox input = new InputBox(manager.getGameWindow());
+        String text = "A\uD842\uDFB7B";
+        input.getAllowCharSet().addAll(List.of('A', 'B', '\uD842'));
+
+        input.setContentString(text);
+
+        assertEquals("AB", input.getContentString());
+        input.getAllowCharSet().add('\uDFB7');
+        input.setContentString(text);
+        assertEquals(text, input.getContentString());
+    }
+
+    @Test
+    void rejectingOneSurrogateKeepsTypedTextBeforeTheExistingSuffix() {
+        TestGameManager manager = new TestGameManager();
+        InputBox input = new InputBox(manager.getGameWindow());
+        input.setInFocusNow(true);
+        input.setContentString("ab");
+        input.setNowInsertPos(1);
+        input.getDisallowCharSet().add('\uDFB7');
+        manager.getGameWindowComponentTree().getRoot().newNode(input);
+
+        manager.poll = () -> manager.getCallbackManager().getCharCallback().invoke(0, 0x20BB7);
+        manager.solveEvents();
+
+        assertEquals("ab", input.getContentString());
+        assertEquals(1, input.getNowInsertPos());
+
+        manager.poll = () -> manager.getCallbackManager().getCharCallback().invoke(0, 'x');
+        manager.solveEvents();
+        assertEquals("axb", input.getContentString());
+        assertEquals(2, input.getNowInsertPos());
+    }
+
+    @Test
     void filteredTypingKeepsTheCaretBeforeTheUnchangedSuffix() {
         TestGameManager manager = new TestGameManager();
         InputBox input = new InputBox(manager.getGameWindow());

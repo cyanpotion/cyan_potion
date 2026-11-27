@@ -722,13 +722,22 @@ public class InputBox extends AbstractControllableGameWindowComponent {
         if (filterAllowed || filterDisallowed) {
             StringBuilder filtered = new StringBuilder(end);
             int filteredCaret = caret;
-            for (int i = 0; i < end; i++) {
-                char unit = text.charAt(i);
-                if ((!filterAllowed || allowed.contains(unit)) && (!filterDisallowed || !disallowed.contains(unit))) {
-                    filtered.append(unit);
-                } else if (i < caret) {
-                    filteredCaret--;
+            for (int i = 0; i < end;) {
+                int next = i + Character.charCount(text.codePointAt(i));
+                boolean keep = true;
+                for (int offset = i; offset < next; offset++) {
+                    char unit = text.charAt(offset);
+                    if ((filterAllowed && !allowed.contains(unit)) || (filterDisallowed && disallowed.contains(unit))) {
+                        keep = false;
+                        break;
+                    }
                 }
+                if (keep) {
+                    filtered.append(text, i, next);
+                } else if (i < caret) {
+                    filteredCaret -= Math.min(caret, next) - i;
+                }
+                i = next;
             }
             text = filtered.toString();
             caret = filteredCaret;
