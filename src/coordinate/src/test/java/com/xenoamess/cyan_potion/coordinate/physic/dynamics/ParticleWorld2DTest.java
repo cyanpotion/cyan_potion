@@ -735,6 +735,38 @@ class ParticleWorld2DTest {
         assertEquals(2 - relativeWeight / (1 + relativeWeight), world.state(moving).x(), EPSILON);
     }
 
+    @Test
+    void retainsParticleComplianceWhenTheUnscaledCoefficientRoundsToZero() {
+        ParticleWorld2D world = new ParticleWorld2D(2, 0, 0);
+        ParticleHandle pin = particle(world, 1, 0, 0, 0, 0, 0.125);
+        ParticleHandle moving = particle(world, 3, 0, 0, 0, 0x1p1023, 0.125);
+        world.createDistanceConstraint(pin, moving, 0.5, Double.MIN_VALUE);
+
+        world.step();
+
+        // The exact normalized compliance is 2^-53, so the final position rounds above 1.5.
+        double expected = Math.nextUp(1.5);
+        assertEquals(expected, world.state(moving).x());
+        assertEquals((expected - 3) / 2, world.state(moving).velocityX());
+        assertEquals(1, world.state(pin).x());
+    }
+
+    @Test
+    void roundsParticleComplianceOnlyAfterNormalizingItsSubnormalCoefficient() {
+        ParticleWorld2D world = new ParticleWorld2D(1.5, 0, 0);
+        ParticleHandle moving = particle(world, 0, 3, 0, 0, 0x1p1023, 0.125);
+        ParticleHandle pin = particle(world, 0, 1, 0, 0, 0, 0.125);
+        world.createDistanceConstraint(moving, pin, 0.5, Double.MIN_VALUE);
+
+        world.step();
+
+        // The exact normalized compliance is 2^-49 / 9.
+        double expected = Math.nextUp(1.5);
+        assertEquals(expected, world.state(moving).y());
+        assertEquals((expected - 3) / 1.5, world.state(moving).velocityY());
+        assertEquals(1, world.state(pin).y());
+    }
+
     private static double relaxedSpringLength(int frequency) {
         ParticleWorld2D world = new ParticleWorld2D(1.0 / frequency, 0, -10);
         ParticleHandle pin = particle(world, 0, 2, 0, 0, 0, 0.075);

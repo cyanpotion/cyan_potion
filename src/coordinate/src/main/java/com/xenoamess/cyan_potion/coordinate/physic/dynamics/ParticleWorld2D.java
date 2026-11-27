@@ -617,7 +617,18 @@ public final class ParticleWorld2D {
             this.b = b;
             this.restLength = restLength;
             double alpha = compliance / h / h;
-            if (Double.isFinite(alpha)) {
+            if (alpha < Double.MIN_NORMAL && compliance > 0) {
+                // Normalize the equivalent weights before alpha can lose precision near zero.
+                BigDecimal step = new BigDecimal(h);
+                BigDecimal stepSquared = step.multiply(step);
+                BigDecimal weightA = new BigDecimal(a.inverseMass).multiply(stepSquared);
+                BigDecimal weightB = new BigDecimal(b.inverseMass).multiply(stepSquared);
+                BigDecimal softness = new BigDecimal(compliance);
+                BigDecimal scale = weightA.max(weightB).max(softness);
+                scaledA = weightA.divide(scale, MathContext.DECIMAL128).doubleValue();
+                scaledB = weightB.divide(scale, MathContext.DECIMAL128).doubleValue();
+                scaledAlpha = softness.divide(scale, MathContext.DECIMAL128).doubleValue();
+            } else if (Double.isFinite(alpha)) {
                 // Scaling the denominator and multiplier together keeps the position update equivalent.
                 double scale = Math.max(alpha, Math.max(a.inverseMass, b.inverseMass));
                 scaledA = a.inverseMass / scale;
