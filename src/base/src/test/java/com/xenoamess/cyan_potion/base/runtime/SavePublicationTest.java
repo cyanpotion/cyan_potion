@@ -566,6 +566,43 @@ class SavePublicationTest {
     }
 
     @Test
+    void failedRestoreCannotPublishPartialRuntimeOrSwitchSlotsFromACallback() {
+        GameManager manager = manager();
+        SaveManager saves = manager.getSaveManager();
+        saves.setCurrentSaveFilePath(temp + "/");
+        saves.init();
+        SaveFileObject current = saves.getCurrentSaveFileObject();
+        RuntimeManager runtime = manager.getRuntimeManager();
+        Payload first = new Payload(1);
+        ReentrantRestorePayload second = new ReentrantRestorePayload(2);
+        second.runtime = runtime;
+        first.registerTo(runtime);
+        second.registerTo(runtime);
+        runtime.save();
+        saves.getSaveFileObject(1).save(List.of(new Payload(7), new ReentrantRestorePayload(-1)));
+        SaveFileObject other = saves.getSaveFileObject(2);
+        other.save(List.of(new Payload(42)));
+
+        assertThrows(IllegalArgumentException.class, () -> runtime.load(1));
+
+        assertAll(
+                () -> assertEquals(1, first.value),
+                () -> assertEquals(2, second.value),
+                () -> assertEquals(0, current.getNowIndex()),
+                () -> assertEquals(1, loadValue(current)),
+                () -> assertSame(current, saves.getCurrentSaveFileObject()),
+                () -> assertNotNull(second.saveRejected),
+                () -> assertNotNull(second.loadRejected));
+
+        first.value = 9;
+        runtime.save();
+        assertEquals(9, loadValue(current));
+        runtime.load(2);
+        assertEquals(42, first.value);
+        assertEquals(other.getPath(), saves.getCurrentSaveFileObject().getPath());
+    }
+
+    @Test
     void loadingUnpublishedSlotKeepsThePreviousSlotForTheNextSave() throws Exception {
         GameManager manager = manager();
         SaveManager saves = manager.getSaveManager();
@@ -885,6 +922,37 @@ class SavePublicationTest {
             super.loadFrom(source);
             if (value < 0) {
                 throw new IllegalArgumentException("Cannot restore a negative value");
+            }
+        }
+    }
+
+    public static final class ReentrantRestorePayload extends Payload {
+        private RuntimeManager runtime;
+        private IllegalStateException saveRejected;
+        private IllegalStateException loadRejected;
+
+        public ReentrantRestorePayload() {
+        }
+
+        ReentrantRestorePayload(int value) {
+            super(value);
+        }
+
+        @Override
+        public void loadFrom(Object source) {
+            super.loadFrom(source);
+            if (value < 0) {
+                try {
+                    runtime.save();
+                } catch (IllegalStateException failure) {
+                    saveRejected = failure;
+                }
+                try {
+                    runtime.load(2);
+                } catch (IllegalStateException failure) {
+                    loadRejected = failure;
+                }
+                throw new IllegalArgumentException("The restore callback rejects the negative value");
             }
         }
     }

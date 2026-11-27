@@ -54,6 +54,9 @@ public class RuntimeManager extends SubManager {
             LoggerFactory.getLogger(RuntimeManager.class);
 
     private final List<RuntimeVariableStruct> runtimeVariableStructList = new ArrayList<>();
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    private boolean restoringRuntimeVariables;
 
     /**
      * <p>Constructor for DataCenter.</p>
@@ -116,6 +119,7 @@ public class RuntimeManager extends SubManager {
      */
     @SuppressWarnings("unused")
     public synchronized void load(int index) {
+        requireNoRestoreInProgress();
         SaveManager saveManager = getGameManager().getSaveManager();
         SaveFileObject slot = saveManager.getSaveFileObject(index);
         if (!slot.exist()) {
@@ -129,11 +133,20 @@ public class RuntimeManager extends SubManager {
      * load from the current SaveFileObject.
      */
     public synchronized void load() {
+        requireNoRestoreInProgress();
         load(getGameManager().getSaveManager().getCurrentSaveFileObject());
     }
 
     private void load(SaveFileObject slot) {
-        List<RuntimeVariableStruct> loaded = slot.load();
+        restoringRuntimeVariables = true;
+        try {
+            restoreRuntimeVariables(slot.load());
+        } finally {
+            restoringRuntimeVariables = false;
+        }
+    }
+
+    private void restoreRuntimeVariables(List<RuntimeVariableStruct> loaded) {
         if (loaded.size() > runtimeVariableStructList.size()) {
             throw new IllegalStateException("Save contains more runtime variables than are registered");
         }
@@ -182,6 +195,7 @@ public class RuntimeManager extends SubManager {
      */
     @SuppressWarnings("unused")
     public synchronized void save(int index) {
+        requireNoRestoreInProgress();
         SaveManager saveManager = getGameManager().getSaveManager();
         SaveFileObject slot = saveManager.getSaveFileObject(index);
         slot.save(runtimeVariableStructList);
@@ -192,7 +206,14 @@ public class RuntimeManager extends SubManager {
      * save into the current SaveFileObject.
      */
     public synchronized void save() {
+        requireNoRestoreInProgress();
         this.getGameManager().getSaveManager().getCurrentSaveFileObject().save(this.runtimeVariableStructList);
+    }
+
+    private void requireNoRestoreInProgress() {
+        if (restoringRuntimeVariables) {
+            throw new IllegalStateException("Cannot load or save runtime variables while a restore is in progress");
+        }
     }
 
 }
