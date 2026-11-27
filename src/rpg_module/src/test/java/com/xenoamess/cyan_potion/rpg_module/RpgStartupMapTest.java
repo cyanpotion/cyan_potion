@@ -6,6 +6,8 @@ import com.xenoamess.cyan_potion.base.DataCenter;
 import com.xenoamess.cyan_potion.base.GameManager;
 import com.xenoamess.cyan_potion.base.GameWindow;
 import com.xenoamess.cyan_potion.base.memory.ResourceManager;
+import com.xenoamess.cyan_potion.base.render.Bindable;
+import com.xenoamess.cyan_potion.base.render.Model;
 import com.xenoamess.cyan_potion.base.render.Texture;
 import com.xenoamess.cyan_potion.base.setting_file.GameSettings;
 import com.xenoamess.cyan_potion.base.visual.Picture;
@@ -13,7 +15,9 @@ import com.xenoamess.cyan_potion.rpg_module.event_unit_program_language_grammar.
 import com.xenoamess.cyan_potion.rpg_module.game_map.GameMap;
 import com.xenoamess.cyan_potion.rpg_module.jsons.GameSystemJson;
 import com.xenoamess.cyan_potion.rpg_module.render.TextureUtils;
+import com.xenoamess.cyan_potion.rpg_module.render.WalkingAnimation4DirsResource;
 import com.xenoamess.cyan_potion.rpg_module.world.World;
+import org.joml.Vector4fc;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -23,6 +27,7 @@ import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
@@ -240,6 +245,50 @@ class RpgStartupMapTest {
             assertSame(terrain, world.getTile(0, 0).getBindables().get(0));
             assertNotNull(tileset.getGameTilesetTextureByID(1));
             assertTrue(world.getRpgModuleDataCenter().getGameTileset(2).getIdTextureMap().isEmpty());
+        }
+    }
+
+    @Test
+    void drawsTheSmallerMapImmediatelyAfterSwitching() throws IOException {
+        copyBuiltInMapAssets();
+        Path data = root.resolve("www/data");
+        Files.writeString(data.resolve("MapInfos.json"), """
+                [null,{"id":1,"name":"Field"},{"id":2,"name":"Small room"}]
+                """);
+        Files.writeString(data.resolve("Map002.json"), """
+                {"width":2,"height":2,"tilesetId":1,"data":[1536,0,0,0],"events":[null]}
+                """);
+
+        try (GameManager manager = new GameManager()) {
+            configureSettingsAndSaves(manager).getViews().put(World.STRING_SCALE, "2");
+            WalkingAnimation4DirsResource.PUT_WALKING_ANIMATION_4_DIRS_RESOURCE_LOADERS.apply(manager);
+            var drawn = new ArrayList<Bindable>();
+            GameWindow window = new GameWindow(manager) {
+                @Override
+                public void drawBindableRelativeCenter(Bindable bindable, float centerPosX, float centerPosY,
+                                                       float width, float height, Model model, Vector4fc colorScale,
+                                                       float rotateRadius) {
+                    drawn.add(bindable);
+                }
+            };
+            window.setLogicWindowSize(320, 240);
+            World world = new World(window);
+            assertEquals(544, world.getCamera().getPosX());
+            assertEquals(416, world.getCamera().getPosY());
+
+            world.loadGameMap(world.getRpgModuleDataCenter().getGameMaps().get(2));
+            float cameraX = world.getCamera().getPosX();
+            float cameraY = world.getCamera().getPosY();
+            Bindable tile = world.getTile(0, 0).getBindables().get(0);
+            assertNotNull(tile);
+            world.draw();
+
+            assertAll(
+                    () -> assertEquals(1, drawn.stream().filter(bindable -> bindable == tile).count()),
+                    () -> assertEquals(16, cameraX),
+                    () -> assertEquals(16, cameraY),
+                    () -> assertEquals(544, world.getPlayer().getCenterPosX()),
+                    () -> assertEquals(416, world.getPlayer().getCenterPosY()));
         }
     }
 

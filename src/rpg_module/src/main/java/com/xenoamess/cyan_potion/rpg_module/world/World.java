@@ -192,11 +192,15 @@ public class World extends AbstractEntityScene {
         getDynamicEntityList().removeIf(activeMapEvents::contains);
         activeMapEvents.clear();
 
+        GameMap previousMap = getGameMap();
         this.setGameMap(gameMap);
         for (EventUnit event : nextEvents) {
             event.registerShape();
             activeMapEvents.add(event);
             getDynamicEntityList().add(event);
+        }
+        if (previousMap != null && previousMap != gameMap) {
+            clampCameraToMap(gameMap);
         }
     }
 
@@ -296,8 +300,11 @@ public class World extends AbstractEntityScene {
      * <p>correctCamera.</p>
      */
     public void correctCamera() {
+        clampCameraToMap(getGameMap());
+    }
+
+    private void clampCameraToMap(GameMap map) {
         var camera = getCamera();
-        GameMap map = getGameMap();
         GameWindow window = getGameWindow();
         float scale = getScale();
         camera.setPos(clampCameraAxis(camera.getPosX(), map.getWidth(), window.getLogicWindowWidth(), scale),
