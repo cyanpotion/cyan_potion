@@ -30,6 +30,7 @@ import com.xenoamess.cyan_potion.base.areas.AbstractPoint;
 import com.xenoamess.cyan_potion.base.areas.SimpleImmutablePoint;
 import com.xenoamess.cyan_potion.base.exceptions.FailToCreateGLFWWindowException;
 import com.xenoamess.cyan_potion.base.io.input.mouse.MouseButtonEvent;
+import com.xenoamess.cyan_potion.base.io.input.mouse.MouseScrollEvent;
 import com.xenoamess.cyan_potion.base.memory.ResourceManager;
 import com.xenoamess.cyan_potion.base.modified_sources.code_pieces.ArtemisHD.ImageParser;
 import com.xenoamess.cyan_potion.base.render.Bindable;
@@ -736,6 +737,13 @@ public class GameWindow extends SubManager implements AbstractMutableArea {
     MouseButtonEvent readMouseButtonEvent(long handle, int button, int action, int mods) {
         glfwGetCursorPos(handle, cursorX, cursorY);
         return new MouseButtonEvent(handle, button, action, mods,
+                toLogicalCursor(cursorX[0], getRealWindowWidth(), getLogicWindowWidth()),
+                toLogicalCursor(cursorY[0], getRealWindowHeight(), getLogicWindowHeight()));
+    }
+
+    MouseScrollEvent readMouseScrollEvent(long handle, double xoffset, double yoffset) {
+        glfwGetCursorPos(handle, cursorX, cursorY);
+        return new MouseScrollEvent(handle, xoffset, yoffset,
                 toLogicalCursor(cursorX[0], getRealWindowWidth(), getLogicWindowWidth()),
                 toLogicalCursor(cursorY[0], getRealWindowHeight(), getLogicWindowHeight()));
     }

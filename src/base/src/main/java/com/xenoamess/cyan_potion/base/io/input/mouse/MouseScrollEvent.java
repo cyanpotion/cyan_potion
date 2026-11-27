@@ -68,6 +68,8 @@ public class MouseScrollEvent implements Event {
     private final long window;
     private final double xoffset;
     private final double yoffset;
+    private final float mousePosX;
+    private final float mousePosY;
 
     /**
      * <p>Constructor for MouseScrollEvent.</p>
@@ -77,10 +79,25 @@ public class MouseScrollEvent implements Event {
      * @param yoffset a double.
      */
     public MouseScrollEvent(long window, double xoffset, double yoffset) {
+        this(window, xoffset, yoffset, Float.NaN, Float.NaN);
+    }
+
+    /** Creates a scroll event with the logical pointer position sampled at the callback. */
+    public MouseScrollEvent(long window, double xoffset, double yoffset, float mousePosX, float mousePosY) {
         super();
         this.window = window;
         this.xoffset = xoffset;
         this.yoffset = yoffset;
+        this.mousePosX = mousePosX;
+        this.mousePosY = mousePosY;
+    }
+
+    public float getMousePosXOr(float fallback) {
+        return Float.isNaN(mousePosX) ? fallback : mousePosX;
+    }
+
+    public float getMousePosYOr(float fallback) {
+        return Float.isNaN(mousePosY) ? fallback : mousePosY;
     }
 
     /**

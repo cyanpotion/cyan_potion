@@ -175,7 +175,8 @@ public class CallbackManager extends SubManager {
     @Setter
     private GLFWScrollCallbackI scrollCallback =
             (long window, double xoffset, double yoffset) -> {
-                Event event = new MouseScrollEvent(window, xoffset, yoffset);
+                Event event = window == NULL ? new MouseScrollEvent(window, xoffset, yoffset)
+                        : getGameManager().getGameWindow().readMouseScrollEvent(window, xoffset, yoffset);
                 getGameManager().eventListAdd(event);
             };
 
