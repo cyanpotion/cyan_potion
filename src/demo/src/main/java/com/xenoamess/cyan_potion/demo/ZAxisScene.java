@@ -100,7 +100,17 @@ public final class ZAxisScene extends AbstractGameWindowComponent implements Aut
     private void addLayer(int z, int x, int y, int width, int height, String color) {
         Texture texture = getResourceManager().fetchResource(Texture.class, Texture.STRING_PURE_COLOR,
                 "z-axis-layer-" + z, color);
-        Panel layer = new Panel(getGameWindow(), texture);
+        Panel layer = new Panel(getGameWindow(), texture) {
+            @Override
+            public boolean ifPosXInArea(float posX) {
+                return posX >= getLeftPosX() && posX < getRightPosX();
+            }
+
+            @Override
+            public boolean ifPosYInArea(float posY) {
+                return posY >= getTopPosY() && posY < getBottomPosY();
+            }
+        };
         layer.setZ(z);
         layer.setLeftTopPosX(x);
         layer.setLeftTopPosY(y);
