@@ -142,11 +142,11 @@ public class TextPicture extends AbstractPicture {
         centerPosX = centerPosX / (float) gameWindow.getLogicWindowWidth() * (float) gameWindow.getRealWindowWidth();
         centerPosY = centerPosY / (float) gameWindow.getLogicWindowHeight() * (float) gameWindow.getRealWindowHeight();
 
-        width = width / (float) gameWindow.getLogicWindowHeight() * (float) gameWindow.getRealWindowHeight();
+        width = width / (float) gameWindow.getLogicWindowWidth() * (float) gameWindow.getRealWindowWidth();
         height = height / (float) gameWindow.getLogicWindowHeight() * (float) gameWindow.getRealWindowHeight();
 
         characterSpace =
-                characterSpace / (float) gameWindow.getLogicWindowHeight() * (float) gameWindow.getRealWindowHeight();
+                characterSpace / (float) gameWindow.getLogicWindowWidth() * (float) gameWindow.getRealWindowWidth();
 
         DrawTextStruct drawTextStruct = new DrawTextStruct();
         drawTextStruct.setFont(font);
@@ -154,7 +154,9 @@ public class TextPicture extends AbstractPicture {
         drawTextStruct.setCenterPosXY(centerPosX, centerPosY);
         drawTextStruct.setWidth(width);
         drawTextStruct.setHeight(height);
-        drawTextStruct.setCharacterSpace(characterSpace);
+        if (!Float.isNaN(characterSpace)) {
+            drawTextStruct.setCharacterSpace(characterSpace);
+        }
         drawTextStruct.setColor(color);
         drawTextStruct.setText(text);
         drawTextStruct.draw();
