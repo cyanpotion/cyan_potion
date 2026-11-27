@@ -116,6 +116,7 @@ public class GameManager implements Closeable {
     public static final String LINE_SEGMENT = "----------------------------------------";
 
     private static final int MAX_CATCH_UP_STEPS = 5;
+    private static final long NANOS_PER_SECOND = 1_000_000_000L;
 
     private final AtomicBoolean alive = new AtomicBoolean(false);
 
@@ -702,37 +703,42 @@ public class GameManager implements Closeable {
         double timeForFPS = 0;
         int drawFramesForFPS = 0;
         long lastTick = clock.getAsLong();
-        double unprocessed = 0;
+        long frameCredit = 0;
+        int previousFps = 0;
 
         while (this.isAlive()) {
             long frameStart = clock.getAsLong();
-            double passed = (frameStart - lastTick) / 1_000_000_000.0;
+            long passedNanos = Math.max(0, frameStart - lastTick);
+            double passed = (double) passedNanos / NANOS_PER_SECOND;
             lastTick = frameStart;
-            unprocessed += passed;
             timeForFPS += passed;
 
             int maxFps = this.getDataCenter().getGameSettings().getMaxFPS();
-            double step = maxFps > 0 ? 1.0 / maxFps : 0;
             if (maxFps > 0) {
-                int updates = 0;
-                while (isAlive() && unprocessed >= step && updates < MAX_CATCH_UP_STEPS) {
-                    unprocessed -= step;
+                if (previousFps > 0 && previousFps != maxFps) {
+                    frameCredit = frameCredit * maxFps / previousFps;
+                }
+                // Split whole seconds first so multiplying a long elapsed time by the rate cannot overflow.
+                long wholeSteps = Math.min(passedNanos / NANOS_PER_SECOND, MAX_CATCH_UP_STEPS) * maxFps;
+                frameCredit += (passedNanos % NANOS_PER_SECOND) * maxFps;
+                long updates = Math.min(MAX_CATCH_UP_STEPS, wholeSteps + frameCredit / NANOS_PER_SECOND);
+                frameCredit %= NANOS_PER_SECOND;
+                double step = 1.0 / maxFps;
+                for (int i = 0; i < updates && isAlive(); i++) {
                     this.setCurrentTimeMillis(System.currentTimeMillis());
                     this.setTimeToLastUpdate(step);
                     setCanRender(true);
                     this.loopOnce();
-                    updates++;
-                }
-                if (unprocessed >= step) {
-                    unprocessed %= step;
                 }
             } else {
                 this.setCurrentTimeMillis(System.currentTimeMillis());
-                this.setTimeToLastUpdate(unprocessed);
-                unprocessed = 0;
+                double carriedTime = previousFps > 0 ? (double) frameCredit / NANOS_PER_SECOND / previousFps : 0;
+                this.setTimeToLastUpdate(passed + carriedTime);
+                frameCredit = 0;
                 setCanRender(true);
                 this.loopOnce();
             }
+            previousFps = maxFps;
 
             if (!isAlive()) {
                 break;
@@ -748,7 +754,8 @@ public class GameManager implements Closeable {
                     drawFramesForFPS = 0;
                 }
             } else if (maxFps > 0) {
-                long wait = (long) ((step - unprocessed) * 1_000_000_000) - (clock.getAsLong() - frameStart);
+                long remainingCredit = NANOS_PER_SECOND - frameCredit;
+                long wait = (remainingCredit + maxFps - 1) / maxFps - (clock.getAsLong() - frameStart);
                 if (wait > 0) {
                     waitForFrame.accept(wait);
                 }

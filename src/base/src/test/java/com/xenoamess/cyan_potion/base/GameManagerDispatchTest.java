@@ -258,6 +258,41 @@ class GameManagerDispatchTest {
         assertFalse(manager.isCanRender());
     }
 
+    @Test
+    void sameElapsedTimeProducesTheSameStepsWhenSplitAcrossFrames() {
+        assertEquals(1, countSteps(20, 50_000_000));
+        assertEquals(1, countSteps(20, 5_000_000, 50_000_000));
+        assertEquals(3, countSteps(60, 50_000_000));
+        assertEquals(3, countSteps(60, 5_000_000, 50_000_000));
+    }
+
+    private static int countSteps(int rate, long... frameTimes) {
+        AtomicInteger steps = new AtomicInteger();
+        GameManager manager = new TestGameManager() {
+            @Override
+            protected void loopOnce() {
+                steps.incrementAndGet();
+            }
+
+            @Override
+            protected void draw() {
+            }
+        };
+        manager.getDataCenter().getGameSettings().setMaxFPS(rate);
+        manager.setAlive(true);
+        AtomicLong time = new AtomicLong();
+        AtomicInteger next = new AtomicInteger();
+        manager.runLoop(time::get, ignored -> {
+            int index = next.getAndIncrement();
+            if (index == frameTimes.length) {
+                manager.shutdown();
+            } else {
+                time.set(frameTimes[index]);
+            }
+        });
+        return steps.get();
+    }
+
     private static Event event(List<String> calls, String name) {
         return manager -> {
             calls.add(name);
