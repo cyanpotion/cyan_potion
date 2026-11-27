@@ -24,6 +24,7 @@
 
 package com.xenoamess.cyan_potion.coordinate.physic.shapes;
 
+import com.xenoamess.cyan_potion.base.areas.AbstractArea;
 import com.xenoamess.cyan_potion.coordinate.entity.AbstractEntity;
 import com.xenoamess.cyan_potion.coordinate.physic.ShapeRelation;
 import lombok.EqualsAndHashCode;
@@ -115,6 +116,38 @@ public class Circle extends AbstractShape {
     @Override
     public float maxY() {
         return (float) (getCenterPos().y + radius());
+    }
+
+    /**
+     * Returns the diameter as the height of this circle's bounding area.
+     *
+     * @return the diameter
+     */
+    @Override
+    public float getHeight() {
+        return getSize().x();
+    }
+
+    /**
+     * Resizes the circle through the height of its bounding area.
+     *
+     * @param newHeight the new diameter
+     */
+    @Override
+    public void setHeight(float newHeight) {
+        setWidth(newHeight);
+        super.setHeight(newHeight);
+    }
+
+    /**
+     * Takes the diameter from the source width and preserves its height in the size vector.
+     *
+     * @param area the source dimensions
+     */
+    @Override
+    public void setSize(AbstractArea area) {
+        setWidth(area.getWidth());
+        super.setHeight(area.getHeight());
     }
 
     double radius() {

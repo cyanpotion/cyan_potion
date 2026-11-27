@@ -1,8 +1,16 @@
 package com.xenoamess.cyan_potion.coordinate;
 
+import com.xenoamess.cyan_potion.base.GameManager;
+import com.xenoamess.cyan_potion.base.GameWindow;
+import com.xenoamess.cyan_potion.base.areas.Areas;
+import com.xenoamess.cyan_potion.coordinate.entity.StaticEntity;
 import com.xenoamess.cyan_potion.coordinate.physic.shapes.Circle;
+import com.xenoamess.cyan_potion.coordinate.physic.shapes.HorizontalRectangle;
+import org.apache.commons.lang3.tuple.ImmutablePair;
 import org.joml.Vector3f;
 import org.junit.jupiter.api.Test;
+
+import java.util.Set;
 
 import static com.xenoamess.cyan_potion.coordinate.physic.ShapeRelation.RELATION_COLLIDE;
 import static com.xenoamess.cyan_potion.coordinate.physic.ShapeRelation.RELATION_EQUAL;
@@ -23,6 +31,55 @@ class CircleRelationsTest {
         assertTrue(circle.ifIn(new Vector3f(2, 5, 4)));
         assertFalse(circle.ifIn(new Vector3f(2, Math.nextUp(5f), 4)));
         assertFalse(circle.ifIn(new Vector3f(2, 3, 5)));
+    }
+
+    @Test
+    void genericAreaCopiesTheCircleBoundsAndMovesItsGeometryByTheTopEdge() {
+        var circle = new Circle(null, new Vector3f(64, 120, 0), new Vector3f(20, 0, 7));
+        var area = Areas.generateImmutableAreaFromArea(circle);
+        assertTrue(circle.ifIn(new Vector3f(64, 130, 0)));
+        assertEquals(20f, circle.getHeight());
+        assertEquals(circle.minY(), area.getTopPosY());
+        assertEquals(circle.maxY(), area.getBottomPosY());
+        assertTrue(circle.ifPosInArea(64, 130));
+        assertTrue(area.ifPosInArea(64, 130));
+        assertEquals(new Vector3f(20, 0, 7), new Circle(circle).getSize());
+
+        circle.setLeftTopPosY(100);
+        assertEquals(110f, circle.getCenterPosY());
+        assertEquals(100f, circle.minY());
+        assertEquals(120f, circle.maxY());
+    }
+
+    @Test
+    void resizingHeightMovesTheCircleAcrossCellsAndAreaResizeUsesTheWidth() {
+        try (var manager = new GameManager()) {
+            var scene = new AbstractEntityScene(new GameWindow(manager)) { };
+            var circle = new Circle(null, new Vector3f(64, 120, 0), new Vector3f(8, 0, 0));
+            var point = new HorizontalRectangle(null, new Vector3f(64, 130, 0), new Vector3f());
+            new StaticEntity(scene, 64, 120, 8, 8, 0, null, circle).registerShape();
+            new StaticEntity(scene, 64, 130, 0, 0, 0, null, point).registerShape();
+            var upperCell = ImmutablePair.of(1, 1);
+            var lowerCell = ImmutablePair.of(1, 2);
+            assertEquals(Set.of(upperCell), circle.getBoxes());
+            assertTrue(scene.getShapeCollisionSet().isEmpty());
+
+            circle.setHeight(20);
+            assertEquals(20f, circle.getWidth());
+            assertEquals(20f, circle.getHeight());
+            assertFalse(circle.register());
+            assertEquals(Set.of(upperCell, lowerCell), circle.getBoxes());
+            assertTrue(scene.getBoxToShapeMap().get(lowerCell).contains(circle));
+            assertEquals(Set.of(point), scene.getShapeCollisionSet().get(circle));
+            assertEquals(Set.of(circle), scene.getShapeCollisionSet().get(point));
+
+            circle.setSize(Areas.generateImmutableAreaFromLeftTop(0, 0, 8, 3));
+            assertEquals(8f, circle.getHeight());
+            assertEquals(new Vector3f(8, 3, 0), circle.getSize());
+            assertTrue(circle.register());
+            assertFalse(scene.getBoxToShapeMap().get(lowerCell).contains(circle));
+            assertTrue(scene.getShapeCollisionSet().isEmpty());
+        }
     }
 
     @Test
