@@ -48,8 +48,7 @@ import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.util.Arrays;
-import java.util.Collections;
-import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 
 import static com.xenoamess.cyan_potion.base.DataCenter.getObjectMapper;
@@ -166,7 +165,21 @@ public final class ResourceInfo<T extends AbstractResource> {
         }
     };
 
-    private record DescriptorKey(String type, String fileString, List<String> values) { }
+    private record DescriptorKey(String type, String fileString, String[] values) {
+        @Override
+        public boolean equals(Object object) {
+            return object instanceof DescriptorKey other
+                    && Objects.equals(type, other.type)
+                    && Objects.equals(fileString, other.fileString)
+                    && Arrays.equals(values, other.values);
+        }
+
+        @Override
+        public int hashCode() {
+            int hash = 31 * Objects.hashCode(type) + Objects.hashCode(fileString);
+            return 31 * hash + Arrays.hashCode(values);
+        }
+    }
 
 
     @Getter
@@ -181,8 +194,7 @@ public final class ResourceInfo<T extends AbstractResource> {
     @Getter
     private final FileObject fileObject;
 
-    @Getter
-    private final List<String> values;
+    private final String[] values;
 
 
     private final String toString;
@@ -198,7 +210,7 @@ public final class ResourceInfo<T extends AbstractResource> {
     private ResourceInfo(Class<T> resourceClass,
                          String type,
                          String fileObjectString,
-                         List<String> values) {
+                         String[] values) {
         this.resourceClass = resourceClass;
         this.type = type;
         this.fileString = fileObjectString;
@@ -222,8 +234,14 @@ public final class ResourceInfo<T extends AbstractResource> {
             String fileObjectString,
             String... values
     ) {
-        var key = new DescriptorKey(type, fileObjectString, copyValues(values));
-        return (ResourceInfo<T>) DESCRIPTORS.get(resourceClass).computeIfAbsent(key,
+        var cache = DESCRIPTORS.get(resourceClass);
+        var cached = (ResourceInfo<T>) cache.get(new DescriptorKey(type, fileObjectString, values));
+        if (cached != null) {
+            return cached;
+        }
+        // Copy the caller's array before publishing it as a cache key and descriptor payload.
+        var key = new DescriptorKey(type, fileObjectString, values.clone());
+        return (ResourceInfo<T>) cache.computeIfAbsent(key,
                 descriptor -> new ResourceInfo<>(resourceClass, type, fileObjectString, descriptor.values()));
     }
 
@@ -234,12 +252,8 @@ public final class ResourceInfo<T extends AbstractResource> {
             String fileObjectString,
             String... values
     ) {
-        return new ResourceInfo<>(resourceClass, type, fileObjectString, copyValues(values))
+        return new ResourceInfo<>(resourceClass, type, fileObjectString, values.clone())
                 .fetchResource(resourceManager);
-    }
-
-    private static List<String> copyValues(String[] values) {
-        return Collections.unmodifiableList(Arrays.asList(values.clone()));
     }
 
     /**
@@ -312,11 +326,11 @@ public final class ResourceInfo<T extends AbstractResource> {
     }
 
     /**
-     * <p>Getter for the field <code>fileObject</code>.</p>
+     * Returns a copy of the descriptor arguments.
      *
-     * @return a {@link org.apache.commons.vfs2.FileObject} object.
+     * @return the descriptor arguments
      */
     public @NotNull String[] getValues() {
-        return values.toArray(String[]::new);
+        return values.clone();
     }
 }

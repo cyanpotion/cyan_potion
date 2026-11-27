@@ -43,6 +43,31 @@ class ResourceInfoTest {
     }
 
     @Test
+    void repeatedResourceLookupsCompareReusedArraysByContents() {
+        String[] arguments = {null, "Aa"};
+        try (var manager = new ResourceManager(null)) {
+            var first = manager.fetchResource(WaveData.class, "test", "reused.ogg", arguments);
+            assertNotNull(first);
+            assertSame(first, manager.fetchResource(WaveData.class, "test", "reused.ogg", arguments));
+
+            arguments[1] = "BB";
+            var hashCollision = manager.fetchResource(WaveData.class, "test", "reused.ogg", arguments);
+            arguments[0] = "null";
+            var literalNull = manager.fetchResource(WaveData.class, "test", "reused.ogg", arguments);
+            arguments[0] = null;
+            arguments[1] = "Aa";
+
+            assertAll(
+                    () -> assertNotSame(first, hashCollision),
+                    () -> assertNotSame(hashCollision, literalNull),
+                    () -> assertArrayEquals(new String[]{null, "Aa"}, first.getResourceInfo().getValues()),
+                    () -> assertArrayEquals(new String[]{null, "BB"}, hashCollision.getResourceInfo().getValues()),
+                    () -> assertArrayEquals(new String[]{"null", "BB"}, literalNull.getResourceInfo().getValues()),
+                    () -> assertSame(first, manager.fetchResource(WaveData.class, "test", "reused.ogg", arguments)));
+        }
+    }
+
+    @Test
     void nestedResourcesRoundTripFromBinaryAndLegacyCanonicalNames() throws Exception {
         var resourceClass = ResourceFamily.NestedResource.class;
         var descriptor = ResourceInfo.of(resourceClass, "test", "nested.asset", "one", "two");
