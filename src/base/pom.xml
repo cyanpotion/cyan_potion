@@ -260,11 +260,6 @@
         </dependency>
         <dependency>
             <groupId>org.lwjgl</groupId>
-            <artifactId>lwjgl-remotery</artifactId>
-            <classifier>${lwjgl.natives}</classifier>
-        </dependency>
-        <dependency>
-            <groupId>org.lwjgl</groupId>
             <artifactId>lwjgl-rpmalloc</artifactId>
             <classifier>${lwjgl.natives}</classifier>
         </dependency>
@@ -508,4 +503,39 @@
             </plugin>
         </plugins>
     </build>
+
+    <!-- LWJGL 3.4.3 has no Remotery native artifact for Windows ARM64. -->
+    <profiles>
+        <profile>
+            <id>lwjgl-remotery-native-non-windows</id>
+            <activation>
+                <os>
+                    <family>!windows</family>
+                </os>
+            </activation>
+            <dependencies>
+                <dependency>
+                    <groupId>org.lwjgl</groupId>
+                    <artifactId>lwjgl-remotery</artifactId>
+                    <classifier>${lwjgl.natives}</classifier>
+                </dependency>
+            </dependencies>
+        </profile>
+        <profile>
+            <id>lwjgl-remotery-native-windows-x86-family</id>
+            <activation>
+                <os>
+                    <family>windows</family>
+                    <arch>!aarch64</arch>
+                </os>
+            </activation>
+            <dependencies>
+                <dependency>
+                    <groupId>org.lwjgl</groupId>
+                    <artifactId>lwjgl-remotery</artifactId>
+                    <classifier>${lwjgl.natives}</classifier>
+                </dependency>
+            </dependencies>
+        </profile>
+    </profiles>
 </project>
