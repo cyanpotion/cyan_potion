@@ -31,6 +31,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_A;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_BACKSPACE;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_D;
+import static org.lwjgl.glfw.GLFW.GLFW_KEY_DELETE;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_RIGHT;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_UNKNOWN;
@@ -184,6 +185,48 @@ class GameManagerDispatchTest {
         manager.solveEvents();
 
         assertEquals("b", inputBox.getContentString());
+    }
+
+    @Test
+    void movesAndDeletesSupplementaryCharactersAsWholeCodePoints() {
+        TestGameManager manager = new TestGameManager();
+        InputBox input = new InputBox(manager.getGameWindow());
+        input.setInFocusNow(true);
+        manager.getGameWindowComponentTree().getRoot().newNode(input);
+        String text = "A\uD83D\uDE80B";
+
+        input.setContentString(text);
+        input.setNowInsertPos(1);
+        manager.poll = () -> {
+            manager.getCallbackManager().getKeyCallback().invoke(0, GLFW_KEY_RIGHT, 0, GLFW_PRESS, 0);
+            manager.getCallbackManager().getCharCallback().invoke(0, 'x');
+        };
+        manager.solveEvents();
+        assertEquals("A\uD83D\uDE80xB", input.getContentString());
+
+        input.setContentString(text);
+        input.setNowInsertPos(3);
+        manager.poll = () -> manager.getCallbackManager().getKeyCallback()
+                .invoke(0, GLFW_KEY_BACKSPACE, 0, GLFW_PRESS, 0);
+        manager.solveEvents();
+        assertEquals("AB", input.getContentString());
+        assertEquals(1, input.getNowInsertPos());
+
+        input.setContentString(text);
+        manager.poll = () -> manager.getCallbackManager().getKeyCallback()
+                .invoke(0, GLFW_KEY_DELETE, 0, GLFW_PRESS, 0);
+        manager.solveEvents();
+        assertEquals("AB", input.getContentString());
+        assertEquals(1, input.getNowInsertPos());
+    }
+
+    @Test
+    void lengthLimitsDoNotLeaveHalfOfASupplementaryCharacter() {
+        TestGameManager manager = new TestGameManager();
+        InputBox input = new InputBox(manager.getGameWindow());
+        input.setContentStringLengthLimit(2);
+        input.setContentString("A\uD83D\uDE80B");
+        assertEquals("A", input.getContentString());
     }
 
     @Test

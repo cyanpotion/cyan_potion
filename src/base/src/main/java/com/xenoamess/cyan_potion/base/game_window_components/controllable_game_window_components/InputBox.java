@@ -263,22 +263,22 @@ public class InputBox extends AbstractControllableGameWindowComponent {
                                         case GLFW_KEY_DELETE:
                                             if (hasSelection()) {
                                                 insertStringToBetweenNowSelectStartPosAndNowSelectEndPos("");
-                                            } else {
-                                                setContentString(getContentString().substring(0,
-                                                        getNowInsertPos()) + (getNowInsertPos() < getContentString().length() ?
-                                                        getContentString().substring(getNowInsertPos() + 1)
-                                                        : ""));
-                                                this.limitNowInsertPos();
+                                            } else if (getNowInsertPos() < getContentString().length()) {
+                                                String text = getContentString();
+                                                int position = getNowInsertPos();
+                                                int end = text.offsetByCodePoints(position, 1);
+                                                setContentString(text.substring(0, position) + text.substring(end));
                                             }
                                             return null;
                                         case GLFW_KEY_BACKSPACE:
                                             if (hasSelection()) {
                                                 insertStringToBetweenNowSelectStartPosAndNowSelectEndPos("");
                                             } else if (getNowInsertPos() > 0) {
+                                                String text = getContentString();
                                                 int position = getNowInsertPos();
-                                                setContentString(getContentString().substring(0, position - 1)
-                                                        + getContentString().substring(position));
-                                                setNowInsertPos(position - 1);
+                                                int start = text.offsetByCodePoints(position, -1);
+                                                setContentString(text.substring(0, start) + text.substring(position));
+                                                setNowInsertPos(start);
                                                 this.limitNowInsertPos();
                                             }
                                             return null;
@@ -381,12 +381,16 @@ public class InputBox extends AbstractControllableGameWindowComponent {
     }
 
     private void limitNowInsertPos() {
-        if (getNowInsertPos() < 0) {
-            setNowInsertPos(0);
+        setNowInsertPos(textBoundary(getNowInsertPos()));
+    }
+
+    private int textBoundary(int offset) {
+        String text = getContentString();
+        int index = Math.max(0, Math.min(offset, text.length()));
+        if (index > 0 && index < text.length() && Character.isSurrogatePair(text.charAt(index - 1), text.charAt(index))) {
+            return index - 1;
         }
-        if (getNowInsertPos() > getContentString().length()) {
-            setNowInsertPos(getContentString().length());
-        }
+        return index;
     }
 
     private boolean hasSelection() {
@@ -401,9 +405,8 @@ public class InputBox extends AbstractControllableGameWindowComponent {
 
     private void limitSelection() {
         if (hasSelection()) {
-            int length = getContentString().length();
-            setNowSelectStartPos(Math.min(getNowSelectStartPos(), length));
-            setNowSelectEndPos(Math.min(getNowSelectEndPos(), length));
+            setNowSelectStartPos(textBoundary(getNowSelectStartPos()));
+            setNowSelectEndPos(textBoundary(getNowSelectEndPos()));
         }
         if (!hasSelection()) {
             clearSelection();
@@ -417,7 +420,12 @@ public class InputBox extends AbstractControllableGameWindowComponent {
             setNowInsertPos(direction < 0 ? Math.min(start, end) : Math.max(start, end));
             clearSelection();
         } else {
-            setNowInsertPos(getNowInsertPos() + direction);
+            String text = getContentString();
+            int position = getNowInsertPos();
+            int boundary = direction < 0 ? 0 : text.length();
+            if (position != boundary) {
+                setNowInsertPos(text.offsetByCodePoints(position, direction));
+            }
         }
         limitNowInsertPos();
     }
@@ -881,7 +889,7 @@ public class InputBox extends AbstractControllableGameWindowComponent {
      */
     public void applyContentStringLengthLimit() {
         if (this.getContentStringLengthLimit() != -1 && this.getContentString().length() > this.getContentStringLengthLimit()) {
-            this.contentString = this.getContentString().substring(0, this.getContentStringLengthLimit());
+            this.contentString = this.getContentString().substring(0, textBoundary(this.getContentStringLengthLimit()));
         }
     }
 
