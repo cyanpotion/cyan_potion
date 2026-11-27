@@ -8,6 +8,7 @@ import com.xenoamess.cyan_potion.base.render.Texture;
 import com.xenoamess.cyan_potion.base.setting_file.GameSettings;
 import com.xenoamess.cyan_potion.base.visual.Picture;
 import com.xenoamess.cyan_potion.rpg_module.event_unit.EventUnit;
+import com.xenoamess.cyan_potion.rpg_module.render.TextureUtils;
 import org.joml.Vector4fc;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -95,9 +96,44 @@ class WorldEventImageTest {
 
             world.draw();
 
-            assertEquals(List.of("1", "10", "0", "1", "9"),
-                    draws.stream().map(texture -> texture.getResourceInfo().getValues()[1]).toList());
+            assertEquals(List.of("1", "10", "0", "1", "9"), drawnFrames(draws));
             assertSame(draws.get(0), draws.get(3));
+        }
+    }
+
+    @Test
+    void eventPriorityOrdersImagesRelativeToThePlayerAfterLoadingAndReloadingTheMap() throws IOException {
+        writeMap("""
+                {"id":1,"x":2,"y":0,"pages":[{"priorityType":2,
+                    "image":{"characterName":"r2c_male_test","direction":8,"pattern":2}}]},
+                {"id":2,"x":1,"y":0,"pages":[{"priorityType":1,
+                    "image":{"characterName":"r2c_male_test","direction":4,"pattern":0}}]},
+                {"id":3,"x":0,"y":1,"pages":[{"priorityType":0,
+                    "image":{"characterName":"r2c_male_test","direction":2,"pattern":0}}]},
+                {"id":4,"x":1,"y":1,"pages":[{
+                    "image":{"characterName":"r2c_male_test","direction":4,"pattern":2}}]},
+                {"id":5,"x":2,"y":1,"pages":[{"priorityType":null,
+                    "image":{"characterName":"r2c_male_test","direction":6,"pattern":0}}]}
+                """);
+        copyTestCharacterImage();
+
+        try (GameManager manager = new GameManager()) {
+            List<Texture> draws = new ArrayList<>();
+            World world = loadWorld(recordingWindow(manager, draws));
+            Texture playerFrame = manager.getResourceManager().fetchResource(Texture.class,
+                    TextureUtils.STRING_CHARACTER, root.resolve("www/img/characters/r2c_male_test.png").toUri().toString(),
+                    "0", "1");
+            world.getPlayer().setPicture(new Picture(playerFrame));
+
+            world.draw();
+            List<String> initialFrames = drawnFrames(draws);
+            world.loadGameMap(world.getGameMap());
+            draws.clear();
+            world.draw();
+
+            assertAll(
+                    () -> assertEquals(List.of("0", "3", "5", "6", "1", "11"), initialFrames),
+                    () -> assertEquals(List.of("0", "1", "3", "5", "6", "11"), drawnFrames(draws)));
         }
     }
 
@@ -150,6 +186,10 @@ class WorldEventImageTest {
 
     private static Picture picture(EventUnit event) {
         return assertInstanceOf(Picture.class, event.getPicture());
+    }
+
+    private static List<String> drawnFrames(List<Texture> draws) {
+        return draws.stream().map(texture -> texture.getResourceInfo().getValues()[1]).toList();
     }
 
     private static GameWindow recordingWindow(GameManager manager, List<Texture> draws) {

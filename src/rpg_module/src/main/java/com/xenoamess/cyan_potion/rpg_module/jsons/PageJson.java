@@ -24,6 +24,8 @@
 
 package com.xenoamess.cyan_potion.rpg_module.jsons;
 
+import com.fasterxml.jackson.annotation.JsonSetter;
+import com.fasterxml.jackson.annotation.Nulls;
 import lombok.Data;
 
 import java.io.Serializable;
@@ -45,7 +47,8 @@ public class PageJson implements Serializable {
     public MoveRouteJson moveRoute;
     public int moveSpeed;
     public int moveType;
-    public int priorityType;
+    @JsonSetter(nulls = Nulls.SKIP)
+    public int priorityType = 1;
     public boolean stepAnime;
     public boolean through;
     public int trigger;
