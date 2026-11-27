@@ -47,7 +47,7 @@ public class Areas {
     @SuppressWarnings("unused")
     public static SimpleImmutableArea generateImmutableAreaFromArea(
             float centerPosX, float centerPosY, float width, float height) {
-        return new SimpleImmutableArea(centerPosX - height / 2F, centerPosY - height / 2F, width, height);
+        return generateImmutableAreaFromLeftTop(centerPosX - width / 2F, centerPosY - height / 2F, width, height);
     }
 
     /**
@@ -89,7 +89,7 @@ public class Areas {
     @SuppressWarnings("unused")
     public static SimpleMutableArea generateMutableAreaFromArea(
             float centerPosX, float centerPosY, float width, float height) {
-        return new SimpleMutableArea(centerPosX - height / 2F, centerPosY - width / 2F, width, height);
+        return generateMutableAreaFromLeftTop(centerPosX - width / 2F, centerPosY - height / 2F, width, height);
     }
 
     /**
