@@ -14,8 +14,19 @@ public final class SpinePlayback {
      * Creates an instance in its setup pose.
      *
      * @param data shared skeleton data that must outlive this instance
+     * @throws IllegalArgumentException if a physics constraint has a nonpositive or nonfinite step
      */
     public SpinePlayback(SkeletonData data) {
+        var constraints = data.getPhysicsConstraints();
+        for (int index = 0; index < constraints.size; index++) {
+            var constraint = constraints.get(index);
+            float step = constraint.getStep();
+            if (!Float.isFinite(step) || step <= 0) {
+                throw new IllegalArgumentException("Spine physics constraint '" + constraint.getName()
+                    + "' must have a positive finite step, found " + step);
+            }
+        }
+
         skeleton = new Skeleton(data);
         animationState = new AnimationState(new AnimationStateData(data));
         skeleton.updateWorldTransform(Skeleton.Physics.reset);

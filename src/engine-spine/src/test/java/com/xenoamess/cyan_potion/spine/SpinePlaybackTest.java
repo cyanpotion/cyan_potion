@@ -10,8 +10,11 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SpinePlaybackTest {
     @TempDir
@@ -44,16 +47,60 @@ class SpinePlaybackTest {
         assertThrows(IllegalArgumentException.class, () -> read("4.3.26", 1));
     }
 
+    @Test
+    void rejectsExportsWithInvalidPhysicsFrameRates() {
+        assertAll(
+            () -> assertInvalidPhysicsStep(0, Float.POSITIVE_INFINITY),
+            () -> assertInvalidPhysicsStep(-60, -1 / 60f));
+    }
+
+    @Test
+    void advancesAPhysicsPoseWithTheExportedStep() throws IOException {
+        var playback = new SpinePlayback(readPhysics(60));
+        var unconstrained = new SpinePlayback(read("4.2.43", 1));
+        playback.play("slide", false);
+        unconstrained.play("slide", false);
+        playback.update(0.125f);
+        unconstrained.update(0.125f);
+
+        var constraint = playback.skeleton().getPhysicsConstraints().first();
+        assertTrue(constraint.isActive());
+        assertEquals(1 / 60f, constraint.getData().getStep());
+        assertEquals(0.125f, playback.skeleton().getTime());
+        float worldX = playback.skeleton().findBone("root").getWorldX();
+        assertTrue(Float.isFinite(worldX));
+        assertNotEquals(unconstrained.skeleton().findBone("root").getWorldX(), worldX);
+    }
+
+    private void assertInvalidPhysicsStep(int fps, float step) throws IOException {
+        var data = readPhysics(fps);
+        assertEquals(step, data.getPhysicsConstraints().first().getStep());
+        var failure = assertThrows(IllegalArgumentException.class, () -> new SpinePlayback(data));
+        assertTrue(failure.getMessage().contains("sway"), failure::getMessage);
+        assertTrue(failure.getMessage().contains(Float.toString(step)), failure::getMessage);
+    }
+
+    private SkeletonData readPhysics(int fps) throws IOException {
+        return read("4.2.43", 1, """
+            "physics": [{"name": "sway", "bone": "root", "x": 1, "fps": %d}],
+            """.formatted(fps));
+    }
+
     private SkeletonData read(String version, float scale) throws IOException {
+        return read(version, scale, "");
+    }
+
+    private SkeletonData read(String version, float scale, String constraints) throws IOException {
         Path file = Files.writeString(directory.resolve("move.json"), """
             {
               "skeleton": {"spine": "%s"},
               "bones": [{"name": "root"}],
+              %s
               "animations": {"slide": {"bones": {"root": {"translate": [
                 {"x": 0, "y": 0}, {"time": 1, "x": 10, "y": 0}
               ]}}}}
             }
-            """.formatted(version));
+            """.formatted(version, constraints));
         return SpineData.read(new FileHandle(file.toFile()), new TextureAtlas(), scale);
     }
 }
