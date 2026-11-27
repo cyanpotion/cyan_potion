@@ -743,6 +743,48 @@ class SavePublicationTest {
     }
 
     @Test
+    void failedRestoreDiscardsRegistrationsBeforeSavingAgain() {
+        GameManager manager = manager();
+        SaveManager saves = manager.getSaveManager();
+        saves.setCurrentSaveFilePath(temp + "/");
+        saves.init();
+        SaveFileObject current = saves.getCurrentSaveFileObject();
+        RuntimeManager runtime = manager.getRuntimeManager();
+        RegisteringRestorePayload original = new RegisteringRestorePayload(1);
+        original.runtime = runtime;
+        original.rejectRestore = true;
+        original.registerTo(runtime);
+        runtime.save();
+        saves.getSaveFileObject(1).save(List.of(new RegisteringRestorePayload(7)));
+
+        IllegalArgumentException failure = assertThrows(IllegalArgumentException.class, () -> runtime.load(1));
+        assertEquals("The restore callback rejects the new value", failure.getMessage());
+        assertEquals(1, original.value);
+        assertSame(current, saves.getCurrentSaveFileObject());
+        runtime.save();
+
+        GameManager reopened = manager();
+        reopened.getSaveManager().setCurrentSaveFilePath(temp + "/");
+        RegisteringRestorePayload restored = new RegisteringRestorePayload();
+        restored.registerTo(reopened.getRuntimeManager());
+        List<Integer> written = current.load().stream().map(Payload.class::cast).map(value -> value.value).toList();
+        assertAll(
+                () -> assertEquals(List.of(1), written),
+                () -> {
+                    reopened.getRuntimeManager().load(0);
+                    assertEquals(1, restored.value);
+                }
+        );
+
+        original.rejectRestore = false;
+        runtime.load(1);
+        runtime.save();
+        List<Integer> successful = saves.getCurrentSaveFileObject().load().stream()
+                .map(Payload.class::cast).map(value -> value.value).toList();
+        assertEquals(List.of(7, 9), successful);
+    }
+
+    @Test
     void nestedSaveKeepsAnOuterSaveProtectedFromLoadingOtherRuntimeValues() {
         GameManager manager = manager();
         SaveManager saves = manager.getSaveManager();
@@ -1260,6 +1302,29 @@ class SavePublicationTest {
                     loadRejected = failure;
                 }
                 throw new IllegalArgumentException("The restore callback rejects the negative value");
+            }
+        }
+    }
+
+    public static final class RegisteringRestorePayload extends Payload {
+        private RuntimeManager runtime;
+        private boolean rejectRestore;
+
+        public RegisteringRestorePayload() {
+        }
+
+        RegisteringRestorePayload(int value) {
+            super(value);
+        }
+
+        @Override
+        public void loadFrom(Object source) {
+            super.loadFrom(source);
+            if (runtime != null) {
+                new Payload(9).registerTo(runtime);
+                if (rejectRestore && value == 7) {
+                    throw new IllegalArgumentException("The restore callback rejects the new value");
+                }
             }
         }
     }

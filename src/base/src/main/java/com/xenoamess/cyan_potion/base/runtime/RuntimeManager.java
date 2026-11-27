@@ -143,10 +143,16 @@ public class RuntimeManager extends SubManager {
     }
 
     private void load(SaveFileObject slot) {
+        int registeredCount = runtimeVariableStructList.size();
+        boolean completed = false;
         restoringRuntimeVariables = true;
         try {
             restoreRuntimeVariables(slot.load());
+            completed = true;
         } finally {
+            if (!completed) {
+                runtimeVariableStructList.subList(registeredCount, runtimeVariableStructList.size()).clear();
+            }
             restoringRuntimeVariables = false;
         }
     }
