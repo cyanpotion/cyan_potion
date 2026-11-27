@@ -150,6 +150,7 @@ public class SaveFileObject {
      * @return loaded RuntimeVariableStructList
      */
     public List<RuntimeVariableStruct> load() {
+        Class<?>[] registeredTypes = saveManager.getGameManager().getRuntimeManager().registeredRuntimeTypeSnapshot();
         synchronized (slotLock()) {
             try {
                 SaveFileObjectStatus status = readStatus();
@@ -163,6 +164,7 @@ public class SaveFileObject {
                     SaveFileContent content = DataCenter.getObjectMapper().readerFor(SaveFileContent.class)
                             .with(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
                             .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+                            .withAttribute(SaveFileContent.REGISTERED_RUNTIME_TYPES, registeredTypes)
                             .readValue(input);
                     if (content == null || content.getRuntimeVariableStructList().stream().anyMatch(Objects::isNull)) {
                         throw new IOException("Invalid runtime data in save");

@@ -87,19 +87,17 @@ class SaveFileContentDeserializer extends JsonDeserializer<SaveFileContent> {
         }
 
         result.setSaveTime(node.path(SaveFileContent.STRING_SAVE_TIME).asLong());
+        Class<?>[] registeredTypes = (Class<?>[]) deserializationContext.getAttribute(
+                SaveFileContent.REGISTERED_RUNTIME_TYPES);
         for (JsonNode entry : node.path(SaveFileContent.STRING_RUNTIME_VARIABLE_STRUCT_LIST)) {
             JsonNode className = entry.path(SaveFileContent.STRING_CLASS_NAME);
             JsonNode contents = entry.path(SaveFileContent.STRING_RUNTIME_VARIABLE_STRUCT);
             if (!className.isTextual() || !contents.isTextual()) {
                 throw new IOException("Invalid runtime variable entry");
             }
-            Class<? extends RuntimeVariableStruct> structClass;
-            try {
-                structClass = Class.forName(className.asText(), false, RuntimeVariableStruct.class.getClassLoader())
-                        .asSubclass(RuntimeVariableStruct.class);
-            } catch (ClassNotFoundException | ClassCastException failure) {
-                throw new IOException("Unknown runtime variable type " + className.asText(), failure);
-            }
+            int index = result.getRuntimeVariableStructList().size();
+            Class<? extends RuntimeVariableStruct> structClass = resolveStructClass(className.asText(),
+                    registeredTypes, index);
             RuntimeVariableStruct value = DataCenter.getObjectMapper().readerFor(structClass)
                     .with(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
                     .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
@@ -110,6 +108,22 @@ class SaveFileContentDeserializer extends JsonDeserializer<SaveFileContent> {
             result.getRuntimeVariableStructList().add(value);
         }
         return result;
+    }
+
+    private static Class<? extends RuntimeVariableStruct> resolveStructClass(String className,
+            Class<?>[] registeredTypes, int index) throws IOException {
+        if (registeredTypes != null && index < registeredTypes.length) {
+            Class<?> registeredType = registeredTypes[index];
+            if (registeredType != null && registeredType.getName().equals(className)) {
+                return registeredType.asSubclass(RuntimeVariableStruct.class);
+            }
+        }
+        try {
+            return Class.forName(className, false, RuntimeVariableStruct.class.getClassLoader())
+                    .asSubclass(RuntimeVariableStruct.class);
+        } catch (ClassNotFoundException | ClassCastException failure) {
+            throw new IOException("Unknown runtime variable type " + className, failure);
+        }
     }
 }
 
@@ -125,6 +139,8 @@ class SaveFileContentDeserializer extends JsonDeserializer<SaveFileContent> {
 @JsonSerialize(using = SaveFileContentSerializer.class)
 @JsonDeserialize(using = SaveFileContentDeserializer.class)
 class SaveFileContent {
+    static final Object REGISTERED_RUNTIME_TYPES = new Object();
+
     /**
      * Constant <code>ClassNameString="className"</code>
      */

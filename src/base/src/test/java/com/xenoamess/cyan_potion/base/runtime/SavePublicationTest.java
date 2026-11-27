@@ -13,6 +13,8 @@ import com.sun.nio.file.ExtendedOpenOption;
 import com.xenoamess.cyan_potion.base.DataCenter;
 import com.xenoamess.cyan_potion.base.GameManager;
 import com.xenoamess.cyan_potion.base.setting_file.GameSettings;
+import groovy.lang.GroovyClassLoader;
+import groovy.lang.GroovyObject;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledOnOs;
 import org.junit.jupiter.api.condition.OS;
@@ -32,6 +34,7 @@ import java.util.concurrent.TimeUnit;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -460,6 +463,55 @@ class SavePublicationTest {
         assertEquals(7, first.value);
         assertEquals(2, second.value);
         assertEquals(next.getPath(), saves.getCurrentSaveFileObject().getPath());
+    }
+
+    @Test
+    void loadUsesRegisteredRuntimeTypeFromTheNewGameSession() throws Exception {
+        String source = """
+                package gameextension
+                import com.fasterxml.jackson.annotation.JsonIgnoreProperties
+                import com.xenoamess.cyan_potion.base.runtime.RuntimeVariableStruct
+
+                @JsonIgnoreProperties(['metaClass'])
+                class PluginRuntime extends RuntimeVariableStruct {
+                    int storedValue
+
+                    @Override
+                    void loadFrom(Object source) {
+                        storedValue = ((PluginRuntime) source).storedValue
+                    }
+                }
+                """;
+
+        ClassLoader parent = getClass().getClassLoader();
+        try (var firstLoader = new GroovyClassLoader(parent); var secondLoader = new GroovyClassLoader(parent)) {
+            Class<?> firstClass = firstLoader.parseClass(source);
+            Class<?> secondClass = secondLoader.parseClass(source);
+            var firstType = firstClass.asSubclass(RuntimeVariableStruct.class);
+            var secondType = secondClass.asSubclass(RuntimeVariableStruct.class);
+            assertEquals(firstType.getName(), secondType.getName());
+            assertNotSame(firstType, secondType);
+
+            var first = firstType.getDeclaredConstructor().newInstance();
+            ((GroovyObject) first).setProperty("storedValue", 37);
+            GameManager writer = manager();
+            writer.getSaveManager().setCurrentSaveFilePath(temp + "/");
+            first.registerTo(writer.getRuntimeManager());
+            writer.getRuntimeManager().save(1);
+
+            var second = secondType.getDeclaredConstructor().newInstance();
+            GameManager reader = manager();
+            SaveManager saves = reader.getSaveManager();
+            saves.setCurrentSaveFilePath(temp + "/");
+            saves.init();
+            second.registerTo(reader.getRuntimeManager());
+
+            reader.getRuntimeManager().load(1);
+
+            assertEquals(37, ((GroovyObject) second).getProperty("storedValue"));
+            assertSame(secondType, saves.getCurrentSaveFileObject().load().get(0).getClass());
+            assertEquals(saves.getSaveFileObject(1).getPath(), saves.getCurrentSaveFileObject().getPath());
+        }
     }
 
     private static int readGeneration(Path directory, int index) throws Exception {

@@ -96,6 +96,12 @@ public class RuntimeManager extends SubManager {
         runtimeVariableStructList.add(runtimeVariableStruct);
     }
 
+    synchronized Class<?>[] registeredRuntimeTypeSnapshot() {
+        return runtimeVariableStructList.stream()
+                .map(variable -> variable == null ? null : variable.getClass())
+                .toArray(Class<?>[]::new);
+    }
+
     /**
      * Load index'th save file.
      * Notice that you can always add new RuntimeVariableStruct to your game, as well as you make sure every of them
