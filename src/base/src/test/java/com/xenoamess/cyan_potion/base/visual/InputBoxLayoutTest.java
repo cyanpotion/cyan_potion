@@ -240,6 +240,28 @@ class InputBoxLayoutTest {
         assertSelection(1, -1, -1);
     }
 
+    @Test
+    void keepsTheCaretAndAcceptsTextWhenTheFontIsUnavailable() {
+        input.setContentString("AB\nAB");
+        input.setNowInsertPos(1);
+        input.setInFocusNow(true);
+        Font.setCurrentFont(null);
+
+        dragSelect(60, 60, 30);
+        assertEquals(1, input.getNowInsertPos());
+        navigate(GLFW_KEY_DOWN);
+        assertEquals(1, input.getNowInsertPos());
+
+        Font.setCurrentFont(font);
+        navigate(GLFW_KEY_DOWN);
+        assertEquals(4, input.getNowInsertPos());
+
+        Font.setCurrentFont(null);
+        input.process(new TextEvent(0, "x"));
+        assertEquals("AB\nAxB", input.getContentString());
+        assertEquals(5, input.getNowInsertPos());
+    }
+
     private void assertSelection(int caret, int start, int end) {
         assertEquals(caret, input.getNowInsertPos());
         assertEquals(start, input.getNowSelectStartPos());

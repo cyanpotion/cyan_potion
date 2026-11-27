@@ -125,6 +125,9 @@ public class TextBox extends AbstractControllableGameWindowComponent {
             return;
         }
         Font font = Font.getCurrentFont();
+        if (font == null) {
+            return;
+        }
         font.bind();
         glEnable(GL_TEXTURE_2D);
         Vector4fc color = getTextColor();

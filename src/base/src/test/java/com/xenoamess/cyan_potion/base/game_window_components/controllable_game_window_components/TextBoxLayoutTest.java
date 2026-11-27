@@ -223,6 +223,20 @@ class TextBoxLayoutTest {
         assertTrue(box.isWordWrap());
     }
 
+    @Test
+    void keepsVisibleContentPendingWhileThereIsNoCurrentFont() {
+        TextBox box = narrowTextBox();
+        box.setContentString("Visible label");
+        Font previous = Font.getCurrentFont();
+        Font.setCurrentFont(null);
+        try {
+            assertTrue(box.ifVisibleThenDraw());
+            assertEquals("Visible label", box.getContentString());
+        } finally {
+            Font.setCurrentFont(previous);
+        }
+    }
+
     private static MultiLanguageStructure testLanguages() {
         MultiLanguageStructure texts = new MultiLanguageStructure();
         texts.putText(MultiLanguageStructure.ENGLISH, "text-box-test", "Text box layout");

@@ -361,8 +361,11 @@ public class InputBox extends AbstractControllableGameWindowComponent {
 
     private void moveInsertVertically(int direction, boolean extendSelection) {
         int anchor = extendSelection ? selectionAnchor(getNowInsertPos()) : -1;
-        Vector2f position = new Vector2f();
+        Vector2f position = new Vector2f(Float.NaN, Float.NaN);
         drawTextGivenHeightLeftTopAndGetIndex(Float.NaN, Float.NaN, false, position);
+        if (!Float.isFinite(position.x) || !Float.isFinite(position.y)) {
+            return;
+        }
         float rowHeight = toRealY(getCharHeight());
         float left = toRealX(getLeftTopPosX());
         float column = preferredVerticalColumn;
@@ -580,6 +583,9 @@ public class InputBox extends AbstractControllableGameWindowComponent {
         }
 
         Font font = Font.getCurrentFont();
+        if (font == null) {
+            return hitLine < 0 ? 0 : textBoundary(getNowInsertPos());
+        }
         float scale = font.getScale(rowHeight);
         String text = getContentString();
         int cursor = needCaret ? textBoundary(text, getNowInsertPos()) : -1;
