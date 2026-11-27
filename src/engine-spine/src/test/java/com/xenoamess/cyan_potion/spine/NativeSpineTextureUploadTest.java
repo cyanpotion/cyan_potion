@@ -279,6 +279,33 @@ class NativeSpineTextureUploadTest {
     }
 
     @Test
+    void closingAnAlreadyReleasedAssetDoesNotRequireTheWindowContext() throws IOException {
+        AssetFiles files = createAssetFiles();
+        withRenderer(renderer -> {
+            try (SpineAsset released = renderer.load(files.skeleton(), files.atlas(), 1, false);
+                 SpineAsset live = renderer.load(files.skeleton(), files.atlas(), 1, false)) {
+                released.close();
+                assertThrows(IllegalStateException.class, released::newPlayback);
+
+                long window = glfwGetCurrentContext();
+                var capabilities = GL.getCapabilities();
+                try {
+                    glfwMakeContextCurrent(0);
+                    GL.setCapabilities(null);
+                    assertDoesNotThrow(released::close);
+                    assertThrows(IllegalStateException.class, live::close);
+                } finally {
+                    glfwMakeContextCurrent(window);
+                    GL.setCapabilities(capabilities);
+                }
+
+                assertNotNull(live.newPlayback());
+                assertEquals(GL_NO_ERROR, glGetError());
+            }
+        });
+    }
+
+    @Test
     void closesRemainingAssetsAfterADisposalFailure() throws IOException {
         AssetFiles files = createAssetFiles();
         withRenderer(renderer -> {

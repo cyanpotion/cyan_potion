@@ -75,9 +75,14 @@ public final class SpineAsset implements AutoCloseable {
         SpineRenderer.throwCloseFailure(failure);
     }
 
-    /** Releases atlas pages and replacement images on the owning game thread. */
+    /**
+     * Releases atlas pages and replacement images on the owning game thread.
+     * Further calls after disposal have no effect.
+     */
     @Override
     public void close() {
-        owner.release(this);
+        if (!closed) {
+            owner.release(this);
+        }
     }
 }
