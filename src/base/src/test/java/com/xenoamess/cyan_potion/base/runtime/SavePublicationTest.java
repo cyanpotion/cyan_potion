@@ -57,6 +57,7 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -1096,6 +1097,36 @@ class SavePublicationTest {
         live.text = "unsaved";
         runtime.load();
         assertEquals("retry", live.text);
+    }
+
+    @Test
+    void duplicateStandaloneBackupCannotChangeTheNextGeneration() throws Exception {
+        GameManager game = manager();
+        game.getSaveManager().setCurrentSaveFilePath(temp.toString());
+        game.getSaveManager().init();
+        RuntimeManager runtime = game.getRuntimeManager();
+        Payload live = new Payload(7);
+        live.registerTo(runtime);
+        runtime.save();
+        Path slot = temp.resolve("save-test/0");
+        Path backup = Files.writeString(temp.resolve("runtime-backup.json"), "{\"value\":8,\"value\":9}");
+        String ambiguous = Files.readString(backup);
+
+        assertAll(
+                () -> assertThrows(IllegalArgumentException.class, () -> live.loadFrom(ambiguous)),
+                () -> assertEquals(7, live.value),
+                () -> assertNull(RuntimeVariableStruct.loadFromString(ambiguous, Payload.class)),
+                () -> assertEquals(7, readGeneration(slot, 0)),
+                () -> assertTrue(Files.notExists(slot.resolve("1")))
+        );
+
+        Files.writeString(backup, "{\"value\":8}");
+        live.loadFrom(Files.readString(backup));
+        runtime.save();
+        assertEquals(8, readGeneration(slot, 1));
+        live.value = 0;
+        runtime.load();
+        assertEquals(8, live.value);
     }
 
     private void assertInvalidSerializedRuntimeCannotPublish(String document) throws Exception {

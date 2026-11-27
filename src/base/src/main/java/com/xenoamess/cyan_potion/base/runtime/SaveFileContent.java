@@ -148,10 +148,7 @@ class SaveFileContent {
 
     static RuntimeVariableStruct readRuntimeDocument(String document, Class<? extends RuntimeVariableStruct> type)
             throws IOException {
-        RuntimeVariableStruct value = DataCenter.getObjectMapper().readerFor(type)
-                .with(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
-                .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
-                .readValue(document);
+        RuntimeVariableStruct value = RuntimeVariableStruct.runtimeDocumentReader(type).readValue(document);
         if (value == null) {
             throw new IOException("Missing runtime variable " + type.getName());
         }

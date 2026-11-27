@@ -25,8 +25,10 @@
 package com.xenoamess.cyan_potion.base.runtime;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.ObjectReader;
 import com.xenoamess.cyan_potion.base.DataCenter;
 import lombok.Data;
 import org.slf4j.Logger;
@@ -131,9 +133,13 @@ public abstract class RuntimeVariableStruct implements Serializable {
         if (document != null && document.startsWith("\uFEFF")) {
             document = document.substring(1);
         }
-        return DataCenter.getObjectMapper().readerFor(classObject)
-                .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
-                .readValue(document);
+        return runtimeDocumentReader(classObject).readValue(document);
+    }
+
+    static ObjectReader runtimeDocumentReader(Class<? extends RuntimeVariableStruct> type) {
+        return DataCenter.getObjectMapper().readerFor(type)
+                .with(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
+                .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
     }
 
     /**
