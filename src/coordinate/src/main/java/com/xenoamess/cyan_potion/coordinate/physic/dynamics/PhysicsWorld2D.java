@@ -45,6 +45,7 @@ public final class PhysicsWorld2D {
     private final Map<DistanceJointHandle, DistanceJoint> distanceJoints = new LinkedHashMap<>();
     private final ContactTracker contacts = new ContactTracker();
     private ContactSolver.Cache solverCache = ContactSolver.Cache.EMPTY;
+    private int contactResponseBodyCount;
     private long lastBodyId;
     private long lastDistanceJointId;
     private long tick;
@@ -72,6 +73,9 @@ public final class PhysicsWorld2D {
         Body body = new Body(handle, definition);
         bodies.add(body);
         bodiesByHandle.put(handle, body);
+        if (body.respondsToContacts()) {
+            contactResponseBodyCount++;
+        }
         lastBodyId = id;
         return handle;
     }
@@ -185,15 +189,21 @@ public final class PhysicsWorld2D {
             body.stageState(gravityX, gravityY, stepSeconds);
             body.checkStagedState();
         }
-        ContactSolver.Step solver = ContactSolver.solveVelocitiesBeforeMove(
-                bodies, distanceJoints.values(), solverCache, solverSettings);
+        ContactSolver.Step solver = null;
+        if (contactResponseBodyCount > 0 || !distanceJoints.isEmpty()) {
+            solver = ContactSolver.solveVelocitiesBeforeMove(bodies, distanceJoints.values(), solverCache,
+                    solverSettings);
+        }
         for (Body body : bodies) {
             body.advancePosition(stepSeconds);
             body.checkStagedState();
         }
-        ContactSolver.Cache nextSolverCache = solver.solveAfterMove(bodies);
-        for (Body body : bodies) {
-            body.checkStagedState();
+        ContactSolver.Cache nextSolverCache = ContactSolver.Cache.EMPTY;
+        if (solver != null) {
+            nextSolverCache = solver.solveAfterMove(bodies);
+            for (Body body : bodies) {
+                body.checkStagedState();
+            }
         }
         List<ContactEvent> events = contacts.update(nextTick, bodies);
         for (Body body : bodies) {
@@ -210,6 +220,9 @@ public final class PhysicsWorld2D {
         List<ContactEvent> ended = contacts.remove(tick, handle);
         bodiesByHandle.remove(handle);
         bodies.remove(body);
+        if (body.respondsToContacts()) {
+            contactResponseBodyCount--;
+        }
         if (distanceJoints.values().removeIf(joint -> joint.references(body)) || body.hasWarmStart) {
             solverCache = ContactSolver.Cache.EMPTY;
         }
@@ -288,6 +301,10 @@ public final class PhysicsWorld2D {
             y = definition.y();
             velocityX = definition.velocityX();
             velocityY = definition.velocityY();
+        }
+
+        boolean respondsToContacts() {
+            return inverseMass > 0 && !definition.sensor();
         }
 
         boolean allowsContactWith(Body other) {

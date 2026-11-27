@@ -100,7 +100,7 @@ final class ContactSolver {
     private static void correctPositions(List<Body> bodies, List<VelocityRow> joints, PhysicsSolverSettings settings) {
         List<Body> movableBodies = new ArrayList<>();
         for (Body body : bodies) {
-            if (body.inverseMass > 0 && !body.definition.sensor()) {
+            if (body.respondsToContacts()) {
                 movableBodies.add(body);
             }
         }

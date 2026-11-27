@@ -152,6 +152,74 @@ class PhysicsWorld2DTest {
     }
 
     @Test
+    void movingSensorsStillIntegrateAndReportOrderedContactsWithoutSolidDynamicBodies() {
+        PhysicsWorld2D world = new PhysicsWorld2D(1, 0, 0);
+        BodyHandle left = world.createBody(new BodyDefinition(BodyType.STATIC, CIRCLE, 0, 0, 0, 0, 0,
+                PhysicsMaterial.DEFAULT, false));
+        BodyHandle right = world.createBody(new BodyDefinition(BodyType.STATIC, CIRCLE, 4, 0, 0, 0, 0,
+                PhysicsMaterial.DEFAULT, false));
+        BodyHandle kinematic = world.createBody(new BodyDefinition(BodyType.KINEMATIC, CIRCLE, -2, 0, 2, 0, 0,
+                PhysicsMaterial.DEFAULT, true));
+        BodyHandle dynamic = world.createBody(new BodyDefinition(BodyType.DYNAMIC, CIRCLE, 6, 0, 0, 0, 1,
+                PhysicsMaterial.DEFAULT, true));
+        world.applyForce(dynamic, -2, 0);
+
+        assertEquals(List.of(new ContactEvent(1, ContactEvent.Type.BEGIN, left, kinematic, true),
+                new ContactEvent(1, ContactEvent.Type.BEGIN, right, dynamic, true)), world.step());
+        assertEquals(-2, world.state(dynamic).velocityX(), EPSILON);
+
+        world.setVelocity(kinematic, 4, 0);
+        world.setVelocity(dynamic, -4, 0);
+        assertEquals(List.of(new ContactEvent(2, ContactEvent.Type.END, left, kinematic, true),
+                new ContactEvent(2, ContactEvent.Type.BEGIN, left, dynamic, true),
+                new ContactEvent(2, ContactEvent.Type.BEGIN, right, kinematic, true),
+                new ContactEvent(2, ContactEvent.Type.END, right, dynamic, true)), world.step());
+        assertEquals(4, world.state(kinematic).x(), EPSILON);
+        assertEquals(0, world.state(dynamic).x(), EPSILON);
+        assertEquals(-4, world.state(dynamic).velocityX(), EPSILON);
+    }
+
+    @Test
+    void distanceJointStillSolvesWhenTheOnlyDynamicBodyIsASensor() {
+        PhysicsWorld2D world = new PhysicsWorld2D(0.25, 0, 0);
+        BodyHandle anchor = world.createBody(new BodyDefinition(BodyType.STATIC, CIRCLE, 0, 0, 0, 0, 0,
+                PhysicsMaterial.DEFAULT, false));
+        BodyHandle sensor = world.createBody(new BodyDefinition(BodyType.DYNAMIC, CIRCLE, 2, 0, 0, 0, 1,
+                PhysicsMaterial.DEFAULT, true));
+        assertTrue(world.step().isEmpty());
+
+        DistanceJointHandle joint = world.createDistanceJoint(anchor, sensor, 2);
+        world.setVelocity(sensor, 2, 0);
+        assertTrue(world.step().isEmpty());
+        assertEquals(2, world.state(sensor).x(), EPSILON);
+        assertEquals(0, world.state(sensor).velocityX(), EPSILON);
+
+        world.removeDistanceJoint(joint);
+        world.setVelocity(sensor, 2, 0);
+        assertTrue(world.step().isEmpty());
+        assertEquals(2.5, world.state(sensor).x(), EPSILON);
+    }
+
+    @Test
+    void addingAndReplacingTheOnlySolidDynamicBodyRetainsContactResponse() {
+        PhysicsWorld2D world = new PhysicsWorld2D(1, 0, 0);
+        BodyHandle wall = world.createBody(new BodyDefinition(BodyType.STATIC, CIRCLE, 0, 0, 0, 0, 0,
+                PhysicsMaterial.DEFAULT, false));
+        assertTrue(world.step().isEmpty());
+
+        BodyHandle first = world.createBody(dynamicCircle(-2, 0, 1));
+        assertEquals(List.of(new ContactEvent(2, ContactEvent.Type.BEGIN, wall, first, false)), world.step());
+        assertEquals(0, world.state(first).velocityX(), EPSILON);
+        assertEquals(List.of(new ContactEvent(2, ContactEvent.Type.END, wall, first, false)),
+                world.removeBody(first));
+        assertTrue(world.step().isEmpty());
+
+        BodyHandle second = world.createBody(dynamicCircle(2, 0, -1));
+        assertEquals(List.of(new ContactEvent(4, ContactEvent.Type.BEGIN, wall, second, false)), world.step());
+        assertEquals(0, world.state(second).velocityX(), EPSILON);
+    }
+
+    @Test
     void sensorIncludesContactCreatedByPositionCorrectionInThisStep() {
         PhysicsWorld2D world = new PhysicsWorld2D(STEP, 0, 0);
         ColliderShape.Box box = new ColliderShape.Box(0.5, 0.5);
