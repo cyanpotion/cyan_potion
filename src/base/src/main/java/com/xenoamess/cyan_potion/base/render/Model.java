@@ -31,11 +31,14 @@ import lombok.Setter;
 import lombok.ToString;
 import org.lwjgl.opengl.GL;
 import org.lwjgl.opengl.GL15;
+import org.lwjgl.opengl.GLCapabilities;
 import org.lwjgl.system.MemoryStack;
 
 import java.io.Closeable;
+import java.util.ArrayList;
 import java.util.Objects;
 
+import static org.lwjgl.glfw.GLFW.glfwGetCurrentContext;
 import static org.lwjgl.opengl.GL20.GL_ARRAY_BUFFER;
 import static org.lwjgl.opengl.GL20.GL_ARRAY_BUFFER_BINDING;
 import static org.lwjgl.opengl.GL20.GL_ELEMENT_ARRAY_BUFFER;
@@ -84,9 +87,9 @@ public class Model implements Closeable {
     private static final float[] COMMON_TEXTURE_FLOAT_ARRAY = new float[]{0, 0, 1, 0, 1, 1, 0, 1};
     private static final int[] COMMON_INDICES_INT_ARRAY = new int[]{0, 1, 2, 2, 3, 0};
     /**
-     * Constant <code>COMMON_MODEL</code>
+     * The common quad model. Each OpenGL context owns its uploaded buffers and vertex array.
      */
-    public static final Model COMMON_MODEL = new Model();
+    public static final Model COMMON_MODEL = new CommonModel();
 
     @Getter
     @Setter(AccessLevel.PRIVATE)
@@ -272,5 +275,91 @@ public class Model implements Closeable {
      */
     public static int[] getCommonIndicesIntArray() {
         return COMMON_INDICES_INT_ARRAY.clone();
+    }
+
+    private static final class CommonModel extends Model {
+        private final ArrayList<ContextModel> models = new ArrayList<>(1);
+
+        @Override
+        public synchronized void init(float[] vertices, float[] texCoords, int[] indices) {
+            GLCapabilities capabilities = GL.getCapabilities();
+            long context = glfwGetCurrentContext();
+            if (find(context, capabilities) != null) {
+                return;
+            }
+            models.ensureCapacity(models.size() + 1);
+            Model model = new Model();
+            ContextModel entry = new ContextModel(context, context == 0L ? capabilities : null, model);
+            model.init(vertices, texCoords, indices);
+            models.add(entry);
+        }
+
+        @Override
+        public void render() {
+            ContextModel entry = current();
+            if (entry == null) {
+                throw new IllegalStateException("The common model has not been initialized in the current OpenGL context");
+            }
+            entry.model().render();
+        }
+
+        @Override
+        public synchronized void close() {
+            ContextModel entry = current();
+            if (entry != null) {
+                entry.model().close();
+                models.remove(entry);
+            }
+        }
+
+        @Override
+        public int getDrawCount() {
+            ContextModel entry = current();
+            return entry == null ? INITIALIZED_VALUE : entry.model().getDrawCount();
+        }
+
+        @Override
+        public int getVertexObject() {
+            ContextModel entry = current();
+            return entry == null ? INITIALIZED_VALUE : entry.model().getVertexObject();
+        }
+
+        @Override
+        public int getTextureCoordObject() {
+            ContextModel entry = current();
+            return entry == null ? INITIALIZED_VALUE : entry.model().getTextureCoordObject();
+        }
+
+        @Override
+        public int getIndexObject() {
+            ContextModel entry = current();
+            return entry == null ? INITIALIZED_VALUE : entry.model().getIndexObject();
+        }
+
+        private synchronized ContextModel current() {
+            if (models.isEmpty()) {
+                return null;
+            }
+            GLCapabilities capabilities;
+            try {
+                capabilities = GL.getCapabilities();
+            } catch (IllegalStateException missingCapabilities) {
+                return null;
+            }
+            return find(glfwGetCurrentContext(), capabilities);
+        }
+
+        private ContextModel find(long context, GLCapabilities capabilities) {
+            for (int index = 0; index < models.size(); index++) {
+                ContextModel entry = models.get(index);
+                if (entry.context() == context && (context != 0L || entry.capabilities() == capabilities)) {
+                    return entry;
+                }
+            }
+            return null;
+        }
+
+        private record ContextModel(long context, GLCapabilities capabilities, Model model) {
+        }
     }
 }

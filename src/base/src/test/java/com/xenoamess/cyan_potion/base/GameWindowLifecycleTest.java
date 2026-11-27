@@ -260,6 +260,42 @@ class GameWindowLifecycleTest {
         }
     }
 
+    @Test
+    void commonModelUsesEachWindowsContextAndSurvivesClosingTheOtherWindow() {
+        assertTrue(glfwInit());
+        try (GameWindow first = createWindow(); GameWindow second = createWindow()) {
+            first.init();
+            var firstCapabilities = GL.getCapabilities();
+            int firstBuffer = Model.COMMON_MODEL.getVertexObject();
+            assertTrue(GL15.glIsBuffer(firstBuffer));
+            assertDrawsRedPixel(first, Model.COMMON_MODEL);
+
+            second.init();
+            assertEquals(second.getWindow(), glfwGetCurrentContext());
+            GL.createCapabilities();
+            boolean secondHasItsBuffer = GL15.glIsBuffer(Model.COMMON_MODEL.getVertexObject());
+            if (secondHasItsBuffer) {
+                assertEquals(6, Model.COMMON_MODEL.getDrawCount());
+                assertDrawsRedPixel(second);
+            }
+
+            second.close();
+            assertEquals(first.getWindow(), glfwGetCurrentContext());
+            assertSame(firstCapabilities, GL.getCapabilities());
+            assertAll(
+                    () -> assertTrue(secondHasItsBuffer, "second context owns a vertex buffer"),
+                    () -> assertEquals(6, Model.COMMON_MODEL.getDrawCount(), "first model after closing the second window"),
+                    () -> assertEquals(firstBuffer, Model.COMMON_MODEL.getVertexObject(), "first context's vertex buffer"));
+            assertTrue(GL15.glIsBuffer(firstBuffer));
+            assertDrawsRedPixel(first);
+        } finally {
+            glfwMakeContextCurrent(0);
+            GL.setCapabilities(null);
+            glfwTerminate();
+        }
+        assertEquals(Model.INITIALIZED_VALUE, Model.COMMON_MODEL.getDrawCount());
+    }
+
     private static void assertVertexArray(int vao, int vertexBuffer, int indexBuffer) {
         assertEquals(vao, glGetInteger(GL30.GL_VERTEX_ARRAY_BINDING));
         assertEquals(vertexBuffer, glGetInteger(GL15.GL_ARRAY_BUFFER_BINDING));
