@@ -141,27 +141,16 @@ public class DataCenter extends SubManager {
         //do nothing
     }
 
-    @Getter
-    @AsFinalField
-    private static ObjectMapper objectMapper;
+    private static class JsonMapperHolder {
+        private static final ObjectMapper INSTANCE = new ObjectMapper().enable(JsonParser.Feature.ALLOW_COMMENTS);
+    }
 
     /**
-     * <p>Getter for the field <code>objectMapper</code>.</p>
+     * Returns the engine's shared mapper, initialized on its first use.
      *
-     * @return return
+     * @return the configured mapper
      */
     public static ObjectMapper getObjectMapper() {
-        /*
-         * lazy init.
-         * we don't synchronize here,
-         * because it will not cause any big trouble,
-         * even if we have multiple objectMappers running at the same time.
-         */
-        if (objectMapper == null) {
-            ObjectMapper localObjectMapper = new ObjectMapper();
-            localObjectMapper.enable(JsonParser.Feature.ALLOW_COMMENTS);
-            objectMapper = localObjectMapper;
-        }
-        return objectMapper;
+        return JsonMapperHolder.INSTANCE;
     }
 }
