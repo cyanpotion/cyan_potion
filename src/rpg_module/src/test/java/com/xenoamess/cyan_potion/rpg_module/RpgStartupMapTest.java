@@ -1206,7 +1206,7 @@ class RpgStartupMapTest {
     }
 
     @Test
-    void reachesTheFourthFrameOfAnExtendedTrackDuringKeyboardMovement() throws IOException {
+    void playsDefaultAndCustomWalkingTracksDuringKeyboardMovement() throws IOException {
         copyBuiltInMapAssets();
         List<Bindable> drawn = new ArrayList<>();
         try (GameManager manager = new GameManager() {
@@ -1243,13 +1243,31 @@ class RpgStartupMapTest {
             tree.getRoot().newNode(world);
             manager.getKeymap().put(new Key(Key.TYPE_KEY, GLFW_KEY_RIGHT), new Key(Keymap.XENOAMESS_KEY_RIGHT));
             manager.setTimeToLastUpdate(0.25);
-            new KeyboardEvent(0, GLFW_KEY_RIGHT, 0, GLFW_PRESS, 0).apply(manager);
+            player.setFaceDir(90);
+            animation.getFaceDirFrameMap().put(90, List.of(extended.get(0)));
+            world.draw();
+            assertEquals(0, animation.getIndex());
+            Texture standingFrame = assertInstanceOf(Texture.class, drawn.get(drawn.size() - 1));
+            assertArrayEquals(new String[]{"0", "6"}, standingFrame.getResourceInfo().getValues());
 
-            for (boolean useExtendedTrack : new boolean[]{false, true}) {
-                int[] expectedIndices = useExtendedTrack ? new int[]{1, 2, 3, 0} : new int[]{1, 2, 1, 0};
-                if (useExtendedTrack) {
-                    animation.getFaceDirFrameMap().put(90, extended);
-                    assertSame(extended.get(3), animation.getFrame(3));
+            new KeyboardEvent(0, GLFW_KEY_RIGHT, 0, GLFW_PRESS, 0).apply(manager);
+            for (int trackLength = 1; trackLength <= 4; trackLength++) {
+                int[] expectedIndices = switch (trackLength) {
+                    case 1 -> new int[]{0, 0, 0, 0};
+                    case 2 -> new int[]{1, 0, 1, 0};
+                    case 3 -> new int[]{1, 2, 1, 0};
+                    default -> new int[]{1, 2, 3, 0};
+                };
+                if (trackLength == 3) {
+                    animation.getFaceDirFrameMap().remove(90);
+                } else {
+                    animation.getFaceDirFrameMap().put(90, List.copyOf(extended.subList(0, trackLength)));
+                    assertSame(extended.get(0), animation.getFrame(0));
+                    for (int step = 1; step < expectedIndices.length; step++) {
+                        assertSame(extended.get(expectedIndices[step - 1]), animation.getFrame(step));
+                    }
+                    assertThrows(IndexOutOfBoundsException.class, () -> animation.getFrame(-1));
+                    assertThrows(IndexOutOfBoundsException.class, () -> animation.getFrame(4));
                 }
                 for (int index : expectedIndices) {
                     tree.update();

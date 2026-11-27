@@ -55,6 +55,7 @@ public class WalkingAnimation4Dirs extends Animation {
     private static final int DEFAULT_FACING = 180;
     private static final int[] ATLAS_FACINGS = {DEFAULT_FACING, 270, 90, 0};
     private static final int FRAMES_PER_TRACK = 3;
+    private static final int PLAYBACK_STEPS = 4;
 
     @Getter
     private final ResourceInfo<WalkingAnimation4DirsResource> resourceInfo;
@@ -167,7 +168,7 @@ public class WalkingAnimation4Dirs extends Animation {
 
     @Override
     public int getFrameNum() {
-        return 4;
+        return PLAYBACK_STEPS;
     }
 
     @Override
@@ -180,7 +181,7 @@ public class WalkingAnimation4Dirs extends Animation {
         if (list == null) {
             throw new IllegalStateException("No RPG walking frames for facing " + getUnit().getFaceDir());
         }
-        return list.get(list.size() == FRAMES_PER_TRACK ? textureIndexForStep(index) : index);
+        return list.get(textureIndexForStep(index, list.size()));
     }
 
     private List<AbstractPictureInterface> framesForFacing() {
@@ -201,18 +202,22 @@ public class WalkingAnimation4Dirs extends Animation {
 
     @Override
     public int getIndex() {
-        if (!getUnit().isMoving()) {
-            return 1;
-        }
-        int index = super.getIndex();
-        if (index != FRAMES_PER_TRACK) {
-            return index;
+        int step = getUnit().isMoving() ? super.getIndex() : 1;
+        if (step == 0) {
+            return step;
         }
         List<AbstractPictureInterface> frames = framesForFacing();
-        return frames != null && frames.size() > index ? index : textureIndexForStep(index);
+        return textureIndexForStep(step, frames == null ? FRAMES_PER_TRACK : frames.size());
     }
 
-    private static int textureIndexForStep(int step) {
-        return step == 3 ? 1 : step;
+    private static int textureIndexForStep(int step, int trackLength) {
+        if (step < 0 || step >= PLAYBACK_STEPS) {
+            return step;
+        }
+        return switch (trackLength) {
+            case 1, 2 -> step % trackLength;
+            case FRAMES_PER_TRACK -> step == FRAMES_PER_TRACK ? 1 : step;
+            default -> step;
+        };
     }
 }
