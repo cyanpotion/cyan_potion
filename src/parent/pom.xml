@@ -147,6 +147,18 @@
 
     <profiles>
         <profile>
+            <id>site-preview</id>
+            <properties>
+                <topSiteURL>https://cyan-potion-site-preview.invalid/</topSiteURL>
+            </properties>
+            <distributionManagement>
+                <site child.site.url.inherit.append.path="false">
+                    <id>site-preview</id>
+                    <url>${topSiteURL}${project.artifactId}/</url>
+                </site>
+            </distributionManagement>
+        </profile>
+        <profile>
             <id>maven.compiler.release</id>
             <activation>
                 <jdk>[9,)</jdk>
