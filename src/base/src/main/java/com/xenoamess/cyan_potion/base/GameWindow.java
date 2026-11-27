@@ -47,6 +47,7 @@ import org.apache.commons.vfs2.FileObject;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.joml.Vector4fc;
+import org.lwjgl.PointerBuffer;
 import org.lwjgl.glfw.Callbacks;
 import org.lwjgl.glfw.GLFW;
 import org.lwjgl.glfw.GLFWErrorCallback;
@@ -56,6 +57,7 @@ import org.lwjgl.opengl.GLCapabilities;
 import org.lwjgl.opengl.GLUtil;
 import org.lwjgl.opengl.KHRDebug;
 import org.lwjgl.system.Callback;
+import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -65,6 +67,7 @@ import java.util.Objects;
 import static org.lwjgl.glfw.GLFW.GLFW_CONTEXT_VERSION_MAJOR;
 import static org.lwjgl.glfw.GLFW.GLFW_CONTEXT_VERSION_MINOR;
 import static org.lwjgl.glfw.GLFW.GLFW_FALSE;
+import static org.lwjgl.glfw.GLFW.GLFW_NO_ERROR;
 import static org.lwjgl.glfw.GLFW.GLFW_OPENGL_ANY_PROFILE;
 import static org.lwjgl.glfw.GLFW.GLFW_OPENGL_FORWARD_COMPAT;
 import static org.lwjgl.glfw.GLFW.GLFW_OPENGL_PROFILE;
@@ -77,6 +80,7 @@ import static org.lwjgl.glfw.GLFW.glfwDestroyWindow;
 import static org.lwjgl.glfw.GLFW.glfwFocusWindow;
 import static org.lwjgl.glfw.GLFW.glfwGetCurrentContext;
 import static org.lwjgl.glfw.GLFW.glfwGetCursorPos;
+import static org.lwjgl.glfw.GLFW.glfwGetError;
 import static org.lwjgl.glfw.GLFW.glfwGetPrimaryMonitor;
 import static org.lwjgl.glfw.GLFW.glfwGetVideoMode;
 import static org.lwjgl.glfw.GLFW.glfwGetWindowAttrib;
@@ -121,6 +125,27 @@ public class GameWindow extends SubManager implements AbstractMutableArea {
     @JsonIgnore
     private static final transient Logger LOGGER = LoggerFactory.getLogger(GameWindow.class);
     private Callback debugMessageCallback;
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    private boolean ownsErrorCallback;
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    private boolean ownsGlfw;
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    private boolean changedCurrentContext;
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    private long previousContext;
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    private GLCapabilities previousCapabilities;
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    private GLCapabilities windowCapabilities;
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    private boolean commonModelInitializationStarted;
 
     /**
      * <p>Constructor for GameWindow.</p>
@@ -235,17 +260,31 @@ public class GameWindow extends SubManager implements AbstractMutableArea {
      */
     @Override
     public void init() {
-        initGlfw();
-        initGlfwWindow();
-        initOpengl();
+        if (getWindow() != NULL || ownsErrorCallback || ownsGlfw) {
+            throw new IllegalStateException("The game window is already initialized");
+        }
+        try {
+            initGlfw();
+            initGlfwWindow();
+            initOpengl();
 
-        this.setShader(new Shader(this.getGameManager(), "shader"));
-
-        Model.COMMON_MODEL.init(
-                Model.getCommonVerticesFloatArray(),
-                Model.getCommonTextureFloatArray(),
-                Model.getCommonIndicesIntArray()
-        );
+            this.setShader(new Shader(this.getGameManager(), "shader"));
+            commonModelInitializationStarted = true;
+            Model.COMMON_MODEL.init(
+                    Model.getCommonVerticesFloatArray(),
+                    Model.getCommonTextureFloatArray(),
+                    Model.getCommonIndicesIntArray()
+            );
+        } catch (RuntimeException | Error failure) {
+            try {
+                releaseWindowResources();
+            } catch (RuntimeException | Error cleanupFailure) {
+                if (cleanupFailure != failure) {
+                    failure.addSuppressed(cleanupFailure);
+                }
+            }
+            throw failure;
+        }
     }
 
     /**
@@ -287,37 +326,136 @@ public class GameWindow extends SubManager implements AbstractMutableArea {
      */
     @Override
     public void close() {
+        releaseWindowResources();
+    }
+
+    private void releaseWindowResources() {
         long windowHandle = getWindow();
-        if (windowHandle == NULL) {
-            return;
-        }
         try {
-            if (getShader() != null) {
-                getShader().close();
-                setShader(null);
+            if (windowHandle != NULL) {
+                closeWindow(windowHandle);
             }
-            Model.COMMON_MODEL.close();
         } finally {
             try {
-                removeDebugMessageCallback();
-                getGameManager().getCallbackManager().freeWrapperCallbacks(this);
-                Callbacks.glfwFreeCallbacks(windowHandle);
+                if (ownsGlfw) {
+                    glfwTerminate();
+                } else if (changedCurrentContext && glfwGetCurrentContext() != previousContext) {
+                    glfwMakeContextCurrent(previousContext);
+                }
             } finally {
-                glfwDestroyWindow(windowHandle);
-                setWindow(NULL);
-                setShowing(false);
-                glfwTerminate();
-                GL.setCapabilities(null);
+                try {
+                    if (changedCurrentContext) {
+                        GL.setCapabilities(previousCapabilities);
+                    }
+                } finally {
+                    ownsGlfw = false;
+                    changedCurrentContext = false;
+                    previousContext = NULL;
+                    previousCapabilities = null;
+                    if (ownsErrorCallback) {
+                        ownsErrorCallback = false;
+                        getGameManager().getCallbackManager().restoreErrorCallback();
+                    }
+                }
             }
         }
     }
 
+    private void closeWindow(long windowHandle) {
+        try {
+            closeGraphics(windowHandle);
+        } finally {
+            try {
+                getGameManager().getCallbackManager().freeWrapperCallbacks(this);
+            } finally {
+                try {
+                    Callbacks.glfwFreeCallbacks(windowHandle);
+                } finally {
+                    try {
+                        glfwDestroyWindow(windowHandle);
+                    } finally {
+                        setWindow(NULL);
+                        setShowing(false);
+                    }
+                }
+            }
+        }
+    }
+
+    private void closeGraphics(long windowHandle) {
+        GLCapabilities capabilities = windowCapabilities;
+        if (capabilities == null) {
+            return;
+        }
+        try {
+            long current = glfwGetCurrentContext();
+            if (current != windowHandle) {
+                rememberContext(current);
+                glfwMakeContextCurrent(windowHandle);
+                if (glfwGetCurrentContext() != windowHandle) {
+                    throw glfwFailure("Cannot make the game's OpenGL context current for cleanup");
+                }
+            }
+            GL.setCapabilities(capabilities);
+            try {
+                Shader shader = getShader();
+                setShader(null);
+                if (shader != null) {
+                    shader.close();
+                }
+            } finally {
+                try {
+                    if (commonModelInitializationStarted) {
+                        Model.COMMON_MODEL.close();
+                    }
+                } finally {
+                    removeDebugMessageCallback();
+                }
+            }
+        } finally {
+            commonModelInitializationStarted = false;
+            windowCapabilities = null;
+        }
+    }
+
     private void initGlfw() {
-        this.getGameManager().getCallbackManager().setErrorCallback(GLFWErrorCallback.createPrint(System.err));
-        if (!glfwInit()) {
-            throw new IllegalStateException("Unable to initialize GLFW");
+        CallbackManager callbacks = getGameManager().getCallbackManager();
+        ownsErrorCallback = callbacks.installErrorCallback();
+        if (!callbacks.isGlfwInitialized()) {
+            if (!glfwInit()) {
+                throw glfwFailure("Unable to initialize GLFW");
+            }
+            ownsGlfw = true;
         }
         SDL_GameControllerDB_Util.glfwUpdateGamepadMappings();
+    }
+
+    private void rememberContext(long current) {
+        previousContext = current;
+        previousCapabilities = null;
+        if (current != NULL) {
+            try {
+                previousCapabilities = GL.getCapabilities();
+            } catch (IllegalStateException noCapabilities) {
+                // A GLFW context can be current before its caller configures LWJGL.
+            }
+        }
+        changedCurrentContext = true;
+    }
+
+    private static IllegalStateException glfwFailure(String operation) {
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            PointerBuffer description = stack.callocPointer(1);
+            int error = glfwGetError(description);
+            if (error == GLFW_NO_ERROR) {
+                return new IllegalStateException(operation);
+            }
+            String message = operation + " (GLFW error 0x" + Integer.toHexString(error) + ")";
+            if (description.get(0) != NULL) {
+                message += ": " + GLFWErrorCallback.getDescription(description.get(0));
+            }
+            return new IllegalStateException(message);
+        }
     }
 
 
@@ -368,7 +506,9 @@ public class GameWindow extends SubManager implements AbstractMutableArea {
                 this.getGameManager().getDataCenter().getTextStructure().getText(this.getGameManager().getDataCenter().getGameSettings().getTitleTextID()), isFullScreen() ? glfwGetPrimaryMonitor() : MemoryUtil.NULL, MemoryUtil.NULL));
 
         if (getWindow() == 0L) {
-            throw new FailToCreateGLFWWindowException();
+            var failure = new FailToCreateGLFWWindowException();
+            failure.initCause(glfwFailure("Cannot create GLFW window " + getRealWindowWidth() + "x" + getRealWindowHeight()));
+            throw failure;
         }
 
         this.getGameManager().getCallbackManager().setWrapperCallbacks(this);
@@ -396,7 +536,11 @@ public class GameWindow extends SubManager implements AbstractMutableArea {
         }
 
         // Make the OpenGL context current
+        rememberContext(glfwGetCurrentContext());
         glfwMakeContextCurrent(getWindow());
+        if (glfwGetCurrentContext() != getWindow()) {
+            throw glfwFailure("Cannot make the game's OpenGL context current");
+        }
         // Enable v-sync
         glfwSwapInterval(1);
 
@@ -523,7 +667,7 @@ public class GameWindow extends SubManager implements AbstractMutableArea {
         //        glClear(GL_COLOR_BUFFER_BIT);
         //        glDrawArrays(GL_TRIANGLES, 0, 3);
 
-        createCapabilities();
+        windowCapabilities = createCapabilities();
         this.debugMessageCallback = GLUtil.setupDebugMessageCallback();
         glEnable(GL_BLEND);
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);

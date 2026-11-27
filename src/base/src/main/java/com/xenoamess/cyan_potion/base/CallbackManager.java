@@ -37,7 +37,9 @@ import lombok.Setter;
 import lombok.ToString;
 import org.lwjgl.glfw.GLFWCharCallbackI;
 import org.lwjgl.glfw.GLFWDropCallbackI;
+import org.lwjgl.glfw.GLFWErrorCallback;
 import org.lwjgl.glfw.GLFWErrorCallbackI;
+import org.lwjgl.glfw.GLFWJoystickCallback;
 import org.lwjgl.glfw.GLFWJoystickCallbackI;
 import org.lwjgl.glfw.GLFWKeyCallback;
 import org.lwjgl.glfw.GLFWKeyCallbackI;
@@ -47,18 +49,23 @@ import org.lwjgl.glfw.GLFWWindowCloseCallback;
 import org.lwjgl.glfw.GLFWWindowCloseCallbackI;
 import org.lwjgl.glfw.GLFWWindowSizeCallbackI;
 import org.lwjgl.system.Callback;
+import org.lwjgl.system.JNI;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import static org.lwjgl.glfw.GLFW.GLFW_NOT_INITIALIZED;
+import static org.lwjgl.glfw.GLFW.glfwGetError;
+import static org.lwjgl.glfw.GLFW.glfwGetPlatform;
 import static org.lwjgl.glfw.GLFW.glfwSetCharCallback;
 import static org.lwjgl.glfw.GLFW.glfwSetDropCallback;
-import static org.lwjgl.glfw.GLFW.glfwSetErrorCallback;
-import static org.lwjgl.glfw.GLFW.glfwSetJoystickCallback;
 import static org.lwjgl.glfw.GLFW.glfwSetKeyCallback;
 import static org.lwjgl.glfw.GLFW.glfwSetMouseButtonCallback;
 import static org.lwjgl.glfw.GLFW.glfwSetScrollCallback;
 import static org.lwjgl.glfw.GLFW.glfwSetWindowCloseCallback;
 import static org.lwjgl.glfw.GLFW.glfwSetWindowSizeCallback;
+import static org.lwjgl.glfw.GLFW.nglfwSetErrorCallback;
+import static org.lwjgl.glfw.GLFW.nglfwSetJoystickCallback;
+import static org.lwjgl.system.MemoryUtil.NULL;
 
 /**
  * <p>Callbacks class.</p>
@@ -72,6 +79,22 @@ public class CallbackManager extends SubManager {
     @JsonIgnore
     private static final transient Logger LOGGER =
             LoggerFactory.getLogger(CallbackManager.class);
+
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    private GLFWErrorCallback installedErrorCallback;
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    private volatile long previousErrorCallback;
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    private volatile Thread glfwProbeThread;
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    private GLFWJoystickCallback installedJoystickCallback;
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    private long previousJoystickCallback;
 
     /**
      * <p>Constructor for Callbacks.</p>
@@ -188,7 +211,60 @@ public class CallbackManager extends SubManager {
      * @return a {@link org.lwjgl.glfw.GLFWErrorCallbackI} object.
      */
     public GLFWErrorCallbackI wrapErrorCallback() {
-        return (error, description) -> CallbackManager.this.getErrorCallback().invoke(error, description);
+        return (error, description) -> {
+            if (error == GLFW_NOT_INITIALIZED && glfwProbeThread == Thread.currentThread()) {
+                return;
+            }
+            GLFWErrorCallbackI callback = getErrorCallback();
+            long previous = previousErrorCallback;
+            if (callback != null) {
+                callback.invoke(error, description);
+            } else if (previous != NULL) {
+                JNI.invokePV(error, description, previous);
+            } else {
+                LOGGER.error("GLFW error 0x{}: {}", Integer.toHexString(error),
+                        GLFWErrorCallback.getDescription(description));
+            }
+        };
+    }
+
+    boolean installErrorCallback() {
+        if (installedErrorCallback != null) {
+            return false;
+        }
+        GLFWErrorCallback callback = GLFWErrorCallback.create(wrapErrorCallback());
+        try {
+            previousErrorCallback = nglfwSetErrorCallback(callback.address());
+            installedErrorCallback = callback;
+            return true;
+        } catch (RuntimeException | Error failure) {
+            callback.free();
+            throw failure;
+        }
+    }
+
+    boolean isGlfwInitialized() {
+        glfwProbeThread = Thread.currentThread();
+        try {
+            if (glfwGetPlatform() != 0) {
+                return true;
+            }
+            // Consume the expected GLFW_NOT_INITIALIZED result without notifying callback consumers.
+            glfwGetError(null);
+            return false;
+        } finally {
+            glfwProbeThread = null;
+        }
+    }
+
+    void restoreErrorCallback() {
+        if (installedErrorCallback != null) {
+            long current = nglfwSetErrorCallback(NULL);
+            nglfwSetErrorCallback(current == installedErrorCallback.address() ? previousErrorCallback : current);
+            installedErrorCallback.free();
+            installedErrorCallback = null;
+            previousErrorCallback = NULL;
+        }
     }
 
     /**
@@ -287,9 +363,7 @@ public class CallbackManager extends SubManager {
     }
 
     public void setWrapperCallbacks(GameWindow gameWindow) {
-        glfwSetErrorCallback(
-                this.wrapErrorCallback()
-        );
+        installErrorCallback();
 
         glfwSetKeyCallback(
                 gameWindow.getWindow(),
@@ -311,7 +385,10 @@ public class CallbackManager extends SubManager {
                 this.wrapScrollCallback()
         );
 
-        glfwSetJoystickCallback(this.wrapJoystickCallback());
+        if (installedJoystickCallback == null) {
+            installedJoystickCallback = GLFWJoystickCallback.create(this.wrapJoystickCallback());
+            previousJoystickCallback = nglfwSetJoystickCallback(installedJoystickCallback.address());
+        }
 
         glfwSetWindowCloseCallback(
                 gameWindow.getWindow(),
@@ -330,12 +407,7 @@ public class CallbackManager extends SubManager {
     }
 
     public void freeWrapperCallbacks(GameWindow gameWindow) {
-
-        free(
-                glfwSetErrorCallback(
-                        null
-                )
-        );
+        restoreErrorCallback();
 
         free(
                 glfwSetKeyCallback(
@@ -365,11 +437,13 @@ public class CallbackManager extends SubManager {
                 )
         );
 
-        free(
-                glfwSetJoystickCallback(
-                        null
-                )
-        );
+        if (installedJoystickCallback != null) {
+            long current = nglfwSetJoystickCallback(NULL);
+            nglfwSetJoystickCallback(current == installedJoystickCallback.address() ? previousJoystickCallback : current);
+            installedJoystickCallback.free();
+            installedJoystickCallback = null;
+            previousJoystickCallback = NULL;
+        }
 
         free(
                 glfwSetWindowCloseCallback(
@@ -394,7 +468,6 @@ public class CallbackManager extends SubManager {
 
         //-----
 
-        free(errorCallback);
         free(keyCallback);
         free(joystickCallback);
         free(mouseButtonCallback);
