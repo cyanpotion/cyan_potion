@@ -72,6 +72,29 @@ class CollisionGeometryTest {
     }
 
     @Test
+    void separatesCirclesWithADiagonalGapHiddenByRoundedDistance() {
+        var circle = new ColliderShape.Circle(1);
+        double offset = 0x1p-40;
+        assertNull(CollisionGeometry.between(circle, 0, 0, circle, 2, offset));
+        assertNull(CollisionGeometry.between(circle, 2, offset, circle, 0, 0));
+        assertContact(1, 0, Math.ulp(1.0),
+                CollisionGeometry.between(circle, 0, 0, new ColliderShape.Circle(Math.nextUp(1.0)), 2, 0));
+    }
+
+    @Test
+    void distinguishesRoundedBoxCornersFromActualCircleContact() {
+        var box = new ColliderShape.Box(1, 1);
+        var circle = new ColliderShape.Circle(1);
+        double outside = Math.nextUp(1.0);
+        assertContact(1, 0, 0, CollisionGeometry.between(box, 0, 0, circle, 2, 1));
+        assertNull(CollisionGeometry.between(box, 0, 0, circle, 2, outside));
+        assertNull(CollisionGeometry.between(circle, 2, outside, box, 0, 0));
+
+        var broadBox = new ColliderShape.Box(0x1p53 - 2, 1);
+        assertNull(CollisionGeometry.between(broadBox, -1, 0, new ColliderShape.Circle(2.5), 0x1p53, 2));
+    }
+
+    @Test
     void subnormalCircleDisplacementKeepsUnitNormals() {
         double tiny = Double.MIN_VALUE;
         var circle = new ColliderShape.Circle(tiny);

@@ -83,8 +83,14 @@ final class CollisionGeometry {
         if (x == 0 && y == 0) {
             return new Contact(1, 0, radius);
         }
+        if (y == 0) {
+            return alongAxis(axisOverlap(a.radius(), ax, b.radius(), bx), x, true);
+        }
+        if (x == 0) {
+            return alongAxis(axisOverlap(a.radius(), ay, b.radius(), by), y, false);
+        }
         double distance = Math.hypot(x, y);
-        if (Double.isFinite(radius) && Double.isFinite(distance) && distance >= Double.MIN_NORMAL) {
+        if (hasReliableDepth(radius, distance, distance)) {
             return radialContact(x, y, radius - distance);
         }
         return exactRadialContact(exactDelta(ax, bx), exactDelta(ay, by),
@@ -98,14 +104,37 @@ final class CollisionGeometry {
         if (xInset >= 0 && yInset >= 0) {
             return axisContact(xInset, yInset, bx, by, cx, cy, circle.radius());
         }
-        double x = xInset < 0 ? Math.copySign(-xInset, cx - bx) : 0;
-        double y = yInset < 0 ? Math.copySign(-yInset, cy - by) : 0;
+        double dx = cx - bx;
+        double dy = cy - by;
+        if (yInset >= 0) {
+            return alongAxis(axisOverlap(box.halfWidth(), bx, circle.radius(), cx), dx, true);
+        }
+        if (xInset >= 0) {
+            return alongAxis(axisOverlap(box.halfHeight(), by, circle.radius(), cy), dy, false);
+        }
+        double x = Math.copySign(-xInset, dx);
+        double y = Math.copySign(-yInset, dy);
         double distance = Math.hypot(x, y);
-        if (Double.isFinite(distance) && distance >= Double.MIN_NORMAL) {
+        double coordinateScale = Math.max(Math.abs(dx), Math.abs(dy));
+        if (hasReliableDepth(circle.radius(), distance, coordinateScale)) {
             return radialContact(x, y, circle.radius() - distance);
         }
         return exactRadialContact(exactOutsideOffset(box.halfWidth(), bx, cx),
                 exactOutsideOffset(box.halfHeight(), by, cy), new BigDecimal(circle.radius()));
+    }
+
+    private static boolean hasReliableDepth(double radius, double distance, double coordinateScale) {
+        // Include the rounding scale of center differences before offsets from a large box corner are subtracted.
+        double scale = Math.max(coordinateScale, Math.max(radius, distance));
+        return distance >= Double.MIN_NORMAL && Math.abs(radius - distance) > 4 * Math.ulp(scale);
+    }
+
+    private static Contact alongAxis(double depth, double delta, boolean horizontal) {
+        if (depth < 0) {
+            return null;
+        }
+        double direction = Math.copySign(1, delta);
+        return horizontal ? new Contact(direction, 0, depth) : new Contact(0, direction, depth);
     }
 
     private static Contact axisContact(double xDepth, double yDepth, double ax, double ay,

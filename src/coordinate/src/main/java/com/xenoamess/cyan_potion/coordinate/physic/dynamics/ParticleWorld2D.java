@@ -24,8 +24,9 @@
 
 package com.xenoamess.cyan_potion.coordinate.physic.dynamics;
 
-import com.xenoamess.cyan_potion.coordinate.physic.dynamics.ColliderSlide2D.Obstacle;
 import com.xenoamess.cyan_potion.coordinate.physic.dynamics.ColliderSlide2D.Motion;
+import com.xenoamess.cyan_potion.coordinate.physic.dynamics.ColliderSlide2D.Obstacle;
+import com.xenoamess.cyan_potion.coordinate.physic.dynamics.ColliderSlide2D.Touch;
 import com.xenoamess.cyan_potion.coordinate.physic.dynamics.CollisionGeometry.Contact;
 import java.math.BigDecimal;
 import java.math.MathContext;
@@ -345,6 +346,13 @@ public final class ParticleWorld2D {
             if (motion.status() != ColliderSlide2D.Status.INITIAL_OVERLAP) {
                 particle.nextX = motion.x();
                 particle.nextY = motion.y();
+                // An iteration that cannot verify a new position does not erase the prior hit.
+                if (motion.status() != ColliderSlide2D.Status.ITERATION_LIMIT
+                        || motion.appliedX() != 0 || motion.appliedY() != 0 || !motion.touches().isEmpty()) {
+                    particle.sweepTouches = motion.touches();
+                }
+            } else {
+                particle.sweepTouches = List.of();
             }
         }
         for (Obstacle obstacle : obstacles) {
@@ -370,6 +378,10 @@ public final class ParticleWorld2D {
         double paddedRadius = Math.min(Double.MAX_VALUE, radius + padding);
         ColliderShape.Circle probe = paddedRadius == radius ? particle.shape : new ColliderShape.Circle(paddedRadius);
         List<Contact> contacts = new ArrayList<>();
+        // A verified sweep may have backed off farther than the endpoint probe can reach.
+        for (Touch touch : particle.sweepTouches) {
+            contacts.add(new Contact(touch.normalX(), touch.normalY(), 0));
+        }
         for (Obstacle obstacle : obstacles) {
             Contact contact = contactBetween(obstacle, particle, probe);
             if (contact != null) {
@@ -431,6 +443,7 @@ public final class ParticleWorld2D {
         private double nextVelocityY;
         private double sweepX;
         private double sweepY;
+        private List<Touch> sweepTouches = List.of();
 
         private Particle(ParticleHandle handle, ParticleDefinition definition) {
             this.handle = handle;
@@ -444,6 +457,7 @@ public final class ParticleWorld2D {
         }
 
         private void predict(double h, double gravityX, double gravityY) {
+            sweepTouches = List.of();
             if (inverseMass == 0) {
                 nextX = x;
                 nextY = y;
