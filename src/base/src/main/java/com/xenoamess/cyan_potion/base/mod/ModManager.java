@@ -308,6 +308,10 @@ public class ModManager implements AutoCloseable {
             throw new ModLoadException("Mod not found: " + modId);
         }
 
+        enableMod(mod);
+    }
+
+    private void enableMod(ModContainer mod) throws ModLoadException {
         if (mod.getState() == ModState.ACTIVE) {
             return;
         }
@@ -315,7 +319,7 @@ public class ModManager implements AutoCloseable {
         runModAction(() -> {
             mod.enable();
             return null;
-        }, "Failed to enable mod: " + modId);
+        }, "Failed to enable mod: " + mod.getId());
 
         // Move to top of load order (for event priority)
         // This is handled by the game loop/event system
@@ -494,7 +498,8 @@ public class ModManager implements AutoCloseable {
     }
 
     /**
-     * Reloads a mod by unloading and loading it again.
+     * Prepares a replacement before unloading the current mod.
+     * Active mods keep running until the replacement initializes successfully.
      *
      * @param modId the mod ID
      * @throws ModLoadException if reload fails
@@ -516,13 +521,13 @@ public class ModManager implements AutoCloseable {
         resolveLoadOrder(new ArrayList<>(candidates.values()));
         checkDependentVersions(newMod, candidates.values());
         prepareMod(newMod);
-        unloadMod(modId);
-        loadedMods.put(modId, newMod);
 
         if (wasEnabled) {
-            enableMod(modId);
+            enableMod(newMod);
         }
 
+        unloadMod(modId);
+        loadedMods.put(modId, newMod);
         log.info("Reloaded mod: {}", modId);
     }
 
