@@ -80,6 +80,13 @@ public final class WorldForDemo extends World {
 
     private static final double SCALE_PER_SCROLL_UNIT = 0.1;
 
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    private int layoutWidth;
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    private int layoutHeight;
+
     @Getter
     @Setter
     private Menu menu;
@@ -246,26 +253,30 @@ public final class WorldForDemo extends World {
     @Override
     public boolean update() {
         boolean res = super.update();
-        fix();
+        GameWindow window = getGameWindow();
+        if (layoutWidth != window.getLogicWindowWidth() || layoutHeight != window.getLogicWindowHeight()) {
+            fix();
+        }
         return res;
     }
 
-    /**
-     * <p>fix.</p>
-     */
+    /** Positions the fixed demo widgets for the current logical viewport. */
     protected void fix() {
         final int avatarPictureSize = 200;
+        GameWindow window = getGameWindow();
         this.pictureBox.setSize(avatarPictureSize);
-        this.pictureBox.moveToRightTopOf(this.getGameWindow());
+        this.pictureBox.moveToRightTopOf(window);
         this.glRectfRectangleBox.setSize(avatarPictureSize);
-        this.glRectfRectangleBox.moveToLeftBottomOf(this.getGameWindow());
+        this.glRectfRectangleBox.moveToLeftBottomOf(window);
         this.inputBox.setSize(avatarPictureSize);
-        this.inputBox.moveToRightBottomOf(this.getGameWindow());
+        this.inputBox.moveToRightBottomOf(window);
         this.demoButton.setSize(avatarPictureSize);
-        this.demoButton.moveToLeftTopOf(this.getGameWindow());
+        this.demoButton.moveToLeftTopOf(window);
         this.pureColorBox.setSize(avatarPictureSize);
         this.pureColorBox.setRotateRadius((float) Math.toRadians(45));
-        this.pureColorBox.moveToCenterBottomOf(this.getGameWindow());
+        this.pureColorBox.moveToCenterBottomOf(window);
+        layoutWidth = window.getLogicWindowWidth();
+        layoutHeight = window.getLogicWindowHeight();
     }
 
 

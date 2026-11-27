@@ -127,6 +127,43 @@ class WorldForDemoMenuTest {
     }
 
     @Test
+    void repositionsDemoWidgetsOnlyWhenTheLogicalViewportChanges() throws IOException {
+        writeMap();
+        try (var manager = new HeadlessManager()) {
+            var world = startDemo(manager);
+            var components = manager.getGameWindowComponentTree();
+            var input = world.getGameWindowComponentTreeNode().getChildren().stream()
+                    .map(GameWindowComponentTreeNode::getGameWindowComponent)
+                    .filter(InputBox.class::isInstance).map(InputBox.class::cast).findFirst().orElseThrow();
+            int initialLayoutReads = manager.avatarAnchorReads;
+            assertEquals(320, input.getRightBottomPosX());
+            assertEquals(240, input.getRightBottomPosY());
+
+            for (int i = 0; i < 10; i++) {
+                components.update();
+            }
+            assertEquals(initialLayoutReads, manager.avatarAnchorReads);
+
+            manager.getGameWindow().setRealWindowSize(960, 720);
+            components.update();
+            assertEquals(initialLayoutReads, manager.avatarAnchorReads);
+            assertEquals(320, input.getRightBottomPosX());
+            assertEquals(240, input.getRightBottomPosY());
+
+            manager.getGameWindow().setLogicWindowSize(640, 480);
+            components.update();
+            assertAll(
+                    () -> assertEquals(initialLayoutReads + 1, manager.avatarAnchorReads),
+                    () -> assertEquals(640, input.getRightBottomPosX()),
+                    () -> assertEquals(480, input.getRightBottomPosY()),
+                    () -> assertEquals(200, input.getWidth()),
+                    () -> assertEquals(200, input.getHeight()));
+            components.update();
+            assertEquals(initialLayoutReads + 1, manager.avatarAnchorReads);
+        }
+    }
+
+    @Test
     void zoomsOnlyForVerticalScrollOutsideTheMenu() throws IOException {
         writeMap();
         try (var manager = new HeadlessManager()) {
@@ -300,6 +337,12 @@ class WorldForDemoMenuTest {
         private SubmittedPicture lastPicture;
         private final GameWindow window = new GameWindow(this) {
             @Override
+            public float getRightTopPosX() {
+                avatarAnchorReads++;
+                return super.getRightTopPosX();
+            }
+
+            @Override
             public void pollEvents() {
             }
 
@@ -310,6 +353,7 @@ class WorldForDemoMenuTest {
                 lastPicture = new SubmittedPicture(centerPosX, centerPosY, width, height);
             }
         };
+        private int avatarAnchorReads;
 
         private HeadlessManager() {
             window.setLogicWindowSize(320, 240);
