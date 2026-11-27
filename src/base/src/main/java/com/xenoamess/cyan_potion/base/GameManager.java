@@ -543,10 +543,8 @@ public class GameManager implements Closeable {
 
 
     /**
-     * get current language from steam api
-     * then load text structure from text file.
-     * then set text structure's current language as current language from steam api.
-     * all languages are String typed.
+     * Loads the configured text and selects a supported language. Selection tries the active Steam game language,
+     * the configured language, and English in that order.
      */
     protected void loadText() {
         MultiLanguageX8lFileUtil multiLanguageUtil = new MultiLanguageX8lFileUtil();
