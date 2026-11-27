@@ -128,13 +128,17 @@ public class CodePluginManager {
     }
 
     /**
-     * <p>apply.</p>
+     * Runs the callbacks registered for the position when this call starts, in registration order.
      *
      * @param gameManager        a {@link com.xenoamess.cyan_potion.base.GameManager} object.
      * @param codePluginPosition codePluginPosition
      */
     public void apply(GameManager gameManager, CodePluginPosition codePluginPosition) {
-        for (Function<GameManager, Void> function : this.getCodePluginFunctions(codePluginPosition)) {
+        List<Function<GameManager, Void>> functions = getCodePluginFunctions(codePluginPosition);
+        if (functions.isEmpty()) {
+            return;
+        }
+        for (Function<GameManager, Void> function : new ArrayList<>(functions)) {
             function.apply(gameManager);
         }
     }

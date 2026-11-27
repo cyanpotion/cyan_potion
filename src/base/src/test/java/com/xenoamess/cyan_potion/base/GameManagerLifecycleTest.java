@@ -5,11 +5,13 @@ import com.xenoamess.cyan_potion.base.game_window_components.AbstractGameWindowC
 import com.xenoamess.cyan_potion.base.io.input.gamepad.GamepadInputManager;
 import com.xenoamess.cyan_potion.base.memory.ResourceInfo;
 import com.xenoamess.cyan_potion.base.memory.ResourceManager;
+import com.xenoamess.cyan_potion.base.render.Texture;
 import com.xenoamess.cyan_potion.base.runtime.SaveManager;
 import com.xenoamess.cyan_potion.base.setting_file.GameSettings;
 import com.xenoamess.cyan_potion.base.steam.SteamManager;
 import com.xenoamess.cyan_potion.base.visual.Font;
 import com.xenoamess.multi_language.MultiLanguageStructure;
+import org.apache.commons.lang3.tuple.Pair;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.junit.jupiter.api.io.TempDir;
@@ -31,8 +33,11 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Function;
 
 import static com.xenoamess.commons.as_final_field.AsFinalFieldUtils.asFinalFieldSet;
+import static com.xenoamess.cyan_potion.base.plugins.CodePluginPosition.rightAfterResourceManagerCreate;
+import static com.xenoamess.cyan_potion.base.plugins.CodePluginPosition.rightBeforeUpdate;
 import static com.xenoamess.multi_language.MultiLanguageStructure.ENGLISH;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -168,6 +173,61 @@ class GameManagerLifecycleTest {
             asFinalFieldSet(Font.class, "defaultFont", Font.getDefaultFont(), previousDefault);
             Font.setCurrentFont(previousCurrent);
         }
+    }
+
+    @Test
+    void invokesConfiguredStartupPluginsInOrder() {
+        assertCompletedPluginStartup(new PluginLifecycleGame(false));
+    }
+
+    @Test
+    void continuesConfiguredStartupHooksAfterSamePositionRegistration() {
+        var manager = new PluginLifecycleGame(true);
+        assertCompletedPluginStartup(manager);
+        assertEquals(3, manager.getCodePluginManager()
+                .getCodePluginFunctions(rightAfterResourceManagerCreate).size());
+    }
+
+    @Test
+    void aPluginRegisteredDuringAFrameRunsOnTheNextFrame() {
+        var manager = new LifecycleGame(false) {
+            @Override
+            protected void draw() {
+                if (draws == 0) {
+                    draws++;
+                } else {
+                    super.draw();
+                }
+            }
+        };
+        var plugins = manager.getCodePluginManager();
+        List<String> calls = new ArrayList<>();
+        plugins.putCodePlugin(rightBeforeUpdate, game -> {
+            if (calls.isEmpty()) {
+                plugins.putCodePlugin(rightBeforeUpdate, laterFrame -> {
+                    calls.add("added");
+                    return null;
+                });
+            }
+            calls.add("first");
+            return null;
+        });
+        plugins.putCodePlugin(rightBeforeUpdate, game -> {
+            calls.add("second");
+            return null;
+        });
+
+        manager.startup();
+
+        assertEquals(2, manager.draws);
+        assertEquals(List.of("first", "second", "first", "second", "added"), calls);
+    }
+
+    private static void assertCompletedPluginStartup(PluginLifecycleGame manager) {
+        manager.startup();
+        assertTrue(manager.startupPluginRan);
+        assertNotNull(manager.getResourceManager().getResourceLoader(Texture.class, Texture.STRING_PICTURE));
+        assertEquals(1, manager.draws);
     }
 
     @Test
@@ -553,6 +613,36 @@ class GameManagerLifecycleTest {
             assertNotEquals(0L, window.getWindow());
             assertEquals(window.getWindow(), GLFW.glfwGetCurrentContext());
             throw FAILURE;
+        }
+    }
+
+    private static final class PluginLifecycleGame extends LifecycleGame {
+        private static final Function<GameManager, Void> STARTUP_PLUGIN = manager -> {
+            var game = (PluginLifecycleGame) manager;
+            assertNull(manager.getResourceManager().getResourceLoader(Texture.class, Texture.STRING_PICTURE));
+            game.startupPluginRan = true;
+            if (game.registerDuringStartup) {
+                manager.getCodePluginManager().putCodePlugin(rightAfterResourceManagerCreate, ignored -> null);
+            }
+            return null;
+        };
+
+        private final boolean registerDuringStartup;
+        private boolean startupPluginRan;
+
+        private PluginLifecycleGame(boolean registerDuringStartup) {
+            super(false);
+            this.registerDuringStartup = registerDuringStartup;
+        }
+
+        @Override
+        protected void initGameSettings() {
+            super.initGameSettings();
+            var plugins = getDataCenter().getGameSettings().getCodePluginManagerSettings();
+            plugins.add(Pair.of(rightAfterResourceManagerCreate,
+                    "SimpleFunctionObject:" + PluginLifecycleGame.class.getName() + ":STARTUP_PLUGIN"));
+            plugins.add(Pair.of(rightAfterResourceManagerCreate,
+                    "SimpleFunctionObject:" + Texture.class.getName() + ":PUT_TEXTURE_LOADERS"));
         }
     }
 
