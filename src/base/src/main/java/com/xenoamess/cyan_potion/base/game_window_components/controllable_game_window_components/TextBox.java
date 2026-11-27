@@ -100,14 +100,7 @@ public class TextBox extends AbstractControllableGameWindowComponent {
         if (text.isEmpty()) {
             return;
         }
-        GameWindow window = getGameWindow();
-        float left = getLeftTopPosX() / window.getLogicWindowWidth() * window.getRealWindowWidth();
-        float lineTop = getLeftTopPosY() / window.getLogicWindowHeight() * window.getRealWindowHeight();
-        float width = getWidth() / window.getLogicWindowWidth() * window.getRealWindowWidth();
-        float lineHeight = getCharHeight() / window.getLogicWindowHeight() * window.getRealWindowHeight();
-
         Font font = Font.getCurrentFont();
-        float scale = font.getScale(lineHeight);
         font.bind();
         glEnable(GL_TEXTURE_2D);
         Vector4fc color = getTextColor();
@@ -115,11 +108,25 @@ public class TextBox extends AbstractControllableGameWindowComponent {
             glColor4f(color.x(), color.y(), color.z(), color.w());
         }
 
-        int activePage = -1;
+        try (GlyphPainter painter = new GlyphPainter(font)) {
+            layoutText(text, font, painter);
+        }
+    }
+
+    // The visitor consumes each quad before the next glyph reuses it.
+    void layoutText(String text, Font font, GlyphVisitor visitor) {
+        GameWindow window = getGameWindow();
+        float left = getLeftTopPosX() / window.getLogicWindowWidth() * window.getRealWindowWidth();
+        float lineTop = getLeftTopPosY() / window.getLogicWindowHeight() * window.getRealWindowHeight();
+        float width = getWidth() / window.getLogicWindowWidth() * window.getRealWindowWidth();
+        float lineHeight = getCharHeight() / window.getLogicWindowHeight() * window.getRealWindowHeight();
+        float scale = font.getScale(lineHeight);
+
         try (MemoryStack stack = MemoryStack.stackPush()) {
             var penX = stack.floats(0);
             var penY = stack.floats(0);
             var quad = STBTTAlignedQuad.malloc(stack);
+            boolean hasTextOnLine = false;
 
             for (int offset = 0; offset < text.length();) {
                 int codePoint = text.codePointAt(offset);
@@ -127,6 +134,7 @@ public class TextBox extends AbstractControllableGameWindowComponent {
                 if (codePoint == '\n') {
                     lineTop += lineHeight;
                     penX.put(0, 0);
+                    hasTextOnLine = false;
                 }
                 if (codePoint < ' ') {
                     offset = runEnd;
@@ -148,12 +156,13 @@ public class TextBox extends AbstractControllableGameWindowComponent {
                             runEnd += Character.charCount(next);
                         }
                     }
-                    if (quad.x1() * scale > width) {
+                    if (hasTextOnLine && quad.x1() * scale > width) {
                         lineTop += lineHeight;
                         penX.put(0, 0);
                     } else {
                         penX.put(0, previousPenX);
                     }
+                    hasTextOnLine = true;
                 }
 
                 float baseline = lineTop + lineHeight * 0.8f;
@@ -164,23 +173,43 @@ public class TextBox extends AbstractControllableGameWindowComponent {
                         continue;
                     }
                     int page = font.writeGlyphQuad(character, penX, penY, quad);
-                    if (page != activePage) {
-                        if (activePage >= 0) {
-                            glEnd();
-                            activePage = -1;
-                        }
-                        glBindTexture(GL_TEXTURE_2D, font.atlasTexture(page));
-                        glBegin(GL_QUADS);
-                        activePage = page;
-                    }
-                    Font.drawBoxTC(left + quad.x0() * scale, baseline + quad.y0() * scale,
-                            left + quad.x1() * scale, baseline + quad.y1() * scale,
-                            quad.s0(), quad.t0(), quad.s1(), quad.t1());
+                    visitor.visit(page, left, baseline, scale, quad);
                 }
             }
-        } finally {
+        }
+    }
+
+    @FunctionalInterface
+    interface GlyphVisitor {
+        void visit(int page, float left, float baseline, float scale, STBTTAlignedQuad quad);
+    }
+
+    private static final class GlyphPainter implements GlyphVisitor, AutoCloseable {
+        private final Font font;
+        private int activePage = -1;
+
+        private GlyphPainter(Font font) {
+            this.font = font;
+        }
+
+        @Override
+        public void visit(int page, float left, float baseline, float scale, STBTTAlignedQuad quad) {
+            if (page != activePage) {
+                close();
+                glBindTexture(GL_TEXTURE_2D, font.atlasTexture(page));
+                glBegin(GL_QUADS);
+                activePage = page;
+            }
+            Font.drawBoxTC(left + quad.x0() * scale, baseline + quad.y0() * scale,
+                    left + quad.x1() * scale, baseline + quad.y1() * scale,
+                    quad.s0(), quad.t0(), quad.s1(), quad.t1());
+        }
+
+        @Override
+        public void close() {
             if (activePage >= 0) {
                 glEnd();
+                activePage = -1;
             }
         }
     }
