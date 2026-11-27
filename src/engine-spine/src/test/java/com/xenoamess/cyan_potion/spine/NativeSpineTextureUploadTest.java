@@ -1,5 +1,7 @@
 package com.xenoamess.cyan_potion.spine;
 
+import com.badlogic.gdx.files.FileHandle;
+import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.TextureAtlas;
 import com.esotericsoftware.spine.SkeletonData;
 import com.esotericsoftware.spine.attachments.RegionAttachment;
@@ -16,7 +18,7 @@ import java.io.IOException;
 import java.lang.reflect.Field;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Set;
+import java.util.Collection;
 import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -63,7 +65,46 @@ class NativeSpineTextureUploadTest {
         });
     }
 
-    @SuppressWarnings("unchecked")
+    @Test
+    void closesReplacementImagesAndAtlasAfterAnImageDisposalFailure() throws IOException {
+        AssetFiles files = createAssetFiles();
+        withRenderer(renderer -> {
+            SpineAsset asset = renderer.load(files.skeleton(), files.atlas(), 1, false);
+            var attachment = (RegionAttachment) asset.newPlayback().skeleton().findSlot("image").getAttachment();
+            int atlasTexture = attachment.getRegion().getTexture().getTextureObjectHandle();
+            var failure = new IllegalStateException("replacement image disposal failure");
+            Texture failing = renderer.uploadForAsset(asset, () -> new Texture(new FileHandle(files.image().toFile())) {
+                @Override
+                public void dispose() {
+                    super.dispose();
+                    throw failure;
+                }
+            });
+            addTestResource(asset, "additionalTextures", failing);
+            int failingTexture = failing.getTextureObjectHandle();
+            int healthyTexture = asset.loadRegion(files.image()).getTexture().getTextureObjectHandle();
+            int callerTexture = glGenTextures();
+            glActiveTexture(GL_TEXTURE0);
+            glBindTexture(GL_TEXTURE_2D, callerTexture);
+            try {
+                assertTrue(glIsTexture(failingTexture));
+                assertTrue(glIsTexture(healthyTexture));
+                assertTrue(glIsTexture(atlasTexture));
+
+                assertSame(failure, assertThrows(IllegalStateException.class, asset::close));
+
+                assertFalse(glIsTexture(failingTexture));
+                assertFalse(glIsTexture(healthyTexture));
+                assertFalse(glIsTexture(atlasTexture));
+                assertEquals(callerTexture, glGetInteger(GL_TEXTURE_BINDING_2D));
+                assertEquals(GL_NO_ERROR, glGetError());
+                assertDoesNotThrow(asset::close);
+            } finally {
+                glDeleteTextures(callerTexture);
+            }
+        });
+    }
+
     private static void addFailingAtlas(SpineRenderer renderer, RuntimeException failure) {
         TextureAtlas atlas = new TextureAtlas() {
             @Override
@@ -71,10 +112,15 @@ class NativeSpineTextureUploadTest {
                 throw failure;
             }
         };
+        addTestResource(renderer, "assets", new SpineAsset(renderer, atlas, new SkeletonData(), false));
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void addTestResource(Object owner, String fieldName, Object resource) {
         try {
-            Field assets = SpineRenderer.class.getDeclaredField("assets");
+            Field assets = owner.getClass().getDeclaredField(fieldName);
             assets.setAccessible(true);
-            ((Set<SpineAsset>) assets.get(renderer)).add(new SpineAsset(renderer, atlas, new SkeletonData(), false));
+            ((Collection<Object>) assets.get(owner)).add(resource);
         } catch (ReflectiveOperationException problem) {
             throw new AssertionError(problem);
         }

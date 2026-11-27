@@ -133,17 +133,12 @@ public final class SpineRenderer implements AutoCloseable {
                 assets.clear();
                 failure = closeResource(batch::dispose, failure);
                 failure = closeResource(context::clearManagedResources, failure);
-                if (failure instanceof RuntimeException exception) {
-                    throw exception;
-                }
-                if (failure instanceof Error error) {
-                    throw error;
-                }
+                throwCloseFailure(failure);
             });
         }
     }
 
-    private static Throwable closeResource(Runnable operation, Throwable previousFailure) {
+    static Throwable closeResource(Runnable operation, Throwable previousFailure) {
         try {
             operation.run();
         } catch (RuntimeException | Error failure) {
@@ -155,5 +150,14 @@ public final class SpineRenderer implements AutoCloseable {
             }
         }
         return previousFailure;
+    }
+
+    static void throwCloseFailure(Throwable failure) {
+        if (failure instanceof RuntimeException exception) {
+            throw exception;
+        }
+        if (failure instanceof Error error) {
+            throw error;
+        }
     }
 }

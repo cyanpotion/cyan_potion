@@ -55,8 +55,13 @@ public final class SpineAsset implements AutoCloseable {
     }
 
     void dispose() {
-        additionalTextures.forEach(Texture::dispose);
-        atlas.dispose();
+        Throwable failure = null;
+        for (Texture texture : additionalTextures) {
+            failure = SpineRenderer.closeResource(texture::dispose, failure);
+        }
+        additionalTextures.clear();
+        failure = SpineRenderer.closeResource(atlas::dispose, failure);
+        SpineRenderer.throwCloseFailure(failure);
     }
 
     /** Releases atlas pages and replacement images on the owning game thread. */
