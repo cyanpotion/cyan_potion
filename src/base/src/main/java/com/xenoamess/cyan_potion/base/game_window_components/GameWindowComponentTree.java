@@ -39,7 +39,8 @@ import org.jetbrains.annotations.Nullable;
 import org.lwjgl.glfw.GLFW;
 
 import java.util.ArrayList;
-import java.util.HashSet;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -64,7 +65,7 @@ public class GameWindowComponentTree extends SubManager {
     @Getter
     private GameWindowComponentTreeNode root;
 
-    private final Set<GameWindowComponentTreeNode> leafNodes = new HashSet<>();
+    private final Set<GameWindowComponentTreeNode> leafNodes = Collections.newSetFromMap(new IdentityHashMap<>());
 
     /**
      * <p>Constructor for GameWindowComponentTree.</p>
@@ -222,7 +223,7 @@ public class GameWindowComponentTree extends SubManager {
         if (getRoot() != null) {
             getRoot().close();
         }
-        this.leafNodes.clear();
+        this.leafNodesClear();
     }
 
     /**

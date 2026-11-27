@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 
 class SceneTreeOrderTest {
@@ -46,6 +47,28 @@ class SceneTreeOrderTest {
         tree.process(new Pulse());
         assertEquals(List.of("input front"), calls);
         assertEquals(2, root.getChildren().size());
+    }
+
+    @Test
+    void leafIndexTracksNodeIdentityAcrossChildrenAndGeometryChanges() {
+        var manager = new GameManager();
+        var window = new GameWindow(manager);
+        var tree = new GameWindowComponentTree(manager, new TestComponent(window));
+        var root = tree.getRoot();
+        var parent = root.newNode(new TestComponent(window));
+        var component = new TestComponent(window);
+        var leaf = parent.newNode(component);
+        assertSame(leaf, tree.leafNodesFirst());
+
+        component.setSize(120, 50);
+        component.setZ(20);
+        leaf.close();
+        assertSame(parent, tree.leafNodesFirst());
+
+        parent.close();
+        assertSame(root, tree.leafNodesFirst());
+        tree.close();
+        assertNull(tree.leafNodesFirst());
     }
 
     @Test
