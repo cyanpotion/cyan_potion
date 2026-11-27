@@ -24,6 +24,8 @@
 
 package com.xenoamess.cyan_potion.base.setting_file;
 
+import com.xenoamess.cyan_potion.base.DataCenter;
+import com.xenoamess.cyan_potion.base.visual.Font;
 import com.xenoamess.commons.version.Version;
 import com.xenoamess.commonx.java.lang.IllegalArgumentExceptionUtilsx;
 import com.xenoamess.cyan_potion.base.memory.ResourceManager;
@@ -213,14 +215,15 @@ public class SettingFileParser_0_3_0 extends AbstractSettingFileParser {
         gameSettings.setNoConsoleThread(
                 getBoolean(gameSettings.getSpecialSettings(), STRING_NO_CONSOLE_THREAD)
         );
-        gameSettings.setDefaultFontResourceJsonString(
-                getString(
-                        gameSettings.getCommonSettings(),
-                        STRING_DEFAULT_FONT_RESOURCE_URI,
-                        gameSettings.getDefaultResourcesFolderPath()
-                                + "www/fonts/SourceHanSans-Normal.ttc:ttfFile"
-                )
-        );
+        String fontResource = getString(gameSettings.getCommonSettings(), STRING_DEFAULT_FONT_RESOURCE_URI);
+        if (fontResource == null) {
+            fontResource = DataCenter.getObjectMapper().createArrayNode()
+                    .add(Font.class.getName())
+                    .add(Font.STRING_TTF_FILE)
+                    .add(gameSettings.getDefaultResourcesFolderPath() + "www/fonts/SourceHanSans-Normal.ttc")
+                    .toString();
+        }
+        gameSettings.setDefaultFontResourceJsonString(fontResource);
         gameSettings.setSettingLanguage(
                 getString(
                         gameSettings.getCommonSettings(),
