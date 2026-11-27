@@ -52,24 +52,19 @@ final class ContactTracker {
     List<ContactEvent> update(long tick, List<PhysicsWorld2D.Body> bodies) {
         Map<Pair, Boolean> nextContacts = new LinkedHashMap<>();
         List<ContactEvent> events = new ArrayList<>();
-        for (int firstIndex = 0; firstIndex < bodies.size(); firstIndex++) {
-            PhysicsWorld2D.Body first = bodies.get(firstIndex);
-            for (int secondIndex = firstIndex + 1; secondIndex < bodies.size(); secondIndex++) {
-                PhysicsWorld2D.Body second = bodies.get(secondIndex);
-                if (!first.allowsContactWith(second)
-                        || !CollisionGeometry.intersects(first.definition.shape(), first.nextX, first.nextY,
-                        second.definition.shape(), second.nextX, second.nextY)) {
-                    continue;
-                }
-
-                Pair pair = new Pair(first.handle, second.handle);
-                boolean sensor = first.definition.sensor() || second.definition.sensor();
-                nextContacts.put(pair, sensor);
-                if (!activeContacts.containsKey(pair)) {
-                    events.add(pair.event(tick, ContactEvent.Type.BEGIN, sensor));
-                }
+        BodyBroadPhase.visitCandidates(bodies, PhysicsWorld2D.Body::allowsContactWith, (first, second) -> {
+            if (!CollisionGeometry.intersects(first.definition.shape(), first.nextX, first.nextY,
+                    second.definition.shape(), second.nextX, second.nextY)) {
+                return;
             }
-        }
+
+            Pair pair = new Pair(first.handle, second.handle);
+            boolean sensor = first.definition.sensor() || second.definition.sensor();
+            nextContacts.put(pair, sensor);
+            if (!activeContacts.containsKey(pair)) {
+                events.add(pair.event(tick, ContactEvent.Type.BEGIN, sensor));
+            }
+        });
 
         for (Map.Entry<Pair, Boolean> contact : activeContacts.entrySet()) {
             Pair pair = contact.getKey();

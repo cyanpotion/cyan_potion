@@ -70,27 +70,20 @@ final class ContactSolver {
     private static Map<BodyPair, VelocityConstraint> collect(List<Body> bodies,
                                                             Map<BodyPair, VelocityConstraint> previous) {
         Map<BodyPair, VelocityConstraint> constraints = new LinkedHashMap<>();
-        for (int first = 0; first < bodies.size(); first++) {
-            Body a = bodies.get(first);
-            for (int second = first + 1; second < bodies.size(); second++) {
-                Body b = bodies.get(second);
-                if (!requiresResponse(a, b)) {
-                    continue;
-                }
-                Contact contact = contactBetween(a, b);
-                if (contact == null) {
-                    continue;
-                }
-                BodyPair pair = new BodyPair(a.handle, b.handle);
-                VelocityConstraint existing = previous.get(pair);
-                // The earlier constraint already applied its accumulated impulses.
-                if (existing != null && existing.hasSimilarNormal(contact)) {
-                    constraints.put(pair, existing);
-                } else {
-                    constraints.put(pair, new VelocityConstraint(a, b, contact, existing == null));
-                }
+        BodyBroadPhase.visitCandidates(bodies, ContactSolver::requiresResponse, (a, b) -> {
+            Contact contact = contactBetween(a, b);
+            if (contact == null) {
+                return;
             }
-        }
+            BodyPair pair = new BodyPair(a.handle, b.handle);
+            VelocityConstraint existing = previous.get(pair);
+            // The earlier constraint already applied its accumulated impulses.
+            if (existing != null && existing.hasSimilarNormal(contact)) {
+                constraints.put(pair, existing);
+            } else {
+                constraints.put(pair, new VelocityConstraint(a, b, contact, existing == null));
+            }
+        });
         return constraints;
     }
 
