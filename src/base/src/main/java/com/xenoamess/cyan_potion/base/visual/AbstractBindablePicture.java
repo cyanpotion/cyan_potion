@@ -43,11 +43,12 @@ public abstract class AbstractBindablePicture extends AbstractPicture implements
      */
     @Override
     public void draw(GameWindow gameWindow) {
-        if (this.getCurrentBindable() == null) {
+        Bindable bindable = this.getCurrentBindable();
+        if (bindable == null) {
             return;
         }
         gameWindow.drawBindableRelativeCenter(
-                this.getCurrentBindable(),
+                bindable,
                 this.getCenterPosX(),
                 this.getCenterPosY(),
                 this.getWidth(),
@@ -65,13 +66,14 @@ public abstract class AbstractBindablePicture extends AbstractPicture implements
      */
     @Override
     public void draw(AbstractScene scene) {
-        if (this.getCurrentBindable() == null) {
+        Bindable bindable = this.getCurrentBindable();
+        if (bindable == null) {
             return;
         }
         scene.drawBindableAbsolute(
                 scene.getCamera(),
                 scene.getScale(),
-                this.getCurrentBindable(),
+                bindable,
                 this.getCenterPosX(),
                 this.getCenterPosY(),
                 this.getWidth(),
