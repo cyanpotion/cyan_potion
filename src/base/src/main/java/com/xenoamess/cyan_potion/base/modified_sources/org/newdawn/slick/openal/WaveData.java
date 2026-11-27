@@ -231,30 +231,26 @@ public class WaveData {
         int total = 0;
 
         try {
-            while ((read = ais.read(buf, total, buf.length - total)) != -1
-                    && total < buf.length) {
+            while (total < buf.length && (read = ais.read(buf, total, buf.length - total)) != -1) {
                 total += read;
             }
         } catch (IOException ioe) {
             return null;
+        } finally {
+            try {
+                ais.close();
+            } catch (IOException ignored) {
+                // Preserve the outcome of reading the PCM stream.
+            }
         }
 
-        //insert data into ByteBuffer
+        if (total != buf.length) {
+            LOGGER.warn("PCM stream ended after {} of {} expected bytes", total, buf.length);
+            return null;
+        }
+
         ByteBuffer buffer = convertAudioBytes(buf, audioformat);
-
-        //create our result
-        WaveData wavedata =
-                new WaveData(buffer, channels,
-                        (int) audioformat.getSampleRate());
-
-        //close stream
-        try {
-            ais.close();
-        } catch (IOException ioe) {
-            //do nothing
-        }
-
-        return wavedata;
+        return new WaveData(buffer, channels, (int) audioformat.getSampleRate());
     }
 
     /**

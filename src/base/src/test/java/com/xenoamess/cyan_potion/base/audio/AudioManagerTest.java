@@ -46,11 +46,13 @@ import javax.sound.sampled.AudioFormat;
 import javax.sound.sampled.AudioInputStream;
 import javax.sound.sampled.AudioSystem;
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
@@ -122,6 +124,41 @@ public class AudioManagerTest {
         withLoopback(stack -> {
             checkSourceRecycling(directory, stack);
             checkInvalidFileCanBeRetried(directory, stack);
+        });
+    }
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "CYAN_POTION_NATIVE_AUDIO_TESTS", matches = "true")
+    void incompleteWavCanBeRetriedAfterTheCopyCompletes(@TempDir Path directory) throws IOException {
+        byte[] pcm = {10, 0, 20, 0, 30, 0, 40, 0};
+        var format = new AudioFormat(48_000, 16, 1, true, false);
+        var output = new ByteArrayOutputStream();
+        try (var samples = new AudioInputStream(new ByteArrayInputStream(pcm), format, pcm.length / Short.BYTES)) {
+            assertTrue(AudioSystem.write(samples, AudioFileFormat.Type.WAVE, output) > 0);
+        }
+        byte[] complete = output.toByteArray();
+        byte[] interrupted = Arrays.copyOf(complete, complete.length - 2 * Short.BYTES);
+        Path file = Files.write(directory.resolve("copy.wav"), interrupted);
+
+        withLoopback(ignored -> {
+            try (var game = new GameManager()) {
+                WaveData.PUT_WAVEDATA_LOADER_MUSIC.apply(game);
+                WaveData clip = game.getResourceManager().fetchResource(WaveData.class, WaveData.STRING_MUSIC,
+                        file.toUri().toString());
+                assertAll(
+                        () -> assertFalse(clip.load()),
+                        () -> assertFalse(clip.isInMemory()),
+                        () -> assertEquals(-1, clip.getAlBufferInt()),
+                        () -> assertEquals(AL10.AL_NO_ERROR, AL10.alGetError()));
+
+                Files.write(file, complete);
+                Source source = game.getAudioManager().useSource(clip);
+                source.play();
+                assertAll(
+                        () -> assertTrue(source.isPlaying()),
+                        () -> assertEquals(pcm.length, AL10.alGetBufferi(clip.getAlBufferInt(), AL10.AL_SIZE)),
+                        () -> assertEquals(AL10.AL_NO_ERROR, AL10.alGetError()));
+            }
         });
     }
 
