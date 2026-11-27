@@ -489,6 +489,36 @@ class McpServerTest {
         assertToolError(caller.process(rpc(6, "tools/call", statusTool)).path("result"), missing);
     }
 
+    @Test void sessionFileMustContainOneCompleteObject(@TempDir Path directory) throws Exception {
+        Path published = directory.resolve("published.json");
+        Path selected = directory.resolve("selected.json");
+        var caller = new McpServer(selected);
+        initialize(caller);
+        var statusTool = Map.of("name", "engine_status");
+        int id = 2;
+        String invalid = "Local engine session file must contain exactly one JSON object: " + selected
+                + ". Start the game or select its current session file.";
+
+        var owner = Executors.newSingleThreadScheduledExecutor();
+        try (var bridge = new AutomationBridge(targetWithValue(34), published, 0)) {
+            owner.scheduleAtFixedRate(bridge::drain, 0, 5, TimeUnit.MILLISECONDS);
+            String descriptor = Files.readString(published);
+            for (String contents : List.of(" \n\t", "{", "null", "[]", descriptor + "\n{}")) {
+                Files.writeString(selected, contents);
+                JsonNode result = caller.process(rpc(id++, "tools/call", statusTool)).path("result");
+                assertToolError(result, invalid);
+                assertEquals(invalid, result.at("/content/0/text").asText());
+            }
+
+            Files.writeString(selected, descriptor + "\r\n\t ");
+            JsonNode result = caller.process(rpc(id, "tools/call", statusTool)).path("result");
+            assertFalse(result.path("isError").asBoolean(true), result::toString);
+            assertEquals(34, result.at("/structuredContent/data/value").asInt(-1));
+        } finally {
+            owner.shutdownNow();
+        }
+    }
+
     @Test void staleDescriptorReportsConnectionFailureAndCanBeReplaced(@TempDir Path directory) throws Exception {
         Path session = directory.resolve("session.json");
         String staleDescriptor;

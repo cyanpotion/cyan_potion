@@ -1,6 +1,7 @@
 package com.xenoamess.cyan_potion.mcp;
 
 import com.fasterxml.jackson.core.JsonGenerator;
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectReader;
@@ -251,10 +252,15 @@ public final class McpServer {
     private HttpResponse<byte[]> request(JsonNode operation) throws Exception {
         JsonNode session;
         try (var input = Files.newInputStream(sessionFile)) {
-            session = AutomationBridge.JSON.readTree(input);
+            session = AutomationBridge.REQUEST_DOCUMENTS.readTree(input);
         } catch (NoSuchFileException missing) {
             throw new IOException("Local engine session file does not exist: " + sessionFile + SESSION_RECOVERY,
                     missing);
+        } catch (JsonProcessingException invalid) {
+            throw invalidSessionFile(invalid);
+        }
+        if (session == null || !session.isObject()) {
+            throw invalidSessionFile(null);
         }
         URI uri = URI.create(session.path("url").asText());
         if (!"http".equals(uri.getScheme()) || !"127.0.0.1".equals(uri.getHost()) || !"/automation".equals(uri.getPath())) throw new IllegalArgumentException("Session endpoint must be the local engine bridge");
@@ -273,6 +279,11 @@ public final class McpServer {
             }
             throw failure;
         }
+    }
+
+    private IOException invalidSessionFile(JsonProcessingException cause) {
+        return new IOException("Local engine session file must contain exactly one JSON object: "
+                + sessionFile + SESSION_RECOVERY, cause);
     }
 
     private static JsonNode result(JsonNode id, Object value) {
