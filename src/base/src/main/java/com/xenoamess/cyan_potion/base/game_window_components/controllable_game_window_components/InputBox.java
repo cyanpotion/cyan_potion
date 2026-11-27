@@ -594,8 +594,13 @@ public class InputBox extends AbstractControllableGameWindowComponent {
     }
 
     private boolean replaceRange(int start, int end, String replacement) {
-        String text = getContentString();
         boolean emptyReplacement = replacement.isEmpty();
+        int limit = getContentStringLengthLimit();
+        if (!emptyReplacement && limit != -1 && start >= limit) {
+            // Normalization leaves the stored prefix intact, so no inserted text can survive truncation.
+            return false;
+        }
+        String text = getContentString();
         String edited;
         if (emptyReplacement && end == text.length()) {
             edited = text.substring(0, start);

@@ -580,6 +580,25 @@ class InputBoxLayoutTest {
     }
 
     @Test
+    void replacementAtTheLengthLimitKeepsAReversedSelectionUntilDeletion() {
+        String text = "A\uD842\uDFB7B";
+        input.setContentString(text);
+        input.setContentStringLengthLimit(3);
+        input.setInFocusNow(true);
+        input.setNowSelectStartPos(4);
+        input.setNowSelectEndPos(3);
+        input.setNowInsertPos(4);
+
+        input.process(new TextEvent(0, "\r\n\uD83D\uDE80"));
+        assertSame(text, input.getContentString());
+        assertSelection(4, 4, 3);
+
+        navigate(GLFW_KEY_BACKSPACE);
+        assertEquals("A\uD842\uDFB7", input.getContentString());
+        assertSelection(3, -1, -1);
+    }
+
+    @Test
     void singleLineInsertionRemovesWindowsLineEndingsBeforeLimitingLength() {
         input.setAllowMultiLine(false);
         input.setContentString("abcdef");
