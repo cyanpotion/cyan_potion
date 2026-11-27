@@ -306,15 +306,15 @@ public class ResourceManager extends SubManager {
      * @param resourceInfo resourceInfo
      * @param t            resource
      */
-    @SuppressWarnings("unchecked")
-    public <T extends AbstractResource> void putResource(ResourceInfo<T> resourceInfo, T t) {
-        ConcurrentHashMap<ResourceInfo<T>, T> resourceURIMap =
-                defaultResourcesURIMapGet((Class<T>) t.getClass());
+    public synchronized <T extends AbstractResource> void putResource(ResourceInfo<T> resourceInfo, T t) {
+        Class<T> resourceClass = resourceInfo.getResourceClass();
+        T resource = resourceClass.cast(t);
+        ConcurrentHashMap<ResourceInfo<T>, T> resourceURIMap = defaultResourcesURIMapGet(resourceClass);
         if (resourceURIMap == null) {
             resourceURIMap = new ConcurrentHashMap<>(100);
-            defaultResourcesURIMapPut((Class<T>) t.getClass(), resourceURIMap);
+            defaultResourcesURIMapPut(resourceClass, resourceURIMap);
         }
-        resourceURIMap.put(resourceInfo, t);
+        resourceURIMap.put(resourceInfo, resource);
     }
 
     /**

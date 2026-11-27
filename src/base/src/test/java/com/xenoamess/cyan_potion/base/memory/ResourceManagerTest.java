@@ -24,6 +24,8 @@
 
 package com.xenoamess.cyan_potion.base.memory;
 
+import com.xenoamess.cyan_potion.base.GameManager;
+import com.xenoamess.cyan_potion.base.audio.WaveData;
 import org.apache.commons.vfs2.FileObject;
 import org.apache.commons.vfs2.FileSystemException;
 import org.junit.jupiter.api.Test;
@@ -37,6 +39,19 @@ import static org.junit.jupiter.api.Assertions.*;
  * @version 0.167.4
  */
 public class ResourceManagerTest {
+
+    @Test
+    void storesAnImplementationUsingTheDescriptorType() {
+        ResourceManager manager = new GameManager().getResourceManager();
+        ResourceInfo<WaveData> descriptor = ResourceInfo.of(WaveData.class, "music", "variant.ogg");
+        WaveData variant = new WaveData(manager, descriptor) { };
+
+        manager.putResource(descriptor, variant);
+
+        assertTrue(manager.ifExistResource(descriptor));
+        assertSame(variant, manager.getResource(descriptor));
+        assertSame(variant, manager.fetchResource(descriptor));
+    }
 
     @Test
     public void testGetFileSystemManager() {
