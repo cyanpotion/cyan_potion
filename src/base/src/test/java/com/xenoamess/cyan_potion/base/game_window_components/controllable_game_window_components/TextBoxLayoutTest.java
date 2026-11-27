@@ -116,6 +116,32 @@ class TextBoxLayoutTest {
     }
 
     @Test
+    void stopsMeasuringALongLinkOnceItAlreadyNeedsANewLine() {
+        TextBox box = narrowTextBox();
+        box.setWordWrap(true);
+        try (CountingFont font = fixtureFont(box)) {
+            String label = "A ";
+            String link = "https://example.test/" + "archive/".repeat(32) + "\uD842\uDFB7";
+            float scale = font.getScale(20);
+            List<Glyph> explicitlyWrapped = layout(box, font, label + "\n" + link);
+            assertEquals(List.of(36f, 56f), explicitlyWrapped.stream().map(Glyph::baseline).distinct().toList());
+            assertTrue(explicitlyWrapped.get(explicitlyWrapped.size() - 1).page() >= Font.PIC_NUM);
+
+            for (int fittingPrefix : new int[]{0, 3}) {
+                float fit = font.measureText(label + link.substring(0, fittingPrefix), 0).width();
+                float overflow = font.measureText(label + link.substring(0, fittingPrefix + 1), 0).width();
+                assertTrue(overflow > fit);
+                box.setWidth((fit + overflow) * scale);
+                font.glyphCalls = 0;
+
+                assertEquals(explicitlyWrapped, layout(box, font, label + link));
+                assertEquals(explicitlyWrapped.size() + fittingPrefix + 1, font.glyphCalls,
+                        "only the prefix up to the first overflow needs to be measured on the previous line");
+            }
+        }
+    }
+
+    @Test
     void wrapsWhenTheGraveAccentExtendsPastTheFinalAccent() {
         assertWrapsStackedAccents("x\u0300\u0301");
     }

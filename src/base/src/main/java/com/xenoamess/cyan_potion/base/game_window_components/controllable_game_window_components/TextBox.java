@@ -186,14 +186,20 @@ public class TextBox extends AbstractControllableGameWindowComponent {
                         runRight = quad.x1();
                     }
                     if (wordWrap) {
+                        boolean measureRun = hasTextOnLine;
                         while (runEnd < text.length()) {
                             int next = text.codePointAt(runEnd);
                             if (Character.isWhitespace(next) || next == NEXT_LINE) {
                                 break;
                             }
-                            if (hasTextOnLine && next >= ' ') {
-                                font.writeGlyphQuad(next, penX, penY, quad);
-                                runRight = Math.max(runRight, quad.x1());
+                            if (measureRun && next >= ' ') {
+                                // The accumulated right edge cannot shrink at a nonnegative scale.
+                                if (scale >= 0 && runRight * scale > width) {
+                                    measureRun = false;
+                                } else {
+                                    font.writeGlyphQuad(next, penX, penY, quad);
+                                    runRight = Math.max(runRight, quad.x1());
+                                }
                             }
                             runEnd += Character.charCount(next);
                         }
