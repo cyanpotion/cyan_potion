@@ -451,6 +451,32 @@ class PhysicsWorld2DTest {
     }
 
     @Test
+    void boxCircleSensorTransitionsFromFaceToCornerInBothBodyOrders() {
+        var box = new BodyDefinition(BodyType.STATIC, new ColliderShape.Box(1, 1),
+                0, 0, 0, 0, 0, PhysicsMaterial.DEFAULT, false);
+        var circle = new BodyDefinition(BodyType.KINEMATIC, new ColliderShape.Circle(0.625),
+                0, 1.625, 0, 0, 0, PhysicsMaterial.DEFAULT, true);
+        for (boolean reverse : new boolean[]{false, true}) {
+            var world = new PhysicsWorld2D(1, 0, 0);
+            var first = world.createBody(reverse ? circle : box);
+            var second = world.createBody(reverse ? box : circle);
+            var moving = reverse ? first : second;
+
+            assertEquals(List.of(new ContactEvent(1, ContactEvent.Type.BEGIN, first, second, true)), world.step());
+
+            world.setVelocity(moving, 1.375, -0.125);
+            assertTrue(world.step().isEmpty());
+
+            double gap = Math.ulp(1.5);
+            world.setVelocity(moving, 0, gap);
+            assertEquals(List.of(new ContactEvent(3, ContactEvent.Type.END, first, second, true)), world.step());
+
+            world.setVelocity(moving, 0, -gap);
+            assertEquals(List.of(new ContactEvent(4, ContactEvent.Type.BEGIN, first, second, true)), world.step());
+        }
+    }
+
+    @Test
     void filterChangesRemainPendingThroughFailureAndReturnToAStaticWorld() {
         PhysicsWorld2D world = new PhysicsWorld2D(2, 0, 0);
         BodyDefinition solid = new BodyDefinition(BodyType.STATIC, CIRCLE, 0, 0, 0, 0, 0,

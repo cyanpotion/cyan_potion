@@ -54,19 +54,37 @@ final class CollisionGeometry {
 
     /** Tests overlap without requiring the penetration depth to fit in a double. */
     static boolean intersects(ColliderShape a, double ax, double ay, ColliderShape b, double bx, double by) {
-        if (a instanceof ColliderShape.Box boxA && b instanceof ColliderShape.Box boxB) {
-            return overlapsOnAxis(boxA.halfWidth(), ax, boxB.halfWidth(), bx)
-                    & overlapsOnAxis(boxA.halfHeight(), ay, boxB.halfHeight(), by);
-        }
-        if (a instanceof ColliderShape.Circle circleA && b instanceof ColliderShape.Circle circleB) {
-            double halfRadiusSum = (circleA.radius() + circleB.radius()) * 0.5;
-            // The inner square lies strictly inside the combined circle.
-            if (Math.abs(bx - ax) < halfRadiusSum && Math.abs(by - ay) < halfRadiusSum
-                    && Double.isFinite(halfRadiusSum)) {
-                return true;
+        if (a instanceof ColliderShape.Box boxA) {
+            if (b instanceof ColliderShape.Box boxB) {
+                return overlapsOnAxis(boxA.halfWidth(), ax, boxB.halfWidth(), bx)
+                        & overlapsOnAxis(boxA.halfHeight(), ay, boxB.halfHeight(), by);
             }
+            return boxIntersectsCircle(boxA, ax, ay, bx, by, ((ColliderShape.Circle) b).radius());
         }
-        return detect(a, ax, ay, b, bx, by) != null;
+        double radiusA = ((ColliderShape.Circle) a).radius();
+        if (b instanceof ColliderShape.Box boxB) {
+            return boxIntersectsCircle(boxB, bx, by, ax, ay, radiusA);
+        }
+        double radiusB = ((ColliderShape.Circle) b).radius();
+        double halfRadiusSum = (radiusA + radiusB) * 0.5;
+        // The inner square lies strictly inside the combined circle.
+        if (Math.abs(bx - ax) < halfRadiusSum && Math.abs(by - ay) < halfRadiusSum
+                && Double.isFinite(halfRadiusSum)) {
+            return true;
+        }
+        return circles(radiusA, ax, ay, radiusB, bx, by) != null;
+    }
+
+    private static boolean boxIntersectsCircle(ColliderShape.Box box, double bx, double by,
+                                               double cx, double cy, double radius) {
+        // Strict ordering of rounded values proves that the center lies in the corresponding strip.
+        if (Math.abs(cx - bx) < box.halfWidth()) {
+            return overlapsOnAxis(box.halfHeight(), by, radius, cy);
+        }
+        if (Math.abs(cy - by) < box.halfHeight()) {
+            return overlapsOnAxis(box.halfWidth(), bx, radius, cx);
+        }
+        return boxAndCircle(box, bx, by, cx, cy, radius) != null;
     }
 
     private static Contact detect(ColliderShape a, double ax, double ay, ColliderShape b, double bx, double by) {

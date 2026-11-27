@@ -66,6 +66,27 @@ class CollisionGeometryTest {
     }
 
     @Test
+    void mixedFaceIntersectionKeepsItsBoundaryAtExtremeScales() {
+        var box = new ColliderShape.Box(1, 1);
+        var narrow = new ColliderShape.Circle(0x1p-56);
+        assertTrue(CollisionGeometry.intersects(box, 0, 0, narrow, 0, 1));
+        assertFalse(CollisionGeometry.intersects(narrow, 0, 1, box, 0, -0x1p-55));
+
+        double tiny = Double.MIN_VALUE;
+        var smallBox = new ColliderShape.Box(tiny, tiny);
+        var smallCircle = new ColliderShape.Circle(tiny);
+        assertTrue(CollisionGeometry.intersects(smallCircle, 2 * tiny, 0, smallBox, 0, 0));
+        assertFalse(CollisionGeometry.intersects(smallBox, 0, 0, smallCircle, 3 * tiny, 0));
+
+        double max = Double.MAX_VALUE;
+        var hugeBox = new ColliderShape.Box(max, max);
+        var hugeCircle = new ColliderShape.Circle(max);
+        assertTrue(CollisionGeometry.intersects(hugeBox, -max, 0, hugeCircle, max, 0));
+        assertTrue(CollisionGeometry.intersects(hugeCircle, 0, 0, hugeBox, 0, 0));
+        assertThrows(ArithmeticException.class, () -> CollisionGeometry.between(hugeCircle, 0, 0, hugeBox, 0, 0));
+    }
+
+    @Test
     void hugeDistancesAndExtentsCanHaveFinitePenetration() {
         double max = Double.MAX_VALUE;
         var box = new ColliderShape.Box(max, 2);
