@@ -1074,9 +1074,18 @@ class McpServerTest {
             assertEquals(1, lastEvent.size());
             assertEquals(257, lastEvent.get(0).path("sequence").asInt());
             assertEquals(3, lastEvent.get(0).path("result").path("value").asInt());
+            JsonNode caughtUp = readEvents(server, 257);
+            assertEquals(AutomationBridge.JSON.createArrayNode(), caughtUp.at("/structuredContent/data"));
+            assertEquals("[]", caughtUp.at("/content/0/text").textValue());
             JsonNode exhausted = readEvents(server, Long.MAX_VALUE).path("structuredContent").path("data");
             assertTrue(exhausted.isArray());
             assertEquals(0, exhausted.size());
+            owner.submit(() -> bridge.record("next", AutomationBridge.JSON.createObjectNode(), null))
+                    .get(5, TimeUnit.SECONDS);
+            JsonNode next = readEvents(server, 257);
+            assertEquals(caughtUp.path("_meta"), next.path("_meta"));
+            assertEquals(1, next.at("/structuredContent/data").size());
+            assertEquals(258, next.at("/structuredContent/data/0/sequence").asInt(-1));
             JsonNode image = server.process(rpc(4, "tools/call", Map.of("name", "engine_screenshot")))
                     .path("result").path("content").get(0);
             assertEquals("image", image.path("type").asText());

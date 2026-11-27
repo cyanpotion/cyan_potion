@@ -251,6 +251,9 @@ public final class AutomationBridge implements AutoCloseable {
     private ArrayNode eventsAfter(long cursor) {
         ArrayNode history = JSON.createArrayNode();
         synchronized (events) {
+            if (cursor >= sequence) {
+                return history;
+            }
             for (ObjectNode event : events) {
                 if (event.path("sequence").asLong() > cursor) {
                     history.add(event);
