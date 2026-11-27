@@ -358,11 +358,15 @@ public abstract class AbstractShape implements AbstractMutableArea {
     @SuppressWarnings("UnusedReturnValue")
     public boolean register() {
         AbstractEntityScene scene = getEntity().getScene();
-        Set<ImmutablePair<Integer, Integer>> boxes = getBoxes();
-        if (registeredScene != null && registeredScene != scene) {
+        AbstractEntityScene previousScene = registeredScene;
+        Set<ImmutablePair<Integer, Integer>> transferBoxes = null;
+        if (previousScene != null && previousScene != scene) {
+            // Keep the old registration if the destination bounds fail validation.
+            transferBoxes = getBoxes();
             unregister();
         }
         synchronized (scene) {
+            Set<ImmutablePair<Integer, Integer>> boxes = transferBoxes == null ? getBoxes() : transferBoxes;
             Set<AbstractShape> collisions = findCollisions(scene, this, boxes);
             updateRegistration(scene, boxes, collisions);
             registeredScene = scene;
