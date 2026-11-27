@@ -78,8 +78,15 @@ public final class ZAxisScene extends AbstractGameWindowComponent implements Aut
     }
 
     @Override
-    public void addToGameWindowComponentTree(GameWindowComponentTreeNode parent) {
+    public synchronized void addToGameWindowComponentTree(GameWindowComponentTreeNode parent) {
+        if (!isAlive()) {
+            throw new IllegalStateException("Cannot attach a closed Z-axis scene");
+        }
+        boolean alreadyAttached = getGameWindowComponentTreeNode() != null;
         super.addToGameWindowComponentTree(parent);
+        if (alreadyAttached) {
+            return;
+        }
 
         // Insertion order differs from Z order for both rendering and input.
         addLayer(1000, 250, 200, 300, 150, "0.91,0.67,0.24,1");
@@ -206,7 +213,7 @@ public final class ZAxisScene extends AbstractGameWindowComponent implements Aut
     }
 
     @Override
-    public void close() {
+    public synchronized void close() {
         try (bridge) {
             // Release session ownership even if the component tree closes this scene.
         } finally {
