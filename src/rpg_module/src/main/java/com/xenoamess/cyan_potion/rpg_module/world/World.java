@@ -255,36 +255,21 @@ public class World extends AbstractEntityScene {
      * <p>correctCamera.</p>
      */
     public void correctCamera() {
+        var camera = getCamera();
+        GameMap map = getGameMap();
+        GameWindow window = getGameWindow();
+        float scale = getScale();
+        camera.setPos(clampCameraAxis(camera.getPosX(), map.getWidth(), window.getLogicWindowWidth(), scale),
+                clampCameraAxis(camera.getPosY(), map.getHeight(), window.getLogicWindowHeight(), scale));
+    }
 
-        float wDivScale =
-                getGameMap().getWidth() * RpgModuleDataCenter.TILE_SIZE;
-        float hDivScale =
-                getGameMap().getHeight() * RpgModuleDataCenter.TILE_SIZE;
-
-        float windowWidth2DivScale =
-                (this.getGameWindow().getLogicWindowWidth() / 2F) / this.getScale();
-        float windowHeight2DivScale =
-                (this.getGameWindow().getLogicWindowHeight() / 2F) / this.getScale();
-
-        float posX = getCamera().getPosX();
-        float posY = getCamera().getPosY();
-
-        if (posX < windowWidth2DivScale - RpgModuleDataCenter.TILE_SIZE / 2F) {
-            posX = windowWidth2DivScale - RpgModuleDataCenter.TILE_SIZE / 2F;
-        }
-
-        if (posX > wDivScale - windowWidth2DivScale - RpgModuleDataCenter.TILE_SIZE / 2F) {
-            posX = wDivScale - windowWidth2DivScale - RpgModuleDataCenter.TILE_SIZE / 2F;
-        }
-
-        if (posY < windowHeight2DivScale - RpgModuleDataCenter.TILE_SIZE / 2F) {
-            posY = windowHeight2DivScale - RpgModuleDataCenter.TILE_SIZE / 2F;
-        }
-
-        if (posY > hDivScale - windowHeight2DivScale - RpgModuleDataCenter.TILE_SIZE / 2F) {
-            posY = hDivScale - windowHeight2DivScale - RpgModuleDataCenter.TILE_SIZE / 2F;
-        }
-        getCamera().setPos(posX, posY);
+    static float clampCameraAxis(float position, int mapTiles, int logicalPixels, float scale) {
+        float halfTile = RpgModuleDataCenter.TILE_SIZE / 2f;
+        float halfMap = mapTiles * halfTile;
+        float halfView = logicalPixels / 2f / scale;
+        float center = halfMap - halfTile;
+        float radius = Math.max(0, halfMap - halfView);
+        return Math.max(center - radius, Math.min(center + radius, position));
     }
 
     /**
