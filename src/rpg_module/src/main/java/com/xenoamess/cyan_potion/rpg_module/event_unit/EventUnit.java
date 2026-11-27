@@ -77,8 +77,8 @@ public class EventUnit extends Unit {
         for (PageJson pageJson : eventUnitJson.pages) {
             getEventPages().add(new EventPage(pageJson, this));
         }
-        if (!getEventPages().isEmpty()) {
-            ImageJson imageJson = getEventPages().get(0).getPageJson().image;
+        ImageJson imageJson = getEventPages().isEmpty() ? null : getEventPages().get(0).getPageJson().image;
+        if (imageJson != null) {
             this.setPicture(new Picture(imageJson.getBindable(scene.getGameWindow().getGameManager().getResourceManager())));
             this.getPicture().cover(this);
         }

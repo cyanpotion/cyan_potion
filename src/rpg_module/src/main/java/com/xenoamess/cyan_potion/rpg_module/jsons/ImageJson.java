@@ -54,7 +54,7 @@ public class ImageJson implements Serializable {
      * @return return
      */
     public Bindable getBindable(ResourceManager resourceManager) {
-        if ("".equals(this.characterName)) {
+        if (this.characterName == null || this.characterName.isEmpty()) {
             //todo
             //if not from characters but from B
             return null;
