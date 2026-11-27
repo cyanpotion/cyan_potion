@@ -154,10 +154,11 @@ public final class FilePathUtil {
     }
 
     /**
-     * Creates the necessary directories if they don't exist.
+     * Ensures a directory and its parent directories exist.
+     * A directory created by a concurrent caller is treated as available.
      *
-     * @param path the directory path to create
-     * @return true if the directory exists or was created successfully
+     * @param path the desired directory path
+     * @return whether the target directory is available
      */
     public static boolean ensureDirectoryExists(String path) {
         if (path == null) {
@@ -167,7 +168,7 @@ public final class FilePathUtil {
         if (dir.exists()) {
             return dir.isDirectory();
         }
-        return dir.mkdirs();
+        return dir.mkdirs() || dir.isDirectory();
     }
 
     /**

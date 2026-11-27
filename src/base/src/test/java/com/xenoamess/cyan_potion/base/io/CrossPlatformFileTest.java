@@ -28,11 +28,17 @@ import com.xenoamess.cyan_potion.base.memory.ResourceManager;
 import org.apache.commons.vfs2.FileObject;
 import org.apache.commons.vfs2.FileSystemException;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -105,6 +111,41 @@ public class CrossPlatformFileTest {
         
         // Ensure directory can be created
         assertTrue(FilePathUtil.ensureDirectoryExists(dataDir));
+    }
+
+    @Test
+    public void testConcurrentDirectoryCreation(@TempDir Path workspace) throws Exception {
+        int threadCount = 12;
+        var workers = Executors.newFixedThreadPool(threadCount);
+        try {
+            for (int round = 0; round < 8; round++) {
+                Path directory = workspace.resolve("root-" + round).resolve("nested").resolve("storage");
+                var start = new CyclicBarrier(threadCount);
+                var attempts = new ArrayList<Future<Boolean>>(threadCount);
+                for (int worker = 0; worker < threadCount; worker++) {
+                    attempts.add(workers.submit(() -> {
+                        start.await(10, TimeUnit.SECONDS);
+                        return FilePathUtil.ensureDirectoryExists(directory.toString());
+                    }));
+                }
+                for (Future<Boolean> attempt : attempts) {
+                    assertTrue(attempt.get(10, TimeUnit.SECONDS), "Expected the shared directory to be available");
+                }
+                assertTrue(Files.isDirectory(directory));
+                assertTrue(FilePathUtil.ensureDirectoryExists(directory.toString()));
+            }
+        } finally {
+            workers.shutdownNow();
+            assertTrue(workers.awaitTermination(10, TimeUnit.SECONDS));
+        }
+    }
+
+    @Test
+    public void testDirectoryCreationReportsBlockingFiles(@TempDir Path workspace) throws IOException {
+        Path file = Files.createFile(workspace.resolve("file"));
+        assertFalse(FilePathUtil.ensureDirectoryExists(file.toString()));
+        assertFalse(FilePathUtil.ensureDirectoryExists(file.resolve("child").toString()));
+        assertTrue(Files.isRegularFile(file));
     }
 
     @Test
