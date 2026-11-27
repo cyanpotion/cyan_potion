@@ -24,7 +24,6 @@
 
 package com.xenoamess.cyan_potion.base.game_window_components.controllable_game_window_components;
 
-import com.xenoamess.commonx.java.lang.IllegalArgumentExceptionUtilsx;
 import com.xenoamess.cyan_potion.base.GameWindow;
 import com.xenoamess.cyan_potion.base.io.ClipboardUtil;
 import com.xenoamess.cyan_potion.base.io.input.keyboard.KeyboardEvent;
@@ -112,6 +111,8 @@ public class InputBox extends AbstractControllableGameWindowComponent {
     @Setter
     private int nowSelectEndPos = -1;
 
+    private boolean mouseSelecting;
+
     @Getter
     @Setter
     private float charHeight = 20.0f;
@@ -175,6 +176,7 @@ public class InputBox extends AbstractControllableGameWindowComponent {
                 this,
                 (MouseButtonEvent event) -> {
                     int clickIndex = indexAtMouse(event);
+                    mouseSelecting = true;
                     setNowSelectStartPos(clickIndex);
                     setNowSelectEndPos(clickIndex);
                     setNowInsertPos(clickIndex);
@@ -183,33 +185,25 @@ public class InputBox extends AbstractControllableGameWindowComponent {
                 })
         );
 
-//        this.registerOnMouseLeaveAreaCallback(
-//                (MouseButtonEvent event) -> InputBox.this.onMouseButtonLeftUp(MouseButtonEvent
-//                .generateEmptyMouseButtonEvent(this.getGameWindow()))
-//        );
-
         this.registerOnMouseButtonLeftUpCallback(
                 new MainThreadEventProcessor<MouseButtonEvent>(
                         this,
                         (MouseButtonEvent event) -> {
-                            if (getNowSelectStartPos() < 0) {
+                            if (!mouseSelecting) {
+                                return event;
+                            }
+                            mouseSelecting = false;
+                            int anchor = getNowSelectStartPos();
+                            if (anchor < 0) {
                                 return null;
                             }
-                            IllegalArgumentExceptionUtilsx.isAnyNullInParamsThenThrowIllegalArgumentException(event);
                             int releaseIndex = indexAtMouse(event);
-                            setNowSelectEndPos(releaseIndex);
-                            setNowInsertPos(getNowSelectEndPos());
-                            if (getNowSelectStartPos() > getNowSelectEndPos()) {
-                                int tmpInt = getNowSelectStartPos();
-                                setNowSelectStartPos(getNowSelectEndPos());
-                                setNowSelectEndPos(tmpInt);
-                            }
-                            if (getNowSelectStartPos() < 0) {
-                                setNowSelectStartPos(0);
-                            }
-                            if (getNowSelectStartPos() == getNowSelectEndPos()) {
-                                setNowSelectStartPos(-1);
-                                setNowSelectEndPos(-1);
+                            setNowInsertPos(releaseIndex);
+                            if (anchor == releaseIndex) {
+                                clearSelection();
+                            } else {
+                                setNowSelectStartPos(Math.min(anchor, releaseIndex));
+                                setNowSelectEndPos(Math.max(anchor, releaseIndex));
                             }
                             return null;
                         }
@@ -220,11 +214,9 @@ public class InputBox extends AbstractControllableGameWindowComponent {
                 new MainThreadEventProcessor<MouseButtonEvent>(
                         this,
                         (MouseButtonEvent event) -> {
-                            if (getNowSelectStartPos() == -1) {
-                                return null;
+                            if (mouseSelecting && getNowSelectStartPos() >= 0) {
+                                setNowSelectEndPos(indexAtMouse(event));
                             }
-                            int clickIndex = indexAtMouse(event);
-                            setNowSelectEndPos(clickIndex);
                             return null;
                         }
                 )

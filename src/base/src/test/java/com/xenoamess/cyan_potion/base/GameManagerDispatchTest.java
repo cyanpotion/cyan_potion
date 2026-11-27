@@ -304,6 +304,80 @@ class GameManagerDispatchTest {
     }
 
     @Test
+    void anotherComponentsMouseReleaseKeepsTheKeyboardSelection() {
+        TestGameManager manager = new TestGameManager();
+        InputBox input = attachMouseSelectionInput(manager);
+        List<Integer> otherComponentActions = trackMouseActionsBehindInput(manager);
+        input.setInFocusNow(true);
+        manager.poll = () -> manager.getCallbackManager().getKeyCallback()
+                .invoke(0, GLFW_KEY_A, 0, GLFW_PRESS, GLFW_MOD_CONTROL);
+        manager.solveEvents();
+        assertEquals(0, input.getNowSelectStartPos());
+        assertEquals(4, input.getNowSelectEndPos());
+
+        manager.mouseAt(10, GLFW_PRESS);
+        manager.mouseAt(10, GLFW_RELEASE);
+
+        assertEquals(0, input.getNowSelectStartPos());
+        assertEquals(4, input.getNowSelectEndPos());
+        assertEquals(0, input.getNowInsertPos());
+        assertEquals(List.of(GLFW_PRESS, GLFW_RELEASE), otherComponentActions);
+    }
+
+    @Test
+    void finishesItsOwnDragOutsideAndPassesLaterReleasesThrough() {
+        TestGameManager manager = new TestGameManager();
+        InputBox input = attachMouseSelectionInput(manager);
+        List<Integer> otherComponentActions = trackMouseActionsBehindInput(manager);
+
+        manager.mouseAt(40, GLFW_PRESS);
+        manager.mouseAt(100, GLFW_RELEASE);
+
+        assertEquals(2, input.getNowSelectStartPos());
+        assertEquals(4, input.getNowSelectEndPos());
+        assertEquals(4, input.getNowInsertPos());
+        assertEquals(List.of(), otherComponentActions);
+
+        manager.mouseAt(10, GLFW_RELEASE);
+
+        assertEquals(2, input.getNowSelectStartPos());
+        assertEquals(4, input.getNowSelectEndPos());
+        assertEquals(4, input.getNowInsertPos());
+        assertEquals(List.of(GLFW_RELEASE), otherComponentActions);
+    }
+
+    private static InputBox attachMouseSelectionInput(TestGameManager manager) {
+        GameWindow window = manager.getGameWindow();
+        window.setLogicWindowSize(200, 100);
+        window.setRealWindowSize(200, 100);
+        manager.getKeymap().put("GLFW_MOUSE_BUTTON_LEFT", "XENOAMESS_MOUSE_BUTTON_LEFT");
+        InputBox input = new InputBox(window) {
+            @Override
+            public int drawTextGivenHeightLeftTopAndGetIndex(float x, float y, boolean draw, Vector2f insertPos) {
+                return Math.max(0, Math.min((int) (x - getLeftTopPosX()) / 10, getContentString().length()));
+            }
+        };
+        input.init(20, 20, 60, 40);
+        input.setContentString("abcd");
+        input.setZ(1);
+        var root = manager.getGameWindowComponentTree().getRoot();
+        root.getGameWindowComponent().setCoordinateSystemMode(CoordinateSystemMode.Z_AXIS_MODE);
+        root.newNode(input);
+        return input;
+    }
+
+    private static List<Integer> trackMouseActionsBehindInput(TestGameManager manager) {
+        List<Integer> actions = new ArrayList<>();
+        TestComponent behind = new TestComponent(manager.getGameWindow());
+        behind.registerProcessor(MouseButtonEvent.class, event -> {
+            actions.add(event.getAction());
+            return null;
+        });
+        manager.getGameWindowComponentTree().getRoot().newNode(behind);
+        return actions;
+    }
+
+    @Test
     void unavailableClipboardDoesNotChangeInputOrSelection() {
         assumeTrue(GraphicsEnvironment.isHeadless());
         TestGameManager manager = new TestGameManager();
@@ -659,6 +733,11 @@ class GameManagerDispatchTest {
         private Runnable poll = () -> { };
         private final GameWindow window = new GameWindow(this) {
             @Override
+            MouseButtonEvent readMouseButtonEvent(long handle, int button, int action, int mods) {
+                return new MouseButtonEvent(handle, button, action, mods, getMousePosX(), getMousePosY());
+            }
+
+            @Override
             public void pollEvents() {
                 Runnable input = poll;
                 poll = () -> { };
@@ -669,6 +748,13 @@ class GameManagerDispatchTest {
         TestGameManager() {
             getDataCenter().setGameSettings(new GameSettings(null));
             getGameWindowComponentTree().init();
+        }
+
+        void mouseAt(float x, int action) {
+            window.setMousePosX(x);
+            window.setMousePosY(30);
+            poll = () -> getCallbackManager().getMouseButtonCallback().invoke(0, GLFW_MOUSE_BUTTON_LEFT, action, 0);
+            solveEvents();
         }
 
         @Override
