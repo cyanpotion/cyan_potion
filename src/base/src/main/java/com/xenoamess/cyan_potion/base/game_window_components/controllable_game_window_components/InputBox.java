@@ -124,7 +124,7 @@ public class InputBox extends AbstractControllableGameWindowComponent {
     @Setter
     private int nowSelectEndPos = -1;
 
-    private boolean mouseSelecting;
+    private int mouseSelectionAnchor = -1;
 
     @EqualsAndHashCode.Exclude
     @ToString.Exclude
@@ -192,7 +192,7 @@ public class InputBox extends AbstractControllableGameWindowComponent {
                 this,
                 (MouseButtonEvent event) -> {
                     int clickIndex = indexAtMouse(event);
-                    mouseSelecting = true;
+                    mouseSelectionAnchor = clickIndex;
                     setNowSelectStartPos(clickIndex);
                     setNowSelectEndPos(clickIndex);
                     setNowInsertPos(clickIndex);
@@ -205,14 +205,11 @@ public class InputBox extends AbstractControllableGameWindowComponent {
                 new MainThreadEventProcessor<MouseButtonEvent>(
                         this,
                         (MouseButtonEvent event) -> {
-                            if (!mouseSelecting) {
+                            int anchor = mouseSelectionAnchor;
+                            if (anchor < 0) {
                                 return event;
                             }
-                            mouseSelecting = false;
-                            int anchor = getNowSelectStartPos();
-                            if (anchor < 0) {
-                                return null;
-                            }
+                            mouseSelectionAnchor = -1;
                             int releaseIndex = indexAtMouse(event);
                             setNowInsertPos(releaseIndex);
                             selectBetween(anchor, releaseIndex);
@@ -225,8 +222,10 @@ public class InputBox extends AbstractControllableGameWindowComponent {
                 new MainThreadEventProcessor<MouseButtonEvent>(
                         this,
                         (MouseButtonEvent event) -> {
-                            if (mouseSelecting && getNowSelectStartPos() >= 0) {
+                            int anchor = mouseSelectionAnchor;
+                            if (anchor >= 0) {
                                 int end = indexAtMouse(event);
+                                setNowSelectStartPos(anchor);
                                 setNowSelectEndPos(end);
                                 if (getNowInsertPos() != end) {
                                     setNowInsertPos(end);
@@ -354,7 +353,7 @@ public class InputBox extends AbstractControllableGameWindowComponent {
     @Override
     public void setActive(boolean active) {
         if (!active) {
-            mouseSelecting = false;
+            mouseSelectionAnchor = -1;
         }
         super.setActive(active);
     }
@@ -362,7 +361,7 @@ public class InputBox extends AbstractControllableGameWindowComponent {
     @Override
     public void setInFocusNow(boolean inFocusNow) {
         if (!inFocusNow) {
-            mouseSelecting = false;
+            mouseSelectionAnchor = -1;
         }
         super.setInFocusNow(inFocusNow);
         focusLossRequested = false;
@@ -372,7 +371,7 @@ public class InputBox extends AbstractControllableGameWindowComponent {
     public void setWillStillInFocus(boolean willStillInFocus) {
         focusLossRequested = !willStillInFocus;
         if (!willStillInFocus) {
-            mouseSelecting = false;
+            mouseSelectionAnchor = -1;
         }
         super.setWillStillInFocus(willStillInFocus);
     }
@@ -526,6 +525,9 @@ public class InputBox extends AbstractControllableGameWindowComponent {
     }
 
     private void limitSelection() {
+        if (mouseSelectionAnchor >= 0) {
+            mouseSelectionAnchor = textBoundary(mouseSelectionAnchor);
+        }
         if (hasSelection()) {
             setNowSelectStartPos(textBoundary(getNowSelectStartPos()));
             setNowSelectEndPos(textBoundary(getNowSelectEndPos()));

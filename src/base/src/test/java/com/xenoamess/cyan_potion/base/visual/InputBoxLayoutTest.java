@@ -25,6 +25,7 @@ import static org.lwjgl.glfw.GLFW.GLFW_KEY_DOWN;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_HOME;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT;
+import static org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT_SHIFT;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_TAB;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_UP;
 import static org.lwjgl.glfw.GLFW.GLFW_MOD_SHIFT;
@@ -112,6 +113,38 @@ class InputBoxLayoutTest {
         navigate(GLFW_KEY_BACKSPACE);
         assertEquals(plain, input.getContentString());
         assertSelection(1, -1, -1);
+    }
+
+    @Test
+    void pressingShiftBeforeMovingTheMouseKeepsTheOriginalDragAnchor() {
+        input.setContentString("A\uD842\uDFB7B");
+        input.setInFocusNow(true);
+        Vector2f start = new Vector2f();
+        input.setNowInsertPos(1);
+        input.drawTextGivenHeightLeftTopAndGetIndex(Float.NaN, Float.NaN, false, start);
+        Vector2f end = new Vector2f();
+        input.setNowInsertPos(3);
+        input.drawTextGivenHeightLeftTopAndGetIndex(Float.NaN, Float.NaN, false, end);
+        GameWindow window = input.getGameWindow();
+        float toLogicalX = (float) window.getLogicWindowWidth() / window.getRealWindowWidth();
+
+        for (boolean updateBeforeRelease : List.of(false, true)) {
+            input.process(new MouseButtonEvent(0, GLFW_MOUSE_BUTTON_LEFT, GLFW_PRESS, 0, start.x * toLogicalX, 30));
+            assertSelection(1, 1, 1);
+            navigate(GLFW_KEY_LEFT_SHIFT, GLFW_MOD_SHIFT);
+
+            if (updateBeforeRelease) {
+                window.setMousePosX(end.x * toLogicalX);
+                window.setMousePosY(30);
+                input.update();
+                assertSelection(3, 1, 3);
+            }
+            input.process(new MouseButtonEvent(0, GLFW_MOUSE_BUTTON_LEFT, GLFW_RELEASE, 0, end.x * toLogicalX, 30));
+            assertSelection(3, 1, 3);
+            Vector2f actual = new Vector2f();
+            input.drawTextGivenHeightLeftTopAndGetIndex(Float.NaN, Float.NaN, false, actual);
+            assertEquals(end, actual);
+        }
     }
 
     @Test
