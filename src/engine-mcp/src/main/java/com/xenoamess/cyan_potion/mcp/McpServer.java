@@ -136,6 +136,16 @@ public final class McpServer {
         if (parameters.has("task")) {
             return error(id, -32601, "Task-augmented tools/call is unavailable. Retry without params.task.");
         }
+        JsonNode metadata = parameters.get("_meta");
+        if (metadata != null) {
+            if (!metadata.isObject()) {
+                return error(id, -32602, "tools/call params._meta must be an object when provided.");
+            }
+            JsonNode progressToken = metadata.get("progressToken");
+            if (progressToken != null && !progressToken.isTextual() && !progressToken.isNumber()) {
+                return error(id, -32602, "tools/call params._meta.progressToken must be a string or number.");
+            }
+        }
         String tool = parameters.path("name").asText();
         ToolSpec specification = TOOL_SPECS.stream().filter(spec -> spec.name().equals(tool)).findFirst().orElse(null);
         if (specification == null) return error(id, -32602, "Unknown tool: " + tool);

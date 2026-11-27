@@ -111,6 +111,41 @@ class McpServerTest {
                 Map.of("_meta", Map.of("progressToken", "discovery")))).path("result"));
     }
 
+    @Test void toolsCallValidatesMetadataBeforeSendingTheRequest(@TempDir Path directory) throws Exception {
+        Path session = directory.resolve("session.json");
+        var owner = Executors.newSingleThreadScheduledExecutor();
+        try (var bridge = new AutomationBridge(targetWithValue(12), session, 0)) {
+            owner.scheduleAtFixedRate(bridge::drain, 0, 5, TimeUnit.MILLISECONDS);
+            var server = new McpServer(session);
+            initialize(server);
+            String call = """
+                    {"jsonrpc":"2.0","id":%d,"method":"tools/call","params":{"name":"engine_status","_meta":%s}}
+                    """;
+            int id = 2;
+            for (String invalid : List.of("[]", "null", "1", "false", "\"meta\"", "{\"progressToken\":{}}",
+                    "{\"progressToken\":[]}", "{\"progressToken\":false}", "{\"progressToken\":null}")) {
+                JsonNode reply = server.process(call.formatted(id, invalid));
+                assertEquals(id++, reply.path("id").asInt());
+                assertEquals(-32602, reply.at("/error/code").asInt(), reply::toString);
+                assertTrue(reply.at("/error/message").asText().contains("params._meta"), reply::toString);
+            }
+
+            JsonNode task = server.process(rpc(id++, "tools/call", Map.of("name", "engine_status",
+                    "_meta", List.of(), "task", Map.of("ttl", 1000))));
+            assertEquals(-32601, task.at("/error/code").asInt(), task::toString);
+            for (String metadata : List.of("{}", "{\"progressToken\":\"status\"}",
+                    "{\"progressToken\":1.5,\"com.xenoamess.cyan-potion/trace\":{\"phase\":\"start\"}}")) {
+                JsonNode reply = server.process(call.formatted(id, metadata));
+                assertEquals(id++, reply.path("id").asInt());
+                assertEquals(12, reply.at("/result/structuredContent/data/value").asInt(), reply::toString);
+            }
+            JsonNode omitted = server.process(rpc(id, "tools/call", Map.of("name", "engine_status")));
+            assertEquals(12, omitted.at("/result/structuredContent/data/value").asInt(), omitted::toString);
+        } finally {
+            owner.shutdownNow();
+        }
+    }
+
     @Test void invalidVersionParametersLeaveInitializationAvailable() throws Exception {
         var server = new McpServer(Path.of("missing-session"));
         List<String> invalid = List.of(
