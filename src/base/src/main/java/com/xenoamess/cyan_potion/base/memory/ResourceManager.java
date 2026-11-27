@@ -324,10 +324,12 @@ public class ResourceManager extends SubManager {
      * @param <T>          resource class
      * @param resourceInfo resourceInfo
      * @param t            resource
+     * @throws IllegalArgumentException if the resource belongs to a different manager
      */
     public synchronized <T extends AbstractResource> void putResource(ResourceInfo<T> resourceInfo, T t) {
         Class<T> resourceClass = resourceInfo.getResourceClass();
         T resource = resourceClass.cast(t);
+        requireOwnedResource(resource);
         ConcurrentHashMap<ResourceInfo<T>, T> resourceURIMap = defaultResourcesURIMapGet(resourceClass);
         if (resourceURIMap == null) {
             resourceURIMap = new ConcurrentHashMap<>(100);
@@ -346,6 +348,12 @@ public class ResourceManager extends SubManager {
     @SuppressWarnings({"unused", "unchecked"})
     public <T extends AbstractResource> void putResource(String resourceInfoJson, T t) {
         this.putResource((ResourceInfo<T>) ResourceInfo.of(resourceInfoJson), t);
+    }
+
+    private void requireOwnedResource(AbstractResource resource) {
+        if (resource.getResourceManager() != this) {
+            throw new IllegalArgumentException("Resource belongs to a different ResourceManager");
+        }
     }
 
     private static void requireMatchingResourceClass(Class<? extends AbstractResource> requestedClass,
@@ -600,11 +608,13 @@ public class ResourceManager extends SubManager {
     }
 
     /**
-     * <p>load.</p>
+     * Records an owned resource as resident.
      *
      * @param resource resource
+     * @throws IllegalArgumentException if the resource belongs to a different manager
      */
     public synchronized void load(NormalResource resource) {
+        requireOwnedResource(resource);
         long frame = currentFrameIndex();
         long size = resource.getMemorySize();
         Long previous = residentSizes.put(resource, size);
@@ -614,11 +624,13 @@ public class ResourceManager extends SubManager {
     }
 
     /**
-     * <p>close.</p>
+     * Removes an owned resource from resident accounting.
      *
      * @param resource resource
+     * @throws IllegalArgumentException if the resource belongs to a different manager
      */
     public synchronized void close(NormalResource resource) {
+        requireOwnedResource(resource);
         Long previous = residentSizes.remove(resource);
         if (previous != null) {
             totalMemorySize -= previous;

@@ -129,6 +129,48 @@ class ResourceLifecycleTest {
     }
 
     @Test
+    void closingAnotherResourceManagerLeavesTheOwnersFontResident() {
+        var descriptor = ResourceInfo.of(Font.class, Font.STRING_TTF_FILE, sourceHanSansUri());
+        try (var owner = new ResourceManager(null); var other = new ResourceManager(null)) {
+            Font font = owner.fetchResource(descriptor);
+            assertTrue(font.loadBitmap(descriptor.getFileObject()));
+            long originalSize = owner.getTotalMemorySize();
+
+            assertAll(
+                    () -> assertThrows(IllegalArgumentException.class, () -> other.putResource(descriptor, font)),
+                    () -> assertFalse(other.ifExistResource(descriptor)),
+                    other::close,
+                    () -> assertTrue(font.isInMemory()),
+                    () -> assertEquals(originalSize, owner.getTotalMemorySize()));
+        }
+    }
+
+    @Test
+    void anotherResourceManagerCannotChangeForeignResidency() {
+        var descriptor = ResourceInfo.of(Font.class, Font.STRING_TTF_FILE, sourceHanSansUri());
+        try (var owner = new ResourceManager(null); var other = new ResourceManager(null)) {
+            Font font = owner.fetchResource(descriptor);
+            assertTrue(font.loadBitmap(descriptor.getFileObject()));
+            long originalSize = owner.getTotalMemorySize();
+
+            try {
+                assertAll(
+                        () -> assertThrows(IllegalArgumentException.class, () -> other.load(font)),
+                        () -> assertEquals(0L, other.getTotalMemorySize()),
+                        () -> assertThrows(IllegalArgumentException.class, () -> other.close(font)),
+                        () -> assertTrue(font.isInMemory()),
+                        () -> assertEquals(originalSize, owner.getTotalMemorySize()),
+                        () -> assertEquals(List.of(font), owner.getInMemoryResources()));
+            } finally {
+                // Recover the owner's resident state if the foreign close marked it unloaded.
+                if (!font.isInMemory()) {
+                    owner.load(font);
+                }
+            }
+        }
+    }
+
+    @Test
     void standalonePreloadFinishesBeforeReturning() {
         var descriptor = ResourceInfo.of(Font.class, Font.STRING_TTF_FILE, sourceHanSansUri());
         try (var manager = new ResourceManager(null)) {
