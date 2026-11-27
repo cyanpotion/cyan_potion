@@ -44,7 +44,7 @@ final class ContactTracker {
         }
     }
 
-    private List<Pair> activeContacts = List.of();
+    private ArrayList<Pair> activeContacts = new ArrayList<>();
 
     /**
      * Merges contacts in body ID order before publishing the new contact set.
@@ -54,7 +54,7 @@ final class ContactTracker {
         broadPhase.visitCandidates(bodies, Body::allowsContactWith, update::visit);
         List<ContactEvent> result = update.finish();
         if (update.nextContacts != null) {
-            activeContacts = update.nextContacts;
+            activeContacts = update.publishContacts();
         }
         return result;
     }
@@ -76,12 +76,13 @@ final class ContactTracker {
 
     private static final class ContactUpdate {
         private final long tick;
-        private final List<Pair> previous;
-        private List<Pair> nextContacts;
+        private final ArrayList<Pair> previous;
+        private ArrayList<Pair> nextContacts;
         private List<ContactEvent> events;
         private int previousIndex;
+        private int suffixStart;
 
-        private ContactUpdate(long tick, List<Pair> previous) {
+        private ContactUpdate(long tick, ArrayList<Pair> previous) {
             this.tick = tick;
             this.previous = previous;
         }
@@ -115,14 +116,39 @@ final class ContactTracker {
 
         private void recordChange(Pair contact, ContactEvent.Type type) {
             if (nextContacts == null) {
-                // The pair at previousIndex has yet to be matched. The prefix consists of persistent contacts.
-                nextContacts = new ArrayList<>(previousIndex);
-                for (int i = 0; i < previousIndex; i++) {
-                    nextContacts.add(previous.get(i));
+                // Keep a long verified prefix in place and stage only the suffix that follows it.
+                if (previousIndex > previous.size() / 2) {
+                    suffixStart = previousIndex;
+                    nextContacts = new ArrayList<>();
+                } else {
+                    nextContacts = new ArrayList<>(previousIndex);
+                    for (int i = 0; i < previousIndex; i++) {
+                        nextContacts.add(previous.get(i));
+                    }
                 }
                 events = new ArrayList<>();
             }
             events.add(contact.event(tick, type));
+        }
+
+        private ArrayList<Pair> publishContacts() {
+            if (suffixStart == 0) {
+                return nextContacts;
+            }
+            int size = Math.addExact(suffixStart, nextContacts.size());
+            // Reserve before overwriting any committed contacts.
+            previous.ensureCapacity(size);
+            int overlapEnd = Math.min(size, previous.size());
+            for (int i = suffixStart; i < overlapEnd; i++) {
+                previous.set(i, nextContacts.get(i - suffixStart));
+            }
+            for (int i = overlapEnd; i < size; i++) {
+                previous.add(nextContacts.get(i - suffixStart));
+            }
+            while (previous.size() > size) {
+                previous.remove(previous.size() - 1);
+            }
+            return previous;
         }
 
         private List<ContactEvent> finish() {

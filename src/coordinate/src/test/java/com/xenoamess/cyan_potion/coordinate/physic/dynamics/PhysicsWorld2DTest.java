@@ -526,6 +526,49 @@ class PhysicsWorld2DTest {
     }
 
     @Test
+    void publishesChangesAfterALongContactPrefixWithoutChangingEarlierEvents() {
+        var world = new PhysicsWorld2D(1, 0, 0);
+        var box = new ColliderShape.Box(0.5, 0.5);
+        for (int i = 0; i < 8; i++) {
+            var pair = new BodyDefinition(BodyType.STATIC, box, 4 * i, 0, 0, 0, 0, PhysicsMaterial.DEFAULT, true);
+            world.createBody(pair);
+            world.createBody(pair);
+        }
+        var tail = new BodyDefinition(BodyType.STATIC, box, 40, 0, 0, 0, 0, PhysicsMaterial.DEFAULT, true);
+        var a = world.createBody(tail);
+        var b = world.createBody(tail);
+        var c = world.createBody(new BodyDefinition(BodyType.KINEMATIC, box, 41.25, 0, 0, 0, 0,
+                PhysicsMaterial.DEFAULT, true));
+
+        var initialEvents = world.step();
+        assertEquals(9, initialEvents.size());
+        world.setCollisionFilter(b, new CollisionFilter(1, 0));
+        world.setVelocity(c, -0.5, 0);
+        var overflow = world.createBody(new BodyDefinition(BodyType.KINEMATIC, box, Double.MAX_VALUE, 0,
+                Double.MAX_VALUE, 0, 0, PhysicsMaterial.DEFAULT, true));
+        assertThrows(ArithmeticException.class, world::step);
+        assertEquals(1, world.tick());
+        assertTrue(world.removeBody(overflow).isEmpty());
+
+        assertEquals(List.of(new ContactEvent(2, ContactEvent.Type.END, a, b, true),
+                new ContactEvent(2, ContactEvent.Type.BEGIN, a, c, true)), world.step());
+
+        world.setVelocity(c, 0, 0);
+        world.setCollisionFilter(b, CollisionFilter.DEFAULT);
+        assertEquals(List.of(new ContactEvent(3, ContactEvent.Type.BEGIN, a, b, true),
+                new ContactEvent(3, ContactEvent.Type.BEGIN, b, c, true)), world.step());
+        assertEquals(List.of(new ContactEvent(3, ContactEvent.Type.END, a, c, true),
+                new ContactEvent(3, ContactEvent.Type.END, b, c, true)), world.removeBody(c));
+        world.setCollisionFilter(b, new CollisionFilter(1, 0));
+        assertEquals(List.of(new ContactEvent(4, ContactEvent.Type.END, a, b, true)), world.step());
+
+        world.setCollisionFilter(b, CollisionFilter.DEFAULT);
+        assertEquals(List.of(new ContactEvent(5, ContactEvent.Type.BEGIN, a, b, true)), world.step());
+        assertTrue(world.step().isEmpty());
+        assertEquals(new ContactEvent(1, ContactEvent.Type.BEGIN, a, b, true), initialEvents.get(8));
+    }
+
+    @Test
     void stableContactPrefixSurvivesMiddleChangesAndTrailingEnds() {
         var world = new PhysicsWorld2D(1, 0, 0);
         var sensors = List.of(0.0, 0.0, 4.0, 4.0, 4.0, 8.0, 8.0).stream()
