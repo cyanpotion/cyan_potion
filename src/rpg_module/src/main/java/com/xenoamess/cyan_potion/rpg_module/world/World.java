@@ -350,28 +350,30 @@ public class World extends AbstractEntityScene {
      */
     @Override
     public boolean draw() {
-        int posX =
-                (int) (this.getCamera().getPosX() / RpgModuleDataCenter.TILE_SIZE);
-        int posY =
-                (int) (this.getCamera().getPosY() / RpgModuleDataCenter.TILE_SIZE);
+        int tileSize = RpgModuleDataCenter.TILE_SIZE;
+        var camera = getCamera();
+        float scale = getScale();
+        int viewColumns = getViewX();
+        int viewRows = getViewY();
+        int firstX = (int) (camera.getPosX() / tileSize) - viewColumns / 2 + 1;
+        int firstY = (int) (camera.getPosY() / tileSize) - viewRows / 2;
+        int endX = Math.min(getGameMap().getWidth(), firstX + viewColumns);
+        int endY = Math.min(getGameMap().getHeight(), firstY + viewRows);
 
-        //TODO
-        for (int i = 0; i < getViewX(); i++) {
-            for (int j = 0; j < getViewY(); j++) {
-                GameTile t = getTile(i + posX - (getViewX() / 2) + 1,
-                        j + posY - (getViewY() / 2));
-                if (t != null) {
-                    for (Bindable au : t.getBindables()) {
-                        this.drawBindableAbsolute(this.getCamera(),
-                                this.getScale(), au,
-                                (i + posX - (getViewX() / 2F) + 1F) * RpgModuleDataCenter.TILE_SIZE,
-                                (j + posY - (getViewY() / 2F)) * RpgModuleDataCenter.TILE_SIZE,
-                                RpgModuleDataCenter.TILE_SIZE);
+        for (int x = Math.max(0, firstX); x < endX; x++) {
+            float worldX = (float) x * tileSize;
+            for (int y = Math.max(0, firstY); y < endY; y++) {
+                GameTile tile = getTile(x, y);
+                if (tile != null) {
+                    float worldY = (float) y * tileSize;
+                    for (Bindable bindable : tile.getBindables()) {
+                        if (bindable != null) {
+                            drawBindableAbsolute(camera, scale, bindable, worldX, worldY, tileSize);
+                        }
                     }
                 }
             }
         }
-
 
         TreeMap<Integer, ArrayList<AbstractEntity>> layerToEntities =
                 new TreeMap<>();
