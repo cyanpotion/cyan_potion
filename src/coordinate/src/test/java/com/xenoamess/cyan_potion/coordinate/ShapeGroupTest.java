@@ -26,6 +26,63 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 public class ShapeGroupTest {
     @Test
+    void singleAxisMovementTranslatesTheGroupAndItsMembers() {
+        var leaf = rectangle(10, 20, 3);
+        var mover = group(leaf);
+
+        mover.moveX(140);
+        assertEquals(140f, mover.getCenterPosX());
+        assertEquals(150f, leaf.getCenterPosX());
+        assertEquals(20f, leaf.getCenterPosY());
+
+        mover.moveY(-80);
+        assertEquals(-80f, mover.getCenterPosY());
+        assertEquals(-60f, leaf.getCenterPosY());
+        assertTrue(mover.ifIn(new Vector3f(150, -60, 3)));
+        assertFalse(mover.ifIn(new Vector3f(10, 20, 3)));
+    }
+
+    @Test
+    void aSubclassCanComposeAxesWithoutReenteringItsOwnMove() {
+        var leaf = rectangle(-100, 10, 3);
+        var nested = group(leaf);
+        var mover = new AxisComposedGroup(leaf, nested);
+
+        mover.move(140, -20);
+
+        assertEquals(140f, mover.getCenterPosX());
+        assertEquals(-20f, mover.getCenterPosY());
+        assertEquals(140f, nested.getCenterPosX());
+        assertEquals(-20f, nested.getCenterPosY());
+        assertEquals(40f, leaf.getCenterPosX());
+        assertEquals(-10f, leaf.getCenterPosY());
+    }
+
+    @Test
+    void reRegisteringAfterAxisMovementReplacesTheCellsAndCollisionLinks() {
+        AbstractEntityScene scene = scene();
+        var leaf = rectangle(-300, 10, 3);
+        var mover = group(group(leaf));
+        var target = rectangle(100, -118, 3);
+        new StaticEntity(scene, 0, 0, 20, 20, 0, null, mover);
+        new StaticEntity(scene, 100, -118, 20, 20, 0, null, target);
+        assertTrue(mover.register());
+        assertTrue(target.register());
+        var originalCells = mover.getBoxes();
+
+        mover.moveX(400);
+        mover.moveY(-128);
+        assertFalse(mover.register());
+
+        assertTrue(mover.ifIn(new Vector3f(100, -118, 3)));
+        assertFalse(mover.ifIn(new Vector3f(-300, 10, 3)));
+        assertTrue(originalCells.stream().noneMatch(scene.getBoxToShapeMap()::containsKey));
+        assertEquals(mover.getBoxes(), scene.getBoxToShapeMap().keySet());
+        assertEquals(Set.of(target), scene.getShapeCollisionSet().get(mover));
+        assertEquals(Set.of(mover), scene.getShapeCollisionSet().get(target));
+    }
+
+    @Test
     void nestedGroupsCompareTheirLeavesInEitherOrder() {
         ShapeGroup group = group(group(rectangle(-240, -200, 3)), rectangle(-180, -140, 7));
         HorizontalRectangle matchingLeaf = rectangle(-240, -200, 3);
@@ -154,6 +211,18 @@ public class ShapeGroupTest {
     public static final class TestGroup extends ShapeGroup {
         private TestGroup() {
             super(null, new Vector3f(), new Vector3f(), List.of());
+        }
+    }
+
+    private static final class AxisComposedGroup extends ShapeGroup {
+        private AxisComposedGroup(AbstractShape... shapes) {
+            super(null, new Vector3f(), new Vector3f(), List.of(shapes));
+        }
+
+        @Override
+        public void move(float movementX, float movementY) {
+            moveX(movementX);
+            moveY(movementY);
         }
     }
 

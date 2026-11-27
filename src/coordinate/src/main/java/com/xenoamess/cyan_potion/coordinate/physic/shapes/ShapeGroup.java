@@ -43,8 +43,8 @@ import java.util.Set;
  * Relations involving a group report whether any of its children collide.
  * The child instances and the list returned by {@code getShapes()} are shared with callers.
  * Register the group as a single shape and use {@link #tryMove(float, float)} or
- * {@link #forceMove(float, float)} to move its indexed geometry. After editing the children
- * directly, call {@link #register()} again to refresh the group's collision index.
+ * {@link #forceMove(float, float)} to move its indexed geometry. After direct moves or
+ * edits to the children, call {@link #register()} again to refresh the group's collision index.
  *
  * @author XenoAmess
  * @version 0.162.3
@@ -100,19 +100,38 @@ public class ShapeGroup extends AbstractShape {
 
     @Override
     public void move(float movementX, float movementY) {
-        Set<AbstractShape> moved = Collections.newSetFromMap(new IdentityHashMap<>());
-        moved.add(this);
-        move(movementX, movementY, moved);
+        translate(movementX, movementY);
     }
 
-    private void move(float movementX, float movementY, Set<AbstractShape> moved) {
-        super.move(movementX, movementY);
+    @Override
+    public void moveX(float movementX) {
+        if (movementX != 0f) {
+            translate(movementX, 0f);
+        }
+    }
+
+    @Override
+    public void moveY(float movementY) {
+        if (movementY != 0f) {
+            translate(0f, movementY);
+        }
+    }
+
+    private void translate(float movementX, float movementY) {
+        Set<AbstractShape> moved = Collections.newSetFromMap(new IdentityHashMap<>());
+        moved.add(this);
+        translate(movementX, movementY, moved);
+    }
+
+    private void translate(float movementX, float movementY, Set<AbstractShape> moved) {
+        super.moveX(movementX);
+        super.moveY(movementY);
         for (AbstractShape child : shapes) {
             if (!moved.add(child)) {
                 continue;
             }
             if (child instanceof ShapeGroup group) {
-                group.move(movementX, movementY, moved);
+                group.translate(movementX, movementY, moved);
             } else {
                 child.move(movementX, movementY);
             }
