@@ -3,6 +3,7 @@ package com.xenoamess.cyan_potion.demo.world;
 import com.xenoamess.cyan_potion.base.GameManager;
 import com.xenoamess.cyan_potion.base.GameWindow;
 import com.xenoamess.cyan_potion.base.game_window_components.GameWindowComponentTreeNode;
+import com.xenoamess.cyan_potion.base.game_window_components.controllable_game_window_components.Button;
 import com.xenoamess.cyan_potion.base.game_window_components.controllable_game_window_components.InputBox;
 import com.xenoamess.cyan_potion.base.io.input.gamepad.GamepadButtonEvent;
 import com.xenoamess.cyan_potion.base.io.input.keyboard.KeyboardEvent;
@@ -30,6 +31,8 @@ import static com.xenoamess.cyan_potion.base.io.input.gamepad.JXInputGamepadData
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_D;
@@ -193,6 +196,51 @@ class WorldForDemoMenuTest {
             assertTrue(world.getMenu().isShow());
             mouse(manager, input, GLFW_RELEASE);
             assertEquals(-1, input.getNowSelectStartPos());
+        }
+    }
+
+    @Test
+    void keepsTheUnderlyingButtonUnchangedUntilTheCursorReentersAfterTheMenuCloses() throws IOException {
+        writeMap();
+        try (var manager = new HeadlessManager()) {
+            var world = startDemo(manager);
+            var button = world.getGameWindowComponentTreeNode().getChildren().stream()
+                    .map(GameWindowComponentTreeNode::getGameWindowComponent)
+                    .filter(Button.class::isInstance).map(Button.class::cast).findFirst().orElseThrow();
+            var initialIcon = button.getButtonPicture().getBindable();
+            assertNotNull(initialIcon);
+
+            moveCursor(manager, 250, 220);
+            tapEscape(manager);
+            manager.getGameWindowComponentTree().update();
+            tapEscape(manager);
+            assertTrue(world.getMenu().isShow());
+
+            moveCursor(manager, 50, 50);
+            moveCursor(manager, 250, 220);
+            moveCursor(manager, 50, 50);
+            assertEquals("DEMO", button.getButtonText());
+            assertSame(initialIcon, button.getButtonPicture().getBindable());
+
+            tapEscape(manager);
+            manager.getGameWindowComponentTree().update();
+            assertFalse(world.getMenu().isShow());
+            assertEquals("DEMO", button.getButtonText());
+
+            moveCursor(manager, 250, 220);
+            moveCursor(manager, 50, 50);
+            assertEquals("", button.getButtonText());
+            assertSame(initialIcon, button.getButtonPicture().getBindable());
+
+            moveCursor(manager, 250, 220);
+            moveCursor(manager, 50, 50);
+            assertEquals("LOL", button.getButtonText());
+            assertNull(button.getButtonPicture().getBindable());
+
+            moveCursor(manager, 250, 220);
+            moveCursor(manager, 50, 50);
+            assertEquals("DEMO", button.getButtonText());
+            assertSame(initialIcon, button.getButtonPicture().getBindable());
         }
     }
 
@@ -418,6 +466,13 @@ class WorldForDemoMenuTest {
 
     private static void key(GameManager manager, int key, int action) {
         new KeyboardEvent(0, key, 0, action, 0).apply(manager);
+    }
+
+    private static void moveCursor(GameManager manager, float x, float y) {
+        var window = manager.getGameWindow();
+        window.setMousePosX(x);
+        window.setMousePosY(y);
+        manager.getGameWindowComponentTree().update();
     }
 
     private static void scroll(GameManager manager, double horizontal, double vertical) {

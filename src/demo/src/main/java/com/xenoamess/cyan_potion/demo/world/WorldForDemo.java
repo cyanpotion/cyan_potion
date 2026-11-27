@@ -152,6 +152,9 @@ public final class WorldForDemo extends World {
     {
         demoButton.registerOnMouseEnterAreaCallback(
                 mouseButtonEvent -> {
+                    if (menu != null && menu.isShow()) {
+                        return null;
+                    }
                     switch (demoButton.getButtonText()) {
                         case "DEMO":
                             demoButton.setButtonText("");
