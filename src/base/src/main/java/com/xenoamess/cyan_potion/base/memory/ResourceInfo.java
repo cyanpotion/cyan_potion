@@ -107,7 +107,8 @@ class ResourceInfoDeserializer extends JsonDeserializer<ResourceInfo> {
         String resourceInfoFileString = arrayNode.get(2).asText();
         String[] resourceInfoValues = new String[len - 3];
         for (int i = 3; i < len; i++) {
-            resourceInfoValues[i - 3] = arrayNode.get(i).asText();
+            JsonNode value = arrayNode.get(i);
+            resourceInfoValues[i - 3] = value.isNull() ? null : value.asText();
         }
 
         return ResourceInfo.of(

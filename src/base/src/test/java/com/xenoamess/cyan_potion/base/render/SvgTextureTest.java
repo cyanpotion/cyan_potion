@@ -9,9 +9,13 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SvgTextureTest {
@@ -27,6 +31,30 @@ class SvgTextureTest {
         Path svg = writeSvg(directory);
         assertTexture(svg, 12, 256, "12");
         assertTexture(svg, 256, 14, "invalid", "14");
+    }
+
+    @Test
+    void sharesTheCachedSvgWhenTheDescriptorOmitsAWidth(@TempDir Path directory) throws IOException {
+        String uri = writeSvg(directory).toUri().toString();
+        var descriptor = ResourceInfo.of(Texture.class, Texture.STRING_SVG, uri, null, "14");
+        var literal = ResourceInfo.of(Texture.class, Texture.STRING_SVG, uri, "null", "14");
+        String json = descriptor.toString();
+
+        try (var manager = new ResourceManager(null)) {
+            var texture = new CapturingTexture(manager, descriptor);
+            manager.putResource(descriptor, texture);
+            assertTrue(Texture.loadAsSvgTexture(texture));
+            assertEquals(256, texture.rasterWidth);
+            assertEquals(14, texture.rasterHeight);
+
+            assertAll(
+                    () -> assertArrayEquals(new String[]{null, "14"}, ResourceInfo.of(json).getValues()),
+                    () -> assertSame(descriptor, ResourceInfo.of(json)),
+                    () -> assertSame(texture, manager.getResource(Texture.class, json)),
+                    () -> assertSame(texture, manager.fetchResource(Texture.class, json)),
+                    () -> assertSame(literal, ResourceInfo.of(literal.toString())),
+                    () -> assertNotSame(literal, ResourceInfo.of(json)));
+        }
     }
 
     @Test
@@ -65,7 +93,11 @@ class SvgTextureTest {
         private int[] pixels;
 
         private CapturingTexture(ResourceInfo<Texture> key) {
-            super(new ResourceManager(null), key);
+            this(new ResourceManager(null), key);
+        }
+
+        private CapturingTexture(ResourceManager manager, ResourceInfo<Texture> key) {
+            super(manager, key);
         }
 
         @Override
