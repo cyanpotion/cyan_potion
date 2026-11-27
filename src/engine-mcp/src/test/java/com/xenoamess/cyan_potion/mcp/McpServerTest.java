@@ -12,10 +12,15 @@ import java.io.PrintWriter;
 import java.io.StringReader;
 import java.io.StringWriter;
 import java.math.BigDecimal;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.time.Duration;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
@@ -182,6 +187,66 @@ class McpServerTest {
     private static JsonNode readEvents(McpServer server, Object cursor) throws Exception {
         return server.process(rpc(5, "tools/call", Map.of("name", "engine_events", "arguments",
                 Map.of("after", cursor)))).path("result");
+    }
+
+    @Test void loopbackRequiresOneCompleteJsonRequestBeforeEnqueue(@TempDir Path directory) throws Exception {
+        Path session = directory.resolve("session.json");
+        AutomationTarget target = new AutomationTarget() {
+            private int value;
+
+            @Override public JsonNode state() {
+                return AutomationBridge.JSON.createObjectNode().put("value", value);
+            }
+
+            @Override public List<Command> commands() {
+                return List.of(new Command("increment", "Increment counter",
+                        AutomationBridge.JSON.createObjectNode().put("type", "object")));
+            }
+
+            @Override public JsonNode execute(String name, JsonNode arguments) {
+                value++;
+                return state();
+            }
+
+            @Override public byte[] screenshot() {
+                return new byte[0];
+            }
+        };
+        var owner = Executors.newSingleThreadScheduledExecutor();
+        try (AutomationBridge bridge = new AutomationBridge(target, session, 0)) {
+            owner.scheduleAtFixedRate(bridge::drain, 0, 5, TimeUnit.MILLISECONDS);
+            JsonNode descriptor = AutomationBridge.JSON.readTree(session.toFile());
+            var request = HttpRequest.newBuilder(URI.create(descriptor.path("url").asText()))
+                    .header("Authorization", "Bearer " + descriptor.path("token").asText())
+                    .header("Content-Type", "application/json")
+                    .timeout(Duration.ofSeconds(5));
+            var client = HttpClient.newHttpClient();
+            String command = "{\"operation\":\"command\",\"name\":\"increment\",\"arguments\":{}}";
+            for (String suffix : List.of(" {}", " incomplete")) {
+                var response = client.send(request.POST(HttpRequest.BodyPublishers.ofString(command + suffix)).build(),
+                        HttpResponse.BodyHandlers.ofString());
+                assertEquals(400, response.statusCode());
+            }
+            var mcp = new McpServer(session);
+            initialize(mcp);
+            JsonNode before = mcp.process(rpc(2, "tools/call", Map.of("name", "engine_status")));
+            assertEquals(0, before.at("/result/structuredContent/data/value").asInt(-1));
+            JsonNode noEvents = readEvents(mcp, 0).at("/structuredContent/data");
+            assertTrue(noEvents.isArray());
+            assertTrue(noEvents.isEmpty());
+
+            var response = client.send(request.POST(HttpRequest.BodyPublishers.ofString(command + " \r\n\t")).build(),
+                    HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, response.statusCode());
+            JsonNode after = mcp.process(rpc(3, "tools/call", Map.of("name", "engine_status")));
+            assertEquals(1, after.at("/result/structuredContent/data/value").asInt(-1));
+            JsonNode events = mcp.process(rpc(4, "tools/call", Map.of("name", "engine_events")))
+                    .at("/result/structuredContent/data");
+            assertEquals(1, events.size());
+            assertEquals("increment", events.get(0).path("command").asText());
+        } finally {
+            owner.shutdownNow();
+        }
     }
 
     @Test void commandsTravelThroughLoopbackAndOwnerQueue(@TempDir Path directory) throws Exception {

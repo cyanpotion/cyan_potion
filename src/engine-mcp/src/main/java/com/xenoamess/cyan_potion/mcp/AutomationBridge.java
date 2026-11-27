@@ -1,7 +1,9 @@
 package com.xenoamess.cyan_potion.mcp;
 
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.ObjectReader;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.sun.net.httpserver.HttpExchange;
@@ -25,6 +27,7 @@ import java.util.concurrent.TimeoutException;
 /** Loopback-only bridge. The host must call drain() on its game/render thread. */
 public final class AutomationBridge implements AutoCloseable {
     public static final ObjectMapper JSON = new ObjectMapper();
+    static final ObjectReader REQUEST_DOCUMENTS = JSON.reader().with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
     private final AutomationTarget target;
     private final HttpServer server;
     private final java.util.concurrent.ExecutorService workers;
@@ -94,7 +97,7 @@ public final class AutomationBridge implements AutoCloseable {
             }
             byte[] body = exchange.getRequestBody().readNBytes(1_048_577);
             if (body.length > 1_048_576) { reply(exchange, 413, Map.of("error", "Request too large")); return; }
-            JsonNode request = JSON.readTree(body);
+            JsonNode request = REQUEST_DOCUMENTS.readTree(body);
             if (request == null || !request.isObject() || !request.path("operation").isTextual()) {
                 reply(exchange, 400, Map.of("error", "An operation is required")); return;
             }
