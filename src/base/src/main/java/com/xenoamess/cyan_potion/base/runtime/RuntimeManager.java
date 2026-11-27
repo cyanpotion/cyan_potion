@@ -25,7 +25,6 @@
 package com.xenoamess.cyan_potion.base.runtime;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
-import com.xenoamess.cyan_potion.base.DataCenter;
 import com.xenoamess.cyan_potion.base.GameManager;
 import com.xenoamess.cyan_potion.base.SubManager;
 import lombok.EqualsAndHashCode;
@@ -33,6 +32,7 @@ import lombok.ToString;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -168,9 +168,15 @@ public class RuntimeManager extends SubManager {
         }
 
         List<RuntimeVariableStruct> snapshots = new ArrayList<>(loaded.size());
+        var writer = SaveFileContent.runtimeDocumentWriter();
         for (int index = 0; index < loaded.size(); index++) {
             RuntimeVariableStruct target = runtimeVariableStructList.get(index);
-            snapshots.add(DataCenter.getObjectMapper().convertValue(target, target.getClass()));
+            try {
+                String document = writer.writeValueAsString(target);
+                snapshots.add(SaveFileContent.readRuntimeDocument(document, target.getClass()));
+            } catch (IOException failure) {
+                throw new IllegalArgumentException("Cannot capture runtime variable at index " + index, failure);
+            }
         }
 
         int index = 0;

@@ -32,6 +32,7 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonDeserializer;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.JsonSerializer;
+import com.fasterxml.jackson.databind.ObjectWriter;
 import com.fasterxml.jackson.databind.SerializerProvider;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import com.fasterxml.jackson.databind.annotation.JsonSerialize;
@@ -50,8 +51,7 @@ class SaveFileContentSerializer extends JsonSerializer<SaveFileContent> {
     @Override
     public void serialize(SaveFileContent value, JsonGenerator jsonGenerator, SerializerProvider provider)
             throws IOException {
-        var runtimeWriter = DataCenter.getObjectMapper().writer()
-                .with(JsonGenerator.Feature.STRICT_DUPLICATE_DETECTION);
+        var runtimeWriter = SaveFileContent.runtimeDocumentWriter();
         jsonGenerator.writeStartObject();
         jsonGenerator.writeNumberField(SaveFileContent.STRING_SAVE_TIME, value.getSaveTime());
         jsonGenerator.writeArrayFieldStart(SaveFileContent.STRING_RUNTIME_VARIABLE_STRUCT_LIST);
@@ -110,14 +110,8 @@ class SaveFileContentDeserializer extends JsonDeserializer<SaveFileContent> {
             int index = result.getRuntimeVariableStructList().size();
             Class<? extends RuntimeVariableStruct> structClass = resolveStructClass(className.asText(),
                     registeredTypes, index);
-            RuntimeVariableStruct value = DataCenter.getObjectMapper().readerFor(structClass)
-                    .with(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
-                    .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
-                    .readValue(contents.asText());
-            if (value == null) {
-                throw new IOException("Missing runtime variable " + className.asText());
-            }
-            result.getRuntimeVariableStructList().add(value);
+            result.getRuntimeVariableStructList()
+                    .add(SaveFileContent.readRuntimeDocument(contents.asText(), structClass));
         }
         return result;
     }
@@ -152,6 +146,22 @@ class SaveFileContentDeserializer extends JsonDeserializer<SaveFileContent> {
 @JsonDeserialize(using = SaveFileContentDeserializer.class)
 class SaveFileContent {
     static final Object REGISTERED_RUNTIME_TYPES = new Object();
+
+    static ObjectWriter runtimeDocumentWriter() {
+        return DataCenter.getObjectMapper().writer().with(JsonGenerator.Feature.STRICT_DUPLICATE_DETECTION);
+    }
+
+    static RuntimeVariableStruct readRuntimeDocument(String document, Class<? extends RuntimeVariableStruct> type)
+            throws IOException {
+        RuntimeVariableStruct value = DataCenter.getObjectMapper().readerFor(type)
+                .with(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
+                .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+                .readValue(document);
+        if (value == null) {
+            throw new IOException("Missing runtime variable " + type.getName());
+        }
+        return value;
+    }
 
     /**
      * Constant <code>ClassNameString="className"</code>

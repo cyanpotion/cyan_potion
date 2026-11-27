@@ -30,6 +30,7 @@ import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -807,6 +808,56 @@ class SavePublicationTest {
     }
 
     @Test
+    void runtimeLoadRestoresAStoredCustomScalar() {
+        GameManager manager = manager();
+        SaveManager saves = manager.getSaveManager();
+        saves.setCurrentSaveFilePath(temp + "/");
+        saves.init();
+        RuntimeManager runtime = manager.getRuntimeManager();
+        RawPayload live = new RawPayload(8);
+        live.registerTo(runtime);
+        runtime.save();
+        assertEquals(8, loadValue(saves.getCurrentSaveFileObject()));
+
+        live.value = 1;
+        runtime.load();
+
+        assertEquals(8, live.value);
+        assertEquals(List.of(8), live.restoredValues);
+    }
+
+    @Test
+    void runtimeLoadRollsBackCustomScalarAfterALaterCallbackFails() {
+        GameManager manager = manager();
+        SaveManager saves = manager.getSaveManager();
+        saves.setCurrentSaveFilePath(temp + "/");
+        saves.init();
+        SaveFileObject current = saves.getCurrentSaveFileObject();
+        RuntimeManager runtime = manager.getRuntimeManager();
+        RawPayload first = new RawPayload(1);
+        FailingLoadPayload second = new FailingLoadPayload();
+        second.value = 2;
+        first.registerTo(runtime);
+        second.registerTo(runtime);
+        runtime.save();
+        FailingLoadPayload rejected = new FailingLoadPayload();
+        rejected.value = -1;
+        SaveFileObject target = saves.getSaveFileObject(1);
+        target.save(List.of(new RawPayload(7), rejected));
+        assertEquals(7, loadValue(target));
+
+        IllegalArgumentException failure = assertThrows(IllegalArgumentException.class, () -> runtime.load(1));
+
+        assertAll(
+                () -> assertEquals("Cannot restore a negative value", failure.getMessage()),
+                () -> assertEquals(List.of(7, 1), first.restoredValues),
+                () -> assertEquals(1, first.value),
+                () -> assertEquals(2, second.value),
+                () -> assertSame(current, saves.getCurrentSaveFileObject())
+        );
+    }
+
+    @Test
     void failedLoadKeepsSelectedSlotAndRuntimeValues() throws Exception {
         GameManager manager = manager();
         SaveManager saves = manager.getSaveManager();
@@ -1302,16 +1353,23 @@ class SavePublicationTest {
 
     @JsonSerialize(using = RawPayloadSerializer.class)
     public static final class RawPayload extends Payload {
-        private final String document;
+        private final String rawDocument;
+        private final List<Integer> restoredValues = new ArrayList<>();
 
         @JsonCreator(mode = JsonCreator.Mode.DELEGATING)
         public RawPayload(int value) {
             super(value);
-            document = Integer.toString(value);
+            rawDocument = null;
         }
 
         private RawPayload(String document) {
-            this.document = document;
+            rawDocument = document;
+        }
+
+        @Override
+        public void loadFrom(Object source) {
+            super.loadFrom(source);
+            restoredValues.add(value);
         }
     }
 
@@ -1319,7 +1377,7 @@ class SavePublicationTest {
         @Override
         public void serialize(RawPayload value, JsonGenerator generator, SerializerProvider serializers)
                 throws IOException {
-            generator.writeRawValue(value.document);
+            generator.writeRawValue(value.rawDocument == null ? Integer.toString(value.value) : value.rawDocument);
         }
     }
 
