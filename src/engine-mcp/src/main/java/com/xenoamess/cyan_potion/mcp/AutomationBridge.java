@@ -16,7 +16,9 @@ import java.nio.file.Path;
 import java.security.SecureRandom;
 import java.time.Instant;
 import java.util.ArrayDeque;
+import java.util.Arrays;
 import java.util.Base64;
+import java.util.HexFormat;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
@@ -30,6 +32,9 @@ import java.util.concurrent.TimeoutException;
 public final class AutomationBridge implements AutoCloseable {
     public static final ObjectMapper JSON = new ObjectMapper();
     static final String EVENT_STREAM_HEADER = "Cyan-Potion-Event-Stream";
+    // PNG signature followed by the length and type of the first IHDR chunk.
+    private static final byte[] PNG_HEADER_PREFIX = HexFormat.of().parseHex("89504e470d0a1a0a0000000d49484452");
+    private static final int PNG_HEADER_BYTES = PNG_HEADER_PREFIX.length + 13 + Integer.BYTES;
     static final ObjectReader REQUEST_DOCUMENTS = JSON.reader().with(
             DeserializationFeature.FAIL_ON_TRAILING_TOKENS, DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS);
     private final AutomationTarget target;
@@ -183,7 +188,15 @@ public final class AutomationBridge implements AutoCloseable {
         String operation = request.path("operation").asText();
         if ("screenshot".equals(operation)) {
             AutomationTarget.PreparedScreenshot frame = target.prepareScreenshot();
-            return () -> Map.of("mimeType", "image/png", "data", Base64.getEncoder().encodeToString(frame.encodePng()));
+            return () -> {
+                byte[] png = frame.encodePng();
+                if (png == null || png.length < PNG_HEADER_BYTES
+                        || Arrays.mismatch(png, 0, PNG_HEADER_PREFIX.length,
+                                PNG_HEADER_PREFIX, 0, PNG_HEADER_PREFIX.length) != -1) {
+                    throw new IOException("Screenshot encoder did not produce a PNG image");
+                }
+                return Map.of("mimeType", "image/png", "data", Base64.getEncoder().encodeToString(png));
+            };
         }
 
         JsonNode response = switch (operation) {

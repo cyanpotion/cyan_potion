@@ -16,6 +16,7 @@ public interface AutomationTarget {
     /** Executes a command and returns its JSON result, or {@code null} for a successful command without data. */
     JsonNode execute(String command, JsonNode arguments);
 
+    /** Captures the current frame and returns its PNG bytes. */
     byte[] screenshot() throws Exception;
 
     /**

@@ -30,6 +30,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
@@ -825,12 +826,16 @@ class McpServerTest {
 
     @Test void commandsTravelThroughLoopbackAndOwnerQueue(@TempDir Path directory) throws Exception {
         Path session = directory.resolve("session.json");
+        var encoded = new ByteArrayOutputStream();
+        assertTrue(ImageIO.write(new BufferedImage(1, 1, BufferedImage.TYPE_INT_RGB), "png", encoded));
+        byte[] png = encoded.toByteArray();
+        var capture = new AtomicReference<>(png);
         AutomationTarget target = new AutomationTarget() {
             private int value;
             public JsonNode state() { return AutomationBridge.JSON.valueToTree(Map.of("value", value)); }
             public List<Command> commands() { return List.of(new Command("increment", "Increment counter", AutomationBridge.JSON.createObjectNode().put("type", "object"))); }
             public JsonNode execute(String name, JsonNode arguments) { value++; return state(); }
-            public byte[] screenshot() { return new byte[]{1, 2, 3}; }
+            public byte[] screenshot() { return capture.get(); }
         };
         var owner = Executors.newSingleThreadScheduledExecutor();
         try (AutomationBridge bridge = new AutomationBridge(target, session, 0)) {
@@ -869,7 +874,17 @@ class McpServerTest {
             JsonNode image = server.process(rpc(4, "tools/call", Map.of("name", "engine_screenshot")))
                     .path("result").path("content").get(0);
             assertEquals("image", image.path("type").asText());
-            assertEquals("AQID", image.path("data").asText());
+            assertEquals("image/png", image.path("mimeType").asText());
+            assertArrayEquals(png, Base64.getDecoder().decode(image.path("data").asText()));
+            byte[] wrongFirstChunk = png.clone();
+            wrongFirstChunk[13] = 'X';
+            int requestId = 20;
+            for (byte[] invalid : List.of(new byte[0], new byte[64], Arrays.copyOf(png, 32), wrongFirstChunk)) {
+                capture.set(invalid);
+                JsonNode failedCapture = server.process(rpc(requestId++, "tools/call", Map.of("name", "engine_screenshot")))
+                        .path("result");
+                assertToolError(failedCapture, "Screenshot encoder did not produce a PNG image");
+            }
             JsonNode credentials = AutomationBridge.JSON.readTree(session.toFile());
             var response = java.net.http.HttpClient.newHttpClient().send(java.net.http.HttpRequest.newBuilder(java.net.URI.create(credentials.path("url").asText()))
                     .POST(java.net.http.HttpRequest.BodyPublishers.ofString("{}" )).build(), java.net.http.HttpResponse.BodyHandlers.ofString());
