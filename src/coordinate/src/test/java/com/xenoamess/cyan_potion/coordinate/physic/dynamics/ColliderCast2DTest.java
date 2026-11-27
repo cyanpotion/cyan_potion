@@ -444,6 +444,38 @@ class ColliderCast2DTest {
     }
 
     @Test
+    void distantObliqueCastsAccountForTheTargetsDisplacement() {
+        var circle = new ColliderShape.Circle(0.25);
+        for (ColliderShape target : new ColliderShape[]{circle, new ColliderShape.Box(0.25, 0.25)}) {
+            var hit = ColliderCast2D.cast(circle, -256, 0, 128, 4, target, 0, 6.25, -192, -4).orElseThrow();
+            assertTrue(hit.fraction() >= 0.79 && hit.fraction() < 0.8);
+            assertTrue(ColliderCast2D.cast(circle, -256, 0, 128, 4,
+                    target, 0, 64, -192, -4).isEmpty());
+        }
+    }
+
+    @Test
+    void obliqueCircleCastRechecksANominalMissWithinTheTangencyBand() {
+        var circle = new ColliderShape.Circle(0.25);
+        double x = Math.nextDown(-1.0);
+        double y = Math.nextDown(-0.5);
+        double targetX = -Math.nextDown(0x1p-53);
+        double targetY = Math.nextDown(0x1p-54);
+        double roundedX = x - targetX;
+        double roundedY = y - targetY;
+        assertTrue(Math.abs(Math.fma(3, roundedY, -4 * roundedX)) / 5 > 0.5);
+        BigDecimal exactCross = new BigDecimal(y).subtract(new BigDecimal(targetY)).multiply(BigDecimal.valueOf(3))
+                .subtract(new BigDecimal(x).subtract(new BigDecimal(targetX)).multiply(BigDecimal.valueOf(4)));
+        assertTrue(exactCross.compareTo(new BigDecimal(2.5)) < 0);
+
+        var hit = ColliderCast2D.cast(circle, x, y, 3, 4, circle, targetX, targetY, 0, 0).orElseThrow();
+
+        assertTrue(hit.fraction() < 0.2);
+        assertEquals(-0.8, hit.normalX(), 1e-7);
+        assertEquals(0.6, hit.normalY(), 1e-7);
+    }
+
+    @Test
     void obliqueCircleCastChecksTheExactEndOfANearTangentStep() {
         var moving = new ColliderShape.Circle(0.25);
         var target = new ColliderShape.Circle(0.375);
