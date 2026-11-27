@@ -167,8 +167,11 @@ public class Shader implements Closeable {
     }
 
     private static String readShaderSource(String stage, String path) {
-        try (FileObject shader = ResourceManager.getFILE_SYSTEM_MANAGER().resolveFile(path);
-             InputStream input = shader.getContent().getInputStream()) {
+        FileObject shader = ResourceManager.resolveFile(path);
+        if (shader == null) {
+            throw new IllegalStateException("Failed to resolve " + stage + " shader " + path);
+        }
+        try (shader; InputStream input = shader.getContent().getInputStream()) {
             return new String(input.readAllBytes(), StandardCharsets.UTF_8);
         } catch (IOException failure) {
             throw new IllegalStateException("Failed to read " + stage + " shader " + path, failure);
