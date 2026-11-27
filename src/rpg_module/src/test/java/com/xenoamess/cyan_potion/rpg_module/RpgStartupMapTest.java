@@ -301,6 +301,57 @@ class RpgStartupMapTest {
     }
 
     @Test
+    void reloadsARepeatedMapEventInstanceOnlyOncePerFrame() throws IOException {
+        copyBuiltInMapAssets();
+        try (GameManager manager = new GameManager()) {
+            configureSettingsAndSaves(manager);
+            WalkingAnimation4DirsResource.PUT_WALKING_ANIMATION_4_DIRS_RESOURCE_LOADERS.apply(manager);
+            var window = new GameWindow(manager) {
+                private Bindable eventImage;
+                private int eventDraws;
+
+                @Override
+                public void drawBindableRelativeCenter(Bindable bindable, float centerPosX, float centerPosY,
+                                                       float width, float height, Model model, Vector4fc colorScale,
+                                                       float rotateRadius) {
+                    if (bindable == eventImage) {
+                        eventDraws++;
+                    }
+                }
+            };
+            window.setLogicWindowSize(640, 480);
+            World world = new World(window);
+            GameMap map = world.getGameMap();
+            var event = map.getEventUnits().get(0);
+            assertEquals("EV001", event.getEventUnitJson().name);
+            window.eventImage = assertInstanceOf(Texture.class,
+                    assertInstanceOf(Picture.class, event.getPicture()).getBindable());
+            map.getEventUnits().add(event);
+            manager.setTimeToLastUpdate(0.02);
+            event.setMovement(1, 0);
+
+            for (int reload = 0; reload < 2; reload++) {
+                world.loadGameMap(map);
+                assertEquals(List.of(world.getPlayer(), event), world.getDynamicEntityList());
+                assertEquals(2, map.getEventUnits().size());
+                assertTrue(event.getShape().isRegistered());
+                float before = event.getCenterPosX();
+                world.update();
+                assertEquals(before + 1, event.getCenterPosX());
+                window.eventDraws = 0;
+                world.draw();
+                assertEquals(1, window.eventDraws);
+            }
+
+            var distinctEvent = new EventUnit(world, event.getEventUnitJson(), map.getGameTileset());
+            map.getEventUnits().add(distinctEvent);
+            world.loadGameMap(map);
+            assertEquals(List.of(world.getPlayer(), event, distinctEvent), world.getDynamicEntityList());
+            assertTrue(distinctEvent.getShape().isRegistered());
+        }
+    }
+
+    @Test
     void publicMapSetterReplacesEventsAndAppliesOwnershipChecks() throws IOException {
         copyBuiltInMapAssets();
         Path data = root.resolve("www/data");

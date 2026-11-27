@@ -218,6 +218,9 @@ public class World extends AbstractEntityScene {
         GameMap previousMap = getGameMap();
         this.gameMap = gameMap;
         for (EventUnit event : nextEvents) {
+            if (activeMapEvents.contains(event)) {
+                continue;
+            }
             event.registerShape();
             activeMapEvents.add(event);
             getDynamicEntityList().add(event);
