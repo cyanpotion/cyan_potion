@@ -44,6 +44,7 @@ import java.util.Objects;
  */
 public final class ParticleWorld2D {
     private static final int ITERATIONS = 8;
+    private static final double RELATIVE_CONTACT_PADDING = 1e-9;
 
     /** Selects how moving particles interact with stationary obstacles. */
     public enum CollisionDetection {
@@ -131,6 +132,7 @@ public final class ParticleWorld2D {
     private final Map<ParticleHandle, Particle> particles = new LinkedHashMap<>();
     private final Map<DistanceConstraintHandle, DistanceConstraint> constraints = new LinkedHashMap<>();
     private List<Obstacle> obstacles = List.of();
+    private double maximumObstacleExtent;
     private long lastParticleId;
     private long lastConstraintId;
     private long tick;
@@ -281,12 +283,19 @@ public final class ParticleWorld2D {
     public void setObstacles(List<Obstacle> obstacles) {
         List<Obstacle> ordered = new ArrayList<>(List.copyOf(obstacles));
         ordered.sort(Comparator.comparingLong(Obstacle::id));
-        for (int i = 1; i < ordered.size(); i++) {
-            if (ordered.get(i - 1).id() == ordered.get(i).id()) {
+        double maximumExtent = 0;
+        for (int i = 0; i < ordered.size(); i++) {
+            Obstacle obstacle = ordered.get(i);
+            if (i > 0 && ordered.get(i - 1).id() == obstacle.id()) {
                 throw new IllegalArgumentException("Obstacle IDs must be unique");
             }
+            ColliderShape shape = obstacle.shape();
+            double extent = shape instanceof ColliderShape.Box box
+                    ? Math.max(box.halfWidth(), box.halfHeight()) : ((ColliderShape.Circle) shape).radius();
+            maximumExtent = Math.max(maximumExtent, extent);
         }
         this.obstacles = List.copyOf(ordered);
+        maximumObstacleExtent = maximumExtent;
     }
 
     /**
@@ -321,7 +330,7 @@ public final class ParticleWorld2D {
         for (Particle particle : particles.values()) {
             if (particle.inverseMass > 0) {
                 particle.rebuildVelocity(stepSeconds);
-                if (hasObstacles) {
+                if (hasObstacles && needsObstacleVelocityClip(particle)) {
                     if (endpointContacts == null) {
                         endpointContacts = new ArrayList<>();
                     }
@@ -424,12 +433,22 @@ public final class ParticleWorld2D {
         return !(CollisionGeometry.axisOverlap(radius, nearest, halfExtent, center) < 0);
     }
 
+    private boolean needsObstacleVelocityClip(Particle particle) {
+        if (particle.nextVelocityX != 0 || particle.nextVelocityY != 0) {
+            return true;
+        }
+        // Even at rest, the endpoint probe must still report depth overflow.
+        double radius = particle.shape.radius();
+        double maximumProbeRadius = radius + radius * RELATIVE_CONTACT_PADDING;
+        return maximumObstacleExtent + maximumProbeRadius >= Double.MAX_VALUE;
+    }
+
     private void clipObstacleVelocities(Particle particle, List<Contact> endpointContacts) {
         endpointContacts.clear();
         // A projection onto a curved surface can round the center slightly outside it.
         double radius = particle.shape.radius();
         double magnitude = Math.max(radius, Math.max(Math.abs(particle.nextX), Math.abs(particle.nextY)));
-        double padding = Math.min(radius * 1e-9, 4 * Math.ulp(magnitude));
+        double padding = Math.min(radius * RELATIVE_CONTACT_PADDING, 4 * Math.ulp(magnitude));
         double paddedRadius = Math.min(Double.MAX_VALUE, radius + padding);
         for (Obstacle obstacle : obstacles) {
             Contact contact = contactBetween(obstacle, particle, paddedRadius);

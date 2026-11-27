@@ -281,6 +281,51 @@ class ParticleWorld2DTest {
     }
 
     @Test
+    void preservesNegativeZeroVelocityAfterASubnormalProjection() {
+        var obstacle = new Obstacle(1, new ColliderShape.Box(0.5, 0.5), 5, 0);
+        for (var mode : ParticleWorld2D.CollisionDetection.values()) {
+            var world = new ParticleWorld2D(2, 0, 0, mode);
+            var pin = particle(world, -2 * Double.MIN_VALUE, 0, 0, 0, 0, 0.125);
+            var moving = particle(world, 0, 0, 0, 0, 1, 0.125);
+            world.createDistanceConstraint(pin, moving, Double.MIN_VALUE, 0);
+            world.setObstacles(List.of(obstacle));
+
+            world.step();
+
+            assertEquals(-Double.MIN_VALUE, world.state(moving).x());
+            assertEquals(-0.0, world.state(moving).velocityX());
+            assertEquals(0, world.state(moving).velocityY());
+        }
+    }
+
+    @Test
+    void checksPaddedContactDepthAtRestWhenTheGeometryCanOverflow() {
+        double half = Double.MAX_VALUE * 0.5;
+        double center = 0x1p1023;
+        var shape = new ColliderShape.Circle(half);
+        var left = new Obstacle(1, shape, -center, 0);
+        var right = new Obstacle(2, shape, center, 0);
+        for (var mode : ParticleWorld2D.CollisionDetection.values()) {
+            var world = new ParticleWorld2D(1, 0, 0, mode);
+            var moving = particle(world, -half, 0, 0, 0, 1, center);
+            world.step();
+            var before = world.state(moving);
+
+            // Each ordered projection is finite and together they return the particle to its start.
+            world.setObstacles(List.of(right, left));
+            var failure = assertThrows(ArithmeticException.class, world::step);
+            assertEquals("Collision penetration exceeds the available numeric range", failure.getMessage());
+            assertEquals(1, world.tick());
+            assertEquals(before, world.state(moving));
+
+            world.setObstacles(List.of());
+            world.step();
+            assertEquals(2, world.tick());
+            assertEquals(before, world.state(moving));
+        }
+    }
+
+    @Test
     void sweepsHighSpeedParticlesAgainstThinWallsAndPreservesTangentialVelocity() {
         Obstacle wall = new Obstacle(1, new ColliderShape.Box(0.05, 10), 0, 0);
         ParticleWorld2D discrete = new ParticleWorld2D(1.0 / 6, 0, 0);
