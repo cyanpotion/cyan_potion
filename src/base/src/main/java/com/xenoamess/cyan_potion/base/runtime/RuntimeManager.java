@@ -214,7 +214,7 @@ public class RuntimeManager extends SubManager {
      */
     @SuppressWarnings("unused")
     public synchronized void save(int index) {
-        requireNoRestoreInProgress();
+        requireNoRestoreOnCurrentThread();
         SaveManager saveManager = getGameManager().getSaveManager();
         SaveFileObject slot = saveManager.getSaveFileObject(index);
         save(slot);
@@ -225,7 +225,7 @@ public class RuntimeManager extends SubManager {
      * save into the current SaveFileObject.
      */
     public synchronized void save() {
-        requireNoRestoreInProgress();
+        requireNoRestoreOnCurrentThread();
         save(getGameManager().getSaveManager().getCurrentSaveFileObject());
     }
 
@@ -247,14 +247,14 @@ public class RuntimeManager extends SubManager {
     }
 
     private void requireCanLoad() {
-        requireNoRestoreInProgress();
+        requireNoRestoreOnCurrentThread();
         if (savingRuntimeVariables) {
             throw new IllegalStateException("Cannot load runtime variables while a save is in progress");
         }
     }
 
-    private void requireNoRestoreInProgress() {
-        if (restoringRuntimeVariables) {
+    void requireNoRestoreOnCurrentThread() {
+        if (Thread.holdsLock(this) && restoringRuntimeVariables) {
             throw new IllegalStateException("Cannot load or save runtime variables while a restore is in progress");
         }
     }

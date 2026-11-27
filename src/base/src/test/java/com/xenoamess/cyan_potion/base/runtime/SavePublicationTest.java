@@ -1158,7 +1158,7 @@ class SavePublicationTest {
     }
 
     @Test
-    void failedRestoreCannotPublishPartialRuntimeOrSwitchSlotsFromACallback() {
+    void failedRestoreCannotPublishPartialRuntimeOrSwitchSlotsFromACallback() throws Exception {
         GameManager manager = manager();
         SaveManager saves = manager.getSaveManager();
         saves.setCurrentSaveFilePath(temp + "/");
@@ -1168,9 +1168,19 @@ class SavePublicationTest {
         Payload first = new Payload(1);
         ReentrantRestorePayload second = new ReentrantRestorePayload(2);
         second.runtime = runtime;
+        SaveFileObject independent = open(temp.resolve("independent session"));
+        second.directSave = () -> {
+            try {
+                current.save(List.of(first));
+            } finally {
+                independent.save(List.of(new Payload(17)));
+            }
+        };
         first.registerTo(runtime);
         second.registerTo(runtime);
         runtime.save();
+        Path directory = temp.resolve("save-test/0");
+        String published = Files.readString(directory.resolve("status"));
         saves.getSaveFileObject(1).save(List.of(new Payload(7), new ReentrantRestorePayload(-1)));
         SaveFileObject other = saves.getSaveFileObject(2);
         other.save(List.of(new Payload(42)));
@@ -1180,10 +1190,13 @@ class SavePublicationTest {
         assertAll(
                 () -> assertEquals(1, first.value),
                 () -> assertEquals(2, second.value),
+                () -> assertEquals(published, Files.readString(directory.resolve("status"))),
+                () -> assertTrue(Files.notExists(directory.resolve("1"))),
                 () -> assertEquals(0, current.getNowIndex()),
                 () -> assertEquals(1, loadValue(current)),
                 () -> assertTrue(current == saves.getCurrentSaveFileObject(), "The selected save slot changed"),
                 () -> assertNotNull(second.saveRejected),
+                () -> assertNotNull(second.directSaveRejected),
                 () -> assertNotNull(second.loadRejected),
                 () -> assertNotNull(second.selectionRejected),
                 () -> {
@@ -1191,7 +1204,8 @@ class SavePublicationTest {
                     runtime.save();
                     assertEquals(9, loadValue(current));
                 },
-                () -> assertEquals(42, loadValue(other)));
+                () -> assertEquals(42, loadValue(other)),
+                () -> assertEquals(17, loadValue(independent)));
 
         assertSame(saves.pickCurrentSaveFileObject(2), saves.getCurrentSaveFileObject());
         runtime.load(2);
@@ -2033,7 +2047,9 @@ class SavePublicationTest {
 
     public static final class ReentrantRestorePayload extends Payload {
         private RuntimeManager runtime;
+        private Runnable directSave;
         private IllegalStateException saveRejected;
+        private IllegalStateException directSaveRejected;
         private IllegalStateException loadRejected;
         private IllegalStateException selectionRejected;
 
@@ -2052,6 +2068,11 @@ class SavePublicationTest {
                     runtime.save();
                 } catch (IllegalStateException failure) {
                     saveRejected = failure;
+                }
+                try {
+                    directSave.run();
+                } catch (IllegalStateException failure) {
+                    directSaveRejected = failure;
                 }
                 try {
                     runtime.load(2);

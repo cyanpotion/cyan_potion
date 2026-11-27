@@ -295,9 +295,11 @@ public class SaveFileObject {
      * Writes the next generation before publishing its index.
      *
      * @param runtimeVariableStructList list of runtimeVariableStruct to save.
+     * @throws IllegalStateException if called from a runtime restore callback for the owning game
      */
     public void save(List<RuntimeVariableStruct> runtimeVariableStructList) {
         Objects.requireNonNull(runtimeVariableStructList);
+        saveManager.getGameManager().getRuntimeManager().requireNoRestoreOnCurrentThread();
         SaveFileContent saveFileContent = new SaveFileContent();
         saveFileContent.getRuntimeVariableStructList().addAll(runtimeVariableStructList);
         if (saveFileContent.getRuntimeVariableStructList().stream().anyMatch(Objects::isNull)) {
