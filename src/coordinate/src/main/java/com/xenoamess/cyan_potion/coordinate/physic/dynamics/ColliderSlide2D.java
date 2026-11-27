@@ -103,11 +103,10 @@ public final class ColliderSlide2D {
         Vector start = new Vector(x, y);
         Vector position = start;
         Vector remaining = new Vector(dx, dy);
-        Map<Long, Touch> touches = new LinkedHashMap<>();
+        Map<Long, Touch> touches = null;
         List<Impact> initial = casts(shape, start, ZERO, ordered);
         if (!initial.isEmpty()) {
-            recordTouches(touches, initial);
-            return motion(start, position, Status.INITIAL_OVERLAP, touches);
+            return motion(start, position, Status.INITIAL_OVERLAP, recordTouches(touches, initial));
         }
 
         for (int i = 0; i < MAX_IMPACTS && !remaining.isZero(); i++) {
@@ -123,7 +122,7 @@ public final class ColliderSlide2D {
                 return motion(start, position, status, touches);
             }
             impacts.removeIf(impact -> !tied(fraction, impact.hit().fraction()));
-            recordTouches(touches, impacts);
+            touches = recordTouches(touches, impacts);
             remaining = remaining.times(1 - fraction);
             if (!remaining.isZero()) {
                 remaining = slide(shape, position, remaining, impacts);
@@ -279,12 +278,16 @@ public final class ColliderSlide2D {
         return Math.abs(second - first) <= 4 * Math.max(Math.ulp(first), Math.ulp(second));
     }
 
-    private static void recordTouches(Map<Long, Touch> touches, List<Impact> impacts) {
+    private static Map<Long, Touch> recordTouches(Map<Long, Touch> touches, List<Impact> impacts) {
+        if (touches == null) {
+            touches = new LinkedHashMap<>();
+        }
         for (Impact impact : impacts) {
             long id = impact.obstacle().id();
             ColliderCast2D.Hit hit = impact.hit();
             touches.putIfAbsent(id, new Touch(id, hit.normalX() + 0.0, hit.normalY() + 0.0));
         }
+        return touches;
     }
 
     private static Motion motion(Vector start, Vector end, Status status, Map<Long, Touch> touches) {
@@ -293,7 +296,8 @@ public final class ColliderSlide2D {
         if (!Double.isFinite(dx) || !Double.isFinite(dy)) {
             throw new ArithmeticException("Applied displacement exceeds the available numeric range");
         }
-        return new Motion(end.x(), end.y(), dx, dy, status, List.copyOf(touches.values()));
+        List<Touch> recorded = touches == null ? List.of() : List.copyOf(touches.values());
+        return new Motion(end.x(), end.y(), dx, dy, status, recorded);
     }
 
     private static void requireFinite(double x, double y, String name) {

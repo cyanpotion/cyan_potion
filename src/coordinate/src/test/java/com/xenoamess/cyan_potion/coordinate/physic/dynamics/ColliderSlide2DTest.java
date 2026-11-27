@@ -145,6 +145,23 @@ class ColliderSlide2DTest {
     }
 
     @Test
+    void successiveContactsAndFreeMotionReturnIndependentSnapshots() {
+        Obstacle right = new Obstacle(41, new ColliderShape.Box(0.5, 10), 2.5, 0);
+        Obstacle top = new Obstacle(3, new ColliderShape.Box(10, 0.5), 0, 3.5);
+        List<Obstacle> obstacles = List.of(top, right);
+
+        Motion contacted = ColliderSlide2D.moveAndSlide(BOX, 0, 0, 4, 4, obstacles);
+        Motion free = ColliderSlide2D.moveAndSlide(BOX, 0, 0, -1, -1, obstacles);
+
+        assertMotion(contacted, 1.5, 2.5, 1.5, 2.5, Status.RESOLVED);
+        assertMotion(free, -1, -1, -1, -1, Status.RESOLVED);
+        assertEquals(List.of(new Touch(41, -1, 0), new Touch(3, 0, -1)), contacted.touches());
+        assertTrue(free.touches().isEmpty());
+        assertThrows(UnsupportedOperationException.class, contacted.touches()::clear);
+        assertThrows(UnsupportedOperationException.class, () -> free.touches().add(new Touch(1, 1, 0)));
+    }
+
+    @Test
     void singleBoxCornerCanSlideAlongTheAlternateAxis() {
         Obstacle corner = new Obstacle(1, BOX, 2.5, 2.5);
 
