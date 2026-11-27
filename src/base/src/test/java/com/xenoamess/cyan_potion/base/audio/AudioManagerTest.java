@@ -118,7 +118,7 @@ public class AudioManagerTest {
     void recyclesSourcesAndDetachesTheirBuffers(@TempDir Path directory) throws IOException {
         withLoopback(stack -> {
             checkSourceRecycling(directory, stack);
-            checkInvalidFileCanBeRetried(directory);
+            checkInvalidFileCanBeRetried(directory, stack);
         });
     }
 
@@ -660,9 +660,16 @@ public class AudioManagerTest {
         }
     }
 
-    private void checkInvalidFileCanBeRetried(Path directory) throws IOException {
+    private void checkInvalidFileCanBeRetried(Path directory, MemoryStack stack) throws IOException {
         Path file = Files.writeString(directory.resolve("retry.wav"), "not an audio file");
-        try (GameManager game = new GameManager(); Source source = new Source()) {
+        try (var game = new GameManager(); var audio = game.getAudioManager()) {
+            WaveData activeClip = lookupWave(game, directory);
+            activeClip.bake(stack.shorts((short) 100, (short) 200), AL10.AL_FORMAT_MONO16, 48_000);
+            Source other = audio.useSource(activeClip);
+            other.play();
+            assertTrue(other.isPlaying());
+            Source source = audio.useSource();
+            assertNotSame(other, source);
             WaveData wave = game.getResourceManager().fetchResource(WaveData.class, WaveData.STRING_MUSIC,
                     file.toUri().toString());
             WaveData.PUT_WAVEDATA_LOADER_MUSIC.apply(game);
@@ -674,16 +681,30 @@ public class AudioManagerTest {
             assertNull(source.getCurrentWaveData());
             assertEquals(AL10.AL_NO_ERROR, AL10.alGetError());
 
+            audio.gc();
+            assertThrows(IllegalStateException.class, () -> audio.useSource(wave));
+            assertNull(source.getCurrentWaveData());
+            assertEquals(AL10.AL_NO_ERROR, AL10.alGetError());
+
+            other.setPlayOverEvent(Event.EMPTY);
+            other.stop();
+            assertTrue(other.isStopped());
+
             AudioFormat format = new AudioFormat(48_000, 16, 1, true, false);
             try (var samples = new AudioInputStream(new ByteArrayInputStream(new byte[16]), format, 8)) {
                 assertTrue(AudioSystem.write(samples, AudioFileFormat.Type.WAVE, file.toFile()) > 0);
             }
-            assertTrue(wave.load());
+            Source recovered = audio.useSource(wave);
+            assertAll(
+                    () -> assertSame(source, recovered),
+                    () -> assertSame(Event.EMPTY, other.getPlayOverEvent()),
+                    () -> assertTrue(other.isStopped()));
             assertTrue(wave.isInMemory());
             assertTrue(AL10.alIsBuffer(wave.getAlBufferInt()));
-            source.setCurrentWaveData(wave);
             assertSame(wave, source.getCurrentWaveData());
             assertEquals(wave.getAlBufferInt(), AL10.alGetSourcei(source.getAlSourceInt(), AL10.AL_BUFFER));
+            source.play();
+            assertTrue(source.isPlaying());
             assertEquals(AL10.AL_NO_ERROR, AL10.alGetError());
         }
     }

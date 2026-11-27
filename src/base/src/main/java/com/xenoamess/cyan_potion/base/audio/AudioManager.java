@@ -423,14 +423,23 @@ public class AudioManager extends SubManager {
      * When you want to run some sound effect(short, not looping), then use this.
      * When you want a full control of the source, then you shall create Source by your own.
      *
+     * The pool releases the reservation if loading or binding fails.
+     *
      * @param waveData the WaveData you wanna play in this source.
      * @return the source that we will use.
      */
     @MainThreadOnly
     public synchronized Source useSource(WaveData waveData) {
         Source source = this.useSource();
-        source.setCurrentWaveData(waveData);
-        return source;
+        try {
+            source.setCurrentWaveData(waveData);
+            return source;
+        } catch (RuntimeException | Error failure) {
+            if (getUsedSources().remove(source) && !source.isClosed()) {
+                getUnusedSources().add(source);
+            }
+            throw failure;
+        }
     }
 
     /**
