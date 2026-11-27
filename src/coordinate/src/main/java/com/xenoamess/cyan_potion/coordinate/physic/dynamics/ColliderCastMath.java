@@ -53,6 +53,10 @@ final class ColliderCastMath {
         if (!withinStep(enter) || (enter > exit && !uncertainOverlap)) {
             return null;
         }
+        if ((enterX == 1 && !reachesBoundary(nx * hx, px, dx))
+                || (enterY == 1 && !reachesBoundary(ny * hy, py, dy))) {
+            return null;
+        }
         if (uncertainOverlap && dx != 0 && dy != 0) {
             // Each fraction rounds once during subtraction and again during division.
             if ((closeFractions(enterX, exitY) && compareFractions(nx * hx, px, dx, -ny * hy, py, dy) >= 0)
@@ -201,8 +205,10 @@ final class ColliderCastMath {
             return null;
         }
         double normal = movement > 0 ? -1 : 1;
-        double fraction = fractionTo(normal * extent, along, movement);
-        if (!withinStep(fraction) || Math.abs(Math.fma(fraction, drift, across)) > halfSpan) {
+        double boundary = normal * extent;
+        double fraction = fractionTo(boundary, along, movement);
+        if (!withinStep(fraction) || (fraction == 1 && !reachesBoundary(boundary, along, movement))
+                || Math.abs(Math.fma(fraction, drift, across)) > halfSpan) {
             return null;
         }
         return xAxis ? hit(fraction, normal, 0) : hit(fraction, 0, normal);
@@ -217,6 +223,14 @@ final class ColliderCastMath {
         // A delta can overflow even when the quotient is in range.
         return Double.isFinite(distance) ? distance / movement
                 : (boundary * 0.5 - position * 0.5) / (movement * 0.5);
+    }
+
+    private static boolean reachesBoundary(double boundary, double position, double movement) {
+        // The boundary subtraction can round to the full displacement.
+        // Compare the endpoint directly and preserve its rounding error on equality.
+        double end = position + movement;
+        double gap = end == boundary ? CollisionGeometry.additionError(position, movement, end) : end - boundary;
+        return movement > 0 ? gap >= 0 : gap <= 0;
     }
 
     private static int compareFractions(double edgeA, double positionA, double movementA,

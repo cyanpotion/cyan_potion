@@ -60,6 +60,39 @@ class ColliderCast2DTest {
     }
 
     @Test
+    void boxCastRejectsRoundedEndpointForStationaryAndMovingTargets() {
+        ColliderShape.Box moving = new ColliderShape.Box(0.625, 0.625);
+        double travel = Math.nextDown(1e16);
+        // The relative endpoints stop at -2 and 2 while the entry planes are at +/-1.125.
+        assertFalse(ColliderCast2D.cast(moving, -1e16, 0, travel, 0,
+                UNIT_BOX, 0, 0, 0, 0).isPresent());
+        assertFalse(ColliderCast2D.cast(moving, 0, 1e16, 0, -travel * 0.5,
+                UNIT_BOX, 0, 0, 0, travel * 0.5).isPresent());
+    }
+
+    @Test
+    void circleCastRejectsRoundedFlatFaceEndpointButKeepsExactTouch() {
+        ColliderShape.Box face = new ColliderShape.Box(0.5, 4);
+        double travel = Math.nextDown(1e16);
+        assertFalse(ColliderCast2D.cast(new ColliderShape.Circle(0.625), -1e16, 0, travel, 0,
+                face, 0, 0, 0, 0).isPresent());
+
+        var exact = ColliderCast2D.cast(new ColliderShape.Circle(1.5), -1e16, 0, travel, 0,
+                face, 0, 0, 0, 0).orElseThrow();
+        assertHit(exact, 1, -1, 0, false);
+    }
+
+    @Test
+    void boxCastKeepsAnExactEndpointAgainstAMovingTarget() {
+        ColliderShape.Box box = new ColliderShape.Box(1, 1);
+        double halfTravel = Math.nextDown(1e16) * 0.5;
+        var exact = ColliderCast2D.cast(box, 0, 1e16, 0, -halfTravel,
+                box, 0, 0, 0, halfTravel).orElseThrow();
+
+        assertHit(exact, 1, 0, 1, false);
+    }
+
+    @Test
     void circleCastFindsImpactAndRejectsTangentPath() {
         var impact = ColliderCast2D.cast(CIRCLE, -4, 0, 5, 0, CIRCLE, 0, 0, 0, 0).orElseThrow();
 

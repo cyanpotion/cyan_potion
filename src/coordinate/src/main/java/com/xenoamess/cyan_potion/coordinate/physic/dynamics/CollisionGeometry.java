@@ -174,7 +174,7 @@ final class CollisionGeometry {
         return new BigDecimal(halfA).add(new BigDecimal(halfB)).subtract(exactDelta(a, b).abs()).doubleValue();
     }
 
-    private static double additionError(double a, double b, double sum) {
+    static double additionError(double a, double b, double sum) {
         double roundedB = sum - a;
         return (a - (sum - roundedB)) + (b - roundedB);
     }
