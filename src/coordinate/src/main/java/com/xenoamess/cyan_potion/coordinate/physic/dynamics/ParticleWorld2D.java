@@ -1,0 +1,503 @@
+/*
+ * MIT License
+ *
+ * Copyright (c) 2020 XenoAmess
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ */
+
+package com.xenoamess.cyan_potion.coordinate.physic.dynamics;
+
+import com.xenoamess.cyan_potion.coordinate.physic.dynamics.ColliderSlide2D.Obstacle;
+import com.xenoamess.cyan_potion.coordinate.physic.dynamics.CollisionGeometry.Contact;
+import java.math.BigDecimal;
+import java.math.MathContext;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+
+/**
+ * A fixed-step world of circular particles, pinned points and compliant distance constraints.
+ * Collisions are discrete and occur between moving particles and stationary obstacles.
+ * Use an instance from one simulation thread.
+ */
+public final class ParticleWorld2D {
+    private static final int ITERATIONS = 8;
+
+    /**
+     * Initial state of a particle.
+     *
+     * @param x horizontal center position
+     * @param y vertical center position
+     * @param velocityX horizontal velocity
+     * @param velocityY vertical velocity
+     * @param mass positive for a moving particle, zero for a pinned point
+     * @param radius positive radius of the particle
+     */
+    public record ParticleDefinition(double x, double y, double velocityX, double velocityY,
+                                     double mass, double radius) {
+        /** Validates the initial state and requires zero velocity for a pinned point. */
+        public ParticleDefinition {
+            requireFinite(x, y, "Particle position");
+            requireFinite(velocityX, velocityY, "Particle velocity");
+            if (!Double.isFinite(mass) || mass < 0 || (mass > 0 && !Double.isFinite(1.0 / mass))) {
+                throw new IllegalArgumentException("Mass and moving-particle inverse mass must be finite");
+            }
+            if (mass == 0 && (velocityX != 0 || velocityY != 0)) {
+                throw new IllegalArgumentException("Pinned particle velocity must be zero");
+            }
+            if (!Double.isFinite(radius) || radius <= 0) {
+                throw new IllegalArgumentException("Radius must be finite and positive");
+            }
+        }
+    }
+
+    /**
+     * Immutable snapshot of a particle.
+     *
+     * @param handle identity of the particle in its world
+     * @param x horizontal center position
+     * @param y vertical center position
+     * @param velocityX horizontal velocity
+     * @param velocityY vertical velocity
+     * @param mass particle mass, zero for a pinned point
+     * @param radius radius of the particle
+     */
+    public record ParticleState(ParticleHandle handle, double x, double y, double velocityX, double velocityY,
+                                double mass, double radius) {
+    }
+
+    /** Opaque identity of a particle in its owning world. */
+    public static final class ParticleHandle {
+        private final long id;
+
+        private ParticleHandle(long id) {
+            this.id = id;
+        }
+
+        /** @return the stable numeric ID within the owning world */
+        public long id() {
+            return id;
+        }
+    }
+
+    /** Opaque identity of a distance constraint in its owning world. */
+    public static final class DistanceConstraintHandle {
+        private final long id;
+
+        private DistanceConstraintHandle(long id) {
+            this.id = id;
+        }
+
+        /** @return the stable numeric ID within the owning world */
+        public long id() {
+            return id;
+        }
+    }
+
+    private final double stepSeconds;
+    private final double gravityX;
+    private final double gravityY;
+    private final Map<ParticleHandle, Particle> particles = new LinkedHashMap<>();
+    private final Map<DistanceConstraintHandle, DistanceConstraint> constraints = new LinkedHashMap<>();
+    private List<Obstacle> obstacles = List.of();
+    private long lastParticleId;
+    private long lastConstraintId;
+    private long tick;
+
+    /**
+     * Creates an empty world with a fixed step.
+     *
+     * @param stepSeconds finite positive step duration
+     * @param gravityX horizontal acceleration
+     * @param gravityY vertical acceleration
+     */
+    public ParticleWorld2D(double stepSeconds, double gravityX, double gravityY) {
+        if (!Double.isFinite(stepSeconds) || stepSeconds <= 0) {
+            throw new IllegalArgumentException("Step duration must be finite and positive");
+        }
+        requireFinite(gravityX, gravityY, "Gravity");
+        this.stepSeconds = stepSeconds;
+        this.gravityX = gravityX;
+        this.gravityY = gravityY;
+    }
+
+    /**
+     * Creates a particle.
+     *
+     * @param definition initial state
+     * @return a handle valid in this world until the particle is removed
+     */
+    public ParticleHandle createParticle(ParticleDefinition definition) {
+        Objects.requireNonNull(definition, "definition");
+        long id = Math.incrementExact(lastParticleId);
+        ParticleHandle handle = new ParticleHandle(id);
+        particles.put(handle, new Particle(handle, definition));
+        lastParticleId = id;
+        return handle;
+    }
+
+    /**
+     * Removes a particle and all of its distance constraints.
+     *
+     * @param handle an active particle in this world
+     */
+    public void removeParticle(ParticleHandle handle) {
+        Particle particle = getParticle(handle);
+        constraints.values().removeIf(constraint -> constraint.a == particle || constraint.b == particle);
+        particles.remove(handle);
+    }
+
+    /**
+     * Reads the last committed state of a particle.
+     *
+     * @param handle an active particle in this world
+     * @return the particle snapshot
+     */
+    public ParticleState state(ParticleHandle handle) {
+        return getParticle(handle).snapshot();
+    }
+
+    /** @return immutable particle snapshots ordered by creation ID */
+    public List<ParticleState> particles() {
+        return particles.values().stream().map(Particle::snapshot).toList();
+    }
+
+    /**
+     * Accumulates an external force for the next successful step.
+     *
+     * @param handle an active moving particle in this world
+     * @param x horizontal force
+     * @param y vertical force
+     */
+    public void applyForce(ParticleHandle handle, double x, double y) {
+        Particle particle = getParticle(handle);
+        if (particle.inverseMass == 0) {
+            throw new IllegalArgumentException("External forces require a moving particle");
+        }
+        requireFinite(x, y, "Force");
+        double sumX = particle.forceX + x;
+        double sumY = particle.forceY + y;
+        checkFinite(sumX, sumY, "Accumulated force");
+        particle.forceX = sumX;
+        particle.forceY = sumY;
+    }
+
+    /**
+     * Connects two particles with a distance constraint.
+     *
+     * @param first first active particle in this world
+     * @param second second active particle in this world
+     * @param restLength finite positive distance between particle centers
+     * @param compliance finite nonnegative compliance, zero for a hard constraint
+     * @return a handle valid until the constraint or either particle is removed
+     */
+    public DistanceConstraintHandle createDistanceConstraint(
+            ParticleHandle first, ParticleHandle second, double restLength, double compliance) {
+        Particle a = getParticle(first);
+        Particle b = getParticle(second);
+        if (a == b || (a.inverseMass == 0 && b.inverseMass == 0)) {
+            throw new IllegalArgumentException("Distance constraint requires distinct particles and a movable particle");
+        }
+        if (!Double.isFinite(restLength) || restLength <= 0 || !Double.isFinite(compliance) || compliance < 0) {
+            throw new IllegalArgumentException("Rest length must be finite and positive and compliance nonnegative");
+        }
+        long id = Math.incrementExact(lastConstraintId);
+        DistanceConstraintHandle handle = new DistanceConstraintHandle(id);
+        constraints.put(handle, new DistanceConstraint(a, b, restLength, compliance, stepSeconds));
+        lastConstraintId = id;
+        return handle;
+    }
+
+    /**
+     * Removes a distance constraint.
+     *
+     * @param handle an active constraint in this world
+     */
+    public void removeDistanceConstraint(DistanceConstraintHandle handle) {
+        Objects.requireNonNull(handle, "handle");
+        if (constraints.remove(handle) == null) {
+            throw new IllegalArgumentException("Handle does not refer to an active constraint in this world");
+        }
+    }
+
+    /**
+     * Replaces the stationary obstacles used in later steps.
+     *
+     * @param obstacles obstacle snapshot with unique IDs
+     */
+    public void setObstacles(List<Obstacle> obstacles) {
+        List<Obstacle> ordered = new ArrayList<>(List.copyOf(obstacles));
+        ordered.sort(Comparator.comparingLong(Obstacle::id));
+        for (int i = 1; i < ordered.size(); i++) {
+            if (ordered.get(i - 1).id() == ordered.get(i).id()) {
+                throw new IllegalArgumentException("Obstacle IDs must be unique");
+            }
+        }
+        this.obstacles = List.copyOf(ordered);
+    }
+
+    /**
+     * Advances one fixed step. A failed calculation keeps the previous state and the queued forces.
+     */
+    public void step() {
+        long nextTick = Math.incrementExact(tick);
+        for (Particle particle : particles.values()) {
+            particle.predict(stepSeconds, gravityX, gravityY);
+        }
+        for (DistanceConstraint constraint : constraints.values()) {
+            constraint.multiplier = 0;
+        }
+        for (int iteration = 0; iteration < ITERATIONS; iteration++) {
+            for (DistanceConstraint constraint : constraints.values()) {
+                constraint.project();
+            }
+            for (Particle particle : particles.values()) {
+                projectObstacles(particle);
+            }
+        }
+        for (Particle particle : particles.values()) {
+            if (particle.inverseMass > 0) {
+                particle.rebuildVelocity(stepSeconds);
+                clipObstacleVelocities(particle);
+            }
+        }
+        for (Particle particle : particles.values()) {
+            particle.commit();
+        }
+        tick = nextTick;
+    }
+
+    /** @return the number of successfully committed steps */
+    public long tick() {
+        return tick;
+    }
+
+    private Particle getParticle(ParticleHandle handle) {
+        Objects.requireNonNull(handle, "handle");
+        Particle particle = particles.get(handle);
+        if (particle == null) {
+            throw new IllegalArgumentException("Handle does not refer to an active particle in this world");
+        }
+        return particle;
+    }
+
+    private void projectObstacles(Particle particle) {
+        if (particle.inverseMass == 0) {
+            return;
+        }
+        for (Obstacle obstacle : obstacles) {
+            Contact contact = contactBetween(obstacle, particle, particle.shape);
+            if (contact != null && contact.depth() > 0) {
+                particle.move(contact.normalX() * contact.depth(), contact.normalY() * contact.depth());
+            }
+        }
+    }
+
+    private void clipObstacleVelocities(Particle particle) {
+        if (obstacles.isEmpty()) {
+            return;
+        }
+        // A projection onto a curved surface can round the center slightly outside it.
+        double radius = particle.shape.radius();
+        double magnitude = Math.max(radius, Math.max(Math.abs(particle.nextX), Math.abs(particle.nextY)));
+        double padding = Math.min(radius * 1e-9, 4 * Math.ulp(magnitude));
+        double paddedRadius = Math.min(Double.MAX_VALUE, radius + padding);
+        ColliderShape.Circle probe = paddedRadius == radius ? particle.shape : new ColliderShape.Circle(paddedRadius);
+        List<Contact> contacts = new ArrayList<>();
+        for (Obstacle obstacle : obstacles) {
+            Contact contact = contactBetween(obstacle, particle, probe);
+            if (contact != null) {
+                contacts.add(contact);
+            }
+        }
+        for (int iteration = 0; iteration < ITERATIONS; iteration++) {
+            boolean clipped = false;
+            for (Contact contact : contacts) {
+                double speed = Math.fma(particle.nextVelocityX, contact.normalX(),
+                        particle.nextVelocityY * contact.normalY());
+                if (!Double.isFinite(speed)) {
+                    throw new ArithmeticException("Particle contact speed exceeds the finite range");
+                }
+                if (speed < 0) {
+                    particle.nextVelocityX = Math.fma(-speed, contact.normalX(), particle.nextVelocityX);
+                    particle.nextVelocityY = Math.fma(-speed, contact.normalY(), particle.nextVelocityY);
+                    checkFinite(particle.nextVelocityX, particle.nextVelocityY, "Particle contact velocity");
+                    clipped = true;
+                }
+            }
+            if (!clipped) {
+                return;
+            }
+        }
+    }
+
+    private static Contact contactBetween(Obstacle obstacle, Particle particle, ColliderShape.Circle shape) {
+        return CollisionGeometry.between(obstacle.shape(), obstacle.x(), obstacle.y(),
+                shape, particle.nextX, particle.nextY);
+    }
+
+    private static void requireFinite(double x, double y, String quantity) {
+        if (!Double.isFinite(x) || !Double.isFinite(y)) {
+            throw new IllegalArgumentException(quantity + " must be finite");
+        }
+    }
+
+    private static void checkFinite(double x, double y, String quantity) {
+        if (!Double.isFinite(x) || !Double.isFinite(y)) {
+            throw new ArithmeticException(quantity + " exceeds the finite range");
+        }
+    }
+
+    private static final class Particle {
+        private final ParticleHandle handle;
+        private final ColliderShape.Circle shape;
+        private final double mass;
+        private final double inverseMass;
+        private double x;
+        private double y;
+        private double velocityX;
+        private double velocityY;
+        private double forceX;
+        private double forceY;
+        private double nextX;
+        private double nextY;
+        private double nextVelocityX;
+        private double nextVelocityY;
+
+        private Particle(ParticleHandle handle, ParticleDefinition definition) {
+            this.handle = handle;
+            shape = new ColliderShape.Circle(definition.radius());
+            mass = definition.mass();
+            inverseMass = mass == 0 ? 0 : 1.0 / mass;
+            x = definition.x();
+            y = definition.y();
+            velocityX = definition.velocityX();
+            velocityY = definition.velocityY();
+        }
+
+        private void predict(double h, double gravityX, double gravityY) {
+            if (inverseMass == 0) {
+                nextX = x;
+                nextY = y;
+                nextVelocityX = velocityX;
+                nextVelocityY = velocityY;
+                return;
+            }
+            double vx = Math.fma(Math.fma(forceX, inverseMass, gravityX), h, velocityX);
+            double vy = Math.fma(Math.fma(forceY, inverseMass, gravityY), h, velocityY);
+            nextX = Math.fma(vx, h, x);
+            nextY = Math.fma(vy, h, y);
+            checkFinite(nextX, nextY, "Predicted particle position");
+        }
+
+        private void move(double dx, double dy) {
+            nextX += dx;
+            nextY += dy;
+            checkFinite(nextX, nextY, "Projected particle position");
+        }
+
+        private void rebuildVelocity(double h) {
+            nextVelocityX = (nextX - x) / h;
+            nextVelocityY = (nextY - y) / h;
+            checkFinite(nextVelocityX, nextVelocityY, "Reconstructed particle velocity");
+        }
+
+        private void commit() {
+            x = nextX;
+            y = nextY;
+            velocityX = nextVelocityX;
+            velocityY = nextVelocityY;
+            forceX = 0;
+            forceY = 0;
+        }
+
+        private ParticleState snapshot() {
+            return new ParticleState(handle, x, y, velocityX, velocityY, mass, shape.radius());
+        }
+    }
+
+    private static final class DistanceConstraint {
+        private final Particle a;
+        private final Particle b;
+        private final double restLength;
+        private final double scaledA;
+        private final double scaledB;
+        private final double scaledAlpha;
+        private final double denominator;
+        private double multiplier;
+
+        private DistanceConstraint(Particle a, Particle b, double restLength, double compliance, double h) {
+            this.a = a;
+            this.b = b;
+            this.restLength = restLength;
+            double alpha = compliance / h / h;
+            if (Double.isFinite(alpha)) {
+                // Scaling the denominator and multiplier together keeps the position update equivalent.
+                double scale = Math.max(alpha, Math.max(a.inverseMass, b.inverseMass));
+                scaledA = a.inverseMass / scale;
+                scaledB = b.inverseMass / scale;
+                scaledAlpha = alpha / scale;
+            } else {
+                // Normalize by alpha without requiring alpha itself to fit in a double.
+                BigDecimal step = new BigDecimal(h);
+                BigDecimal ratio = step.multiply(step).divide(new BigDecimal(compliance), MathContext.DECIMAL128);
+                scaledA = ratio.multiply(new BigDecimal(a.inverseMass)).doubleValue();
+                scaledB = ratio.multiply(new BigDecimal(b.inverseMass)).doubleValue();
+                scaledAlpha = 1;
+            }
+            denominator = scaledA + scaledB + scaledAlpha;
+        }
+
+        private void project() {
+            double dx = b.nextX - a.nextX;
+            double dy = b.nextY - a.nextY;
+            double scale = Math.max(Math.abs(dx), Math.abs(dy));
+            double nx;
+            double ny;
+            double distance;
+            if (scale == 0) {
+                nx = a.handle.id() < b.handle.id() ? 1 : -1;
+                ny = 0;
+                distance = 0;
+            } else {
+                double x = dx / scale;
+                double y = dy / scale;
+                double length = Math.hypot(x, y);
+                nx = x / length;
+                ny = y / length;
+                distance = length * scale;
+            }
+            double delta = -Math.fma(scaledAlpha, multiplier, distance - restLength) / denominator;
+            multiplier += delta;
+            if (!Double.isFinite(multiplier)) {
+                throw new ArithmeticException("Particle distance constraint exceeds the finite range");
+            }
+            if (scaledA > 0) {
+                a.move(-scaledA * delta * nx, -scaledA * delta * ny);
+            }
+            if (scaledB > 0) {
+                b.move(scaledB * delta * nx, scaledB * delta * ny);
+            }
+        }
+    }
+}

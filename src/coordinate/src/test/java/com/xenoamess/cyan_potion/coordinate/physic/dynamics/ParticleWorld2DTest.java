@@ -1,0 +1,335 @@
+/*
+ * MIT License
+ *
+ * Copyright (c) 2020 XenoAmess
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ */
+
+package com.xenoamess.cyan_potion.coordinate.physic.dynamics;
+
+import com.xenoamess.cyan_potion.coordinate.physic.dynamics.ColliderSlide2D.Obstacle;
+import com.xenoamess.cyan_potion.coordinate.physic.dynamics.ParticleWorld2D.DistanceConstraintHandle;
+import com.xenoamess.cyan_potion.coordinate.physic.dynamics.ParticleWorld2D.ParticleDefinition;
+import com.xenoamess.cyan_potion.coordinate.physic.dynamics.ParticleWorld2D.ParticleHandle;
+import com.xenoamess.cyan_potion.coordinate.physic.dynamics.ParticleWorld2D.ParticleState;
+import org.junit.jupiter.api.Test;
+
+import java.util.ArrayList;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class ParticleWorld2DTest {
+    private static final double STEP = 1.0 / 60;
+    private static final double EPSILON = 1e-9;
+
+    @Test
+    void integratesGravityAndConsumesForceOnExactlyOneStep() {
+        ParticleWorld2D world = new ParticleWorld2D(0.25, 0, -4);
+        ParticleHandle pin = particle(world, 3, 2, -0.0, 0, 0, 0.125);
+        ParticleHandle moving = particle(world, 0, 1, 0, 0, 2, 0.125);
+        ParticleState fixed = world.state(pin);
+        world.applyForce(moving, 8, 0);
+        world.applyForce(moving, 0, 8);
+
+        world.step();
+
+        assertEquals(1, world.tick());
+        assertEquals(fixed, world.state(pin));
+        assertEquals(0.25, world.state(moving).x(), EPSILON);
+        assertEquals(1, world.state(moving).y(), EPSILON);
+        assertEquals(1, world.state(moving).velocityX(), EPSILON);
+        assertEquals(0, world.state(moving).velocityY(), EPSILON);
+
+        world.step();
+
+        assertEquals(2, world.tick());
+        assertEquals(fixed, world.state(pin));
+        assertEquals(0.5, world.state(moving).x(), EPSILON);
+        assertEquals(0.75, world.state(moving).y(), EPSILON);
+        assertEquals(1, world.state(moving).velocityX(), EPSILON);
+        assertEquals(-1, world.state(moving).velocityY(), EPSILON);
+    }
+
+    @Test
+    void preservesComplianceAcrossDifferentFixedStepDurations() {
+        double at60 = relaxedSpringLength(60);
+        double at120 = relaxedSpringLength(120);
+
+        assertEquals(1.05, at60, 2e-4);
+        assertEquals(1.05, at120, 2e-4);
+        assertEquals(at60, at120, 2e-4);
+    }
+
+    @Test
+    void keepsARopeNearItsRestLengthsAndReplaysExactPositions() {
+        ParticleWorld2D first = new ParticleWorld2D(STEP, 0, -10);
+        ParticleWorld2D second = new ParticleWorld2D(STEP, 0, -10);
+        List<ParticleHandle> firstRope = rope(first);
+        List<ParticleHandle> secondRope = rope(second);
+        ParticleState pin = first.state(firstRope.get(0));
+        double worstError = 0;
+        double finalError = 0;
+        for (int tick = 0; tick < 600; tick++) {
+            first.step();
+            second.step();
+            assertEquals(pin, first.state(firstRope.get(0)));
+            finalError = 0;
+            for (int i = 1; i < firstRope.size(); i++) {
+                ParticleState a = first.state(firstRope.get(i));
+                sameMotion(a, second.state(secondRope.get(i)));
+                ParticleState previous = first.state(firstRope.get(i - 1));
+                finalError = Math.max(finalError, Math.abs(distance(a, previous) - 0.25));
+            }
+            worstError = Math.max(worstError, finalError);
+        }
+        assertTrue(worstError < 0.025, "Peak rope stretch error: " + worstError);
+        assertTrue(finalError < 0.02, "Final rope stretch error: " + finalError);
+    }
+
+    @Test
+    void keepsClothPinsFixedAndTheStretchAndShearNetworkAboveTheFloor() {
+        ParticleWorld2D world = new ParticleWorld2D(STEP, 0, -10);
+        world.setObstacles(List.of(floor()));
+        ParticleHandle[][] grid = new ParticleHandle[4][4];
+        for (int row = 0; row < 4; row++) {
+            for (int col = 0; col < 4; col++) {
+                double mass = row == 0 && (col == 0 || col == 3) ? 0 : 1;
+                grid[row][col] = particle(world, col * 0.5, 1.6 - row * 0.5,
+                        0, 0, mass, 0.075);
+            }
+        }
+
+        List<Edge> edges = new ArrayList<>();
+        for (int row = 0; row < 4; row++) {
+            for (int col = 0; col < 4; col++) {
+                if (row < 3) {
+                    link(world, edges, grid[row][col], grid[row + 1][col], 0.5);
+                }
+                if (col < 3) {
+                    link(world, edges, grid[row][col], grid[row][col + 1], 0.5);
+                }
+                if (row < 3 && col < 3) {
+                    link(world, edges, grid[row][col], grid[row + 1][col + 1], Math.sqrt(0.5));
+                    link(world, edges, grid[row][col + 1], grid[row + 1][col], Math.sqrt(0.5));
+                }
+            }
+        }
+
+        ParticleState leftPin = world.state(grid[0][0]);
+        ParticleState rightPin = world.state(grid[0][3]);
+        double worstError = 0;
+        for (int tick = 0; tick < 600; tick++) {
+            world.step();
+            assertEquals(leftPin, world.state(grid[0][0]));
+            assertEquals(rightPin, world.state(grid[0][3]));
+            assertTrue(world.particles().stream().allMatch(p -> p.y() >= p.radius() - EPSILON));
+            for (Edge edge : edges) {
+                double error = Math.abs(distance(world.state(edge.a), world.state(edge.b)) - edge.restLength);
+                worstError = Math.max(worstError, error);
+            }
+        }
+        assertTrue(worstError < 0.025, "Maximum cloth edge error: " + worstError);
+    }
+
+    @Test
+    void clipsInwardMotionAndKeepsObstacleOrderIndependentOfTheInputList() {
+        Obstacle floor = floor();
+        Obstacle circle = new Obstacle(-5, new ColliderShape.Circle(0.5), 2, 0.45);
+        ParticleWorld2D first = new ParticleWorld2D(0.125, 0, 0);
+        ParticleWorld2D second = new ParticleWorld2D(0.125, 0, 0);
+        List<Obstacle> mutable = new ArrayList<>(List.of(floor, circle));
+        first.setObstacles(mutable);
+        mutable.clear();
+        second.setObstacles(List.of(circle, floor));
+        List<ParticleHandle> a = collisionParticles(first);
+        List<ParticleHandle> b = collisionParticles(second);
+
+        first.step();
+        second.step();
+
+        ParticleState floorContact = first.state(a.get(0));
+        assertEquals(0.25, floorContact.y(), EPSILON);
+        assertEquals(0, floorContact.velocityY(), EPSILON);
+        assertEquals(2, floorContact.velocityX(), EPSILON);
+
+        ParticleState circleContact = first.state(a.get(1));
+        double normalX = circleContact.x() - circle.x();
+        double normalY = circleContact.y() - circle.y();
+        assertEquals(0.75, Math.hypot(normalX, normalY), EPSILON);
+        assertEquals(0, normalX * circleContact.velocityX() + normalY * circleContact.velocityY(), EPSILON);
+        assertTrue(Math.hypot(circleContact.velocityX(), circleContact.velocityY()) > 0);
+
+        for (int tick = 0; tick < 10; tick++) {
+            for (int i = 0; i < a.size(); i++) {
+                sameMotion(first.state(a.get(i)), second.state(b.get(i)));
+            }
+            first.step();
+            second.step();
+        }
+    }
+
+    @Test
+    void validatesWorldOwnershipDefinitionsAndConstraintLifetimes() {
+        assertThrows(IllegalArgumentException.class, () -> new ParticleWorld2D(0, 0, 0));
+        assertThrows(IllegalArgumentException.class, () -> new ParticleWorld2D(STEP, Double.NaN, 0));
+        assertThrows(IllegalArgumentException.class, () -> new ParticleDefinition(0, 0, 1, 0, 0, 0.1));
+        assertThrows(IllegalArgumentException.class, () -> new ParticleDefinition(0, 0, 0, 0, Double.MIN_VALUE, 0.1));
+        assertThrows(IllegalArgumentException.class, () -> new ParticleDefinition(0, 0, 0, 0, -1, 0.1));
+        assertThrows(IllegalArgumentException.class, () -> new ParticleDefinition(0, 0, 0, 0, 1, Double.POSITIVE_INFINITY));
+
+        ParticleWorld2D world = new ParticleWorld2D(STEP, 0, -10);
+        ParticleWorld2D other = new ParticleWorld2D(STEP, 0, 0);
+        ParticleHandle pin = particle(world, 0, 3, 0, 0, 0, 0.1);
+        ParticleHandle otherPin = particle(world, 1, 3, 0, 0, 0, 0.1);
+        ParticleHandle moving = particle(world, 0, 2, 0, 0, 1, 0.1);
+        ParticleHandle foreignPin = particle(other, 0, 3, 0, 0, 0, 0.1);
+        ParticleHandle foreignMoving = particle(other, 0, 2, 0, 0, 1, 0.1);
+        DistanceConstraintHandle foreign = other.createDistanceConstraint(foreignPin, foreignMoving, 1, 0);
+        assertEquals(pin.id(), foreignPin.id());
+        assertThrows(IllegalArgumentException.class, () -> world.state(foreignPin));
+        assertThrows(IllegalArgumentException.class, () -> world.applyForce(pin, 0, 1));
+        assertThrows(IllegalArgumentException.class, () -> world.createDistanceConstraint(foreignPin, moving, 1, 0));
+        assertThrows(IllegalArgumentException.class, () -> world.createDistanceConstraint(pin, pin, 1, 0));
+        assertThrows(IllegalArgumentException.class, () -> world.createDistanceConstraint(pin, otherPin, 1, 0));
+        assertThrows(IllegalArgumentException.class, () -> world.createDistanceConstraint(pin, moving, 0, 0));
+        assertThrows(IllegalArgumentException.class, () -> world.createDistanceConstraint(pin, moving, 1, -1));
+        assertThrows(IllegalArgumentException.class,
+                () -> world.createDistanceConstraint(pin, moving, 1, Double.POSITIVE_INFINITY));
+        assertThrows(IllegalArgumentException.class, () -> world.setObstacles(List.of(floor(), floor())));
+        assertThrows(UnsupportedOperationException.class, () -> world.particles().clear());
+
+        DistanceConstraintHandle constraint = world.createDistanceConstraint(pin, moving, 1, 0);
+        assertEquals(constraint.id(), foreign.id());
+        assertThrows(IllegalArgumentException.class, () -> world.removeDistanceConstraint(foreign));
+        world.step();
+        assertEquals(2, world.state(moving).y(), EPSILON);
+        world.removeDistanceConstraint(constraint);
+        assertThrows(IllegalArgumentException.class, () -> world.removeDistanceConstraint(constraint));
+        DistanceConstraintHandle replacement = world.createDistanceConstraint(pin, moving, 1, 0);
+        world.removeParticle(pin);
+        assertThrows(IllegalArgumentException.class, () -> world.removeParticle(pin));
+        assertThrows(IllegalArgumentException.class, () -> world.removeDistanceConstraint(replacement));
+
+        world.step();
+
+        assertEquals(-10 * STEP, world.state(moving).velocityY(), EPSILON);
+        assertEquals(List.of(otherPin, moving), world.particles().stream().map(ParticleState::handle).toList());
+    }
+
+    @Test
+    void failedProjectionLeavesTickParticleStatesAndPendingForceAvailableForRetry() {
+        ParticleWorld2D world = new ParticleWorld2D(STEP, 0, 0);
+        ParticleHandle moving = particle(world, 0, 0, 0, 0, 1, 0.125);
+        ParticleHandle pin = particle(world, -Double.MAX_VALUE, 0, 0, 0, 0, 0.125);
+        ParticleHandle distant = particle(world, Double.MAX_VALUE, 0, 0, 0, 1, 0.125);
+        DistanceConstraintHandle constraint = world.createDistanceConstraint(pin, distant, 1, 0);
+        List<ParticleState> before = world.particles();
+        world.applyForce(moving, 60, 0);
+
+        assertThrows(ArithmeticException.class, world::step);
+        assertEquals(0, world.tick());
+        assertEquals(before, world.particles());
+
+        world.removeDistanceConstraint(constraint);
+        world.step();
+        assertEquals(1, world.tick());
+        assertEquals(STEP, world.state(moving).x(), EPSILON);
+        assertEquals(1, world.state(moving).velocityX(), EPSILON);
+        world.step();
+        assertEquals(1, world.state(moving).velocityX(), EPSILON);
+    }
+
+    @Test
+    void scalesComplianceAndInverseMassWhenTheUnscaledCoefficientWouldOverflow() {
+        double step = 0.1;
+        double mass = 1e-308;
+        double compliance = Double.MAX_VALUE;
+        ParticleWorld2D world = new ParticleWorld2D(step, 0, 0);
+        ParticleHandle pin = particle(world, 0, 0, 0, 0, 0, 0.125);
+        ParticleHandle moving = particle(world, 2, 0, 0, 0, mass, 0.125);
+        world.createDistanceConstraint(pin, moving, 1, compliance);
+
+        world.step();
+
+        double relativeWeight = (1 / mass / compliance) * step * step;
+        assertEquals(2 - relativeWeight / (1 + relativeWeight), world.state(moving).x(), EPSILON);
+    }
+
+    private static double relaxedSpringLength(int frequency) {
+        ParticleWorld2D world = new ParticleWorld2D(1.0 / frequency, 0, -10);
+        ParticleHandle pin = particle(world, 0, 2, 0, 0, 0, 0.075);
+        ParticleHandle mass = particle(world, 0, 1, 0, 0, 1, 0.075);
+        world.createDistanceConstraint(pin, mass, 1, 0.005);
+        for (int tick = 0; tick < 12 * frequency; tick++) {
+            world.step();
+        }
+        return distance(world.state(pin), world.state(mass));
+    }
+
+    private static List<ParticleHandle> rope(ParticleWorld2D world) {
+        List<ParticleHandle> result = new ArrayList<>();
+        result.add(particle(world, 0, 3, 0, 0, 0, 0.075));
+        for (int i = 1; i <= 12; i++) {
+            ParticleHandle next = particle(world, i == 12 ? 0.03 : 0, 3 - 0.25 * i,
+                    0, 0, 0.1, 0.075);
+            world.createDistanceConstraint(result.get(i - 1), next, 0.25, 0.001);
+            result.add(next);
+        }
+        return result;
+    }
+
+    private static void link(ParticleWorld2D world, List<Edge> edges, ParticleHandle a, ParticleHandle b, double length) {
+        world.createDistanceConstraint(a, b, length, 0.0005);
+        edges.add(new Edge(a, b, length));
+    }
+
+    private static List<ParticleHandle> collisionParticles(ParticleWorld2D world) {
+        return List.of(
+                particle(world, 0, 0.4, 2, -2, 1, 0.25),
+                particle(world, 1.2, 0.75, 4, 0, 1, 0.25),
+                particle(world, 1.35, 0.2, 2, 0, 1, 0.25));
+    }
+
+    private static ParticleHandle particle(ParticleWorld2D world, double x, double y,
+                                           double vx, double vy, double mass, double radius) {
+        return world.createParticle(new ParticleDefinition(x, y, vx, vy, mass, radius));
+    }
+
+    private static Obstacle floor() {
+        return new Obstacle(10, new ColliderShape.Box(10, 0.5), 0, -0.5);
+    }
+
+    private static double distance(ParticleState a, ParticleState b) {
+        return Math.hypot(b.x() - a.x(), b.y() - a.y());
+    }
+
+    private static void sameMotion(ParticleState a, ParticleState b) {
+        assertEquals(a.x(), b.x());
+        assertEquals(a.y(), b.y());
+        assertEquals(a.velocityX(), b.velocityX());
+        assertEquals(a.velocityY(), b.velocityY());
+    }
+
+    private record Edge(ParticleHandle a, ParticleHandle b, double restLength) {
+    }
+}
