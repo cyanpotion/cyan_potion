@@ -29,12 +29,15 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
@@ -921,6 +924,59 @@ class McpServerTest {
             assertEquals(200, afterMax.statusCode(), afterMax::body);
             assertEquals(AutomationBridge.JSON.createArrayNode(), AutomationBridge.JSON.readTree(afterMax.body()));
         } finally {
+            owner.shutdownNow();
+        }
+    }
+
+    @Test void concurrentLocalRecordsKeepTheRecentEventSequenceIntact(@TempDir Path directory) throws Exception {
+        Path session = directory.resolve("session.json");
+        var owner = Executors.newSingleThreadScheduledExecutor();
+        int producerCount = 6;
+        int recordsPerProducer = 120;
+        var producers = Executors.newFixedThreadPool(producerCount);
+        try (var bridge = new AutomationBridge(targetWithValue(12), session, 0)) {
+            owner.scheduleAtFixedRate(bridge::drain, 0, 5, TimeUnit.MILLISECONDS);
+            var mcp = new McpServer(session);
+            initialize(mcp);
+            var eventTool = Map.of("name", "engine_events");
+            assertEquals(AutomationBridge.JSON.createArrayNode(), mcp.process(rpc(2, "tools/call", eventTool))
+                    .at("/result/structuredContent/data"));
+
+            var start = new CyclicBarrier(producerCount + 1);
+            List<Future<?>> jobs = new ArrayList<>();
+            for (int producer = 0; producer < producerCount; producer++) {
+                int producerId = producer;
+                jobs.add(producers.submit(() -> {
+                    var arguments = AutomationBridge.JSON.createObjectNode().put("producer", producerId);
+                    start.await(10, TimeUnit.SECONDS);
+                    for (int index = 0; index < recordsPerProducer; index++) {
+                        bridge.record("local-input", arguments, null);
+                    }
+                    return null;
+                }));
+            }
+            start.await(10, TimeUnit.SECONDS);
+            JsonNode overlapping = mcp.process(rpc(3, "tools/call", eventTool)).path("result");
+            assertFalse(overlapping.path("isError").asBoolean(true), overlapping::toString);
+            JsonNode partial = overlapping.at("/structuredContent/data");
+            assertTrue(partial.isArray() && partial.size() <= 256);
+            for (int index = 1; index < partial.size(); index++) {
+                assertEquals(partial.get(index - 1).path("sequence").longValue() + 1,
+                        partial.get(index).path("sequence").longValue());
+            }
+            for (Future<?> job : jobs) {
+                job.get(10, TimeUnit.SECONDS);
+            }
+
+            JsonNode recent = mcp.process(rpc(4, "tools/call", eventTool)).at("/result/structuredContent/data");
+            assertEquals(256, recent.size());
+            long first = (long) producerCount * recordsPerProducer - recent.size() + 1;
+            for (int index = 0; index < recent.size(); index++) {
+                assertEquals(first + index, recent.get(index).path("sequence").longValue());
+                assertEquals("local-input", recent.get(index).path("command").textValue());
+            }
+        } finally {
+            producers.shutdownNow();
             owner.shutdownNow();
         }
     }

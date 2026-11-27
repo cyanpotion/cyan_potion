@@ -48,6 +48,7 @@ public final class AutomationBridge implements AutoCloseable {
     private final String eventStreamId = UUID.randomUUID().toString();
     private final String token;
     private final SessionDescriptor session;
+    // Guarded by the events monitor together with the history it numbers.
     private long sequence;
     private boolean closed;
 
@@ -249,15 +250,21 @@ public final class AutomationBridge implements AutoCloseable {
 
     private ArrayNode eventsAfter(long cursor) {
         ArrayNode history = JSON.createArrayNode();
-        for (ObjectNode event : events) {
-            if (event.path("sequence").asLong() > cursor) {
-                history.add(event);
+        synchronized (events) {
+            for (ObjectNode event : events) {
+                if (event.path("sequence").asLong() > cursor) {
+                    history.add(event);
+                }
             }
         }
         return history;
     }
 
-    /** Records a completed local command. A {@code null} result is stored as JSON null. */
+    /**
+     * Records a completed local command and may be called from any thread.
+     * Keep the arguments and result stable during the call so they can be copied.
+     * A {@code null} result is stored as JSON null.
+     */
     public void record(String name, JsonNode arguments, JsonNode result) {
         appendEvent(name, arguments.deepCopy(), copyResult(result));
     }
@@ -267,11 +274,14 @@ public final class AutomationBridge implements AutoCloseable {
     }
 
     private void appendEvent(String name, JsonNode argumentsSnapshot, JsonNode resultSnapshot) {
-        ObjectNode event = JSON.createObjectNode().put("sequence", ++sequence).put("time", Instant.now().toString()).put("command", name);
-        event.set("arguments", argumentsSnapshot);
-        event.set("result", resultSnapshot);
-        events.addLast(event);
-        while (events.size() > 256) events.removeFirst();
+        synchronized (events) {
+            ObjectNode event = JSON.createObjectNode().put("sequence", ++sequence)
+                    .put("time", Instant.now().toString()).put("command", name);
+            event.set("arguments", argumentsSnapshot);
+            event.set("result", resultSnapshot);
+            events.addLast(event);
+            while (events.size() > 256) events.removeFirst();
+        }
     }
 
     @Override public void close() {
