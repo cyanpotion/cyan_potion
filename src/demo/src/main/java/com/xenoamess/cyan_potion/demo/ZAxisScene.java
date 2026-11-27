@@ -147,6 +147,11 @@ public final class ZAxisScene extends AbstractGameWindowComponent implements Aut
     }
 
     @Override
+    public boolean supportsCommand(String name) {
+        return CLICK.equals(name);
+    }
+
+    @Override
     public ObjectNode execute(String command, JsonNode arguments) {
         if (!CLICK.equals(command)) {
             throw new IllegalArgumentException("Unknown Z-axis example command: " + command);
