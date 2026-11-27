@@ -75,6 +75,13 @@ public class RadioButton extends Button {
     @Setter
     private Bindable bindableDeselected;
 
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    private Vector4fc configuredPictureTint;
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    private Vector4fc automaticPictureTint;
+
     private final Vector4f textColorSelected = new Vector4f(this.getTextColor());
 
     private final Vector4f textColorDeselected = new Vector4f(this.getTextColor()).mul(0.5F, 0.5F, 0.5F, 1);
@@ -362,7 +369,18 @@ public class RadioButton extends Button {
         boolean isSelected = this.isSelected();
         buttonPicture.setBindable(isSelected || deselected == null ? this.getBindableSelected() : deselected);
         if (deselected == null) {
-            buttonPicture.setColorScale(isSelected ? SELECTED_PICTURE_TINT : DESELECTED_PICTURE_TINT);
+            if (automaticPictureTint == null) {
+                configuredPictureTint = buttonPicture.getColorScale();
+            }
+            automaticPictureTint = isSelected ? SELECTED_PICTURE_TINT : DESELECTED_PICTURE_TINT;
+            buttonPicture.setColorScale(automaticPictureTint);
+        } else if (automaticPictureTint != null) {
+            // Leave a tint supplied by the caller since the last automatic update in place.
+            if (automaticPictureTint.equals(buttonPicture.getColorScale())) {
+                buttonPicture.setColorScale(configuredPictureTint);
+            }
+            automaticPictureTint = null;
+            configuredPictureTint = null;
         }
     }
 

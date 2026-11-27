@@ -5,6 +5,8 @@ import com.xenoamess.cyan_potion.base.GameWindow;
 import com.xenoamess.cyan_potion.base.game_window_components.GameWindowComponentTree;
 import com.xenoamess.cyan_potion.base.io.input.mouse.MouseButtonEvent;
 import com.xenoamess.cyan_potion.base.memory.ResourceInfo;
+import com.xenoamess.cyan_potion.base.render.Bindable;
+import com.xenoamess.cyan_potion.base.render.Model;
 import com.xenoamess.cyan_potion.base.render.Texture;
 import org.joml.Vector4f;
 import org.joml.Vector4fc;
@@ -76,6 +78,47 @@ class RadioButtonAppearanceTest {
     }
 
     @Test
+    void returningToSeparateTexturesRestoresTheConfiguredTintInTheScene() {
+        try (var manager = new GameManager()) {
+            var window = new RecordingWindow(manager);
+            manager.getKeymap().put("GLFW_MOUSE_BUTTON_LEFT", "XENOAMESS_MOUSE_BUTTON_LEFT");
+            var selected = texture(manager, "switch-selected");
+            var deselected = texture(manager, "switch-deselected");
+            var configuredTint = new Vector4f(0.8f, 0.6f, 0.4f, 0.75f);
+            var newTint = new Vector4f(0.3f, 0.7f, 0.9f, 0.5f);
+            var panel = new Panel(window);
+            try (var tree = new GameWindowComponentTree(manager, panel)) {
+                var button = new RadioButton(window, new RadioButtonGroup(), selected);
+                button.init(0, 0, 40, 20);
+                button.getButtonPicture().setColorScale(configuredTint);
+                assertTrue(panel.addContent(button));
+
+                drawFrame(tree);
+                button.setBindableDeselected(deselected);
+                drawFrame(tree);
+                click(tree, 10);
+                drawFrame(tree);
+
+                button.setBindableDeselected(null);
+                drawFrame(tree);
+                button.setBindableDeselected(deselected);
+                button.getButtonPicture().setColorScale(newTint);
+                drawFrame(tree);
+                click(tree, 10);
+                drawFrame(tree);
+
+                assertEquals(List.of(
+                        new Draw(selected, new Vector4f(0.5f, 0.5f, 0.5f, 1)),
+                        new Draw(deselected, configuredTint),
+                        new Draw(selected, configuredTint),
+                        new Draw(selected, new Vector4f(1, 1, 1, 1)),
+                        new Draw(selected, newTint),
+                        new Draw(deselected, newTint)), window.draws);
+            }
+        }
+    }
+
+    @Test
     void loweringTheActiveSelectionLimitDimsTheOldestButtonOnTheNextFrame() {
         try (var manager = new GameManager()) {
             var window = new GameWindow(manager);
@@ -132,6 +175,29 @@ class RadioButtonAppearanceTest {
             var other = new RadioButton(window, group);
             assertTrue(other.select());
             assertEquals(List.of(selected, other), group.getSelectedRadioButtons());
+        }
+    }
+
+    private static void drawFrame(GameWindowComponentTree tree) {
+        tree.update();
+        tree.draw();
+    }
+
+    private record Draw(Bindable bindable, Vector4fc color) {
+    }
+
+    private static final class RecordingWindow extends GameWindow {
+        private final List<Draw> draws = new ArrayList<>();
+
+        private RecordingWindow(GameManager manager) {
+            super(manager);
+        }
+
+        @Override
+        public void drawBindableRelativeCenter(Bindable bindable, float centerPosX, float centerPosY,
+                                               float width, float height, Model model, Vector4fc colorScale,
+                                               float rotateRadius) {
+            draws.add(new Draw(bindable, new Vector4f(colorScale)));
         }
     }
 
