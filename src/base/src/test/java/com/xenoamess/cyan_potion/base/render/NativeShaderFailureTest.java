@@ -11,7 +11,9 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -31,6 +33,8 @@ import static org.lwjgl.opengl.GL11.glGetError;
 import static org.lwjgl.opengl.GL11.glGetInteger;
 import static org.lwjgl.opengl.GL20.GL_CURRENT_PROGRAM;
 import static org.lwjgl.opengl.GL20.glGetAttribLocation;
+import static org.lwjgl.opengl.GL20.glIsProgram;
+import static org.lwjgl.opengl.GL20.glIsShader;
 
 class NativeShaderFailureTest {
     private static final String VERTEX_SOURCE = """
@@ -64,6 +68,15 @@ class NativeShaderFailureTest {
     }
 
     @Test
+    void reportsMissingOpenGlCapabilitiesForValidShaderSources(@TempDir Path folder) throws IOException {
+        writeValidShader(folder);
+        try (GameManager manager = withShaderFolder(folder)) {
+            IllegalStateException failure = assertThrows(IllegalStateException.class, () -> new Shader(manager, "valid"));
+            assertTrue(failure.getMessage().contains("GLCapabilities"), failure::getMessage);
+        }
+    }
+
+    @Test
     @EnabledIfEnvironmentVariable(named = "CYAN_POTION_NATIVE_TESTS", matches = "true")
     void compilesAndBindsAValidProgramAfterCompileAndLinkFailures(@TempDir Path folder) throws IOException {
         Files.writeString(folder.resolve("invalid.vs"), VERTEX_SOURCE);
@@ -71,8 +84,7 @@ class NativeShaderFailureTest {
         Files.writeString(folder.resolve("mismatch.vs"), VERTEX_SOURCE);
         Files.writeString(folder.resolve("mismatch.fs"), FRAGMENT_SOURCE.replace("vec2 texCoords", "vec3 texCoords")
                 .replace("vec4(texCoords, 0.0, 1.0)", "vec4(texCoords, 1.0)"));
-        Files.writeString(folder.resolve("valid.vs"), VERTEX_SOURCE);
-        Files.writeString(folder.resolve("valid.fs"), FRAGMENT_SOURCE);
+        writeValidShader(folder);
         GameManager manager = withShaderFolder(folder);
 
         assertTrue(glfwInit());
@@ -119,6 +131,73 @@ class NativeShaderFailureTest {
             }
             glfwTerminate();
         }
+    }
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "CYAN_POTION_NATIVE_TESTS", matches = "true")
+    void rejectsClosingAProgramInAnUnsharedContext(@TempDir Path folder) throws IOException {
+        writeValidShader(folder);
+        assertTrue(glfwInit());
+        long firstWindow = 0;
+        long secondWindow = 0;
+        try (GameManager manager = withShaderFolder(folder)) {
+            glfwDefaultWindowHints();
+            glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
+            firstWindow = glfwCreateWindow(64, 64, "First shader context", 0, 0);
+            secondWindow = glfwCreateWindow(64, 64, "Second shader context", 0, 0);
+            assertNotEquals(0L, firstWindow);
+            assertNotEquals(0L, secondWindow);
+            glfwMakeContextCurrent(firstWindow);
+            GL.createCapabilities();
+
+            int firstProgram;
+            try (Shader first = new Shader(manager, "valid")) {
+                firstProgram = first.getProgramObject();
+                glfwMakeContextCurrent(secondWindow);
+                try {
+                    GL.createCapabilities();
+                    int secondProgram;
+                    try (Shader second = new Shader(manager, "valid")) {
+                        secondProgram = second.getProgramObject();
+                        assertAll(
+                                () -> assertThrows(IllegalStateException.class, first::close),
+                                () -> assertEquals(firstProgram, first.getProgramObject(), "first program remains open"),
+                                () -> assertTrue(glIsProgram(secondProgram), "second program " + secondProgram),
+                                () -> assertTrue(glIsShader(second.getVertexShaderObject()), "second vertex shader"),
+                                () -> assertTrue(glIsShader(second.getFragmentShaderObject()), "second fragment shader"),
+                                () -> assertEquals(GL_NO_ERROR, glGetError()));
+                    }
+                    assertFalse(glIsProgram(secondProgram));
+                    assertEquals(GL_NO_ERROR, glGetError());
+                } finally {
+                    glfwMakeContextCurrent(firstWindow);
+                    GL.createCapabilities();
+                }
+                first.bind();
+                try {
+                    assertEquals(firstProgram, glGetInteger(GL_CURRENT_PROGRAM));
+                } finally {
+                    Shader.unbind();
+                }
+            }
+            assertFalse(glIsProgram(firstProgram));
+            assertEquals(GL_NO_ERROR, glGetError());
+        } finally {
+            glfwMakeContextCurrent(0);
+            GL.setCapabilities(null);
+            if (secondWindow != 0) {
+                glfwDestroyWindow(secondWindow);
+            }
+            if (firstWindow != 0) {
+                glfwDestroyWindow(firstWindow);
+            }
+            glfwTerminate();
+        }
+    }
+
+    private static void writeValidShader(Path folder) throws IOException {
+        Files.writeString(folder.resolve("valid.vs"), VERTEX_SOURCE);
+        Files.writeString(folder.resolve("valid.fs"), FRAGMENT_SOURCE);
     }
 
     private static GameManager withShaderFolder(Path folder) {

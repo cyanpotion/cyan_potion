@@ -34,6 +34,8 @@ import org.apache.commons.vfs2.FileObject;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.joml.Vector4fc;
+import org.lwjgl.opengl.GL;
+import org.lwjgl.opengl.GLCapabilities;
 import org.lwjgl.system.MemoryUtil;
 
 import java.io.Closeable;
@@ -44,6 +46,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
+import static org.lwjgl.glfw.GLFW.glfwGetCurrentContext;
 import static org.lwjgl.opengl.GL11.GL_TRUE;
 import static org.lwjgl.opengl.GL20.GL_COMPILE_STATUS;
 import static org.lwjgl.opengl.GL20.GL_FRAGMENT_SHADER;
@@ -101,6 +104,12 @@ public class Shader implements Closeable {
     @Getter
     private final FloatBuffer matrixData;
 
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    private final long ownerContext;
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    private final GLCapabilities ownerCapabilities;
     private boolean closed;
 
     /**
@@ -108,6 +117,7 @@ public class Shader implements Closeable {
      *
      * @param gameManager gameManager
      * @param filename filename
+     * @throws IllegalStateException if the thread has no OpenGL capabilities or the shader cannot be built
      */
     public Shader(GameManager gameManager, String filename) {
         this.gameManager = gameManager;
@@ -116,6 +126,9 @@ public class Shader implements Closeable {
         String fragmentPath = shaderFolderPath + filename + ".fs";
         String vertexSource = readShaderSource("vertex", vertexPath);
         String fragmentSource = readShaderSource("fragment", fragmentPath);
+        GLCapabilities capabilities = GL.getCapabilities();
+        ownerContext = glfwGetCurrentContext();
+        ownerCapabilities = ownerContext == 0L ? capabilities : null;
 
         int vertexShader = 0;
         int fragmentShader = 0;
@@ -191,12 +204,19 @@ public class Shader implements Closeable {
     }
 
     /**
-     * {@inheritDoc}
+     * Releases this shader in the OpenGL context in which it was created.
+     *
+     * @throws IllegalStateException if this shader is still open and its context is not current
      */
     @Override
-    public void close() {
+    public synchronized void close() {
         if (closed) {
             return;
+        }
+        GLCapabilities currentCapabilities = GL.getCapabilities();
+        if (glfwGetCurrentContext() != ownerContext
+                || (ownerContext == 0L && currentCapabilities != ownerCapabilities)) {
+            throw new IllegalStateException("Shader can only be released in its owning OpenGL context");
         }
         closed = true;
         glDetachShader(getProgramObject(), getVertexShaderObject());
