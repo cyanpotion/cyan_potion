@@ -219,17 +219,17 @@ public class GameWindowComponentTreeNode implements Closeable {
     }
 
     /**
-     * <p>process.</p>
+     * Dispatches an event to this subtree of live nodes. The component's
+     * {@link AbstractGameWindowComponent#preProcess(Event) preprocessor} can consume it before traversal.
      * <p>
-     * Processes events for this component and its children.
-     * When in Z_AXIS_MODE, children are processed in reverse Z order (highest Z first),
-     * so that components in front receive events before components behind them.
-     * When in LEGACY_MODE, the original processing order is preserved.
-     * </p>
+     * In {@link CoordinateSystemMode#LEGACY_MODE}, visits all children in insertion order.
+     * In {@link CoordinateSystemMode#Z_AXIS_MODE}, visits children from highest to lowest Z
+     * and stops at the first child that consumes the event. The component's ordinary processor
+     * runs only if no child consumed it and this node is still alive.
      *
-     * @param res   a {@link java.util.Set} object.
-     * @param event event
-     * @return a boolean.
+     * @param res   collects follow-up events produced by the processors
+     * @param event the event to dispatch
+     * @return whether this subtree consumed the event
      */
     public boolean process(final Set<Event> res, final Event event) {
         if (!isAlive()) {

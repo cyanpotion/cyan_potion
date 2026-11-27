@@ -230,10 +230,11 @@ public class GameWindowComponentTree extends SubManager {
     }
 
     /**
-     * <p>process.</p>
+     * Dispatches an event from the root according to each node's effective coordinate mode.
+     * See {@link GameWindowComponentTreeNode#process(Set, Event)} for the traversal and consumption rules.
      *
-     * @param event event
-     * @return return
+     * @param event the event to dispatch, or {@code null} to skip dispatch
+     * @return the follow-up events in the order they were first produced, possibly empty
      */
     @NotNull
     public Set<Event> process(@Nullable Event event) {
