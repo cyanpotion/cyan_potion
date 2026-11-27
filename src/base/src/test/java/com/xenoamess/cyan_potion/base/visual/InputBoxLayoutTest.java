@@ -4,6 +4,7 @@ import com.xenoamess.cyan_potion.base.GameManager;
 import com.xenoamess.cyan_potion.base.GameWindow;
 import com.xenoamess.cyan_potion.base.game_window_components.controllable_game_window_components.InputBox;
 import com.xenoamess.cyan_potion.base.io.input.keyboard.KeyboardEvent;
+import com.xenoamess.cyan_potion.base.io.input.keyboard.TextEvent;
 import com.xenoamess.cyan_potion.base.io.input.mouse.MouseButtonEvent;
 import com.xenoamess.cyan_potion.base.memory.ResourceInfo;
 import org.joml.Vector2f;
@@ -17,8 +18,10 @@ import java.nio.FloatBuffer;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_DOWN;
+import static org.lwjgl.glfw.GLFW.GLFW_KEY_UP;
 import static org.lwjgl.glfw.GLFW.GLFW_MOUSE_BUTTON_LEFT;
 import static org.lwjgl.glfw.GLFW.GLFW_PRESS;
+import static org.lwjgl.glfw.GLFW.GLFW_RELEASE;
 
 class InputBoxLayoutTest {
     private static final String LONG_TAIL = "unchanged filler\n".repeat(256);
@@ -94,6 +97,48 @@ class InputBoxLayoutTest {
         assertTrue(caret.x > 10);
         assertEquals(30f, caret.y);
         assertEquals(2, font.measuredGlyphs);
+    }
+
+    @Test
+    void typingAfterMovingDownDoesNotReplaceTheOldSelection() {
+        String row = "A\uD842\uDFB7";
+        input.setContentString(row + "\n" + row + "\n" + LONG_TAIL);
+        input.setInFocusNow(true);
+        dragSelect(20, 160, 30);
+        assertEquals(0, input.getNowSelectStartPos());
+        assertEquals(3, input.getNowSelectEndPos());
+
+        input.process(new KeyboardEvent(0, GLFW_KEY_DOWN, 0, GLFW_PRESS, 0));
+        assertEquals(7, input.getNowInsertPos());
+        input.process(new TextEvent(0, "Z"));
+
+        assertContentBeforeLongTail(row + "\n" + row + "Z\n");
+    }
+
+    @Test
+    void typingAfterMovingUpDoesNotReplaceAReversedSelection() {
+        input.setContentString("AB\nAB\n" + LONG_TAIL);
+        input.setInFocusNow(true);
+        dragSelect(160, 20, 60);
+        assertEquals(3, input.getNowSelectStartPos());
+        assertEquals(5, input.getNowSelectEndPos());
+
+        input.process(new KeyboardEvent(0, GLFW_KEY_UP, 0, GLFW_PRESS, 0));
+        assertEquals(0, input.getNowInsertPos());
+        input.process(new TextEvent(0, "Z"));
+
+        assertContentBeforeLongTail("ZAB\nAB\n");
+    }
+
+    private void assertContentBeforeLongTail(String expected) {
+        String content = input.getContentString();
+        assertTrue(content.endsWith(LONG_TAIL));
+        assertEquals(expected, content.substring(0, content.length() - LONG_TAIL.length()));
+    }
+
+    private void dragSelect(float fromX, float toX, float y) {
+        input.process(new MouseButtonEvent(0, GLFW_MOUSE_BUTTON_LEFT, GLFW_PRESS, 0, fromX, y));
+        input.process(new MouseButtonEvent(0, GLFW_MOUSE_BUTTON_LEFT, GLFW_RELEASE, 0, toX, y));
     }
 
     private static final class CountingFont extends Font {

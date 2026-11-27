@@ -60,6 +60,7 @@ import static org.lwjgl.glfw.GLFW.GLFW_KEY_UP;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_V;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_X;
 import static org.lwjgl.glfw.GLFW.GLFW_MOD_CONTROL;
+import static org.lwjgl.glfw.GLFW.GLFW_MOD_SHIFT;
 import static org.lwjgl.glfw.GLFW.GLFW_PRESS;
 import static org.lwjgl.glfw.GLFW.GLFW_REPEAT;
 import static org.lwjgl.opengl.GL11.GL_QUADS;
@@ -235,7 +236,8 @@ public class InputBox extends AbstractControllableGameWindowComponent {
                                 if (keyboardEvent.getAction() == GLFW_PRESS || keyboardEvent.getAction() == GLFW_REPEAT) {
                                     limitNowInsertPos();
                                     limitSelection();
-                                    switch (keyboardEvent.getKeyRaw().getKey()) {
+                                    int key = keyboardEvent.getKeyRaw().getKey();
+                                    switch (key) {
                                         case GLFW_KEY_ENTER:
                                             if (this.isAllowMultiLine()) {
                                                 this.insertString(NEXT_LINE_STRING);
@@ -274,10 +276,11 @@ public class InputBox extends AbstractControllableGameWindowComponent {
                                             moveInsertPos(1);
                                             return null;
                                         case GLFW_KEY_UP:
-                                            moveInsertVertically(-1);
-                                            return null;
                                         case GLFW_KEY_DOWN:
-                                            moveInsertVertically(1);
+                                            moveInsertVertically(key == GLFW_KEY_UP ? -1 : 1);
+                                            if (!keyboardEvent.checkMods(GLFW_MOD_SHIFT)) {
+                                                clearSelection();
+                                            }
                                             return null;
                                         case GLFW_KEY_A:
                                             if (keyboardEvent.getAction() == GLFW_PRESS && keyboardEvent.getMods() == GLFW_MOD_CONTROL) {
