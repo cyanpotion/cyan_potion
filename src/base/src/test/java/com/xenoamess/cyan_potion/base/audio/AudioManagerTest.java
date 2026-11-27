@@ -25,6 +25,7 @@
 package com.xenoamess.cyan_potion.base.audio;
 
 import com.xenoamess.cyan_potion.base.GameManager;
+import com.xenoamess.cyan_potion.base.GameWindow;
 import com.xenoamess.cyan_potion.base.events.Event;
 import com.xenoamess.cyan_potion.base.memory.ResourceInfo;
 import com.xenoamess.cyan_potion.base.setting_file.GameSettings;
@@ -511,6 +512,61 @@ public class AudioManagerTest {
                 assertEquals(AL10.AL_NO_ERROR, AL10.alGetError());
                 assertTrue(source.isPlaying());
                 assertTrue(next.isPlaying());
+            }
+        });
+    }
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "CYAN_POTION_NATIVE_AUDIO_TESTS", matches = "true")
+    void queuedPlaybackUsesTheVectorsConfiguredForEachRequest(@TempDir Path directory) throws IOException {
+        withLoopback(stack -> {
+            try (var game = new GameManager() {
+                private final GameWindow window = new GameWindow(this) {
+                    @Override
+                    public void pollEvents() {
+                    }
+                };
+
+                @Override
+                public GameWindow getGameWindow() {
+                    return window;
+                }
+            }; var first = new Source(); var second = new Source()) {
+                game.getDataCenter().setGameSettings(new GameSettings(null));
+                var audio = game.getAudioManager();
+                var wave = lookupWave(game, directory);
+                wave.bake(stack.shorts((short) 100, (short) 200), AL10.AL_FORMAT_MONO16, 48_000);
+
+                var firstPosition = new Vector3f(1, 2, 3);
+                var firstVelocity = new Vector3f(-1, 0.5f, 2);
+                var secondPosition = new Vector3f(4, 5, 6);
+                var secondVelocity = new Vector3f(3, -2, 1);
+                var position = new Vector3f(firstPosition);
+                var velocity = new Vector3f(firstVelocity);
+                var firstPlayback = new PlayAudioEvent(audio, first, wave, null);
+                firstPlayback.setPosition(position);
+                firstPlayback.setVelocity(velocity);
+                audio.play(firstPlayback);
+
+                position.set(secondPosition);
+                velocity.set(secondVelocity);
+                var secondPlayback = new PlayAudioEvent(audio, second, wave, null);
+                secondPlayback.setPosition(position);
+                secondPlayback.setVelocity(velocity);
+                audio.play(secondPlayback);
+
+                position.set(7, 8, 9);
+                velocity.set(4, 5, 6);
+                game.solveEvents();
+
+                assertAll(
+                        () -> assertEquals(firstPosition, readSourceVector(stack, first, AL10.AL_POSITION)),
+                        () -> assertEquals(firstVelocity, readSourceVector(stack, first, AL10.AL_VELOCITY)),
+                        () -> assertEquals(secondPosition, readSourceVector(stack, second, AL10.AL_POSITION)),
+                        () -> assertEquals(secondVelocity, readSourceVector(stack, second, AL10.AL_VELOCITY)),
+                        () -> assertTrue(first.isPlaying()),
+                        () -> assertTrue(second.isPlaying()),
+                        () -> assertEquals(AL10.AL_NO_ERROR, AL10.alGetError()));
             }
         });
     }

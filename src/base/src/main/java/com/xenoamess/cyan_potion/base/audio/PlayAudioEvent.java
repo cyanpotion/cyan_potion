@@ -101,6 +101,16 @@ public class PlayAudioEvent implements MainThreadEvent {
      */
     private Event playOverEvent;
 
+    /** Stores a copy of the configured position for playback. */
+    public void setPosition(Vector3f position) {
+        this.position = position == null ? null : new Vector3f(position);
+    }
+
+    /** Stores a copy of the configured velocity for playback. */
+    public void setVelocity(Vector3f velocity) {
+        this.velocity = velocity == null ? null : new Vector3f(velocity);
+    }
+
     /**
      * <p>Constructor for Source.</p>
      */
