@@ -39,6 +39,8 @@ import com.xenoamess.cyan_potion.base.io.input.mouse.MouseScrollEvent;
 import com.xenoamess.cyan_potion.base.memory.ResourceInfo;
 import com.xenoamess.cyan_potion.base.render.Texture;
 import com.xenoamess.cyan_potion.base.steam.SteamManager;
+import com.xenoamess.cyan_potion.base.visual.Colors;
+import com.xenoamess.cyan_potion.base.visual.DrawTextStruct;
 import com.xenoamess.cyan_potion.rpg_module.RpgModuleDataCenter;
 import com.xenoamess.cyan_potion.rpg_module.units.Unit;
 import com.xenoamess.cyan_potion.rpg_module.world.World;
@@ -109,6 +111,10 @@ public final class WorldForDemo extends World {
 
     @EqualsAndHashCode.Exclude
     @ToString.Exclude
+    private final DrawTextStruct avatarNameLayout = new DrawTextStruct();
+
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
     private final GlRectfRectangleBox glRectfRectangleBox = new GlRectfRectangleBox(
             this.getGameWindow(),
             new Vector4f(0, 1, 1, 1)
@@ -173,6 +179,7 @@ public final class WorldForDemo extends World {
      */
     public WorldForDemo(GameWindow gameWindow) {
         super(gameWindow);
+        avatarNameLayout.setColor(Colors.WHITE);
         this.setMenu(new Menu(this));
         this.fix();
         inputBox.gainFocus();
@@ -293,12 +300,13 @@ public final class WorldForDemo extends World {
         } else {
             personName = "RunSteamFirst";
         }
+        avatarNameLayout.setFont(null);
+        avatarNameLayout.setText(personName);
         this.getGameWindow().drawTextCenter(
-                null,
+                avatarNameLayout,
                 pictureBox.getCenterBottomPosX(),
                 pictureBox.getCenterBottomPosY() + 12.5F,
-                25,
-                personName
+                25
         );
         return true;
     }

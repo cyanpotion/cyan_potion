@@ -1314,20 +1314,30 @@ public class GameWindow extends SubManager implements AbstractMutableArea {
             Vector4fc color,
             String text
     ) {
-        centerPosX = centerPosX / (float) this.getLogicWindowWidth() * (float) this.getRealWindowWidth();
-        centerPosY = centerPosY / (float) this.getLogicWindowHeight() * (float) this.getRealWindowHeight();
-        height = height / (float) this.getLogicWindowHeight() * (float) this.getRealWindowHeight();
         characterSpace = characterSpace / (float) this.getLogicWindowWidth() * (float) this.getRealWindowWidth();
 
         DrawTextStruct drawTextStruct = new DrawTextStruct();
         drawTextStruct.setFont(font);
-        drawTextStruct.setCenterPosXY(centerPosX, centerPosY);
-        drawTextStruct.setHeight(height);
         drawTextStruct.setCharacterSpace(characterSpace);
         drawTextStruct.setColor(color);
         drawTextStruct.setText(text);
-        drawTextStruct.draw();
+        drawTextCenter(drawTextStruct, centerPosX, centerPosY, height);
         return drawTextStruct;
+    }
+
+    /**
+     * Draws a text layout at the given logical center and height. Configure its text, font, color and
+     * character spacing in framebuffer pixels before drawing. Reuse the same layout on subsequent draws.
+     */
+    public void drawTextCenter(DrawTextStruct layout, float centerPosX, float centerPosY, float height) {
+        float realHeight = height / (float) getLogicWindowHeight() * getRealWindowHeight();
+        if (Float.compare(layout.getHeight(), realHeight) != 0) {
+            layout.setHeight(realHeight);
+        }
+        layout.setLeftTopPosXY(Float.NaN, Float.NaN);
+        layout.setCenterPosXY(centerPosX / (float) getLogicWindowWidth() * getRealWindowWidth(),
+                centerPosY / (float) getLogicWindowHeight() * getRealWindowHeight());
+        layout.draw();
     }
 
     /**

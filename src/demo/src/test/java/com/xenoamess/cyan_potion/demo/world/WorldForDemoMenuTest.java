@@ -13,6 +13,8 @@ import com.xenoamess.cyan_potion.base.render.Model;
 import com.xenoamess.cyan_potion.base.render.Texture;
 import com.xenoamess.cyan_potion.base.setting_file.GameSettings;
 import com.xenoamess.cyan_potion.base.steam.SteamTextureUtils;
+import com.xenoamess.cyan_potion.base.visual.DrawTextStruct;
+import com.xenoamess.cyan_potion.rpg_module.render.WalkingAnimation4DirsResource;
 import org.joml.Vector4fc;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -160,6 +162,35 @@ class WorldForDemoMenuTest {
                     () -> assertEquals(200, input.getHeight()));
             components.update();
             assertEquals(initialLayoutReads + 1, manager.avatarAnchorReads);
+        }
+    }
+
+    @Test
+    void reusesTheAvatarNameLayoutAtTheCurrentPictureAnchor() throws IOException {
+        writeMap();
+        try (var manager = new HeadlessManager()) {
+            WalkingAnimation4DirsResource.PUT_WALKING_ANIMATION_4_DIRS_RESOURCE_LOADERS.apply(manager);
+            var world = startDemo(manager);
+            var components = manager.getGameWindowComponentTree();
+            components.update();
+
+            assertTrue(world.draw());
+            var firstCaption = manager.lastCaption;
+            assertEquals("RunSteamFirst", firstCaption.layout().getText());
+            assertEquals(220, firstCaption.x());
+            assertEquals(212.5f, firstCaption.y());
+            assertEquals(25, firstCaption.height());
+
+            assertTrue(world.draw());
+            assertSame(firstCaption.layout(), manager.lastCaption.layout());
+
+            manager.getGameWindow().setLogicWindowSize(640, 480);
+            components.update();
+            assertTrue(world.draw());
+            assertSame(firstCaption.layout(), manager.lastCaption.layout());
+            assertEquals(540, manager.lastCaption.x());
+            assertEquals(212.5f, manager.lastCaption.y());
+            assertEquals(25, manager.lastCaption.height());
         }
     }
 
@@ -333,8 +364,12 @@ class WorldForDemoMenuTest {
     private record SubmittedPicture(float x, float y, float width, float height) {
     }
 
+    private record SubmittedCaption(DrawTextStruct layout, float x, float y, float height) {
+    }
+
     private static final class HeadlessManager extends GameManager {
         private SubmittedPicture lastPicture;
+        private SubmittedCaption lastCaption;
         private final GameWindow window = new GameWindow(this) {
             @Override
             public float getRightTopPosX() {
@@ -351,6 +386,11 @@ class WorldForDemoMenuTest {
                                                    float width, float height, Model model, Vector4fc colorScale,
                                                    float rotateRadius) {
                 lastPicture = new SubmittedPicture(centerPosX, centerPosY, width, height);
+            }
+
+            @Override
+            public void drawTextCenter(DrawTextStruct layout, float centerPosX, float centerPosY, float height) {
+                lastCaption = new SubmittedCaption(layout, centerPosX, centerPosY, height);
             }
         };
         private int avatarAnchorReads;
