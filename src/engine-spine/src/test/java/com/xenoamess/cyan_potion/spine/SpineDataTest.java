@@ -123,12 +123,44 @@ class SpineDataTest {
     }
 
     @Test
+    void rejectsJsonWithoutARootBone() throws IOException {
+        Path export = Files.writeString(directory.resolve("missing-root.json"), """
+            {"skeleton": {"spine": "4.2.43"}, "bones": []}
+            """);
+
+        assertMissingRootFailure(export);
+    }
+
+    @Test
+    void rejectsBinaryWithoutARootBone() throws IOException {
+        Path export = directory.resolve("missing-root.skel");
+        try (var output = new DataOutput(Files.newOutputStream(export))) {
+            writeBinarySkeletonHeader(output);
+            output.writeInt(0, true); // Bone count.
+            writeEmptyBinarySections(output);
+        }
+
+        assertMissingRootFailure(export);
+    }
+
+    @Test
+    void rejectsJsonWithMultipleRootBones() throws IOException {
+        Path export = Files.writeString(directory.resolve("two-roots.json"), """
+            {"skeleton": {"spine": "4.2.43"}, "bones": [{"name": "hips"}, {"name": "hand"}]}
+            """);
+
+        var failure = assertThrows(IllegalArgumentException.class, () -> read(export));
+        assertTrue(failure.getMessage().contains("Multiple Spine root bones 'hips' and 'hand'"), failure::getMessage);
+        assertSourcePath(failure, export);
+    }
+
+    @Test
     void preservesTheNamesAndScaledBonesForSupportedExports() throws IOException {
         Path json = Files.writeString(directory.resolve("example.JSON"), """
             {
               "skeleton": {"spine": "4.2.43"},
-              "bones": [{"name": "root", "x": 4}, {"name": "hand", "parent": "root", "x": 10},
-                        {"name": "Hand", "parent": "root", "x": 20}]
+              "bones": [{"name": "hips", "x": 4}, {"name": "hand", "parent": "hips", "x": 10},
+                        {"name": "Hand", "parent": "hips", "x": 20}]
             }
             """);
         Path binary = directory.resolve("example.skel.bytes");
@@ -142,20 +174,28 @@ class SpineDataTest {
 
     private static void writeBinarySkeleton(Path export, String secondHandName) throws IOException {
         try (var output = new DataOutput(Files.newOutputStream(export))) {
-            writeBinaryHeader(output, "4.2.43");
-            for (float value : new float[]{0, 0, 0, 0, 100}) {
-                output.writeFloat(value);
-            }
-            output.writeBoolean(false); // No editor-only fields.
-            output.writeInt(0, true); // String table size.
+            writeBinarySkeletonHeader(output);
             output.writeInt(3, true); // Bone count.
-            writeBinaryBone(output, "root", -1, 4);
+            writeBinaryBone(output, "hips", -1, 4);
             writeBinaryBone(output, "hand", 0, 10);
             writeBinaryBone(output, secondHandName, 0, 20);
-            // Empty slots, IK/transform/path/physics constraints, skins, events and animations.
-            for (int section = 0; section < 9; section++) {
-                output.writeInt(0, true);
-            }
+            writeEmptyBinarySections(output);
+        }
+    }
+
+    private static void writeBinarySkeletonHeader(DataOutput output) throws IOException {
+        writeBinaryHeader(output, "4.2.43");
+        for (float value : new float[]{0, 0, 0, 0, 100}) {
+            output.writeFloat(value);
+        }
+        output.writeBoolean(false); // No editor-only fields.
+        output.writeInt(0, true); // String table size.
+    }
+
+    private static void writeEmptyBinarySections(DataOutput output) throws IOException {
+        // Empty slots, IK/transform/path/physics constraints, skins, events and animations.
+        for (int section = 0; section < 9; section++) {
+            output.writeInt(0, true);
         }
     }
 
@@ -207,15 +247,26 @@ class SpineDataTest {
         assertSourcePath(failure, export);
     }
 
+    private static void assertMissingRootFailure(Path export) {
+        var failure = assertThrows(IllegalArgumentException.class, () -> read(export));
+        assertTrue(failure.getMessage().contains("Spine export has no root bone"), failure::getMessage);
+        assertSourcePath(failure, export);
+    }
+
     private static void assertSupportedExport(SkeletonData data, String name) {
         assertEquals("4.2.43", data.getVersion());
         assertEquals(name, data.getName());
-        var root = data.findBone("root");
+        var root = data.findBone("hips");
         assertEquals(8, root.getX());
         assertEquals(20, data.findBone("hand").getX());
         assertEquals(40, data.findBone("Hand").getX());
         assertEquals(root, data.findBone("hand").getParent());
         assertEquals(root, data.findBone("Hand").getParent());
+
+        var playback = new SpinePlayback(data);
+        playback.skeleton().getRootBone().setX(50);
+        playback.update(0);
+        assertEquals(70, playback.skeleton().findBone("hand").getWorldX(), 0.001f);
     }
 
     private static SkeletonData read(Path export) {
