@@ -376,6 +376,37 @@ class PhysicsWorld2DTest {
     }
 
     @Test
+    void addingAndRemovingTheFirstResponderKeepsSensorJointsAndEventsActive() {
+        var settings = new PhysicsSolverSettings(1, 1, 0, 1, 0, 0);
+        var world = new PhysicsWorld2D(0.125, 0, -8, settings);
+        var floor = world.createBody(new BodyDefinition(BodyType.STATIC, new ColliderShape.Box(4, 0.5),
+                0, -0.5, 0, 0, 0, PhysicsMaterial.DEFAULT, false));
+        var anchor = world.createBody(new BodyDefinition(BodyType.STATIC, CIRCLE,
+                0, 4, 0, 0, 0, PhysicsMaterial.DEFAULT, true));
+        var trigger = world.createBody(new BodyDefinition(BodyType.STATIC, CIRCLE,
+                0, 2, 0, 0, 0, PhysicsMaterial.DEFAULT, true));
+        var linked = world.createBody(new BodyDefinition(BodyType.DYNAMIC, CIRCLE,
+                0, 2, 0, 0, 1, PhysicsMaterial.DEFAULT, true));
+        world.createDistanceJoint(anchor, linked, 2);
+        var linkedAtRest = world.state(linked);
+
+        assertEquals(List.of(new ContactEvent(1, ContactEvent.Type.BEGIN, trigger, linked, true)), world.step());
+        assertEquals(linkedAtRest, world.state(linked));
+
+        var responder = world.createBody(dynamicCircle(3, 0.25, 0));
+        assertEquals(List.of(new ContactEvent(2, ContactEvent.Type.BEGIN, floor, responder, false)), world.step());
+        assertEquals(0.49, world.state(responder).y(), EPSILON);
+        assertEquals(0, world.state(responder).velocityY());
+        assertEquals(linkedAtRest, world.state(linked));
+
+        assertEquals(List.of(new ContactEvent(2, ContactEvent.Type.END, floor, responder, false)),
+                world.removeBody(responder));
+        assertTrue(world.step().isEmpty());
+        assertEquals(linkedAtRest, world.state(linked));
+        assertEquals(List.of(new ContactEvent(3, ContactEvent.Type.END, trigger, linked, true)), world.removeBody(trigger));
+    }
+
+    @Test
     void correctsTheSolidContactCreatedByTheFirstJointDisplacement() {
         var settings = new PhysicsSolverSettings(1, 1, 0, 4, 0, 0);
         var world = new PhysicsWorld2D(1, 0, 0, settings);

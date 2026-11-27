@@ -46,8 +46,10 @@ final class ContactSolver {
     }
 
     static Step solveVelocitiesBeforeMove(List<Body> bodies, Collection<DistanceJoint> joints, Cache cache,
-                                          PhysicsSolverSettings settings) {
-        Map<BodyPair, VelocityConstraint> constraints = collect(bodies, Map.of(), settings.restitutionSpeedThreshold(), null);
+                                          PhysicsSolverSettings settings, boolean hasContactResponse) {
+        Map<BodyPair, VelocityConstraint> constraints = hasContactResponse
+                ? collect(bodies, Map.of(), settings.restitutionSpeedThreshold(), null)
+                : Map.of();
         List<VelocityRow> rows = new ArrayList<>(joints.size());
         for (DistanceJoint joint : joints) {
             rows.add(joint.prepareVelocity(cache.jointImpulses.get(joint.handle)));
@@ -213,16 +215,17 @@ final class ContactSolver {
             this.settings = settings;
         }
 
-        Cache solveAfterMove(List<Body> bodies) {
-            var positions = new PositionCheck(settings.positionTolerance());
-            Map<BodyPair, VelocityConstraint> afterMove = collect(bodies, beforeMove,
-                    settings.restitutionSpeedThreshold(), positions);
+        Cache solveAfterMove(List<Body> bodies, boolean hasContactResponse) {
+            PositionCheck positions = hasContactResponse ? new PositionCheck(settings.positionTolerance()) : null;
+            Map<BodyPair, VelocityConstraint> afterMove = positions == null
+                    ? Map.of()
+                    : collect(bodies, beforeMove, settings.restitutionSpeedThreshold(), positions);
             for (VelocityRow joint : joints) {
                 joint.updateAfterMove();
             }
             solveVelocities(afterMove.values(), joints, settings.velocityIterations());
             // Without a joint or penetration above tolerance, no correction can move the first body.
-            if (positions.needsCorrection || !joints.isEmpty()) {
+            if (!joints.isEmpty() || (positions != null && positions.needsCorrection)) {
                 correctPositions(bodies, joints, settings);
             }
             Map<BodyPair, CachedImpulse> impulses = new LinkedHashMap<>();

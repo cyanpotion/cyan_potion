@@ -197,9 +197,10 @@ public final class PhysicsWorld2D {
             body.stageState(gravityX, gravityY, stepSeconds);
         }
         ContactSolver.Step solver = null;
-        if (contactResponseBodyCount > 0 || !distanceJoints.isEmpty()) {
+        boolean hasContactResponse = contactResponseBodyCount > 0;
+        if (hasContactResponse || !distanceJoints.isEmpty()) {
             solver = ContactSolver.solveVelocitiesBeforeMove(bodies, distanceJoints.values(), solverCache,
-                    solverSettings);
+                    solverSettings, hasContactResponse);
         }
         for (Body body : bodies) {
             body.advancePosition(stepSeconds);
@@ -207,7 +208,7 @@ public final class PhysicsWorld2D {
         }
         ContactSolver.Cache nextSolverCache = ContactSolver.Cache.EMPTY;
         if (solver != null) {
-            nextSolverCache = solver.solveAfterMove(bodies);
+            nextSolverCache = solver.solveAfterMove(bodies, hasContactResponse);
             for (Body body : bodies) {
                 body.checkStagedState();
             }
