@@ -242,11 +242,18 @@ public class Renderer3DImpl implements Renderer3D {
     }
     
     private static MeshBuffers uploadMesh(Mesh mesh) {
+        int previousVao = glGetInteger(GL30.GL_VERTEX_ARRAY_BINDING);
+        int previousArrayBuffer = glGetInteger(GL15.GL_ARRAY_BUFFER_BINDING);
         int[] ids = new int[4];
-        GL15.glGenBuffers(ids);
-        MeshBuffers buffers = new MeshBuffers(GL30.glGenVertexArrays(), ids[0], ids[1], ids[2], ids[3]);
+        int vao = 0;
         try {
-            GL30.glBindVertexArray(buffers.vao());
+            GL15.glGenBuffers(ids);
+            vao = GL30.glGenVertexArrays();
+            if (vao == 0 || ids[0] == 0 || ids[1] == 0 || ids[2] == 0 || ids[3] == 0) {
+                throw new IllegalStateException("Cannot allocate OpenGL mesh objects");
+            }
+            MeshBuffers buffers = new MeshBuffers(vao, ids[0], ids[1], ids[2], ids[3]);
+            GL30.glBindVertexArray(vao);
             uploadAttribute(buffers.position(), 0, 3, mesh.getPositions());
             uploadAttribute(buffers.normal(), 1, 3, mesh.getNormals());
             uploadAttribute(buffers.uv(), 2, 2, mesh.getTexCoords());
@@ -254,8 +261,12 @@ public class Renderer3DImpl implements Renderer3D {
             GL15.glBufferData(GL15.GL_ELEMENT_ARRAY_BUFFER, mesh.getIndices(), GL15.GL_STATIC_DRAW);
             return buffers;
         } catch (RuntimeException | Error failure) {
-            buffers.delete();
+            GL30.glDeleteVertexArrays(vao);
+            GL15.glDeleteBuffers(ids);
             throw failure;
+        } finally {
+            GL30.glBindVertexArray(previousVao);
+            GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, previousArrayBuffer);
         }
     }
 

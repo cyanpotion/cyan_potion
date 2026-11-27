@@ -76,6 +76,66 @@ class NativeRenderer3DTest {
         });
     }
 
+    @Test
+    void restoresFrameBindingsAfterAFailedUploadAndAllowsRetry() {
+        withContext(NativeRenderer3DTest::verifyUploadRecovery);
+    }
+
+    private static void verifyUploadRecovery() {
+        Renderer3DImpl renderer = new Renderer3DImpl();
+        int callerVao = glGenVertexArrays();
+        int callerArray = glGenBuffers();
+        int callerElements = glGenBuffers();
+        try {
+            glBindVertexArray(callerVao);
+            glBindBuffer(GL_ARRAY_BUFFER, callerArray);
+            glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, callerElements);
+            Mesh source = triangle();
+            int[] staged = new int[2];
+            var failure = new IllegalStateException("normal extraction failed");
+            Mesh mesh = new Mesh(source.getPositions(), source.getNormals(), source.getTexCoords(),
+                    source.getIndices()) {
+                @Override
+                public float[] getNormals() {
+                    if (staged[0] == 0) {
+                        staged[0] = glGetInteger(GL_VERTEX_ARRAY_BINDING);
+                        staged[1] = glGetInteger(GL_ARRAY_BUFFER_BINDING);
+                        throw failure;
+                    }
+                    return super.getNormals();
+                }
+            };
+            Material material = new Material(1, 0, 0);
+            Matrix4f transform = new Matrix4f();
+            renderer.begin();
+
+            assertSame(failure, assertThrows(IllegalStateException.class,
+                    () -> renderer.renderMesh(mesh, material, transform)));
+
+            assertNotEquals(0, staged[0]);
+            assertNotEquals(0, staged[1]);
+            assertFalse(glIsVertexArray(staged[0]));
+            assertFalse(glIsBuffer(staged[1]));
+            assertFalse(mesh.isUploaded());
+            assertEquals(callerVao, glGetInteger(GL_VERTEX_ARRAY_BINDING));
+            assertEquals(callerArray, glGetInteger(GL_ARRAY_BUFFER_BINDING));
+            assertEquals(callerElements, glGetInteger(GL_ELEMENT_ARRAY_BUFFER_BINDING));
+
+            renderer.renderMesh(mesh, material, transform);
+
+            assertTrue(mesh.isUploaded());
+            assertTrue(glIsVertexArray(mesh.getVaoId()));
+            assertEquals(mesh.getVaoId(), glGetInteger(GL_VERTEX_ARRAY_BINDING));
+            assertEquals(callerArray, glGetInteger(GL_ARRAY_BUFFER_BINDING));
+            assertEquals(GL_NO_ERROR, glGetError());
+        } finally {
+            renderer.dispose();
+            glDeleteVertexArrays(callerVao);
+            glDeleteBuffers(callerArray);
+            glDeleteBuffers(callerElements);
+        }
+    }
+
     private static void withContext(Runnable operation) {
         assertTrue(glfwInit());
         long window = 0;
