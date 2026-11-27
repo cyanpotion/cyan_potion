@@ -371,11 +371,7 @@ public abstract class AbstractGameWindowComponent implements Closeable, Abstract
     }
 
     /**
-     * get processor of class T.
-     * if class T have no processor registered here,
-     * then will try to get from T's super class.
-     * then super super class.
-     * till Event.class.
+     * Finds the nearest registered class processor, then the shared {@link Event} processor.
      *
      * @param eventClass event class
      * @param <T>        event class
@@ -385,7 +381,7 @@ public abstract class AbstractGameWindowComponent implements Closeable, Abstract
         Class<? super T> nowClass = eventClass;
         while (true) {
             if (nowClass == null) {
-                return null;
+                return eventClass == null ? null : eventClassToProcessorMapGet(Event.class);
             }
             final EventProcessor res = this.getEventClassToProcessorMap().get(nowClass);
             if (res != null) {

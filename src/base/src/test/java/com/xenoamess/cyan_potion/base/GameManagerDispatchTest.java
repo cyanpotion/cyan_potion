@@ -129,6 +129,40 @@ class GameManagerDispatchTest {
     }
 
     @Test
+    void dispatchesToTheGenericEventProcessorAfterSpecificTypesAreExhausted() {
+        try (var manager = new TestGameManager()) {
+            var component = new TestComponent(manager.getGameWindow());
+            List<Event> generic = new ArrayList<>();
+            List<KeyboardEvent> specific = new ArrayList<>();
+            component.registerProcessor(Event.class, event -> {
+                generic.add(event);
+                return null;
+            });
+            manager.getGameWindowComponentTree().getRoot().newNode(component);
+
+            manager.poll = () -> manager.getCallbackManager().getKeyCallback()
+                    .invoke(0, GLFW_KEY_A, 0, GLFW_PRESS, 0);
+            manager.solveEvents();
+
+            component.registerProcessor(KeyboardEvent.class, event -> {
+                specific.add(event);
+                return null;
+            });
+            manager.poll = () -> manager.getCallbackManager().getKeyCallback()
+                    .invoke(0, GLFW_KEY_A, 0, GLFW_RELEASE, 0);
+            manager.solveEvents();
+            var subclassEvent = new KeyboardEvent(0, GLFW_KEY_A, 0, GLFW_REPEAT, 0) { };
+            manager.eventListAdd(subclassEvent);
+            manager.solveEvents();
+
+            assertAll(
+                    () -> assertEquals(List.of(new KeyboardEvent(0, GLFW_KEY_A, 0, GLFW_PRESS, 0)), generic),
+                    () -> assertEquals(List.of(new KeyboardEvent(0, GLFW_KEY_A, 0, GLFW_RELEASE, 0), subclassEvent),
+                            specific));
+        }
+    }
+
+    @Test
     void exceptionDoesNotBlockTheCurrentOrNextBatch() {
         TestGameManager manager = new TestGameManager();
         List<String> calls = new ArrayList<>();
