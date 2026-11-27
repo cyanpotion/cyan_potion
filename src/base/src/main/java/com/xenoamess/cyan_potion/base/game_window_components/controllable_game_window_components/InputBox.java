@@ -548,7 +548,7 @@ public class InputBox extends AbstractControllableGameWindowComponent {
      *
      * @param insertString insertString
      */
-    public void insertString(String insertString) {
+    public synchronized void insertString(String insertString) {
         limitSelection();
         if (!hasSelection()) {
             this.insertStringToInsertPos(insertString);
@@ -578,7 +578,7 @@ public class InputBox extends AbstractControllableGameWindowComponent {
         String text = getContentString();
         int requiredStart = start != end && !replacement.isEmpty() ? start : -1;
         return setContentString(text.substring(0, start) + replacement + text.substring(end),
-                start + replacement.length(), requiredStart);
+                start + replacement.length(), requiredStart, replacement);
     }
 
 
@@ -731,15 +731,16 @@ public class InputBox extends AbstractControllableGameWindowComponent {
      *
      * @param contentString contentString
      */
-    public void setContentString(String contentString) {
-        setContentString(contentString, -1, -1);
+    public synchronized void setContentString(String contentString) {
+        setContentString(contentString, -1, -1, contentString);
     }
 
     // A negative caret keeps the existing cursor. A nonnegative requiredStart marks the start of a
     // replacement that must retain some of the text up to caret before it can remove the old selection.
-    private boolean setContentString(String text, int caret, int requiredStart) {
+    private boolean setContentString(String text, int caret, int requiredStart, String incomingText) {
         boolean multiLine = isAllowMultiLine();
-        if (text.indexOf('\r') >= 0 || (!multiLine && text.indexOf('\n') >= 0)) {
+        // Stored text already matches the current mode. If needed, normalize the whole splice to merge CR with LF.
+        if (incomingText.indexOf('\r') >= 0 || (!multiLine && incomingText.indexOf('\n') >= 0)) {
             StringBuilder normalized = new StringBuilder(text.length());
             int removedBeforeCaret = 0;
             int removedBeforeStart = 0;
@@ -825,7 +826,7 @@ public class InputBox extends AbstractControllableGameWindowComponent {
      *
      * @see #contentStringLengthLimit
      */
-    public void applyContentStringLengthLimit() {
+    public synchronized void applyContentStringLengthLimit() {
         String text = getContentString();
         this.contentString = text.substring(0, contentLengthEnd(text));
         preferredVerticalColumn = Float.NaN;

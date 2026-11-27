@@ -370,6 +370,29 @@ class InputBoxLayoutTest {
     }
 
     @Test
+    void editingKeepsLineEndingNormalizationAcrossTheExistingTextBoundary() {
+        input.setContentString("A\n\uD842\uDFB7B");
+        input.setNowInsertPos(1);
+        input.setInFocusNow(true);
+
+        input.process(new TextEvent(0, "\r"));
+        assertEquals("A\n\uD842\uDFB7B", input.getContentString());
+        assertSelection(1, -1, -1);
+        input.process(new TextEvent(0, "x"));
+        assertEquals("Ax\n\uD842\uDFB7B", input.getContentString());
+        assertSelection(2, -1, -1);
+
+        input.setNowInsertPos(3);
+        input.process(new TextEvent(0, "\r"));
+        assertEquals("Ax\n\n\uD842\uDFB7B", input.getContentString());
+        assertSelection(4, -1, -1);
+        Vector2f caret = new Vector2f();
+        input.drawTextGivenHeightLeftTopAndGetIndex(Float.NaN, Float.NaN, false, caret);
+        assertEquals(10, caret.x);
+        assertEquals(70, caret.y);
+    }
+
+    @Test
     void multilineTextEventsNormalizeLineEndingsAndKeepTheCaretBeforeTheSuffix() {
         input.setContentString("AB");
         input.setNowInsertPos(1);
