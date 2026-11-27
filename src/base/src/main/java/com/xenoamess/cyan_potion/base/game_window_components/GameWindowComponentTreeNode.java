@@ -35,6 +35,7 @@ import lombok.ToString;
 import java.io.Closeable;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -98,12 +99,15 @@ public class GameWindowComponentTreeNode implements Closeable {
             gameWindowComponent.attachToTreeNode(this);
             return;
         }
+        if (parent.gameWindowComponentTree != gameWindowComponentTree) {
+            throw new IllegalArgumentException("The parent belongs to a different scene tree");
+        }
         synchronized (parent.children) {
             parent.requireOpenForChild();
             gameWindowComponent.attachToTreeNode(this);
             gameWindowComponentTree.leafNodesRemove(parent);
             gameWindowComponentTree.leafNodesAdd(this);
-            parent.childrenAdd(this);
+            parent.appendChild(this);
         }
     }
 
@@ -372,17 +376,35 @@ public class GameWindowComponentTreeNode implements Closeable {
     }
 
     /**
-     * <p>childrenAdd.</p>
+     * Adds a live node that was created for this parent. Adding the same child again is idempotent.
      *
-     * @param gameWindowComponentTreeNode gameWindowComponentTreeNode
+     * @param child the existing direct child
+     * @throws IllegalArgumentException if the child's parent or tree is different
+     * @throws IllegalStateException if this node or the child is closed
      */
-    public void childrenAdd(GameWindowComponentTreeNode gameWindowComponentTreeNode) {
-        synchronized (this.children) {
-            requireOpenForChild();
-            this.children.add(gameWindowComponentTreeNode);
-            this.childSnapshot = null;
-            this.zOrder = null;
+    public void childrenAdd(GameWindowComponentTreeNode child) {
+        Objects.requireNonNull(child, "child");
+        if (child.parent != this || child.gameWindowComponentTree != gameWindowComponentTree) {
+            throw new IllegalArgumentException("The child belongs to a different scene parent");
         }
+        synchronized (children) {
+            requireOpenForChild();
+            if (!child.isAlive()) {
+                throw new IllegalStateException("Cannot add a closed scene node");
+            }
+            for (var existingChild : children) {
+                if (existingChild == child) {
+                    return;
+                }
+            }
+            appendChild(child);
+        }
+    }
+
+    private void appendChild(GameWindowComponentTreeNode child) {
+        children.add(child);
+        childSnapshot = null;
+        zOrder = null;
     }
 
     private void requireOpenForChild() {

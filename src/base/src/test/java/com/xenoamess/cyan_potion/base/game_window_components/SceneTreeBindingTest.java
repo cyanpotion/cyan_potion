@@ -12,6 +12,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -46,6 +47,66 @@ class SceneTreeBindingTest {
 
                 right.close();
                 assertSame(original, tree.leafNodesFirst());
+            }
+        }
+    }
+
+    @Test
+    void childListAppendCannotChangeTheParentOrDuplicateDispatch() {
+        try (var game = new GameManager()) {
+            var window = new GameWindow(game);
+            try (var tree = new GameWindowComponentTree(game, new TestComponent(window))) {
+                var root = tree.getRoot();
+                var owner = root.newNode(new TestComponent(window));
+                var other = root.newNode(new TestComponent(window));
+                var target = new TestComponent(window);
+                var inputs = new AtomicInteger();
+                target.registerProcessor(WindowResizeEvent.class, event -> {
+                    inputs.incrementAndGet();
+                    return null;
+                });
+                var child = owner.newNode(target);
+                var children = owner.getChildren();
+                var sorted = owner.getSortedChildren();
+
+                assertAll(
+                        () -> assertThrows(IllegalArgumentException.class, () -> other.childrenAdd(child)),
+                        () -> {
+                            owner.childrenAdd(child);
+                            assertSame(children, owner.getChildren());
+                            assertSame(sorted, owner.getSortedChildren());
+                        },
+                        () -> {
+                            tree.process(new WindowResizeEvent(0, 640, 480));
+                            assertEquals(1, inputs.get());
+                        },
+                        () -> assertFalse(other.deleteNode(child)),
+                        () -> assertTrue(child.isAlive()),
+                        () -> assertSame(owner, child.getParent()),
+                        () -> assertSame(child, target.getGameWindowComponentTreeNode()));
+            }
+        }
+    }
+
+    @Test
+    void childListAppendRejectsAClosedNode() {
+        try (var game = new GameManager()) {
+            var window = new GameWindow(game);
+            try (var tree = new GameWindowComponentTree(game, new TestComponent(window))) {
+                var owner = tree.getRoot().newNode(new TestComponent(window));
+                var child = owner.newNode(new TestComponent(window));
+                owner.childrenRemove(child);
+                assertTrue(owner.getChildren().isEmpty());
+                owner.childrenAdd(child);
+                assertEquals(List.of(child), owner.getChildren());
+                assertSame(child, tree.leafNodesFirst());
+                child.close();
+
+                assertAll(
+                        () -> assertThrows(IllegalStateException.class, () -> owner.childrenAdd(child)),
+                        () -> assertTrue(owner.getChildren().isEmpty()),
+                        () -> assertTrue(owner.getSortedChildren().isEmpty()),
+                        () -> assertSame(owner, tree.leafNodesFirst()));
             }
         }
     }
