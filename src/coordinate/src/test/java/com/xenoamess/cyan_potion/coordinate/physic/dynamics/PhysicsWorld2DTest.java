@@ -244,6 +244,32 @@ class PhysicsWorld2DTest {
     }
 
     @Test
+    void keepsSensorJointAndContactEventsForASingleSolidBody() {
+        var world = new PhysicsWorld2D(0.125, 0, -8);
+        var anchor = world.createBody(new BodyDefinition(BodyType.STATIC, CIRCLE, 0, 2, 0, 0, 0,
+                PhysicsMaterial.DEFAULT, true));
+        var body = world.createBody(dynamicCircle(0, 1.25, 0));
+        var joint = world.createDistanceJoint(anchor, body, 0.75);
+
+        assertEquals(List.of(new ContactEvent(1, ContactEvent.Type.BEGIN, anchor, body, true)), world.step());
+        assertEquals(1.25, world.state(body).y());
+        assertEquals(0, world.state(body).velocityY());
+
+        world.applyForce(body, 0, 16);
+        assertTrue(world.step().isEmpty());
+        assertEquals(1.25, world.state(body).y());
+        assertEquals(0, world.state(body).velocityY());
+
+        world.removeDistanceJoint(joint);
+        assertTrue(world.step().isEmpty());
+        assertEquals(1.125, world.state(body).y());
+        assertEquals(-1, world.state(body).velocityY());
+
+        assertEquals(List.of(new ContactEvent(4, ContactEvent.Type.END, anchor, body, true)), world.step());
+        assertEquals(0.875, world.state(body).y());
+    }
+
+    @Test
     void addingAndReplacingTheOnlySolidDynamicBodyRetainsContactResponse() {
         PhysicsWorld2D world = new PhysicsWorld2D(1, 0, 0);
         BodyHandle wall = world.createBody(new BodyDefinition(BodyType.STATIC, CIRCLE, 0, 0, 0, 0, 0,

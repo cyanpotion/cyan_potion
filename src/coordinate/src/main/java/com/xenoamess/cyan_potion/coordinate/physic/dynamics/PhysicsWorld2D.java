@@ -214,7 +214,7 @@ public final class PhysicsWorld2D {
         }
         ContactSolver.Step solver = null;
         boolean hasContactResponse = contactResponseBodyCount > 0;
-        if (hasContactResponse || !distanceJoints.isEmpty()) {
+        if ((hasContactResponse && solidBodies.size() > 1) || !distanceJoints.isEmpty()) {
             solver = ContactSolver.solveVelocitiesBeforeMove(broadPhase, solidBodies, distanceJoints.values(),
                     solverCache, solverSettings, hasContactResponse);
         }
