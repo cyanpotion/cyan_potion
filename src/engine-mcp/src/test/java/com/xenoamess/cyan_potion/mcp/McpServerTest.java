@@ -80,6 +80,31 @@ class McpServerTest {
         assertFalse(retry.path("result").has("nextCursor"));
     }
 
+    @Test void toolDiscoveryRequiresObjectParametersWhenPresent() throws Exception {
+        var server = new McpServer(Path.of("missing-session"));
+        initialize(server);
+        String request = """
+                {"jsonrpc":"2.0","id":%d,"method":"tools/list","params":%s}
+                """;
+        int id = 2;
+        for (String invalidParameters : List.of("[{\"cursor\":\"old\"}]", "[]", "null", "1", "false", "\"old\"")) {
+            JsonNode response = server.process(request.formatted(id, invalidParameters));
+            assertEquals(id, response.path("id").asInt());
+            assertEquals(-32602, response.at("/error/code").asInt(), response::toString);
+            assertTrue(response.at("/error/message").asText().contains("params must be an object"));
+            id++;
+        }
+
+        String omitted = """
+                {"jsonrpc":"2.0","id":%d,"method":"tools/list"}
+                """;
+        JsonNode fullList = server.process(omitted.formatted(id++)).path("result");
+        assertEquals(5, fullList.path("tools").size());
+        assertEquals(fullList, server.process(rpc(id++, "tools/list", Map.of())).path("result"));
+        assertEquals(fullList, server.process(rpc(id, "tools/list",
+                Map.of("_meta", Map.of("progressToken", "discovery")))).path("result"));
+    }
+
     @Test void invalidVersionParametersLeaveInitializationAvailable() throws Exception {
         var server = new McpServer(Path.of("missing-session"));
         List<String> invalid = List.of(

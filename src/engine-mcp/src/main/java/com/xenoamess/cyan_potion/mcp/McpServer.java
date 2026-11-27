@@ -97,7 +97,11 @@ public final class McpServer {
             if (!ready) return error(id, -32002, "Initialize and send notifications/initialized first");
             return switch (method) {
                 case "tools/list" -> {
-                    if (request.path("params").has("cursor")) {
+                    JsonNode listParams = request.path("params");
+                    if (!listParams.isMissingNode() && !listParams.isObject()) {
+                        yield error(id, -32602, "tools/list params must be an object when provided.");
+                    }
+                    if (listParams.has("cursor")) {
                         yield error(id, -32602, "Invalid tools/list cursor. Retry without a cursor.");
                     }
                     yield result(id, Map.of("tools", tools()));
