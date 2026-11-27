@@ -1,5 +1,7 @@
 package com.xenoamess.cyan_potion.spine;
 
+import com.badlogic.gdx.files.FileHandle;
+import com.badlogic.gdx.utils.GdxRuntimeException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -7,6 +9,7 @@ import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.charset.Charset;
+import java.nio.charset.MalformedInputException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -14,11 +17,13 @@ import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SpineAtlasTest {
     private static final String PAGE_NAME = "caf\u00e9.png";
-    private static final String REGION_NAME = "t\u00eate";
+    private static final String REGION_NAME = "t\u00eate-\uFFFD";
     private static final String LEGACY_ENCODING = "windows-1252";
 
     @TempDir
@@ -37,6 +42,24 @@ class SpineAtlasTest {
     @Test
     void skipsUtf8BomBeforeALeadingBlankLine() throws IOException, InterruptedException {
         verifyUtf8Atlas("\uFEFF\r\n");
+    }
+
+    @Test
+    void reportsMalformedUtf8AtTheAtlasPath() throws IOException {
+        String content = """
+            page.png
+            size: 2, 2
+            filter: Nearest, Nearest
+            region-?
+              bounds: 0, 0, 2, 2
+            """;
+        byte[] bytes = content.getBytes(StandardCharsets.UTF_8);
+        bytes[content.indexOf('?')] = (byte) 0xff;
+        Path atlas = Files.write(directory.resolve("malformed.atlas"), bytes);
+
+        var failure = assertThrows(GdxRuntimeException.class, () -> SpineRenderer.readAtlasData(atlas));
+        assertEquals("Invalid UTF-8 in Spine atlas " + new FileHandle(atlas.toFile()).path(), failure.getMessage());
+        assertInstanceOf(MalformedInputException.class, failure.getCause());
     }
 
     private void verifyUtf8Atlas(String prefix) throws IOException, InterruptedException {

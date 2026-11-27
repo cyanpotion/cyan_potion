@@ -5,6 +5,7 @@ import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.TextureData;
 import com.badlogic.gdx.graphics.g2d.TextureAtlas;
 import com.badlogic.gdx.math.Matrix4;
+import com.badlogic.gdx.utils.GdxRuntimeException;
 import com.esotericsoftware.spine.SkeletonRenderer;
 import com.esotericsoftware.spine.utils.TwoColorPolygonBatch;
 import com.xenoamess.cyan_potion.base.GameWindow;
@@ -12,6 +13,8 @@ import org.lwjgl.opengl.GL;
 
 import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InputStreamReader;
+import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.LinkedHashSet;
@@ -83,7 +86,7 @@ public final class SpineRenderer implements AutoCloseable {
         var atlasFile = new FileHandle(atlasPath.toFile()) {
             @Override
             public BufferedReader reader(int bufferSize) {
-                return new BufferedReader(super.reader(StandardCharsets.UTF_8.name()), bufferSize) {
+                return new BufferedReader(new InputStreamReader(read(), StandardCharsets.UTF_8.newDecoder()), bufferSize) {
                     private boolean firstLine = true;
 
                     @Override
@@ -100,7 +103,14 @@ public final class SpineRenderer implements AutoCloseable {
                 };
             }
         };
-        return new TextureAtlas.TextureAtlasData(atlasFile, atlasFile.parent(), false);
+        try {
+            return new TextureAtlas.TextureAtlasData(atlasFile, atlasFile.parent(), false);
+        } catch (GdxRuntimeException failure) {
+            if (failure.getCause() instanceof CharacterCodingException invalidUtf8) {
+                throw new GdxRuntimeException("Invalid UTF-8 in Spine atlas " + atlasFile.path(), invalidUtf8);
+            }
+            throw failure;
+        }
     }
 
     static Texture createTexture(TextureData image, String source) {
