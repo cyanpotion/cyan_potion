@@ -370,8 +370,12 @@ public class Source implements Closeable {
      */
     @MainThreadOnly
     public void play() {
-        Objects.requireNonNull(this.getCurrentWaveData(), "No wave data is attached to the source");
+        requireAttachedWaveData();
         AL10.alSourcePlay(this.getAlSourceInt());
+    }
+
+    void requireAttachedWaveData() {
+        Objects.requireNonNull(this.getCurrentWaveData(), "No wave data is attached to the source");
     }
 
     /**

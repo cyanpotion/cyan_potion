@@ -222,6 +222,8 @@ public class PlayAudioEvent implements MainThreadEvent {
             usedSource.requireCurrentContext();
             if (this.waveData != null) {
                 usedSource.setCurrentWaveData(this.waveData);
+            } else {
+                usedSource.requireAttachedWaveData();
             }
         }
 

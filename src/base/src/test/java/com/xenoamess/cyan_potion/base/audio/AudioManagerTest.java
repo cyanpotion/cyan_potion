@@ -647,6 +647,65 @@ public class AudioManagerTest {
 
     @Test
     @EnabledIfEnvironmentVariable(named = "CYAN_POTION_NATIVE_AUDIO_TESTS", matches = "true")
+    void queuedPlaybackWithoutAWavePreservesTheUnboundSource(@TempDir Path directory) {
+        try (var game = new GameManager() {
+            private final GameWindow window = new GameWindow(this) {
+                @Override
+                public void pollEvents() {
+                }
+            };
+
+            @Override
+            public GameWindow getGameWindow() {
+                return window;
+            }
+        }; var stack = MemoryStack.stackPush()) {
+            game.getDataCenter().setGameSettings(new GameSettings(null));
+            AudioManager audio = game.getAudioManager();
+            openLoopbackAudio(audio, stack, false);
+            Source source = audio.useSource();
+            var position = new Vector3f(1, 2, 3);
+            Event completion = ignored -> null;
+            source.setVolume(0.75f);
+            source.setPitch(1.25f);
+            source.setPosition(position);
+            source.setPlayOverEvent(completion);
+
+            var missing = new PlayAudioEvent(audio, source, Event.EMPTY);
+            missing.setVolume(0.25f);
+            missing.setPitch(1.5f);
+            missing.setPosition(new Vector3f(4, 5, 6));
+            audio.play(missing);
+            game.solveEvents();
+
+            int sourceName = source.getAlSourceInt();
+            assertAll(
+                    () -> assertTrue(source.isInitial()),
+                    () -> assertNull(source.getCurrentWaveData()),
+                    () -> assertEquals(AL10.AL_NONE, AL10.alGetSourcei(sourceName, AL10.AL_BUFFER)),
+                    () -> assertEquals(0.75f, source.getVolume()),
+                    () -> assertEquals(0.75f, AL10.alGetSourcef(sourceName, AL10.AL_GAIN)),
+                    () -> assertEquals(1.25f, source.getPitch()),
+                    () -> assertEquals(1.25f, AL10.alGetSourcef(sourceName, AL10.AL_PITCH)),
+                    () -> assertEquals(position, source.getPosition()),
+                    () -> assertEquals(position, readSourceVector(stack, source, AL10.AL_POSITION)),
+                    () -> assertSame(completion, source.getPlayOverEvent()),
+                    () -> assertEquals(AL10.AL_NO_ERROR, AL10.alGetError()));
+
+            WaveData wave = lookupWave(game, directory);
+            wave.bake(stack.shorts((short) 100, (short) 200), AL10.AL_FORMAT_MONO16, 48_000);
+            audio.play(new PlayAudioEvent(audio, source, wave, completion));
+            game.solveEvents();
+            assertAll(
+                    () -> assertTrue(source.isPlaying()),
+                    () -> assertSame(wave, source.getCurrentWaveData()),
+                    () -> assertEquals(0.75f, AL10.alGetSourcef(sourceName, AL10.AL_GAIN)),
+                    () -> assertEquals(AL10.AL_NO_ERROR, AL10.alGetError()));
+        }
+    }
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "CYAN_POTION_NATIVE_AUDIO_TESTS", matches = "true")
     void queuedPlaybackOnAClosedSourceDoesNotBreakTheNextRequest(@TempDir Path directory) {
         try (var game = new GameManager() {
             private final GameWindow window = new GameWindow(this) {
