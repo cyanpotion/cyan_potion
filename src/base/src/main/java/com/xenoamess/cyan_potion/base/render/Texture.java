@@ -57,6 +57,7 @@ import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
+import java.util.Objects;
 import java.util.function.Function;
 
 import static org.lwjgl.opengl.GL11.GL_NEAREST;
@@ -216,33 +217,47 @@ public class Texture extends NormalResource implements Bindable {
     }
 
     /**
-     * <p>bake.</p>
+     * Uploads a rectangular region of a row-major ARGB image.
      *
-     * @param singleWidth  a int.
-     * @param singleHeight a int.
-     * @param entireWidth  a int.
-     * @param entireHeight a int.
-     * @param startWidth   a int.
-     * @param startHeight  a int.
-     * @param pixelsRaw    an array of {@code int} values.
+     * @param singleWidth  region width
+     * @param singleHeight region height
+     * @param entireWidth  source width and row stride in pixels
+     * @param entireHeight source height
+     * @param startWidth   region x offset
+     * @param startHeight  region y offset
+     * @param pixelsRaw    source ARGB pixels
+     * @throws IllegalArgumentException if the source dimensions, region or upload size are invalid
      */
     @SuppressWarnings("unused")
     @MainThreadOnly
     public synchronized void bake(int singleWidth, int singleHeight, int entireWidth,
-                     int entireHeight, int startWidth, int startHeight,
-                     int[] pixelsRaw) {
-        ByteBuffer byteBuffer = MemoryUtil.memAlloc(Math.multiplyExact(Math.multiplyExact(singleWidth, singleHeight), 4));
+                                  int entireHeight, int startWidth, int startHeight, int[] pixelsRaw) {
+        Objects.requireNonNull(pixelsRaw, "pixelsRaw");
+        if (entireWidth <= 0 || entireHeight <= 0 || (long) entireWidth * entireHeight > pixelsRaw.length) {
+            throw new IllegalArgumentException("Source dimensions do not fit the ARGB pixel array");
+        }
+        if (singleWidth <= 0 || singleHeight <= 0 || startWidth < 0 || startHeight < 0
+                || startWidth > entireWidth - singleWidth || startHeight > entireHeight - singleHeight) {
+            throw new IllegalArgumentException("Texture region must fit inside the source image");
+        }
+        long pixelCount = (long) singleWidth * singleHeight;
+        if (pixelCount > Integer.MAX_VALUE / 4) {
+            throw new IllegalArgumentException("Texture region exceeds the RGBA buffer limit");
+        }
+
+        ByteBuffer byteBuffer = MemoryUtil.memAlloc((int) pixelCount * 4);
         try {
             for (int y = 0; y < singleHeight; y++) {
+                int rowStart = (startHeight + y) * entireWidth + startWidth;
                 for (int x = 0; x < singleWidth; x++) {
-                    int pixel = pixelsRaw[(startHeight + y) * entireWidth + startWidth + x];
-                    byteBuffer.put((byte) (pixel >> 16));
-                    byteBuffer.put((byte) (pixel >> 8));
+                    int pixel = pixelsRaw[rowStart + x];
+                    byteBuffer.put((byte) (pixel >>> 16));
+                    byteBuffer.put((byte) (pixel >>> 8));
                     byteBuffer.put((byte) pixel);
-                    byteBuffer.put((byte) (pixel >> 24));
+                    byteBuffer.put((byte) (pixel >>> 24));
                 }
             }
-            generate(singleWidth, singleHeight, byteBuffer.flip());
+            bake(singleWidth, singleHeight, byteBuffer.flip());
         } finally {
             MemoryUtil.memFree(byteBuffer);
         }
