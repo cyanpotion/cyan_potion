@@ -943,6 +943,39 @@ class SavePublicationTest {
         assertInvalidSerializedRuntimeCannotPublish("{\"value\":");
     }
 
+    @Test
+    void oversizedRuntimeDocumentKeepsThePreviousGenerationReadable() throws Exception {
+        GameManager game = manager();
+        game.getSaveManager().setCurrentSaveFilePath(temp.toString());
+        game.getSaveManager().init();
+        RuntimeManager runtime = game.getRuntimeManager();
+        TextPayload live = new TextPayload();
+        live.text = "previous generation";
+        live.registerTo(runtime);
+        runtime.save();
+        Path slot = temp.resolve("save-test/0");
+        Path status = slot.resolve("status");
+        String published = Files.readString(status);
+
+        int maximum = DataCenter.getObjectMapper().getFactory().streamReadConstraints().getMaxStringLength();
+        live.text = "x".repeat(maximum + 100_000);
+        assertAll(
+                () -> assertThrows(IllegalStateException.class, runtime::save),
+                () -> assertEquals(published, Files.readString(status)),
+                () -> assertTrue(Files.notExists(slot.resolve("1")))
+        );
+
+        live.text = "unsaved";
+        runtime.load();
+        assertEquals("previous generation", live.text);
+        live.text = "retry";
+        runtime.save();
+        assertTrue(Files.isRegularFile(slot.resolve("1")));
+        live.text = "unsaved";
+        runtime.load();
+        assertEquals("retry", live.text);
+    }
+
     private void assertInvalidSerializedRuntimeCannotPublish(String document) throws Exception {
         Path directory = temp.resolve("custom runtime serializer");
         SaveFileObject slot = open(directory);
@@ -1832,6 +1865,12 @@ class SavePublicationTest {
 
     public static final class TextPayload extends Payload {
         public String text;
+
+        @Override
+        public void loadFrom(Object source) {
+            super.loadFrom(source);
+            text = ((TextPayload) source).text;
+        }
     }
 
     @JsonSerialize(using = DuplicatePayloadSerializer.class)

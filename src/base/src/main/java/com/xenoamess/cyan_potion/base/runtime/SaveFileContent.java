@@ -69,7 +69,9 @@ class SaveFileContentSerializer extends JsonSerializer<SaveFileContent> {
     }
 
     private static void validateRuntimeDocument(String className, String contents) throws IOException {
-        try (JsonParser parser = DataCenter.getObjectMapper().getFactory().createParser(contents)) {
+        var factory = DataCenter.getObjectMapper().getFactory();
+        factory.streamReadConstraints().validateStringLength(contents.length());
+        try (JsonParser parser = factory.createParser(contents)) {
             parser.enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION);
             JsonToken root = parser.nextToken();
             if (root == null || root == JsonToken.VALUE_NULL) {
