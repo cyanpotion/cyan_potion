@@ -72,6 +72,43 @@ class ContactWarmStartTest {
         }
     }
 
+    @Test
+    void unrelatedBodyEditsLeaveTheSettledStackUnchanged() {
+        Stack tested = createStack(20, true, 0);
+        Stack control = createStack(20, true, 0);
+        PhysicsWorld2D world = tested.world();
+        BodyHandle remote = addRemoteBody(world);
+        addRemoteBody(control.world());
+        settle(world);
+        settle(control.world());
+
+        BodyHandle sensor = world.createBody(new BodyDefinition(BodyType.STATIC, BOX,
+                200, 100, 0, 0, 0, MATERIAL, true));
+        assertSameStackAfterStep(control, tested, "adding an unrelated body");
+        world.setVelocity(remote, 2, 0);
+        assertSameStackAfterStep(control, tested, "changing an unrelated velocity");
+        world.applyImpulse(remote, 1, 0);
+        assertSameStackAfterStep(control, tested, "applying an unrelated impulse");
+        world.setCollisionFilter(remote, new CollisionFilter(1, 0));
+        assertSameStackAfterStep(control, tested, "changing an unrelated filter");
+        assertTrue(world.removeBody(sensor).isEmpty());
+        assertTrue(world.removeBody(remote).isEmpty());
+        assertSameStackAfterStep(control, tested, "removing unrelated bodies");
+    }
+
+    private static void assertSameStackAfterStep(Stack control, Stack tested, String edit) {
+        assertTrue(control.world().step().isEmpty(), edit);
+        assertTrue(tested.world().step().isEmpty(), edit);
+        for (int i = 0; i < tested.boxes().length; i++) {
+            BodyState expected = control.world().state(control.boxes()[i]);
+            BodyState actual = tested.world().state(tested.boxes()[i]);
+            assertEquals(expected.x(), actual.x(), edit);
+            assertEquals(expected.y(), actual.y(), edit);
+            assertEquals(expected.velocityX(), actual.velocityX(), edit);
+            assertEquals(expected.velocityY(), actual.velocityY(), edit);
+        }
+    }
+
     private static void assertStableStack(Stack stack) {
         PhysicsWorld2D world = stack.world();
         BodyHandle[] boxes = stack.boxes();

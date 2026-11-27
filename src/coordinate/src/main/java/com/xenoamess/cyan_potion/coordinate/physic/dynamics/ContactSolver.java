@@ -182,14 +182,17 @@ final class ContactSolver {
             correctPositions(bodies, joints, settings);
             Map<BodyPair, CachedImpulse> impulses = new LinkedHashMap<>();
             for (var entry : afterMove.entrySet()) {
-                CachedImpulse impulse = entry.getValue().cacheImpulse();
+                VelocityConstraint constraint = entry.getValue();
+                CachedImpulse impulse = constraint.cacheImpulse();
                 if (impulse != null) {
                     impulses.put(entry.getKey(), impulse);
+                    constraint.a.nextHasWarmStart = true;
+                    constraint.b.nextHasWarmStart = true;
                 }
             }
             Map<DistanceJointHandle, DistanceJoint.Impulse> jointImpulses = new LinkedHashMap<>();
             for (VelocityRow joint : joints) {
-                jointImpulses.put(joint.handle(), joint.committedImpulse());
+                jointImpulses.put(joint.handle(), joint.stageWarmStart());
             }
             return impulses.isEmpty() && jointImpulses.isEmpty() ? Cache.EMPTY : new Cache(impulses, jointImpulses);
         }

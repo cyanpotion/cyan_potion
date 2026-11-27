@@ -73,7 +73,6 @@ public final class PhysicsWorld2D {
         bodies.add(body);
         bodiesByHandle.put(handle, body);
         lastBodyId = id;
-        solverCache = ContactSolver.Cache.EMPTY;
         return handle;
     }
 
@@ -137,7 +136,7 @@ public final class PhysicsWorld2D {
         Objects.requireNonNull(filter, "filter");
         if (!filter.equals(body.collisionFilter)) {
             body.collisionFilter = filter;
-            solverCache = ContactSolver.Cache.EMPTY;
+            invalidateWarmStartsFor(body);
         }
     }
 
@@ -211,8 +210,9 @@ public final class PhysicsWorld2D {
         List<ContactEvent> ended = contacts.remove(tick, handle);
         bodiesByHandle.remove(handle);
         bodies.remove(body);
-        distanceJoints.values().removeIf(joint -> joint.references(body));
-        solverCache = ContactSolver.Cache.EMPTY;
+        if (distanceJoints.values().removeIf(joint -> joint.references(body)) || body.hasWarmStart) {
+            solverCache = ContactSolver.Cache.EMPTY;
+        }
         return ended;
     }
 
@@ -229,6 +229,12 @@ public final class PhysicsWorld2D {
         if (Double.compare(body.velocityX, x) != 0 || Double.compare(body.velocityY, y) != 0) {
             body.velocityX = x;
             body.velocityY = y;
+            invalidateWarmStartsFor(body);
+        }
+    }
+
+    private void invalidateWarmStartsFor(Body body) {
+        if (body.hasWarmStart) {
             solverCache = ContactSolver.Cache.EMPTY;
         }
     }
@@ -265,12 +271,14 @@ public final class PhysicsWorld2D {
         double nextY;
         double nextVelocityX;
         double nextVelocityY;
+        boolean nextHasWarmStart;
         private double x;
         private double y;
         private double velocityX;
         private double velocityY;
         private double forceX;
         private double forceY;
+        private boolean hasWarmStart;
 
         private Body(BodyHandle handle, BodyDefinition definition) {
             this.handle = handle;
@@ -287,6 +295,7 @@ public final class PhysicsWorld2D {
         }
 
         private void stageState(double gravityX, double gravityY, double stepSeconds) {
+            nextHasWarmStart = false;
             nextX = x;
             nextY = y;
             nextVelocityX = velocityX;
@@ -318,6 +327,7 @@ public final class PhysicsWorld2D {
             y = nextY;
             velocityX = nextVelocityX;
             velocityY = nextVelocityY;
+            hasWarmStart = nextHasWarmStart;
             forceX = 0;
             forceY = 0;
         }

@@ -159,8 +159,10 @@ final class DistanceJoint {
             return true;
         }
 
-        Impulse committedImpulse() {
+        Impulse stageWarmStart() {
             Direction current = direction(axis.x, axis.y);
+            a.nextHasWarmStart = true;
+            b.nextHasWarmStart = true;
             return new Impulse(current.x, current.y, current.project(impulse()));
         }
 
