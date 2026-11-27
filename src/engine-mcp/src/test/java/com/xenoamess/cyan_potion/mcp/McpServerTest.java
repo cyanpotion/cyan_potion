@@ -277,4 +277,75 @@ class McpServerTest {
             callers.shutdownNow();
         }
     }
+
+    @Test void timeoutDistinguishesStartedAndQueuedCommands(@TempDir Path directory) throws Exception {
+        Path session = directory.resolve("session.json");
+        var enteredCommand = new CountDownLatch(1);
+        var allowCompletion = new CountDownLatch(1);
+        AutomationTarget target = new AutomationTarget() {
+            private int value;
+
+            @Override public JsonNode state() {
+                return AutomationBridge.JSON.createObjectNode().put("value", value);
+            }
+
+            @Override public List<Command> commands() {
+                return List.of(new Command("increment", "Increment counter",
+                        AutomationBridge.JSON.createObjectNode().put("type", "object")));
+            }
+
+            @Override public JsonNode execute(String name, JsonNode arguments) {
+                enteredCommand.countDown();
+                try {
+                    if (!allowCompletion.await(20, TimeUnit.SECONDS)) {
+                        throw new IllegalStateException("Test did not release the running command");
+                    }
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException("Running command was interrupted", interrupted);
+                }
+                value++;
+                return state();
+            }
+
+            @Override public byte[] screenshot() {
+                return new byte[0];
+            }
+        };
+        var owner = Executors.newSingleThreadScheduledExecutor();
+        var callers = Executors.newFixedThreadPool(2);
+        try (AutomationBridge bridge = new AutomationBridge(target, session, 0)) {
+            owner.scheduleAtFixedRate(bridge::drain, 0, 5, TimeUnit.MILLISECONDS);
+            var startedClient = new McpServer(session);
+            var queuedClient = new McpServer(session);
+            initialize(startedClient);
+            initialize(queuedClient);
+            String increment = rpc(2, "tools/call", Map.of("name", "engine_command", "arguments",
+                    Map.of("name", "increment", "arguments", Map.of())));
+            var started = callers.submit(() -> startedClient.process(increment).path("result"));
+            try {
+                assertTrue(enteredCommand.await(5, TimeUnit.SECONDS));
+                var queued = callers.submit(() -> queuedClient.process(increment).path("result"));
+                assertTimeoutMessage(started.get(14, TimeUnit.SECONDS), "already started");
+                assertTimeoutMessage(queued.get(14, TimeUnit.SECONDS), "removed from the queue");
+            } finally {
+                allowCompletion.countDown();
+            }
+            JsonNode status = queuedClient.process(rpc(3, "tools/call", Map.of("name", "engine_status")))
+                    .path("result").path("structuredContent").path("data");
+            assertEquals(1, status.path("value").asInt());
+            JsonNode history = readEvents(queuedClient, 0).path("structuredContent").path("data");
+            assertEquals(1, history.size());
+            assertEquals("increment", history.get(0).path("command").asText());
+            assertEquals(1, history.get(0).path("result").path("value").asInt());
+        } finally {
+            owner.shutdownNow();
+            callers.shutdownNow();
+        }
+    }
+
+    private static void assertTimeoutMessage(JsonNode result, String message) {
+        assertTrue(result.path("isError").asBoolean(), result::toString);
+        assertTrue(result.path("content").get(0).path("text").asText().contains(message), result::toString);
+    }
 }

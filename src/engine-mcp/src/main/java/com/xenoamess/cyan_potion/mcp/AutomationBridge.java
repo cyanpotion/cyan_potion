@@ -17,8 +17,10 @@ import java.util.Base64;
 import java.util.Map;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 /** Loopback-only bridge. The host must call drain() on its game/render thread. */
 public final class AutomationBridge implements AutoCloseable {
@@ -34,7 +36,16 @@ public final class AutomationBridge implements AutoCloseable {
     private long sequence;
     private boolean closed;
 
-    private record Job(JsonNode request, CompletableFuture<PreparedResponse> result) { }
+    private static final class Job {
+        private final JsonNode request;
+        private final CompletableFuture<PreparedResponse> result = new CompletableFuture<>();
+        // Guarded by the bridge monitor shared by dequeue and cancellation.
+        private boolean started;
+
+        private Job(JsonNode request) {
+            this.request = request;
+        }
+    }
 
     @FunctionalInterface
     private interface PreparedResponse {
@@ -87,18 +98,22 @@ public final class AutomationBridge implements AutoCloseable {
             if (request == null || !request.isObject() || !request.path("operation").isTextual()) {
                 reply(exchange, 400, Map.of("error", "An operation is required")); return;
             }
-            CompletableFuture<PreparedResponse> result = new CompletableFuture<>();
-            Job job = new Job(request, result);
+            Job job = new Job(request);
             if (!enqueue(job)) { reply(exchange, 503, Map.of("error", "Automation queue unavailable")); return; }
             PreparedResponse prepared;
             try {
-                prepared = result.get(10, TimeUnit.SECONDS);
-            } catch (java.util.concurrent.TimeoutException timeout) {
-                result.cancel(false);
-                jobs.remove(job);
-                reply(exchange, 504, Map.of("error", "Game thread did not service the request; inspect the game log"));
+                prepared = job.result.get(10, TimeUnit.SECONDS);
+            } catch (TimeoutException timeout) {
+                String message = cancelBeforeStart(job)
+                        ? "Request timed out before execution and was removed from the queue"
+                        : "The game thread already started the request; check engine state or events before retrying";
+                reply(exchange, 504, Map.of("error", message));
                 return;
-            } catch (Exception failure) {
+            } catch (InterruptedException interrupted) {
+                cancelBeforeStart(job);
+                Thread.currentThread().interrupt();
+                return;
+            } catch (ExecutionException failure) {
                 reply(exchange, 400, Map.of("error", failure.getCause() == null ? failure.toString() : failure.getCause().toString()));
                 return;
             }
@@ -127,7 +142,20 @@ public final class AutomationBridge implements AutoCloseable {
     }
 
     private synchronized Job takeJob() {
-        return closed ? null : jobs.poll();
+        Job job = closed ? null : jobs.poll();
+        if (job != null) {
+            job.started = true;
+        }
+        return job;
+    }
+
+    private synchronized boolean cancelBeforeStart(Job job) {
+        if (job.started) {
+            return false;
+        }
+        jobs.remove(job);
+        job.result.cancel(false);
+        return true;
     }
 
     /** Call once per frame, on the thread which owns game state and the GL context. */
@@ -135,7 +163,6 @@ public final class AutomationBridge implements AutoCloseable {
         for (int count = 0; count < 128; count++) {
             Job job = takeJob();
             if (job == null) return;
-            if (job.result.isCancelled()) continue;
             try { job.result.complete(dispatch(job.request)); }
             catch (Exception failure) { job.result.completeExceptionally(failure); }
         }
