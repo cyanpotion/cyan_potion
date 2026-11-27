@@ -235,6 +235,41 @@ class RpgStartupMapTest {
     }
 
     @Test
+    void sharesRegularAtlasesWithoutMergingTilesetSlotsOrLaterLoads() throws IOException {
+        copyBuiltInMapAssets();
+        Path tilesets = root.resolve("www/data/Tilesets.json");
+        var mapper = DataCenter.getObjectMapper();
+        var table = (ArrayNode) mapper.readTree(Files.readString(tilesets));
+        var alternateEntry = ((ObjectNode) table.get(1)).deepCopy().put("id", 2);
+        var alternateNames = (ArrayNode) alternateEntry.get("tilesetNames");
+        alternateNames.set(6, alternateNames.get(5));
+        table.set(2, alternateEntry);
+        Files.writeString(tilesets, mapper.writeValueAsString(table));
+
+        try (GameManager manager = new GameManager()) {
+            configureSettingsAndSaves(manager);
+            GameWindow window = new GameWindow(manager);
+            World world = new World(window);
+            var stock = world.getGameMap().getGameTileset();
+            var alternate = world.getRpgModuleDataCenter().getGameTileset(2);
+            assertNotSame(stock.getIdTextureMap(), alternate.getIdTextureMap());
+            assertEquals(384, stock.getIdTextureMap().size());
+            for (var entry : stock.getIdTextureMap().entrySet()) {
+                assertSame(entry.getValue(), alternate.getGameTilesetTextureByID(entry.getKey()));
+            }
+            Texture b = alternate.getGameTilesetTextureByID(0);
+            Texture c = alternate.getGameTilesetTextureByID(256);
+            assertNotSame(b, c);
+            assertEquals("B", b.getResourceInfo().getType());
+            assertEquals("C", c.getResourceInfo().getType());
+
+            Files.delete(root.resolve("www/img/tilesets/rpd_tileset_B.png"));
+            var error = assertThrows(IllegalStateException.class, () -> new World(window));
+            assertTrue(error.getMessage().contains("rpd_tileset_B.png"));
+        }
+    }
+
+    @Test
     void loadsTheBuiltInMapWithOmittedAndNullAtlasSlots() throws IOException {
         copyBuiltInMapAssets();
         assertAll(

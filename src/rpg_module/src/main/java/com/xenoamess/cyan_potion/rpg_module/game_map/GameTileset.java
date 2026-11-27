@@ -69,6 +69,9 @@ public class GameTileset {
     @Getter
     private final Map<Integer, Texture> idTextureMap = new ConcurrentHashMap<>();
 
+    private record RegularAtlas(String type, String uri) {
+    }
+
     private static String gameTilesetNameToGameTilesetJsonURI(ResourceManager resourceManager, String tilesetName) {
         return resourceManager.getGameManager().getDataCenter().getGameSettings().getDefaultResourcesFolderPath()
                 + "www/img/tilesets/" + UriParser.encode(tilesetName) + ".png";
@@ -82,87 +85,49 @@ public class GameTileset {
     }
 
     private GameTileset(ResourceManager resourceManager,
-                        GameTilesetJson gameTilesetJson) {
+                        GameTilesetJson gameTilesetJson,
+                        Map<RegularAtlas, List<Texture>> regularAtlases) {
         this.setGameTilesetJson(gameTilesetJson);
         List<String> atlasNames = gameTilesetJson.tilesetNames;
-        int ti;
-        String ts;
-        List<Texture> textures;
 
         //TODO Currently can only read blocks in A2,A5,B,C. Seems every
         // Tileset layer has an own format. Next time might deal with it.
 
-
-        {
-            //A5
-            ts = atlasNameAt(atlasNames, 5 - 1);
-            String gameTilesetJsonURI = gameTilesetNameToGameTilesetJsonURI(resourceManager, ts);
-            LOGGER.debug(gameTilesetJsonURI);
-
-            if (!ts.isEmpty()) {
-                ts = gameTilesetNameToGameTilesetJsonURI(resourceManager, ts);
-                textures = TextureUtils.getTilesetTexturesA5(resourceManager, ts);
-                ti = 1536;
-                for (Texture au : textures) {
-                    getIdTextureMap().put(ti, au);
-                    ti++;
-                }
-                textures.clear();
-            }
-        }
-
-        {
-            //B
-            ts = atlasNameAt(atlasNames, 6 - 1);
-            String gameTilesetJsonURI = gameTilesetNameToGameTilesetJsonURI(resourceManager, ts);
-            LOGGER.debug(gameTilesetJsonURI);
-
-            if (!ts.isEmpty()) {
-                ts = gameTilesetNameToGameTilesetJsonURI(resourceManager, ts);
-                textures = TextureUtils.getTilesetTexturesB(resourceManager, ts);
-                ti = 0;
-                for (Texture au : textures) {
-                    getIdTextureMap().put(ti, au);
-                    ti++;
-                }
-                textures.clear();
-            }
-        }
-
-        {
-            //C
-            ts = atlasNameAt(atlasNames, 7 - 1);
-            String gameTilesetJsonURI = gameTilesetNameToGameTilesetJsonURI(resourceManager, ts);
-            LOGGER.debug(gameTilesetJsonURI);
-
-            if (!ts.isEmpty()) {
-                ts = gameTilesetNameToGameTilesetJsonURI(resourceManager, ts);
-                textures = TextureUtils.getTilesetTexturesC(resourceManager, ts);
-                ti = 256;
-                for (Texture au : textures) {
-                    getIdTextureMap().put(ti, au);
-                    ti++;
-                }
-                textures.clear();
-            }
-        }
+        addRegularAtlas(resourceManager, regularAtlases, atlasNameAt(atlasNames, 5 - 1), TextureUtils.STRING_A5, 1, 1536);
+        addRegularAtlas(resourceManager, regularAtlases, atlasNameAt(atlasNames, 6 - 1), TextureUtils.STRING_B, 2, 0);
+        addRegularAtlas(resourceManager, regularAtlases, atlasNameAt(atlasNames, 7 - 1), TextureUtils.STRING_C, 2, 256);
 
         {
             //A2
-            ts = atlasNameAt(atlasNames, 2 - 1);
+            String ts = atlasNameAt(atlasNames, 2 - 1);
             String gameTilesetJsonURI = gameTilesetNameToGameTilesetJsonURI(resourceManager, ts);
             LOGGER.debug(gameTilesetJsonURI);
 
             if (!ts.isEmpty()) {
                 ts = gameTilesetNameToGameTilesetJsonURI(resourceManager, ts);
-                textures = TextureUtils.getTilesetTexturesA2(resourceManager, ts);
-                ti = 2816;
+                List<Texture> textures = TextureUtils.getTilesetTexturesA2(resourceManager, ts);
+                int ti = 2816;
                 for (Texture au : textures) {
                     getIdTextureMap().put(ti, au);
                     ti++;
                 }
                 textures.clear();
             }
+        }
+    }
+
+    private void addRegularAtlas(ResourceManager resourceManager, Map<RegularAtlas, List<Texture>> regularAtlases,
+                                 String name, String type, int columnGroups, int firstTileId) {
+        if (name.isEmpty()) {
+            return;
+        }
+        String uri = gameTilesetNameToGameTilesetJsonURI(resourceManager, name);
+        LOGGER.debug(uri);
+        List<Texture> textures = regularAtlases.computeIfAbsent(new RegularAtlas(type, uri),
+                atlas -> TextureUtils.getTilesetTextures8(resourceManager, atlas.type(), atlas.uri(), columnGroups));
+        int tileId = firstTileId;
+        for (Texture texture : textures) {
+            idTextureMap.put(tileId++, texture);
         }
     }
 
@@ -198,13 +163,14 @@ public class GameTileset {
             }
         }
 
+        Map<RegularAtlas, List<Texture>> regularAtlases = new HashMap<>();
         ArrayList<GameTileset> gameTilesets = new ArrayList<>();
         for (GameTilesetJson au : gameTilesetJsons) {
             if (au == null) {
                 gameTilesets.add(null);
                 continue;
             }
-            gameTilesets.add(new GameTileset(resourceManager, au));
+            gameTilesets.add(new GameTileset(resourceManager, au, regularAtlases));
         }
         return gameTilesets;
     }
