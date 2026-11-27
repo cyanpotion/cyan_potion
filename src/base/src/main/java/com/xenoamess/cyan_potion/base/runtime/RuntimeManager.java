@@ -127,10 +127,7 @@ public class RuntimeManager extends SubManager {
         requireCanLoad();
         SaveManager saveManager = getGameManager().getSaveManager();
         SaveFileObject slot = saveManager.openExistingSaveFileObject(index);
-        if (slot.getNowIndex() == -1) {
-            throw new IllegalStateException("Cannot load unpublished save slot " + index);
-        }
-        load(slot);
+        load(slot, true);
         saveManager.setCurrentSaveFileObject(slot);
     }
 
@@ -141,15 +138,15 @@ public class RuntimeManager extends SubManager {
      */
     public synchronized void load() {
         requireCanLoad();
-        load(getGameManager().getSaveManager().getCurrentSaveFileObject());
+        load(getGameManager().getSaveManager().getCurrentSaveFileObject(), false);
     }
 
-    private void load(SaveFileObject slot) {
+    private void load(SaveFileObject slot, boolean requirePublished) {
         int registeredCount = runtimeVariableStructList.size();
         boolean completed = false;
         restoringRuntimeVariables = true;
         try {
-            restoreRuntimeVariables(slot.load());
+            restoreRuntimeVariables(requirePublished ? slot.load(true) : slot.load());
             completed = true;
         } finally {
             if (!completed) {

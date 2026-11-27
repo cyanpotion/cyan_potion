@@ -244,10 +244,17 @@ public class SaveFileObject {
      * @return loaded RuntimeVariableStructList
      */
     public List<RuntimeVariableStruct> load() {
+        return load(false);
+    }
+
+    List<RuntimeVariableStruct> load(boolean requirePublished) {
         Class<?>[] registeredTypes = saveManager.getGameManager().getRuntimeManager().registeredRuntimeTypeSnapshot();
         try {
-            PublishedGeneration generation = openPublishedGeneration();
+            PublishedGeneration generation = openPublishedGeneration(requirePublished);
             if (generation == null) {
+                if (requirePublished) {
+                    throw new IllegalStateException("Cannot load unpublished save slot " + path);
+                }
                 LOGGER.error("cannot load SaveFileContent : index==-1 means save file is empty : {}", getPath());
                 return new ArrayList<>();
             }
@@ -267,8 +274,13 @@ public class SaveFileObject {
         }
     }
 
-    private PublishedGeneration openPublishedGeneration() throws IOException {
+    private PublishedGeneration openPublishedGeneration(boolean requirePublished) throws IOException {
         try (var monitor = lockSlotInThisProcess()) {
+            // A failed indexed load of an old empty slot must leave its on-disk state alone.
+            if (requirePublished && Files.notExists(directory.resolve(SLOT_LOCK_FILE_NAME), LinkOption.NOFOLLOW_LINKS)
+                    && readStatus(statusPath).getNowIndex() == -1) {
+                return null;
+            }
             InputStream input = null;
             try (var channel = openSlotLockForReading();
                  var access = channel == null ? null : channel.lock()) {

@@ -444,11 +444,7 @@ class SavePublicationTest {
                 firstThread.set(Thread.currentThread());
                 first.save(List.of(new Payload(7)));
             });
-            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
-            while (!waitingForFileLock(firstThread.get()) && System.nanoTime() < deadline) {
-                Thread.sleep(10);
-            }
-            assertTrue(waitingForFileLock(firstThread.get()), "First writer did not reach the held file lock");
+            awaitFileLock(firstThread);
 
             var secondWrite = workers.submit(() -> second.save(List.of(new Payload(8))));
             assertThrows(TimeoutException.class, () -> secondWrite.get(1, TimeUnit.SECONDS));
@@ -477,10 +473,20 @@ class SavePublicationTest {
         assertEquals(9, loadValue(independent));
     }
 
-    private static boolean waitingForFileLock(Thread writer) {
-        if (writer != null) {
-            for (StackTraceElement frame : writer.getStackTrace()) {
-                if (frame.getClassName().equals(FileChannel.class.getName()) && frame.getMethodName().equals("lock")) {
+    private static void awaitFileLock(AtomicReference<Thread> operation) throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (!waitingForFileLock(operation.get()) && System.nanoTime() < deadline) {
+            Thread.sleep(10);
+        }
+        assertTrue(waitingForFileLock(operation.get()), "The operation did not reach the held file lock");
+    }
+
+    private static boolean waitingForFileLock(Thread operation) {
+        if (operation != null) {
+            for (StackTraceElement frame : operation.getStackTrace()) {
+                String owner = frame.getClassName();
+                if (frame.getMethodName().equals("lock") && (owner.equals(FileChannel.class.getName())
+                        || owner.equals(SaveFileObject.class.getName() + "$SlotLockChannel"))) {
                     return true;
                 }
             }
@@ -1543,6 +1549,66 @@ class SavePublicationTest {
         assertSame(original, saves.getCurrentSaveFileObject());
         assertTrue(Files.notExists(legacySlot.resolve(".save-slot.lock")));
         assertFalse(saves.getSaveFileObject(1).exist());
+    }
+
+    @Test
+    void indexedLoadUsesTheGenerationAvailableAfterAcquiringTheSlotLock() throws Exception {
+        GameManager manager = manager();
+        SaveManager saves = manager.getSaveManager();
+        saves.setCurrentSaveFilePath(temp.toString());
+        saves.init();
+        SaveFileObject original = saves.getCurrentSaveFileObject();
+        RuntimeManager runtime = manager.getRuntimeManager();
+        Payload live = new Payload(42);
+        live.registerTo(runtime);
+        runtime.save();
+        saves.getSaveFileObject(1).save(List.of(new Payload(7)));
+        saves.getSaveFileObject(2);
+
+        Path target = temp.resolve("save-test/1");
+        String emptyStatus = Files.readString(temp.resolve("save-test/2/status"));
+        Path coordination = Files.createDirectory(temp.resolve("restore holder")).toRealPath();
+        Path release = coordination.resolve("release");
+        var worker = Executors.newSingleThreadExecutor();
+        Process holder = startLockHolder(target.resolve(".save-slot.lock"), coordination);
+        try (var output = holder.getInputStream()) {
+            awaitLockHolder(coordination.resolve("ready"), holder, output);
+            var readerThread = new AtomicReference<Thread>();
+            var pending = worker.submit(() -> {
+                readerThread.set(Thread.currentThread());
+                runtime.load(1);
+            });
+            awaitFileLock(readerThread);
+            Files.delete(target.resolve("0"));
+            Files.writeString(target.resolve("status"), emptyStatus);
+            Files.createFile(release);
+
+            var failure = assertThrows(ExecutionException.class, () -> pending.get(10, TimeUnit.SECONDS));
+            assertInstanceOf(IllegalStateException.class, failure.getCause());
+            assertTrue(holder.waitFor(10, TimeUnit.SECONDS), "Holder did not release the slot");
+            assertEquals(0, holder.exitValue(),
+                    new String(output.readNBytes(WRITER_DIAGNOSTIC_BYTES), StandardCharsets.UTF_8));
+        } finally {
+            try {
+                Files.writeString(release, "");
+                holder.waitFor(5, TimeUnit.SECONDS);
+            } finally {
+                try {
+                    stopWriter(holder);
+                } finally {
+                    worker.shutdownNow();
+                    assertTrue(worker.awaitTermination(5, TimeUnit.SECONDS));
+                }
+            }
+        }
+
+        assertSame(original, saves.getCurrentSaveFileObject());
+        assertEquals(42, live.value);
+        live.value = 8;
+        runtime.save();
+        assertEquals(8, readGeneration(temp.resolve("save-test/0"), 1));
+        assertEquals(emptyStatus, Files.readString(target.resolve("status")));
+        assertTrue(Files.notExists(target.resolve("0")));
     }
 
     @Test
