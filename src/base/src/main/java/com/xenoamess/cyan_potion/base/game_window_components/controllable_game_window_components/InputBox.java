@@ -94,7 +94,7 @@ public class InputBox extends AbstractControllableGameWindowComponent {
      */
     public static final String NEXT_LINE_STRING = "\n";
     private static final String TAB_SPACES = "  ";
-    private static final String ADDITIONAL_LINE_ENDINGS = "\u0085\u2028\u2029";
+    private static final String ADDITIONAL_LINE_ENDINGS = "\u000B\f\u0085\u2028\u2029";
     private static final int ZERO_WIDTH_SPACE = '\u200B';
 
     /**
@@ -858,7 +858,8 @@ public class InputBox extends AbstractControllableGameWindowComponent {
     }
 
     private static boolean isLineEnding(char unit) {
-        return unit == '\n' || unit == '\r' || (unit >= '\u0080' && ADDITIONAL_LINE_ENDINGS.indexOf(unit) >= 0);
+        // LF, vertical tab, form feed and CR occupy consecutive code points.
+        return (unit >= '\n' && unit <= '\r') || (unit >= '\u0080' && ADDITIONAL_LINE_ENDINGS.indexOf(unit) >= 0);
     }
 
     private int contentLengthEnd(String text) {

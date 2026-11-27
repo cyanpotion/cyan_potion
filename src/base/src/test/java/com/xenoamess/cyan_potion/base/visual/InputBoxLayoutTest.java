@@ -498,6 +498,44 @@ class InputBoxLayoutTest {
     }
 
     @Test
+    void pastedPageAndLineTabulationBreaksMatchLineFeedsWithoutRemovingTabs() {
+        input.setContentString("AB");
+        input.setNowInsertPos(1);
+        input.setInFocusNow(true);
+        input.process(new TextEvent(0, "\f\u000B\t\uD842\uDFB7"));
+
+        assertEquals("A\n\n\t\uD842\uDFB7B", input.getContentString());
+        assertSelection(6, -1, -1);
+        Vector2f actual = new Vector2f();
+        input.drawTextGivenHeightLeftTopAndGetIndex(Float.NaN, Float.NaN, false, actual);
+
+        input.setContentString("AB");
+        input.setNowInsertPos(1);
+        input.process(new TextEvent(0, "\n\n\t\uD842\uDFB7"));
+        Vector2f expected = new Vector2f();
+        input.drawTextGivenHeightLeftTopAndGetIndex(Float.NaN, Float.NaN, false, expected);
+        assertEquals(70, actual.y);
+        assertEquals(expected, actual);
+    }
+
+    @Test
+    void singleLineInsertionRemovesPageAndLineTabulationBreaksBeforeLimitingLength() {
+        input.setAllowMultiLine(false);
+        input.setContentString("abcdef");
+        input.setNowInsertPos(1);
+        input.setContentStringLengthLimit(6);
+
+        input.insertString("X\fY\u000BZ");
+        assertEquals("aXYZbc", input.getContentString());
+        assertSelection(4, -1, -1);
+
+        input.insertString("\f");
+        input.insertString("\u000B");
+        assertEquals("aXYZbc", input.getContentString());
+        assertSelection(4, -1, -1);
+    }
+
+    @Test
     void singleLineInsertionRemovesUnicodeLineEndingsBeforeLimitingLength() {
         input.setAllowMultiLine(false);
         input.setContentString("abcdef");

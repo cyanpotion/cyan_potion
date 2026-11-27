@@ -230,7 +230,7 @@ public class TextBox extends AbstractControllableGameWindowComponent {
 
     private static boolean isExplicitLineBreak(int codePoint) {
         return switch (codePoint) {
-            case '\n', '\r', NEXT_LINE, '\u2028', '\u2029' -> true;
+            case '\n', '\u000B', '\f', '\r', NEXT_LINE, '\u2028', '\u2029' -> true;
             default -> false;
         };
     }

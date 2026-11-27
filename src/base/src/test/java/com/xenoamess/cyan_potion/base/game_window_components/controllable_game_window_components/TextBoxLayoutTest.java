@@ -104,6 +104,22 @@ class TextBoxLayoutTest {
     }
 
     @Test
+    void pageAndLineTabulationBreaksPreserveEmptyRowsInBothWrappingModes() {
+        TextBox box = narrowTextBox();
+        box.setWidth(160);
+        try (CountingFont font = fixtureFont(box)) {
+            for (boolean wordWrap : List.of(false, true)) {
+                box.setWordWrap(wordWrap);
+                List<Glyph> expected = layout(box, font, "A\n\n\uD842\uDFB7\nB");
+                List<Glyph> actual = layout(box, font, "A\f\u000B\t\uD842\uDFB7\r\nB");
+
+                assertEquals(List.of(36f, 76f, 96f), actual.stream().map(Glyph::baseline).toList());
+                assertEquals(expected, actual);
+            }
+        }
+    }
+
+    @Test
     void stopsWordMeasurementAtUnicodeNextLine() {
         TextBox box = narrowTextBox();
         box.setWordWrap(true);
