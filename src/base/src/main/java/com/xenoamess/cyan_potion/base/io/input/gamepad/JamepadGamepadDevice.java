@@ -104,17 +104,17 @@ public class JamepadGamepadDevice extends AbstractGamepadDevice {
     }
 
     /**
-     * <p>setVibration.</p>
+     * Requests timed vibration with each motor strength clamped to the supported power range.
      *
-     * @param leftVibration  a int.
-     * @param rightVibration a int.
-     * @param duration_ms    a int.
+     * @param leftVibration left motor strength, from 0 to 65535
+     * @param rightVibration right motor strength, from 0 to 65535
+     * @param duration_ms vibration duration in milliseconds
      */
     public void setVibration(int leftVibration, int rightVibration, int duration_ms) {
         this.getJamepadControllerManager().doVibration(
                 this.getJamepadGamepadDeviceIndex(),
-                leftVibration / 65535.0F,
-                rightVibration / 65535.0F,
+                fixVibrationPower(leftVibration) / (float) MAX_VIBRATION_POWER,
+                fixVibrationPower(rightVibration) / (float) MAX_VIBRATION_POWER,
                 duration_ms
         );
     }

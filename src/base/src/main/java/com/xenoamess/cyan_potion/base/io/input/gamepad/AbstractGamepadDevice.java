@@ -58,10 +58,10 @@ public abstract class AbstractGamepadDevice {
     public abstract boolean isConnected();
 
     /**
-     * <p>setVibration.</p>
+     * Requests vibration with each motor strength clamped to the supported power range.
      *
-     * @param leftVibration  a int.
-     * @param rightVibration a int.
+     * @param leftVibration left motor strength, from 0 to 65535
+     * @param rightVibration right motor strength, from 0 to 65535
      */
     @SuppressWarnings("unused")
     public abstract void setVibration(int leftVibration, int rightVibration);
