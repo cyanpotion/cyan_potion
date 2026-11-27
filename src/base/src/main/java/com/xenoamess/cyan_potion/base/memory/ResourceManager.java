@@ -34,6 +34,7 @@ import org.apache.commons.io.IOUtils;
 import org.apache.commons.vfs2.FileObject;
 import org.apache.commons.vfs2.FileSystemException;
 import org.apache.commons.vfs2.impl.StandardFileSystemManager;
+import org.apache.commons.vfs2.provider.UriParser;
 import org.lwjgl.opengl.GL11;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -90,19 +91,42 @@ public class ResourceManager extends SubManager {
     }
 
     /**
-     * get FileObject from a url string.
+     * Resolves a local path or VFS URI.
      *
-     * @param fileString string to the file.
+     * @param fileString local path or VFS URI
      * @return a {@link org.apache.commons.vfs2.FileObject} object.
      */
     public static FileObject resolveFile(String fileString) {
-        FileObject result = null;
+        var fileSystem = getFILE_SYSTEM_MANAGER();
         try {
-            result = getFILE_SYSTEM_MANAGER().resolveFile(fileString);
+            if (fileString != null && fileString.indexOf('%') >= 0 && UriParser.extractScheme(fileString) == null) {
+                FileObject base = fileSystem.getBaseFile();
+                if (base != null && "file".equals(base.getName().getScheme())) {
+                    return resolveLocalPercentPath(fileSystem, fileString);
+                }
+            }
+            return fileSystem.resolveFile(fileString);
         } catch (FileSystemException e) {
             LOGGER.error("resolveFile(String fileString) fails: {}", fileString, e);
+            return null;
         }
-        return result;
+    }
+
+    private static FileObject resolveLocalPercentPath(StandardFileSystemManager fileSystem, String path)
+            throws FileSystemException {
+        FileObject literal = fileSystem.resolveFile(UriParser.encode(path));
+        try {
+            UriParser.checkUriEncoding(path);
+        } catch (FileSystemException invalidEscape) {
+            return literal;
+        }
+        literal.refresh();
+        if (literal.exists()) {
+            return literal;
+        }
+        // Clear the cached missing type so a file created later can be discovered.
+        literal.refresh();
+        return fileSystem.resolveFile(path);
     }
 
     /**

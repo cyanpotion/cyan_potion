@@ -32,7 +32,10 @@ import org.apache.commons.vfs2.FileObject;
 import org.apache.commons.vfs2.FileSystemException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
+import org.junit.jupiter.api.io.TempDir;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -165,6 +168,35 @@ public class ResourceManagerTest {
             assertEquals(testContent, loaded);
         } finally {
             java.nio.file.Files.deleteIfExists(tempFile);
+        }
+    }
+
+    @Test
+    void resolvesLiteralPercentNamesAndStillSupportsEscapedPaths(@TempDir Path directory) throws Exception {
+        Path rawPercent = Files.writeString(directory.resolve("scene 100% #1.txt"), "literal percent");
+        Path literalEscape = Files.writeString(directory.resolve("icon%20one.txt"), "literal escape");
+        Path decodedEscape = Files.writeString(directory.resolve("icon one.txt"), "decoded escape");
+        Files.writeString(directory.resolve("legacy name.txt"), "legacy escape");
+
+        var descriptor = ResourceInfo.of(Texture.class, Texture.STRING_PICTURE, literalEscape.toString());
+        assertAll(
+                () -> assertEquals("literal percent", ResourceManager.loadString(rawPercent.toString())),
+                () -> assertEquals("literal escape", ResourceManager.loadString(literalEscape.toString())),
+                () -> assertEquals("literal escape", ResourceManager.loadString(descriptor.getFileObject())),
+                () -> assertEquals("decoded escape", ResourceManager.loadString(decodedEscape.toUri().toString())),
+                () -> assertEquals("literal escape", ResourceManager.loadString(literalEscape.toUri().toString())),
+                () -> assertEquals("legacy escape",
+                        ResourceManager.loadString(directory.resolve("legacy%20name.txt").toString())));
+    }
+
+    @Test
+    void resolvesAMissingLiteralPercentPathBeforeItIsCreated(@TempDir Path directory) throws Exception {
+        Path file = directory.resolve("later 100%.txt");
+        try (FileObject handle = ResourceManager.resolveFile(file.toString())) {
+            assertNotNull(handle);
+            Files.writeString(file, "created later");
+            assertTrue(handle.exists());
+            assertEquals("created later", ResourceManager.loadString(handle));
         }
     }
 
