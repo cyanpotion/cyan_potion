@@ -123,6 +123,43 @@ class DrawTextStructTest {
     }
 
     @Test
+    void measuresLocalizedDateDigitsWithTheirReadableFallbacks() {
+        String plain = "-11\u5E7410\u670821\u65E5";
+        String arabic = "-\u0661\u0661\u5E74\u0661\u0660\u6708\u0662\u0661\u65E5";
+        String persian = "-\u06F1\u06F1\u5E74\u06F1\u06F0\u6708\u06F2\u06F1\u65E5";
+        for (float spacing : new float[]{0, -3}) {
+            assertEquals(font.measureText(plain, spacing), font.measureText(arabic, spacing));
+            assertEquals(font.measureText(plain, spacing), font.measureText(persian, spacing));
+        }
+    }
+
+    @Test
+    void missingArabicDigitsUseTheMatchingAsciiAtlasGlyph() {
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            var x = stack.floats(0);
+            var y = stack.floats(0);
+            var expected = STBTTAlignedQuad.malloc(stack);
+            var actual = STBTTAlignedQuad.malloc(stack);
+
+            for (char zero : new char[]{'\u0660', '\u06F0'}) {
+                for (int digit = 0; digit < 10; digit++) {
+                    x.put(0, 0);
+                    int page = font.writeGlyphQuad('0' + digit, x, y, expected);
+                    float advance = x.get(0);
+
+                    x.put(0, 0);
+                    assertEquals(page, font.writeGlyphQuad(zero + digit, x, y, actual));
+                    assertEquals(advance, x.get(0), TOLERANCE);
+                    assertEquals(expected.s0(), actual.s0(), TOLERANCE);
+                    assertEquals(expected.t0(), actual.t0(), TOLERANCE);
+                    assertEquals(expected.s1(), actual.s1(), TOLERANCE);
+                    assertEquals(expected.t1(), actual.t1(), TOLERANCE);
+                }
+            }
+        }
+    }
+
+    @Test
     void laysOutBlankLabelsWithoutStartingGraphics() {
         GameWindow window = new GameWindow(manager);
         window.setLogicWindowSize(320, 180);

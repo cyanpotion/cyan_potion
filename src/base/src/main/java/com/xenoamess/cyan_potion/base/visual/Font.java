@@ -132,7 +132,7 @@ import static org.lwjgl.stb.STBTruetype.stbtt_PackSetSkipMissingCodepoints;
 @EqualsAndHashCode(callSuper = true)
 @ToString(exclude = {
         "maxCharHeight", "supplementary", "textMeasurements", "recentMeasurementMisses",
-        "recentMeasurementLabels", "atlasRevision", "narrowNoBreakSpaceCharacter"
+        "recentMeasurementLabels", "atlasRevision", "narrowNoBreakSpaceCharacter", "arabicDigitFallbacks"
 })
 public class Font extends NormalResource {
 
@@ -255,8 +255,12 @@ public class Font extends NormalResource {
     private final List<ByteBuffer> bitmaps = new ArrayList<>(PIC_NUM);
     private static final char NARROW_NO_BREAK_SPACE = '\u202F';
     private static final char THIN_SPACE = '\u2009';
+    private static final char ARABIC_INDIC_ZERO = '\u0660';
+    private static final char EXTENDED_ARABIC_INDIC_ZERO = '\u06F0';
     @EqualsAndHashCode.Exclude
     private char narrowNoBreakSpaceCharacter = NARROW_NO_BREAK_SPACE;
+    @EqualsAndHashCode.Exclude
+    private int arabicDigitFallbacks;
     @EqualsAndHashCode.Exclude
     private final SupplementaryAtlas supplementary = new SupplementaryAtlas();
     @EqualsAndHashCode.Exclude
@@ -469,6 +473,7 @@ public class Font extends NormalResource {
         try {
             ttf = readFont(fileObject);
             char narrowNoBreakSpace = NARROW_NO_BREAK_SPACE;
+            int digitFallbacks;
             try (MemoryStack stack = MemoryStack.stackPush()) {
                 int face = stbtt_GetFontOffsetForIndex(ttf, 0);
                 STBTTFontinfo info = STBTTFontinfo.calloc(stack);
@@ -478,12 +483,14 @@ public class Font extends NormalResource {
                 if (stbtt_FindGlyphIndex(info, NARROW_NO_BREAK_SPACE) == 0) {
                     narrowNoBreakSpace = stbtt_FindGlyphIndex(info, THIN_SPACE) != 0 ? THIN_SPACE : ' ';
                 }
+                digitFallbacks = findArabicDigitFallbacks(info);
             }
             packPages(ttf, staged);
             long sourceChecksum = checksum(ttf);
             forceClose();
             supplementary.prepare(fileObject, sourceChecksum);
             narrowNoBreakSpaceCharacter = narrowNoBreakSpace;
+            arabicDigitFallbacks = digitFallbacks;
             for (AtlasPage page : staged) {
                 bitmaps.add(page.bitmap());
                 charDatas.add(page.characters());
@@ -508,6 +515,22 @@ public class Font extends NormalResource {
                 }
             }
         }
+    }
+
+    private static int findArabicDigitFallbacks(STBTTFontinfo info) {
+        int fallback = 0;
+        for (int digit = 0; digit < 10; digit++) {
+            if (stbtt_FindGlyphIndex(info, '0' + digit) == 0) {
+                continue;
+            }
+            if (stbtt_FindGlyphIndex(info, ARABIC_INDIC_ZERO + digit) == 0) {
+                fallback |= 1 << digit;
+            }
+            if (stbtt_FindGlyphIndex(info, EXTENDED_ARABIC_INDIC_ZERO + digit) == 0) {
+                fallback |= 1 << (digit + 10);
+            }
+        }
+        return fallback;
     }
 
     private static ByteBuffer readFont(FileObject fileObject) throws IOException {
@@ -955,9 +978,20 @@ public class Font extends NormalResource {
                 ? (char) codePoint : '\uFFFD';
         if (character == NARROW_NO_BREAK_SPACE) {
             character = narrowNoBreakSpaceCharacter;
+        } else if (character >= ARABIC_INDIC_ZERO && character <= EXTENDED_ARABIC_INDIC_ZERO + 9) {
+            character = fallbackArabicDigit(character);
         }
         getPackedQuad(character, penX, penY, quad);
         return character / EACH_CHAR_NUM;
+    }
+
+    private char fallbackArabicDigit(char character) {
+        int digit = Character.digit(character, 10);
+        if (digit < 0) {
+            return character;
+        }
+        int slot = character < EXTENDED_ARABIC_INDIC_ZERO ? digit : digit + 10;
+        return (arabicDigitFallbacks & (1 << slot)) == 0 ? character : (char) ('0' + digit);
     }
 
     /**
@@ -1180,6 +1214,7 @@ public class Font extends NormalResource {
         clearTextMeasurements();
         maxCharHeight = Float.NaN;
         narrowNoBreakSpaceCharacter = NARROW_NO_BREAK_SPACE;
+        arabicDigitFallbacks = 0;
         setMemorySize(0);
     }
 
