@@ -131,9 +131,23 @@ public class Source implements Closeable {
         if (!waveData.load() || waveData.getAlBufferInt() == -1) {
             throw new IllegalStateException("Cannot load audio resource " + waveData.getResourceInfo());
         }
-        AL10.alSourcei(this.getAlSourceInt(), AL10.AL_BUFFER,
-                waveData.getAlBufferInt());
+        requireNoOpenAlError("Check OpenAL before attaching audio");
+        int source = this.getAlSourceInt();
+        int buffer = waveData.getAlBufferInt();
+        if (this.currentWaveData == waveData && AL10.alGetSourcei(source, AL10.AL_BUFFER) == buffer) {
+            return;
+        }
+        AL10.alSourcei(source, AL10.AL_BUFFER, buffer);
+        requireNoOpenAlError("Attach audio buffer");
         this.currentWaveData = waveData;
+    }
+
+    private void requireNoOpenAlError(String operation) {
+        int error = AL10.alGetError();
+        if (error != AL10.AL_NO_ERROR) {
+            throw new IllegalStateException(operation + " failed for source " + this.getAlSourceInt()
+                    + " with OpenAL error 0x" + Integer.toHexString(error));
+        }
     }
 
     @MainThreadOnly

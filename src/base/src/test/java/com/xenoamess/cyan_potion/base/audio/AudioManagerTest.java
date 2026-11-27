@@ -275,6 +275,73 @@ public class AudioManagerTest {
         });
     }
 
+    @Test
+    @EnabledIfEnvironmentVariable(named = "CYAN_POTION_NATIVE_AUDIO_TESTS", matches = "true")
+    void rejectedPlaybackRebindPreservesThePreviouslyPlayingSource(@TempDir Path directory) throws IOException {
+        withLoopback(stack -> {
+            try (var game = new GameManager(); var source = new Source()) {
+                game.getDataCenter().setGameSettings(new GameSettings(null));
+                var playing = lookupWave(game, directory.resolve("playing"));
+                var replacement = lookupWave(game, directory.resolve("replacement"));
+                playing.bake(stack.shorts((short) 10, (short) 20), AL10.AL_FORMAT_MONO16, 48_000);
+                replacement.bake(stack.shorts((short) 30, (short) 40), AL10.AL_FORMAT_MONO16, 48_000);
+                int sourceName = source.getAlSourceInt();
+                int playingBuffer = playing.getAlBufferInt();
+                source.setVolume(0.75f);
+                source.setLooping(true);
+                source.setPlayOverEvent(Event.EMPTY);
+                source.play(playing);
+
+                var playback = new PlayAudioEvent(game.getAudioManager(), source, replacement, null);
+                playback.setVolume(0.25f);
+
+                assertAll(
+                        () -> assertThrows(IllegalStateException.class, () -> playback.apply(game)),
+                        () -> assertEquals(AL10.AL_NO_ERROR, AL10.alGetError()),
+                        () -> assertSame(playing, source.getCurrentWaveData()),
+                        () -> assertEquals(playingBuffer, AL10.alGetSourcei(sourceName, AL10.AL_BUFFER)),
+                        () -> assertEquals(0.75f, source.getVolume()),
+                        () -> assertEquals(0.75f, AL10.alGetSourcef(sourceName, AL10.AL_GAIN)),
+                        () -> assertSame(Event.EMPTY, source.getPlayOverEvent()),
+                        () -> assertTrue(source.isPlaying()));
+
+                source.stop();
+                playback.apply(game);
+
+                assertSame(replacement, source.getCurrentWaveData());
+                assertEquals(replacement.getAlBufferInt(), AL10.alGetSourcei(sourceName, AL10.AL_BUFFER));
+                assertEquals(0.25f, AL10.alGetSourcef(sourceName, AL10.AL_GAIN));
+                assertNull(source.getPlayOverEvent());
+                assertTrue(source.isPlaying());
+                playing.close();
+                assertFalse(AL10.alIsBuffer(playingBuffer));
+                assertEquals(AL10.AL_NO_ERROR, AL10.alGetError());
+            }
+        });
+    }
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "CYAN_POTION_NATIVE_AUDIO_TESTS", matches = "true")
+    void resumesPlaybackWithTheAlreadyAttachedWaveData(@TempDir Path directory) throws IOException {
+        withLoopback(stack -> {
+            try (var game = new GameManager(); var source = new Source()) {
+                var wave = lookupWave(game, directory);
+                wave.bake(stack.shorts((short) 10, (short) 20), AL10.AL_FORMAT_MONO16, 48_000);
+                source.setLooping(true);
+                source.play(wave);
+                source.pause();
+                assertTrue(source.isPaused());
+
+                source.play(wave);
+
+                assertTrue(source.isPlaying());
+                assertSame(wave, source.getCurrentWaveData());
+                assertEquals(wave.getAlBufferInt(), AL10.alGetSourcei(source.getAlSourceInt(), AL10.AL_BUFFER));
+                assertEquals(AL10.AL_NO_ERROR, AL10.alGetError());
+            }
+        });
+    }
+
     private static Vector3f readSourceVector(MemoryStack stack, Source source, int property) {
         var values = stack.mallocFloat(3);
         AL10.alGetSourcefv(source.getAlSourceInt(), property, values);

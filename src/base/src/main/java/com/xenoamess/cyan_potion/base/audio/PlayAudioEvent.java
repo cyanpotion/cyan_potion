@@ -189,6 +189,10 @@ public class PlayAudioEvent implements MainThreadEvent {
             usedSource = this.getSource();
         }
 
+        if (this.waveData != null) {
+            usedSource.setCurrentWaveData(this.waveData);
+        }
+
         usedSource.setVolume(this.getVolume());
         usedSource.setPitch(this.getPitch());
         usedSource.setPosition(this.getPosition());
@@ -196,10 +200,6 @@ public class PlayAudioEvent implements MainThreadEvent {
         usedSource.setRelative(this.isRelative());
         usedSource.setRollOffFactor(this.getRollOffFactor());
         usedSource.setLooping(this.isLooping());
-
-        if (this.waveData != null) {
-            usedSource.setCurrentWaveData(this.waveData);
-        }
         usedSource.setPlayOverEvent(this.getPlayOverEvent());
         usedSource.play();
         return null;
