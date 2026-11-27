@@ -47,7 +47,7 @@ final class ContactSolver {
 
     static Step solveVelocitiesBeforeMove(List<Body> bodies, Collection<DistanceJoint> joints, Cache cache,
                                           PhysicsSolverSettings settings) {
-        Map<BodyPair, VelocityConstraint> constraints = collect(bodies, Map.of(), settings.restitutionSpeedThreshold());
+        Map<BodyPair, VelocityConstraint> constraints = collect(bodies, Map.of(), settings.restitutionSpeedThreshold(), null);
         List<VelocityRow> rows = new ArrayList<>(joints.size());
         for (DistanceJoint joint : joints) {
             rows.add(joint.prepareVelocity(cache.jointImpulses.get(joint.handle)));
@@ -65,12 +65,16 @@ final class ContactSolver {
 
     private static Map<BodyPair, VelocityConstraint> collect(List<Body> bodies,
                                                             Map<BodyPair, VelocityConstraint> previous,
-                                                            double restitutionSpeedThreshold) {
+                                                            double restitutionSpeedThreshold,
+                                                            PositionCheck positions) {
         Map<BodyPair, VelocityConstraint> constraints = new LinkedHashMap<>();
         BodyBroadPhase.visitCandidates(bodies, ContactSolver::requiresResponse, (a, b) -> {
             Contact contact = contactBetween(a, b);
             if (contact == null) {
                 return;
+            }
+            if (positions != null && contact.depth() > positions.tolerance) {
+                positions.needsCorrection = true;
             }
             BodyPair pair = new BodyPair(a.handle, b.handle);
             VelocityConstraint existing = previous.get(pair);
@@ -210,13 +214,15 @@ final class ContactSolver {
         }
 
         Cache solveAfterMove(List<Body> bodies) {
-            Map<BodyPair, VelocityConstraint> afterMove = collect(bodies, beforeMove, settings.restitutionSpeedThreshold());
+            var positions = new PositionCheck(settings.positionTolerance());
+            Map<BodyPair, VelocityConstraint> afterMove = collect(bodies, beforeMove,
+                    settings.restitutionSpeedThreshold(), positions);
             for (VelocityRow joint : joints) {
                 joint.updateAfterMove();
             }
             solveVelocities(afterMove.values(), joints, settings.velocityIterations());
-            // Without a contact or joint, the first position correction cannot move a body.
-            if (!afterMove.isEmpty() || !joints.isEmpty()) {
+            // Without a joint or penetration above tolerance, no correction can move the first body.
+            if (positions.needsCorrection || !joints.isEmpty()) {
                 correctPositions(bodies, joints, settings);
             }
             Map<BodyPair, CachedImpulse> impulses = new LinkedHashMap<>();
@@ -234,6 +240,15 @@ final class ContactSolver {
                 jointImpulses.put(joint.handle(), joint.stageWarmStart());
             }
             return impulses.isEmpty() && jointImpulses.isEmpty() ? Cache.EMPTY : new Cache(impulses, jointImpulses);
+        }
+    }
+
+    private static final class PositionCheck {
+        private final double tolerance;
+        private boolean needsCorrection;
+
+        private PositionCheck(double tolerance) {
+            this.tolerance = tolerance;
         }
     }
 

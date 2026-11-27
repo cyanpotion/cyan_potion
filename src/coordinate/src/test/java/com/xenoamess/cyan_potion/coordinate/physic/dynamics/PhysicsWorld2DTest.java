@@ -316,6 +316,47 @@ class PhysicsWorld2DTest {
     }
 
     @Test
+    void supportsAtThePositionToleranceAndCorrectsTheSameDepthAboveTolerance() {
+        for (double tolerance : new double[]{0.125, 0.0625}) {
+            var settings = new PhysicsSolverSettings(1, 1, tolerance, 1, 0, 0);
+            var world = new PhysicsWorld2D(0.125, 0, -8, settings);
+            var floor = world.createBody(new BodyDefinition(BodyType.STATIC, new ColliderShape.Box(4, 0.5),
+                    0, -0.5, 0, 0, 0, PhysicsMaterial.DEFAULT, false));
+            var supported = world.createBody(dynamicCircle(0, 0.375, 0));
+
+            assertEquals(List.of(new ContactEvent(1, ContactEvent.Type.BEGIN, floor, supported, false)), world.step());
+
+            assertEquals(0, world.state(supported).velocityY());
+            double depth = 0.125;
+            double firstCorrection = 0.8 * (depth - tolerance);
+            assertEquals(0.375 + firstCorrection, world.state(supported).y(), EPSILON);
+
+            assertTrue(world.step().isEmpty());
+            assertEquals(0, world.state(supported).velocityY());
+            assertEquals(0.375 + firstCorrection + 0.8 * (depth - firstCorrection - tolerance),
+                    world.state(supported).y(), EPSILON);
+        }
+    }
+
+    @Test
+    void rechecksDepthWhenTheSameContactDeepensDuringMovement() {
+        var settings = new PhysicsSolverSettings(1, 1, 0.125, 1, 0, 0);
+        var world = new PhysicsWorld2D(1, 0, 0, settings);
+        var box = new ColliderShape.Box(4, 0.5);
+        var floor = world.createBody(new BodyDefinition(BodyType.STATIC, box,
+                0, -0.5, 0, 0, 0, PhysicsMaterial.DEFAULT, false));
+        var supported = world.createBody(dynamicCircle(0, 0.5, 0));
+        var ceiling = world.createBody(new BodyDefinition(BodyType.KINEMATIC, box,
+                0, 1.5, 0, -0.25, 0, PhysicsMaterial.DEFAULT, false));
+
+        assertEquals(List.of(new ContactEvent(1, ContactEvent.Type.BEGIN, floor, supported, false),
+                new ContactEvent(1, ContactEvent.Type.BEGIN, supported, ceiling, false)), world.step());
+
+        assertEquals(0.35, world.state(supported).y(), EPSILON);
+        assertEquals(1.25, world.state(ceiling).y());
+    }
+
+    @Test
     void sensorOnlyStepStillReportsContactBeforeTheFirstSolidOverlap() {
         var settings = new PhysicsSolverSettings(1, 1, 0, 1, 0, 0);
         var world = new PhysicsWorld2D(0.5, 0, 0, settings);
