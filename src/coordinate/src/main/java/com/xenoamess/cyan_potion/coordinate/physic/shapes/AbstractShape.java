@@ -141,7 +141,17 @@ public abstract class AbstractShape implements AbstractMutableArea {
      * @return return
      */
     public static <K extends AbstractShape, V extends AbstractShape> ShapeRelation relation(K k, V v, boolean rough) {
-        ShapeRelation res = invokeRelation(k, v, v.getClass(), rough);
+        ShapeRelation res;
+        try {
+            res = builtInRelation(k, v, rough);
+        } catch (RuntimeException | Error ignored) {
+            // Let reflective dispatch report the failed overload and apply its usual fallback.
+            res = RELATION_UNDEFINED;
+        }
+        if (res != RELATION_UNDEFINED) {
+            return res;
+        }
+        res = invokeRelation(k, v, v.getClass(), rough);
         if (res != RELATION_UNDEFINED) {
             return res;
         }
@@ -174,6 +184,29 @@ public abstract class AbstractShape implements AbstractMutableArea {
         }
         res = inheritedRelation(k, v, rough);
         return res != RELATION_UNDEFINED ? res : reverseRelation(inheritedRelation(v, k, rough));
+    }
+
+    private static ShapeRelation builtInRelation(AbstractShape first, AbstractShape second, boolean rough) {
+        Class<?> firstType = first.getClass();
+        Class<?> secondType = second.getClass();
+        if (firstType == HorizontalRectangle.class) {
+            var rectangle = (HorizontalRectangle) first;
+            if (secondType == HorizontalRectangle.class) {
+                return rectangle.relation((HorizontalRectangle) second, rough);
+            }
+            if (secondType == Circle.class) {
+                return rectangle.relation((Circle) second, rough);
+            }
+        } else if (firstType == Circle.class) {
+            var circle = (Circle) first;
+            if (secondType == Circle.class) {
+                return circle.relation((Circle) second, rough);
+            }
+            if (secondType == HorizontalRectangle.class) {
+                return reverseRelation(((HorizontalRectangle) second).relation(circle, rough));
+            }
+        }
+        return RELATION_UNDEFINED;
     }
 
     private static ShapeRelation invokeRelation(AbstractShape source, AbstractShape target, Class<?> targetType,

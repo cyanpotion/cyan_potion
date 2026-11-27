@@ -97,6 +97,35 @@ class MixedShapeRelationsTest {
         assertTrue(scene.getShapeCollisionSet().get(south).contains(disk));
     }
 
+    @Test
+    void movingRoundShapeAgainstRectanglePreservesContactAndRetreat() {
+        try (var manager = new GameManager()) {
+            var scene = new AbstractEntityScene(new GameWindow(manager)) {
+                @Override
+                protected void initProcessors() {
+                }
+            };
+            var mover = circle(40, 64, 0, 20);
+            var wall = rectangle(90, 64, 0, 20, 20, 0);
+            new StaticEntity(scene, 40, 64, 20, 20, 0, null, mover).registerShape();
+            new StaticEntity(scene, 90, 64, 20, 20, 0, null, wall).registerShape();
+
+            assertTrue(mover.tryMove(29, 0));
+            assertFalse(mover.tryMove(1, 0));
+            assertEquals(69f, mover.getCenterPosX());
+            assertTrue(scene.getShapeCollisionSet().isEmpty());
+
+            mover.forceMove(1, 0);
+            assertEquals(70f, mover.getCenterPosX());
+            assertTrue(scene.getShapeCollisionSet().get(mover).contains(wall));
+            assertTrue(scene.getShapeCollisionSet().get(wall).contains(mover));
+
+            assertTrue(mover.tryMove(-1, 0));
+            assertEquals(69f, mover.getCenterPosX());
+            assertTrue(scene.getShapeCollisionSet().isEmpty());
+        }
+    }
+
     private static void assertRelations(AbstractShape first, AbstractShape second,
                                         ShapeRelation forward, ShapeRelation reverse) {
         assertEquals(forward, first.relation(second, false));
