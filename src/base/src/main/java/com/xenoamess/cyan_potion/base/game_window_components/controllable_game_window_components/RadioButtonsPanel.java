@@ -154,14 +154,16 @@ public class RadioButtonsPanel extends Panel {
     }
 
     /**
-     * <p>getRadioButtons.</p>
+     * Returns the panel's radio buttons in content order.
      *
      * @return a {@link java.util.List} object.
      */
     public List<RadioButton> getRadioButtons() {
         ArrayList<RadioButton> radioButtons = new ArrayList<>();
-        for (AbstractGameWindowComponent abstractGameWindowComponent : this.getContents()) {
-            radioButtons.add((RadioButton) abstractGameWindowComponent);
+        for (AbstractGameWindowComponent component : this.getContents()) {
+            if (component instanceof RadioButton radioButton) {
+                radioButtons.add(radioButton);
+            }
         }
         return radioButtons;
     }

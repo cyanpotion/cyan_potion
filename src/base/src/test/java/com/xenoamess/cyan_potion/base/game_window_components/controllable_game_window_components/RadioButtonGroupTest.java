@@ -15,8 +15,10 @@ import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
@@ -25,6 +27,31 @@ import static org.lwjgl.glfw.GLFW.GLFW_PRESS;
 import static org.lwjgl.glfw.GLFW.GLFW_RELEASE;
 
 class RadioButtonGroupTest {
+    @Test
+    void radioPanelListsAndRemovesOnlyItsRadioButtons() {
+        try (var manager = new GameManager(); var panel = new RadioButtonsPanel(new GameWindow(manager))) {
+            var first = panel.createNewRadioButton("First", null, null);
+            var help = new Button(panel.getGameWindow(), null, "Help");
+            assertTrue(panel.addContent(help));
+            var second = panel.createNewRadioButton("Second", null, null);
+            var helpNode = help.getGameWindowComponentTreeNode();
+            assertTrue(second.select());
+
+            assertAll(
+                    () -> assertEquals(List.of(first, second), panel.getRadioButtons()),
+                    panel::removeAllRadioButtons
+            );
+
+            assertEquals(List.of(help), panel.getContents());
+            assertSame(helpNode, help.getGameWindowComponentTreeNode());
+            assertTrue(helpNode.isAlive());
+            assertTrue(help.isAlive());
+            assertFalse(first.isAlive());
+            assertFalse(second.isAlive());
+            assertTrue(panel.getSelectedRadioButtons().isEmpty());
+        }
+    }
+
     @Test
     void mouseAndGroupSelectionCanFinishWhileTheComponentHandlesInput() throws Exception {
         var manager = new GameManager();
