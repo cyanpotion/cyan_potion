@@ -363,8 +363,9 @@ public final class ParticleWorld2D {
             }
         }
         boolean corrected = false;
+        double radius = particle.shape.radius();
         for (Obstacle obstacle : obstacles) {
-            Contact contact = contactBetween(obstacle, particle, particle.shape);
+            Contact contact = contactBetween(obstacle, particle, radius);
             if (contact != null && contact.depth() > 0) {
                 particle.move(contact.normalX() * contact.depth(), contact.normalY() * contact.depth());
                 corrected = true;
@@ -385,14 +386,13 @@ public final class ParticleWorld2D {
         double magnitude = Math.max(radius, Math.max(Math.abs(particle.nextX), Math.abs(particle.nextY)));
         double padding = Math.min(radius * 1e-9, 4 * Math.ulp(magnitude));
         double paddedRadius = Math.min(Double.MAX_VALUE, radius + padding);
-        ColliderShape.Circle probe = paddedRadius == radius ? particle.shape : new ColliderShape.Circle(paddedRadius);
         List<Contact> contacts = new ArrayList<>();
         // A verified sweep may have backed off farther than the endpoint probe can reach.
         for (Touch touch : particle.sweepTouches) {
             contacts.add(new Contact(touch.normalX(), touch.normalY(), 0));
         }
         for (Obstacle obstacle : obstacles) {
-            Contact contact = contactBetween(obstacle, particle, probe);
+            Contact contact = contactBetween(obstacle, particle, paddedRadius);
             if (contact != null) {
                 contacts.add(contact);
             }
@@ -418,9 +418,9 @@ public final class ParticleWorld2D {
         }
     }
 
-    private static Contact contactBetween(Obstacle obstacle, Particle particle, ColliderShape.Circle shape) {
-        return CollisionGeometry.between(obstacle.shape(), obstacle.x(), obstacle.y(),
-                shape, particle.nextX, particle.nextY);
+    private static Contact contactBetween(Obstacle obstacle, Particle particle, double radius) {
+        return CollisionGeometry.againstCircle(obstacle.shape(), obstacle.x(), obstacle.y(),
+                particle.nextX, particle.nextY, radius);
     }
 
     private static void requireFinite(double x, double y, String quantity) {

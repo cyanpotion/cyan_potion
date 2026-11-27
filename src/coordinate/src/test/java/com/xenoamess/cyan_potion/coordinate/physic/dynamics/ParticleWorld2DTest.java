@@ -189,6 +189,23 @@ class ParticleWorld2DTest {
     }
 
     @Test
+    void clipsVelocityAcrossATinyGapWithoutMovingTheParticleToContact() {
+        double startX = Math.nextDown(-0.5);
+        for (ColliderShape shape : List.of(new ColliderShape.Box(0.25, 1), new ColliderShape.Circle(0.25))) {
+            ParticleWorld2D world = new ParticleWorld2D(1, 0, 0);
+            world.setObstacles(List.of(new Obstacle(1, shape, 0, 0)));
+            ParticleHandle moving = particle(world, startX, 0, 0.125, 0, 1, 0.125);
+
+            world.step();
+
+            ParticleState state = world.state(moving);
+            assertEquals(startX + 0.125, state.x());
+            assertTrue(state.x() < -0.375);
+            assertEquals(0, state.velocityX());
+        }
+    }
+
+    @Test
     void sweepsHighSpeedParticlesAgainstThinWallsAndPreservesTangentialVelocity() {
         Obstacle wall = new Obstacle(1, new ColliderShape.Box(0.05, 10), 0, 0);
         ParticleWorld2D discrete = new ParticleWorld2D(1.0 / 6, 0, 0);

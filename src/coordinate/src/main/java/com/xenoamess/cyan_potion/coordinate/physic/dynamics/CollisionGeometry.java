@@ -37,7 +37,15 @@ final class CollisionGeometry {
 
     /** Returns the contact for two shapes at finite positions, or null if separated. */
     static Contact between(ColliderShape a, double ax, double ay, ColliderShape b, double bx, double by) {
-        Contact contact = detect(a, ax, ay, b, bx, by);
+        return requireFiniteDepth(detect(a, ax, ay, b, bx, by));
+    }
+
+    /** Returns the contact against a circle whose radius has already been validated. */
+    static Contact againstCircle(ColliderShape a, double ax, double ay, double bx, double by, double radius) {
+        return requireFiniteDepth(detectCircle(a, ax, ay, bx, by, radius));
+    }
+
+    private static Contact requireFiniteDepth(Contact contact) {
         if (contact != null && !Double.isFinite(contact.depth())) {
             throw new ArithmeticException("Collision penetration exceeds the available numeric range");
         }
@@ -50,19 +58,23 @@ final class CollisionGeometry {
     }
 
     private static Contact detect(ColliderShape a, double ax, double ay, ColliderShape b, double bx, double by) {
+        if (b instanceof ColliderShape.Circle circleB) {
+            return detectCircle(a, ax, ay, bx, by, circleB.radius());
+        }
+        ColliderShape.Box boxB = (ColliderShape.Box) b;
         if (a instanceof ColliderShape.Box boxA) {
-            if (b instanceof ColliderShape.Box boxB) {
-                return boxes(boxA, ax, ay, boxB, bx, by);
-            }
-            return boxAndCircle(boxA, ax, ay, (ColliderShape.Circle) b, bx, by);
+            return boxes(boxA, ax, ay, boxB, bx, by);
         }
-        ColliderShape.Circle circleA = (ColliderShape.Circle) a;
-        if (b instanceof ColliderShape.Box boxB) {
-            Contact contact = boxAndCircle(boxB, bx, by, circleA, ax, ay);
-            return contact == null ? null : new Contact(
-                    0.0 - contact.normalX(), 0.0 - contact.normalY(), contact.depth());
+        Contact contact = boxAndCircle(boxB, bx, by, ax, ay, ((ColliderShape.Circle) a).radius());
+        return contact == null ? null : new Contact(
+                0.0 - contact.normalX(), 0.0 - contact.normalY(), contact.depth());
+    }
+
+    private static Contact detectCircle(ColliderShape a, double ax, double ay, double bx, double by, double radius) {
+        if (a instanceof ColliderShape.Box box) {
+            return boxAndCircle(box, ax, ay, bx, by, radius);
         }
-        return circles(circleA, ax, ay, (ColliderShape.Circle) b, bx, by);
+        return circles(((ColliderShape.Circle) a).radius(), ax, ay, radius, bx, by);
     }
 
     private static Contact boxes(ColliderShape.Box a, double ax, double ay,
@@ -75,52 +87,51 @@ final class CollisionGeometry {
         return axisContact(xDepth, yDepth, ax, ay, bx, by, 0);
     }
 
-    private static Contact circles(ColliderShape.Circle a, double ax, double ay,
-                                   ColliderShape.Circle b, double bx, double by) {
+    private static Contact circles(double radiusA, double ax, double ay, double radiusB, double bx, double by) {
         double x = bx - ax;
         double y = by - ay;
-        double radius = a.radius() + b.radius();
+        double radius = radiusA + radiusB;
         if (x == 0 && y == 0) {
             return new Contact(1, 0, radius);
         }
         if (y == 0) {
-            return alongAxis(axisOverlap(a.radius(), ax, b.radius(), bx), x, true);
+            return alongAxis(axisOverlap(radiusA, ax, radiusB, bx), x, true);
         }
         if (x == 0) {
-            return alongAxis(axisOverlap(a.radius(), ay, b.radius(), by), y, false);
+            return alongAxis(axisOverlap(radiusA, ay, radiusB, by), y, false);
         }
         double distance = Math.hypot(x, y);
         if (hasReliableDepth(radius, distance, distance)) {
             return radialContact(x, y, radius - distance);
         }
         return exactRadialContact(exactDelta(ax, bx), exactDelta(ay, by),
-                new BigDecimal(a.radius()).add(new BigDecimal(b.radius())));
+                new BigDecimal(radiusA).add(new BigDecimal(radiusB)));
     }
 
     private static Contact boxAndCircle(ColliderShape.Box box, double bx, double by,
-                                        ColliderShape.Circle circle, double cx, double cy) {
+                                        double cx, double cy, double radius) {
         double xInset = axisOverlap(box.halfWidth(), bx, 0, cx);
         double yInset = axisOverlap(box.halfHeight(), by, 0, cy);
         if (xInset >= 0 && yInset >= 0) {
-            return axisContact(xInset, yInset, bx, by, cx, cy, circle.radius());
+            return axisContact(xInset, yInset, bx, by, cx, cy, radius);
         }
         double dx = cx - bx;
         double dy = cy - by;
         if (yInset >= 0) {
-            return alongAxis(axisOverlap(box.halfWidth(), bx, circle.radius(), cx), dx, true);
+            return alongAxis(axisOverlap(box.halfWidth(), bx, radius, cx), dx, true);
         }
         if (xInset >= 0) {
-            return alongAxis(axisOverlap(box.halfHeight(), by, circle.radius(), cy), dy, false);
+            return alongAxis(axisOverlap(box.halfHeight(), by, radius, cy), dy, false);
         }
         double x = Math.copySign(-xInset, dx);
         double y = Math.copySign(-yInset, dy);
         double distance = Math.hypot(x, y);
         double coordinateScale = Math.max(Math.abs(dx), Math.abs(dy));
-        if (hasReliableDepth(circle.radius(), distance, coordinateScale)) {
-            return radialContact(x, y, circle.radius() - distance);
+        if (hasReliableDepth(radius, distance, coordinateScale)) {
+            return radialContact(x, y, radius - distance);
         }
         return exactRadialContact(exactOutsideOffset(box.halfWidth(), bx, cx),
-                exactOutsideOffset(box.halfHeight(), by, cy), new BigDecimal(circle.radius()));
+                exactOutsideOffset(box.halfHeight(), by, cy), new BigDecimal(radius));
     }
 
     private static boolean hasReliableDepth(double radius, double distance, double coordinateScale) {
