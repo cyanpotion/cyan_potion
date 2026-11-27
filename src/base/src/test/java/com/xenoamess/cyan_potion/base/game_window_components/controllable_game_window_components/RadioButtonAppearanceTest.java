@@ -2,6 +2,8 @@ package com.xenoamess.cyan_potion.base.game_window_components.controllable_game_
 
 import com.xenoamess.cyan_potion.base.GameManager;
 import com.xenoamess.cyan_potion.base.GameWindow;
+import com.xenoamess.cyan_potion.base.game_window_components.GameWindowComponentTree;
+import com.xenoamess.cyan_potion.base.io.input.mouse.MouseButtonEvent;
 import com.xenoamess.cyan_potion.base.memory.ResourceInfo;
 import com.xenoamess.cyan_potion.base.render.Texture;
 import org.joml.Vector4f;
@@ -11,9 +13,15 @@ import org.junit.jupiter.api.Test;
 import java.util.ArrayList;
 import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.lwjgl.glfw.GLFW.GLFW_MOUSE_BUTTON_LEFT;
+import static org.lwjgl.glfw.GLFW.GLFW_PRESS;
+import static org.lwjgl.glfw.GLFW.GLFW_RELEASE;
 
 class RadioButtonAppearanceTest {
     @Test
@@ -65,6 +73,71 @@ class RadioButtonAppearanceTest {
             assertSame(selected, picture.getCurrentBindable());
             assertEquals(tint, picture.getColorScale());
         }
+    }
+
+    @Test
+    void loweringTheActiveSelectionLimitDimsTheOldestButtonOnTheNextFrame() {
+        try (var manager = new GameManager()) {
+            var window = new GameWindow(manager);
+            manager.getKeymap().put("GLFW_MOUSE_BUTTON_LEFT", "XENOAMESS_MOUSE_BUTTON_LEFT");
+            var panel = new Panel(window);
+            try (var tree = new GameWindowComponentTree(manager, panel)) {
+                var group = new RadioButtonGroup(2);
+                var texture = texture(manager, "limit-change");
+                var first = new RadioButton(window, group, texture);
+                var second = new RadioButton(window, group, texture);
+                first.init(0, 0, 20, 20);
+                second.init(40, 0, 20, 20);
+                panel.addContent(first);
+                panel.addContent(second);
+                click(tree, 10);
+                click(tree, 50);
+                tree.update();
+                assertEquals(List.of(first, second), group.getSelectedRadioButtons());
+                assertEquals(1f, first.getButtonPicture().getColorScale().x());
+
+                group.setSelectLimit(1);
+                tree.update();
+                assertAll(
+                        () -> assertEquals(List.of(second), group.getSelectedRadioButtons()),
+                        () -> assertFalse(first.isSelected()),
+                        () -> assertTrue(second.isSelected()),
+                        () -> assertEquals(0.5f, first.getButtonPicture().getColorScale().x()),
+                        () -> assertEquals(1f, second.getButtonPicture().getColorScale().x()));
+
+                group.setSelectLimit(2);
+                assertEquals(List.of(second), group.getSelectedRadioButtons());
+                click(tree, 10);
+                assertEquals(List.of(second, first), group.getSelectedRadioButtons());
+            }
+        }
+    }
+
+    @Test
+    void rejectsInvalidSelectionLimitsBeforeChangingExistingSelection() {
+        try (var manager = new GameManager(); var group = new RadioButtonGroup(2)) {
+            var window = new GameWindow(manager);
+            var selected = new RadioButton(window, group);
+            assertTrue(selected.select());
+
+            for (int invalid : new int[]{0, -1}) {
+                assertAll(
+                        () -> assertThrows(IllegalArgumentException.class, () -> new RadioButtonGroup(invalid)),
+                        () -> assertThrows(IllegalArgumentException.class, () -> group.setSelectLimit(invalid)),
+                        () -> assertEquals(2, group.getSelectLimit()),
+                        () -> assertEquals(List.of(selected), group.getSelectedRadioButtons()),
+                        () -> assertTrue(selected.isSelected()));
+            }
+
+            var other = new RadioButton(window, group);
+            assertTrue(other.select());
+            assertEquals(List.of(selected, other), group.getSelectedRadioButtons());
+        }
+    }
+
+    private static void click(GameWindowComponentTree tree, int x) {
+        tree.process(new MouseButtonEvent(0, GLFW_MOUSE_BUTTON_LEFT, GLFW_PRESS, 0, x, 10));
+        tree.process(new MouseButtonEvent(0, GLFW_MOUSE_BUTTON_LEFT, GLFW_RELEASE, 0, x, 10));
     }
 
     private static Texture texture(GameManager manager, String name) {

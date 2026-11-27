@@ -177,12 +177,19 @@ public class RadioButtonGroup implements Closeable {
     }
 
     /**
-     * <p>Setter for the field <code>selectLimit</code>.</p>
+     * Sets the selection limit and deselects the oldest entries that exceed it.
      *
-     * @param selectLimit a int.
+     * @param selectLimit the maximum number of selections
+     * @throws IllegalArgumentException if the limit is less than one
      */
-    public void setSelectLimit(int selectLimit) {
+    public synchronized void setSelectLimit(int selectLimit) {
+        if (selectLimit < 1) {
+            throw new IllegalArgumentException("Selection limit must be positive, got " + selectLimit);
+        }
         this.selectLimit.set(selectLimit);
+        if (selectedRadioButtons.size() > selectLimit) {
+            ensureSelectedRatioButtonsToSelectLimit();
+        }
     }
 
     /**
