@@ -148,7 +148,7 @@ public class Panel extends AbstractControllableGameWindowComponent {
     }
 
     /**
-     * Adds an unattached component to this panel.
+     * Adds an unattached component from this panel's window.
      *
      * @param gameWindowComponent the component to add
      * @return whether the component was accepted
@@ -183,7 +183,8 @@ public class Panel extends AbstractControllableGameWindowComponent {
             throw new IllegalStateException("Cannot add content to a closing or closed panel");
         }
         Objects.requireNonNull(gameWindowComponent, "gameWindowComponent");
-        if (gameWindowComponent == this || gameWindowComponent.getGameWindowComponentTreeNode() != null) {
+        if (gameWindowComponent == this || gameWindowComponent.getGameWindow() != getGameWindow()
+                || gameWindowComponent.getGameWindowComponentTreeNode() != null) {
             return false;
         }
         if (addedContentBeforeRoot) {

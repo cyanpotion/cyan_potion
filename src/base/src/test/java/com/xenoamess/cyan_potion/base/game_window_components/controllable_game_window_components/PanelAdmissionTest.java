@@ -83,6 +83,37 @@ class PanelAdmissionTest {
     }
 
     @Test
+    void singlePanelKeepsItsButtonWhenAnotherWindowSuppliesAReplacement() {
+        try (var manager = new GameManager()) {
+            var window = setupWindow(manager);
+            var otherWindow = new GameWindow(manager);
+            otherWindow.setLogicWindowSize(32, 32);
+            var panel = new SingleContentPanel(window);
+            try (var tree = new GameWindowComponentTree(manager, panel)) {
+                var localClicks = new AtomicInteger();
+                var foreignClicks = new AtomicInteger();
+                var localButton = buttonAt(window, 0, localClicks);
+                var foreignButton = buttonAt(otherWindow, 40, foreignClicks);
+                assertTrue(panel.addContent(localButton));
+                var original = localButton.getGameWindowComponentTreeNode();
+
+                boolean accepted = panel.addContent(foreignButton);
+                click(tree, 10);
+                click(tree, 50);
+
+                assertAll(
+                        () -> assertFalse(accepted),
+                        () -> assertEquals(List.of(localButton), panel.getContents()),
+                        () -> assertSame(original, localButton.getGameWindowComponentTreeNode()),
+                        () -> assertTrue(original.isAlive()),
+                        () -> assertNull(foreignButton.getGameWindowComponentTreeNode()),
+                        () -> assertEquals(1, localClicks.get()),
+                        () -> assertEquals(0, foreignClicks.get()));
+            }
+        }
+    }
+
+    @Test
     void aFailedAttachmentLeavesTheContentListConsistentWithTheTree() {
         try (var manager = new GameManager(); var panel = new Panel(new GameWindow(manager))) {
             var failure = new IllegalStateException("attachment failed");

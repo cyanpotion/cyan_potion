@@ -100,11 +100,18 @@ public class GameWindowComponentTreeNode implements Closeable {
         this.parent = parent;
         this.depth = parent == null ? 0 : parent.getDepth() + 1;
         if (parent == null) {
+            var window = gameWindowComponent.getGameWindow();
+            if (window != null && window.getGameManager() != gameWindowComponentTree.getGameManager()) {
+                throw new IllegalArgumentException("The root window belongs to a different game manager");
+            }
             gameWindowComponent.attachToTreeNode(this);
             return;
         }
         if (parent.gameWindowComponentTree != gameWindowComponentTree) {
             throw new IllegalArgumentException("The parent belongs to a different scene tree");
+        }
+        if (gameWindowComponent.getGameWindow() != parent.gameWindowComponent.getGameWindow()) {
+            throw new IllegalArgumentException("The component belongs to a different game window");
         }
         synchronized (parent.children) {
             parent.requireOpenForChild();
@@ -285,6 +292,7 @@ public class GameWindowComponentTreeNode implements Closeable {
      *
      * @param gameWindowComponent gameWindowComponent
      * @return the newly attached node
+     * @throws IllegalArgumentException if the component belongs to a different window
      * @throws IllegalStateException if the parent is closed or the component already belongs to a node
      */
     @SuppressWarnings("UnusedReturnValue")

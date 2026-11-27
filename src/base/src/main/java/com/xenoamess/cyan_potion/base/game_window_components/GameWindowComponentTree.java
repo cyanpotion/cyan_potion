@@ -131,6 +131,7 @@ public class GameWindowComponentTree extends SubManager {
      *
      *                      {@link com.xenoamess.cyan_potion.base.game_window_components.AbstractGameWindowComponent}
      *                                   object.
+     * @throws IllegalArgumentException if the root window belongs to a different game manager
      */
     public GameWindowComponentTree(GameManager gameManager, AbstractGameWindowComponent abstractGameWindowComponent) {
         super(gameManager);

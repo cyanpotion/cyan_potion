@@ -3,6 +3,7 @@ package com.xenoamess.cyan_potion.base.game_window_components;
 import com.xenoamess.cyan_potion.base.GameManager;
 import com.xenoamess.cyan_potion.base.GameWindow;
 import com.xenoamess.cyan_potion.base.events.WindowResizeEvent;
+import com.xenoamess.cyan_potion.base.io.input.mouse.MouseButtonEvent;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -13,9 +14,12 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.lwjgl.glfw.GLFW.GLFW_MOUSE_BUTTON_LEFT;
+import static org.lwjgl.glfw.GLFW.GLFW_PRESS;
 
 class SceneTreeBindingTest {
     @Test
@@ -47,6 +51,49 @@ class SceneTreeBindingTest {
 
                 right.close();
                 assertSame(original, tree.leafNodesFirst());
+            }
+        }
+    }
+
+    @Test
+    void aDifferentWindowCannotReceiveInputThroughThisTree() {
+        try (var game = new GameManager(); var otherGame = new GameManager()) {
+            var window = new GameWindow(game);
+            var otherWindow = new GameWindow(game);
+            otherWindow.setLogicWindowSize(64, 64);
+            var otherRoot = new TestComponent(new GameWindow(otherGame));
+
+            try (var tree = new GameWindowComponentTree(game, new TestComponent(window))) {
+                var root = tree.getRoot();
+                var local = new TestComponent(window);
+                var foreign = new TestComponent(otherWindow);
+                var localClicks = new AtomicInteger();
+                var foreignClicks = new AtomicInteger();
+                local.registerProcessor(MouseButtonEvent.class, event -> {
+                    localClicks.incrementAndGet();
+                    return event;
+                });
+                foreign.registerProcessor(MouseButtonEvent.class, event -> {
+                    foreignClicks.incrementAndGet();
+                    return event;
+                });
+                root.newNode(local);
+                var children = root.getChildren();
+
+                assertAll(
+                        () -> assertThrows(IllegalArgumentException.class, () -> root.newNode(foreign)),
+                        () -> assertThrows(IllegalArgumentException.class, () -> {
+                            try (var invalidTree = new GameWindowComponentTree(game, otherRoot)) {
+                                assertSame(otherRoot, invalidTree.getRoot().getGameWindowComponent());
+                            }
+                        }),
+                        () -> assertSame(children, root.getChildren()),
+                        () -> assertNull(foreign.getGameWindowComponentTreeNode()),
+                        () -> {
+                            tree.process(new MouseButtonEvent(0, GLFW_MOUSE_BUTTON_LEFT, GLFW_PRESS, 0, 180, 20));
+                            assertEquals(1, localClicks.get());
+                            assertEquals(0, foreignClicks.get());
+                        });
             }
         }
     }
