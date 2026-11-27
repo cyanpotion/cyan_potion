@@ -2,7 +2,12 @@ package com.xenoamess.cyan_potion.rpg_module.world;
 
 import com.xenoamess.cyan_potion.base.GameManager;
 import com.xenoamess.cyan_potion.base.GameWindow;
+import com.xenoamess.cyan_potion.base.io.input.key.Key;
+import com.xenoamess.cyan_potion.base.io.input.key.Keymap;
+import com.xenoamess.cyan_potion.base.io.input.keyboard.KeyboardEvent;
+import com.xenoamess.cyan_potion.base.render.Texture;
 import com.xenoamess.cyan_potion.base.setting_file.GameSettings;
+import com.xenoamess.cyan_potion.base.visual.Picture;
 import com.xenoamess.cyan_potion.rpg_module.event_unit.EventUnit;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -15,11 +20,84 @@ import java.util.Collections;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT;
+import static org.lwjgl.glfw.GLFW.GLFW_KEY_RIGHT;
+import static org.lwjgl.glfw.GLFW.GLFW_PRESS;
+import static org.lwjgl.glfw.GLFW.GLFW_RELEASE;
 
 class WorldEventCollisionTest {
     @TempDir
     Path root;
+
+    @Test
+    void preventsMovingIntoATouchingEventAndAllowsMovementAlongAndAwayFromIt() throws IOException {
+        writeTouchingEvents();
+        try (GameManager manager = new GameManager()) {
+            World world = loadWorld(manager);
+            var player = world.getPlayer();
+            assertAll(
+                    () -> assertFalse(player.canMove(1, 0)),
+                    () -> assertFalse(player.canMove(1, 31)),
+                    () -> assertFalse(player.tryMove(1, 0)),
+                    () -> assertEquals(64, player.getCenterPosX()),
+                    () -> assertEquals(64, player.getShape().getCenterPosX()));
+
+            assertTrue(player.tryMove(0, 2));
+            assertEquals(66, player.getCenterPosY());
+            assertTrue(player.tryMove(-32, 0), "Movement away and onto a through event should still succeed");
+            assertEquals(32, player.getCenterPosX());
+        }
+    }
+
+    @Test
+    void keyboardMovementUsesTheSameRuleForATouchingEvent() throws IOException {
+        writeTouchingEvents();
+        try (GameManager manager = new GameManager() {
+            private final GameWindow window = new GameWindow(this);
+
+            @Override
+            public GameWindow getGameWindow() {
+                return window;
+            }
+        }) {
+            World world = loadWorld(manager.getGameWindow());
+            manager.getGameWindowComponentTree().init();
+            manager.getGameWindowComponentTree().getRoot().newNode(world);
+            manager.getKeymap().put(new Key(Key.TYPE_KEY, GLFW_KEY_RIGHT), new Key(Keymap.XENOAMESS_KEY_RIGHT));
+            manager.getKeymap().put(new Key(Key.TYPE_KEY, GLFW_KEY_LEFT), new Key(Keymap.XENOAMESS_KEY_LEFT));
+            EventUnit blockingEvent = world.getGameMap().getEventUnits().get(0);
+            Picture picture = assertInstanceOf(Picture.class, blockingEvent.getPicture());
+            Texture character = assertInstanceOf(Texture.class, picture.getBindable());
+            assertTrue(character.getResourceInfo().getFileObject().exists());
+
+            manager.setTimeToLastUpdate(0.02);
+            new KeyboardEvent(0, GLFW_KEY_RIGHT, 0, GLFW_PRESS, 0).apply(manager);
+            manager.getGameWindowComponentTree().update();
+            assertEquals(64, world.getPlayer().getCenterPosX());
+
+            new KeyboardEvent(0, GLFW_KEY_RIGHT, 0, GLFW_RELEASE, 0).apply(manager);
+            new KeyboardEvent(0, GLFW_KEY_LEFT, 0, GLFW_PRESS, 0).apply(manager);
+            manager.getGameWindowComponentTree().update();
+            assertEquals(62, world.getPlayer().getCenterPosX());
+        }
+    }
+
+    @Test
+    void permitsEscapingAnEventThatAlreadyOverlapsTheSpawn() throws IOException {
+        writeMap("""
+                {"id":1,"x":2,"y":2,"pages":[{"priorityType":1}]}
+                """);
+        try (GameManager manager = new GameManager()) {
+            var player = loadWorld(manager).getPlayer();
+            assertTrue(player.tryMove(0, -32));
+            assertEquals(32, player.getCenterPosY());
+            assertFalse(player.canMove(0, 1));
+            assertTrue(player.tryMove(0, -1));
+            assertEquals(31, player.getCenterPosY());
+        }
+    }
 
     @Test
     void honorsTheInitialEventPageThroughSetting() throws IOException {
@@ -82,12 +160,26 @@ class WorldEventCollisionTest {
     }
 
     private World loadWorld(GameManager manager) {
+        return loadWorld(new GameWindow(manager));
+    }
+
+    private World loadWorld(GameWindow window) {
         var settings = new GameSettings(null);
         settings.setDefaultResourcesFolderPath(root.toUri().toString());
-        manager.getDataCenter().setGameSettings(settings);
-        var window = new GameWindow(manager);
+        window.getGameManager().getDataCenter().setGameSettings(settings);
         window.setLogicWindowSize(320, 240);
         return new World(window);
+    }
+
+    private void writeTouchingEvents() throws IOException {
+        writeMap("""
+                {"id":1,"x":3,"y":2,"pages":[{"priorityType":1,
+                    "image":{"characterName":"r2c_male_test","direction":2,"pattern":1}}]},
+                {"id":2,"x":1,"y":2,"pages":[{"priorityType":1,"through":true}]}
+                """);
+        Path resources = Files.isDirectory(Path.of("resources")) ? Path.of("resources") : Path.of("../../resources");
+        Path characters = Files.createDirectories(root.resolve("www/img/characters"));
+        Files.copy(resources.resolve("www/img/characters/r2c_male_test.png"), characters.resolve("r2c_male_test.png"));
     }
 
     private void writeMap(String events) throws IOException {

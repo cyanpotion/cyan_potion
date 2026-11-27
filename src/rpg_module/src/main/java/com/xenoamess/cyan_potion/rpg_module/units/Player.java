@@ -29,7 +29,13 @@ import com.xenoamess.cyan_potion.base.memory.ResourceManager;
 import com.xenoamess.cyan_potion.base.render.Bindable;
 import com.xenoamess.cyan_potion.coordinate.AbstractEntityScene;
 import com.xenoamess.cyan_potion.coordinate.physic.shapes.AbstractShape;
+import com.xenoamess.cyan_potion.coordinate.physic.shapes.HorizontalRectangle;
+import com.xenoamess.cyan_potion.rpg_module.event_unit.EventUnit;
 import com.xenoamess.cyan_potion.rpg_module.render.WalkingAnimation4DirsResource;
+import com.xenoamess.cyan_potion.rpg_module.world.World;
+import org.joml.Vector3f;
+
+import java.util.Set;
 
 /**
  * <p>Player class.</p>
@@ -124,4 +130,63 @@ public class Player extends Unit {
         );
     }
 
+    @Override
+    public boolean canMove(float movementX, float movementY) {
+        if (getScene() instanceof World world) {
+            synchronized (world) {
+                return !entersTouchingEvent(world, movementX, movementY) && super.canMove(movementX, movementY);
+            }
+        }
+        return super.canMove(movementX, movementY);
+    }
+
+    @Override
+    public boolean tryMove(float movementX, float movementY) {
+        if (getScene() instanceof World world) {
+            synchronized (world) {
+                return !entersTouchingEvent(world, movementX, movementY) && super.tryMove(movementX, movementY);
+            }
+        }
+        return super.tryMove(movementX, movementY);
+    }
+
+    private boolean entersTouchingEvent(World world, float movementX, float movementY) {
+        AbstractShape playerShape = getShape();
+        if (playerShape == null || playerShape.getClass() != HorizontalRectangle.class) {
+            return false;
+        }
+        Set<AbstractShape> neighbors = world.getShapeCollisionSet().get(playerShape);
+        if (neighbors == null) {
+            return false;
+        }
+        Vector3f size = playerShape.getSize();
+        if (size.x <= 0 || size.y <= 0) {
+            return false;
+        }
+        Vector3f center = playerShape.getCenterPos();
+        float nextX = center.x + movementX;
+        float nextY = center.y + movementY;
+        // The scene counts touching edges as an existing collision, which normally permits movement within it.
+        for (AbstractShape neighbor : neighbors) {
+            if (!(neighbor.getEntity() instanceof EventUnit) || neighbor.getClass() != HorizontalRectangle.class) {
+                continue;
+            }
+            Vector3f eventSize = neighbor.getSize();
+            if (eventSize.x <= 0 || eventSize.y <= 0) {
+                continue;
+            }
+            Vector3f eventCenter = neighbor.getCenterPos();
+            double touchingDistanceX = ((double) size.x + eventSize.x) / 2;
+            double touchingDistanceY = ((double) size.y + eventSize.y) / 2;
+            double currentDistanceX = Math.abs((double) center.x - eventCenter.x);
+            double currentDistanceY = Math.abs((double) center.y - eventCenter.y);
+            boolean touching = currentDistanceX <= touchingDistanceX && currentDistanceY <= touchingDistanceY
+                    && (currentDistanceX == touchingDistanceX || currentDistanceY == touchingDistanceY);
+            if (touching && Math.abs((double) nextX - eventCenter.x) < touchingDistanceX
+                    && Math.abs((double) nextY - eventCenter.y) < touchingDistanceY) {
+                return true;
+            }
+        }
+        return false;
+    }
 }
