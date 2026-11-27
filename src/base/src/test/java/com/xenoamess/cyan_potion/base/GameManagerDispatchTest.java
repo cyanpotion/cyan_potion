@@ -9,11 +9,13 @@ import com.xenoamess.cyan_potion.base.game_window_components.AbstractGameWindowC
 import com.xenoamess.cyan_potion.base.game_window_components.controllable_game_window_components.InputBox;
 import com.xenoamess.cyan_potion.base.game_window_components.controllable_game_window_components.MainThreadEventProcessor;
 import com.xenoamess.cyan_potion.base.game_window_components.controllable_game_window_components.Panel;
+import com.xenoamess.cyan_potion.base.game_window_components.controllable_game_window_components.Button;
 import com.xenoamess.cyan_potion.base.game_window_components.controllable_game_window_components.RadioButton;
 import com.xenoamess.cyan_potion.base.game_window_components.controllable_game_window_components.RadioButtonsPanel;
 import com.xenoamess.cyan_potion.base.game_window_components.zsupport.CoordinateSystemMode;
 import com.xenoamess.cyan_potion.base.io.DropFilesEvent;
 import com.xenoamess.cyan_potion.base.io.input.key.Key;
+import com.xenoamess.cyan_potion.base.io.input.key.Keymap;
 import com.xenoamess.cyan_potion.base.io.input.keyboard.CharEvent;
 import com.xenoamess.cyan_potion.base.io.input.keyboard.KeyboardEvent;
 import com.xenoamess.cyan_potion.base.io.input.keyboard.TextEvent;
@@ -74,6 +76,8 @@ import static org.lwjgl.glfw.GLFW.GLFW_MOD_CONTROL;
 import static org.lwjgl.glfw.GLFW.GLFW_MOD_NUM_LOCK;
 import static org.lwjgl.glfw.GLFW.GLFW_MOD_SHIFT;
 import static org.lwjgl.glfw.GLFW.GLFW_MOD_SUPER;
+import static org.lwjgl.glfw.GLFW.GLFW_MOUSE_BUTTON_1;
+import static org.lwjgl.glfw.GLFW.GLFW_MOUSE_BUTTON_LAST;
 import static org.lwjgl.glfw.GLFW.GLFW_MOUSE_BUTTON_LEFT;
 import static org.lwjgl.glfw.GLFW.GLFW_PRESS;
 import static org.lwjgl.glfw.GLFW.GLFW_RELEASE;
@@ -442,6 +446,53 @@ class GameManagerDispatchTest {
                     () -> assertFalse(keymap.getKeymapReverse().containsKey(invalid)),
                     () -> assertEquals(List.of(true, false), delivered),
                     () -> assertFalse(keymap.isKeyDown(mapped)));
+        }
+    }
+
+    @Test
+    void standardMouseButtonsReuseTheRawKeyAcrossActions() {
+        for (int button = GLFW_MOUSE_BUTTON_1; button <= GLFW_MOUSE_BUTTON_LAST; button++) {
+            var down = new MouseButtonEvent(0, button, GLFW_PRESS, 0, 20, 30);
+            var up = new MouseButtonEvent(0, button, GLFW_RELEASE, 0, 100, 120);
+            assertEquals(new Key(Key.TYPE_MOUSE, button), down.getKeyRaw());
+            assertSame(down.getKeyRaw(), up.getKeyRaw());
+        }
+    }
+
+    @Test
+    void syntheticMouseButtonNumbersStillReachControlsThroughTheirBindings() {
+        try (var manager = new TestGameManager()) {
+            var keymap = manager.getKeymap();
+            var mapped = new Key(Keymap.XENOAMESS_MOUSE_BUTTON_LEFT);
+            var buttonComponent = new Button(manager.getGameWindow());
+            buttonComponent.init(10, 20, 30, 30);
+            List<Integer> actions = new ArrayList<>();
+            buttonComponent.registerOnMouseButtonLeftDownCallback(event -> {
+                actions.add(event.getAction());
+                return null;
+            });
+            buttonComponent.registerOnMouseButtonLeftUpCallback(event -> {
+                actions.add(event.getAction());
+                return null;
+            });
+            manager.getGameWindowComponentTree().getRoot().newNode(buttonComponent);
+            for (int button : new int[]{-1, GLFW_MOUSE_BUTTON_LAST + 1}) {
+                var raw = new Key(Key.TYPE_MOUSE, button);
+                keymap.put(raw, mapped);
+                var down = new MouseButtonEvent(0, button, GLFW_PRESS, 0, 20, 30);
+                assertEquals(raw, down.getKeyRaw());
+                assertEquals(mapped, down.getKeyTranslated(keymap));
+                manager.eventListAdd(down);
+                manager.solveEvents();
+                assertFalse(keymap.isKeyDownRaw(raw));
+                assertFalse(keymap.isKeyDown(mapped));
+
+                manager.eventListAdd(new MouseButtonEvent(0, button, GLFW_RELEASE, 0, 20, 30));
+                manager.solveEvents();
+                assertFalse(keymap.isKeyDownRaw(raw));
+                assertFalse(keymap.isKeyDown(mapped));
+            }
+            assertEquals(List.of(GLFW_PRESS, GLFW_RELEASE, GLFW_PRESS, GLFW_RELEASE), actions);
         }
     }
 

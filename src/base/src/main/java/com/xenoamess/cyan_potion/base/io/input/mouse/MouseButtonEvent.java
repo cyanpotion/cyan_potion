@@ -55,6 +55,14 @@ public class MouseButtonEvent implements Event {
     private static final transient Logger LOGGER =
             LoggerFactory.getLogger(MouseButtonEvent.class);
 
+    private static final Key[] STANDARD_RAW_KEYS = new Key[GLFW.GLFW_MOUSE_BUTTON_LAST + 1];
+
+    static {
+        for (int button = GLFW.GLFW_MOUSE_BUTTON_1; button < STANDARD_RAW_KEYS.length; button++) {
+            STANDARD_RAW_KEYS[button] = new Key(Key.TYPE_MOUSE, button);
+        }
+    }
+
     private static class EmptyMouseButtonEvent extends MouseButtonEvent implements EmptyEvent {
         EmptyMouseButtonEvent(float mousePosX, float mousePosY) {
             super(0, 0, 0, 0, mousePosX, mousePosY);
@@ -184,7 +192,11 @@ public class MouseButtonEvent implements Event {
      * @return return
      */
     public Key getKeyRaw() {
-        return new Key(Key.TYPE_MOUSE, this.getKey());
+        int button = getKey();
+        if (button >= GLFW.GLFW_MOUSE_BUTTON_1 && button < STANDARD_RAW_KEYS.length) {
+            return STANDARD_RAW_KEYS[button];
+        }
+        return new Key(Key.TYPE_MOUSE, button);
     }
 
     /**
