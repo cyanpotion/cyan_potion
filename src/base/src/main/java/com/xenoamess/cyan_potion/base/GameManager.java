@@ -393,7 +393,9 @@ public class GameManager implements Closeable {
         try {
             runWithCleanup(() -> {
                 initialize();
-                this.loop();
+                if (isAlive()) {
+                    this.loop();
+                }
             });
         } finally {
             alive.set(false);
@@ -402,40 +404,42 @@ public class GameManager implements Closeable {
     }
 
     private void initialize() {
-        this.initGameSettings();
+        List<Runnable> stages = List.of(
+                this::initGameSettings,
+                this::initKeyMap,
+                this::initCodePluginManager,
+                () -> getSteamManager().init(),
+                this::loadText,
+                this::initConsoleThread,
+                () -> codePluginManager.apply(this, rightBeforeResourceManagerCreate),
+                () -> getResourceManager().init(),
+                () -> codePluginManager.apply(this, rightAfterResourceManagerCreate),
+                () -> codePluginManager.apply(this, rightBeforeGameWindowInit),
+                this::initGameWindow,
+                () -> codePluginManager.apply(this, rightAfterGameWindowInit),
+                () -> codePluginManager.apply(this, rightBeforeAudioManagerInit),
+                () -> {
+                    audioInitializationStarted = true;
+                    getAudioManager().init();
+                },
+                () -> codePluginManager.apply(this, rightAfterAudioManagerInit),
+                () -> codePluginManager.apply(this, rightBeforeGamepadInputManagerInit),
+                () -> getGamepadInputManager().init(),
+                () -> codePluginManager.apply(this, rightAfterGamepadInputManagerInit),
+                () -> getSaveManager().init(),
+                () -> getGameWindowComponentTree().init(),
+                this::setStartingContent,
+                this::startDefaultFont
+        );
+        for (Runnable stage : stages) {
+            if (!isAlive()) {
+                return;
+            }
+            stage.run();
+        }
+    }
 
-        this.initKeyMap();
-
-        this.initCodePluginManager();
-
-        this.getSteamManager().init();
-
-        this.loadText();
-
-        this.initConsoleThread();
-
-        this.codePluginManager.apply(this, rightBeforeResourceManagerCreate);
-        this.getResourceManager().init();
-        this.codePluginManager.apply(this, rightAfterResourceManagerCreate);
-
-        this.codePluginManager.apply(this, rightBeforeGameWindowInit);
-        this.initGameWindow();
-        this.codePluginManager.apply(this, rightAfterGameWindowInit);
-
-        this.codePluginManager.apply(this, rightBeforeAudioManagerInit);
-        audioInitializationStarted = true;
-        this.getAudioManager().init();
-        this.codePluginManager.apply(this, rightAfterAudioManagerInit);
-
-        this.codePluginManager.apply(this, rightBeforeGamepadInputManagerInit);
-        this.getGamepadInputManager().init();
-        this.codePluginManager.apply(this, rightAfterGamepadInputManagerInit);
-
-        this.getSaveManager().init();
-
-        this.getGameWindowComponentTree().init();
-
-        this.setStartingContent();
+    private void startDefaultFont() {
         final String defaultFontResourceJsonString =
                 this.getDataCenter().getGameSettings().getDefaultFontResourceJsonString();
 

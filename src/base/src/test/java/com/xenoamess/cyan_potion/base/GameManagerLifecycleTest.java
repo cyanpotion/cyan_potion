@@ -205,6 +205,64 @@ class GameManagerLifecycleTest {
     }
 
     @Test
+    void aWorkerCloseDuringSettingsSkipsTheRemainingStartupAndLoop() {
+        var manager = new LifecycleGame(false) {
+            @Override
+            protected void initGameSettings() {
+                super.initGameSettings();
+                CompletableFuture.runAsync(this::close).orTimeout(5, TimeUnit.SECONDS).join();
+                assertFalse(isAlive());
+            }
+
+            @Override
+            protected void loop() {
+                stages.add("loop");
+            }
+        };
+
+        manager.startup();
+
+        assertAll(
+                () -> assertEquals(List.of(), manager.stages.stream().filter(stage -> stage.endsWith(" init")).toList()),
+                () -> assertFalse(manager.stages.contains("loop")),
+                () -> assertFalse(manager.isAlive()),
+                () -> assertTrue(manager.getScheduledExecutorService().isShutdown()));
+    }
+
+    @Test
+    void shutdownAfterWindowInitializationSkipsAudioAndTheLoopButStillClosesTheWindow() {
+        List<Thread> cleanupThreads = new ArrayList<>();
+        var manager = new LifecycleGame(false) {
+            @Override
+            protected void initGameWindow() {
+                super.initGameWindow();
+                shutdown();
+            }
+
+            @Override
+            protected void loop() {
+                stages.add("loop");
+            }
+
+            @Override
+            public void close() {
+                cleanupThreads.add(Thread.currentThread());
+                super.close();
+            }
+        };
+
+        manager.startup();
+
+        assertAll(
+                () -> assertEquals(List.of("Steam init", "resources init", "window init"),
+                        manager.stages.stream().filter(stage -> stage.endsWith(" init")).toList()),
+                () -> assertFalse(manager.stages.contains("loop")),
+                () -> assertEquals(1, manager.stages.stream().filter("window close"::equals).count()),
+                () -> assertEquals(List.of(Thread.currentThread()), cleanupThreads),
+                () -> assertTrue(manager.getScheduledExecutorService().isShutdown()));
+    }
+
+    @Test
     void startupAndRepeatedCloseReleaseSubManagersOnceEvenDuringReentry() {
         var resourceCloses = new AtomicInteger();
         var manager = new LifecycleGame(false) {
