@@ -46,7 +46,8 @@ import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.util.Arrays;
-import java.util.Objects;
+import java.util.Collections;
+import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 
 import static com.xenoamess.cyan_potion.base.DataCenter.getObjectMapper;
@@ -59,7 +60,6 @@ class ResourceInfoSerializer extends JsonSerializer<ResourceInfo> {
     @Override
     public void serialize(ResourceInfo value, JsonGenerator jsonGenerator, SerializerProvider provider)
             throws IOException {
-        Objects.requireNonNull(value.getValues());
         jsonGenerator.writeStartArray();
         jsonGenerator.writeString(value.getResourceClass().getCanonicalName());
         jsonGenerator.writeString(value.getType());
@@ -142,8 +142,12 @@ public final class ResourceInfo<T extends AbstractResource> {
     private static final transient Logger LOGGER =
             LoggerFactory.getLogger(ResourceInfo.class);
 
-    private static final ConcurrentHashMap<String, ResourceInfo> STRING_TO_RESOURCE_INFO_MAP =
+    private static final ConcurrentHashMap<DescriptorKey, ResourceInfo<?>> DESCRIPTORS =
             new ConcurrentHashMap<>();
+
+    private record DescriptorKey(Class<? extends AbstractResource> resourceClass, String type,
+                                 String fileString, List<String> values) { }
+
 
     @Getter
     private final Class<T> resourceClass;
@@ -158,7 +162,7 @@ public final class ResourceInfo<T extends AbstractResource> {
     private final FileObject fileObject;
 
     @Getter
-    private final String[] values;
+    private final List<String> values;
 
 
     private final String toString;
@@ -174,7 +178,7 @@ public final class ResourceInfo<T extends AbstractResource> {
     private ResourceInfo(Class<T> resourceClass,
                          String type,
                          String fileObjectString,
-                         String... values) {
+                         List<String> values) {
         this.resourceClass = resourceClass;
         this.type = type;
         this.fileString = fileObjectString;
@@ -191,25 +195,16 @@ public final class ResourceInfo<T extends AbstractResource> {
     }
 
 
+    @SuppressWarnings("unchecked")
     public static <T extends AbstractResource> ResourceInfo<T> of(
             Class<T> resourceClass,
             String type,
             String fileObjectString,
             String... values
     ) {
-        ResourceInfo<T> newResourceInfo = new ResourceInfo<T>(
-                resourceClass,
-                type,
-                fileObjectString,
-                values
-        );
-        ResourceInfo<T> res = STRING_TO_RESOURCE_INFO_MAP.get(newResourceInfo.toString);
-        if (res == null) {
-            STRING_TO_RESOURCE_INFO_MAP.put(newResourceInfo.toString, newResourceInfo);
-            return newResourceInfo;
-        } else {
-            return res;
-        }
+        var key = new DescriptorKey(resourceClass, type, fileObjectString, copyValues(values));
+        return (ResourceInfo<T>) DESCRIPTORS.computeIfAbsent(key,
+                descriptor -> new ResourceInfo<>(resourceClass, type, fileObjectString, descriptor.values()));
     }
 
     public static <T extends AbstractResource> T fetchResource(
@@ -219,8 +214,12 @@ public final class ResourceInfo<T extends AbstractResource> {
             String fileObjectString,
             String... values
     ) {
-        return new ResourceInfo<T>(resourceClass, type, fileObjectString, values)
+        return new ResourceInfo<>(resourceClass, type, fileObjectString, copyValues(values))
                 .fetchResource(resourceManager);
+    }
+
+    private static List<String> copyValues(String[] values) {
+        return Collections.unmodifiableList(Arrays.asList(values.clone()));
     }
 
     /**
@@ -290,6 +289,6 @@ public final class ResourceInfo<T extends AbstractResource> {
      * @return a {@link org.apache.commons.vfs2.FileObject} object.
      */
     public @NotNull String[] getValues() {
-        return Arrays.copyOf(values, values.length);
+        return values.toArray(String[]::new);
     }
 }
