@@ -1,6 +1,8 @@
 package com.xenoamess.cyan_potion.spine;
 
 import com.badlogic.gdx.files.FileHandle;
+import com.badlogic.gdx.graphics.Texture;
+import com.badlogic.gdx.graphics.TextureData;
 import com.badlogic.gdx.graphics.g2d.TextureAtlas;
 import com.badlogic.gdx.math.Matrix4;
 import com.esotericsoftware.spine.SkeletonRenderer;
@@ -15,6 +17,7 @@ import java.util.LinkedHashSet;
 import java.util.Set;
 import java.util.function.Supplier;
 
+import static org.lwjgl.opengl.GL11.GL_MAX_TEXTURE_SIZE;
 import static org.lwjgl.opengl.GL11.glGetInteger;
 import static org.lwjgl.opengl.GL14.GL_FUNC_ADD;
 import static org.lwjgl.opengl.GL14.glBlendEquation;
@@ -50,19 +53,25 @@ public final class SpineRenderer implements AutoCloseable {
      * @param scale import scale applied to skeleton coordinates
      * @param premultipliedAlpha whether the atlas pixels already contain premultiplied alpha
      * @return an asset that can be shared by independent playback instances
+     * @throws IllegalArgumentException if a decoded atlas image exceeds the OpenGL texture limit
      */
     public SpineAsset load(Path skeletonPath, Path atlasPath, float scale, boolean premultipliedAlpha) {
         return use(() -> SpineGlContext.withTextureUpload(() -> {
             var atlasData = readAtlasData(atlasPath);
             TextureAtlas atlas = new TextureAtlas();
             try {
+                for (var page : atlasData.getPages()) {
+                    var image = TextureData.Factory.loadFromFile(page.textureFile, page.format, page.useMipMaps);
+                    page.texture = createTexture(image, "Spine atlas page " + page.textureFile);
+                    atlas.getTextures().add(page.texture);
+                }
                 atlas.load(atlasData);
                 var data = SpineData.read(new FileHandle(skeletonPath.toFile()), atlas, scale);
                 SpineAsset asset = new SpineAsset(this, atlas, data, premultipliedAlpha);
                 assets.add(asset);
                 return asset;
             } catch (RuntimeException | Error failure) {
-                atlas.dispose();
+                closeResource(atlas::dispose, failure);
                 throw failure;
             }
         }));
@@ -77,6 +86,28 @@ public final class SpineRenderer implements AutoCloseable {
             }
         };
         return new TextureAtlas.TextureAtlasData(atlasFile, atlasFile.parent(), false);
+    }
+
+    static Texture createTexture(TextureData image, String source) {
+        if (image.getType() == TextureData.TextureDataType.Pixmap) {
+            int width = image.getWidth();
+            int height = image.getHeight();
+            int limit = glGetInteger(GL_MAX_TEXTURE_SIZE);
+            if (width > limit || height > limit) {
+                var failure = new IllegalArgumentException(source + " has size " + width + "x" + height
+                    + ", exceeding the OpenGL texture limit of " + limit);
+                if (image.disposePixmap()) {
+                    closeResource(() -> {
+                        if (!image.isPrepared()) {
+                            image.prepare();
+                        }
+                        image.consumePixmap().dispose();
+                    }, failure);
+                }
+                throw failure;
+            }
+        }
+        return new Texture(image);
     }
 
     /**

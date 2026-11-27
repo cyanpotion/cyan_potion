@@ -129,6 +129,59 @@ class NativeSpineTextureUploadTest {
     }
 
     @Test
+    void rejectsOversizedAtlasPagesAndCanRetryTheSameAsset() throws IOException {
+        AssetFiles files = createAssetFiles();
+        Path firstPage = Files.copy(files.image(), directory.resolve("first-page.png"));
+        Files.writeString(files.atlas(), """
+            first-page.png
+            size: 2, 2
+            format: RGBA8888
+            filter: Nearest, Nearest
+            unused
+              bounds: 0, 0, 2, 2
+
+            """ + Files.readString(files.atlas()));
+
+        withRenderer(renderer -> {
+            int limit = glGetInteger(GL_MAX_TEXTURE_SIZE);
+            int callerTexture = glGenTextures();
+            glBindTexture(GL_TEXTURE_2D, callerTexture);
+            try {
+                for (int[] dimensions : new int[][]{{limit + 1, 2}, {2, limit + 1}}) {
+                    writeReplacementImage(files.image(), dimensions[0], dimensions[1]);
+                    var failure = assertThrows(IllegalArgumentException.class,
+                        () -> renderer.load(files.skeleton(), files.atlas(), 1, false),
+                        () -> "An oversized atlas page was accepted, OpenGL error " + glGetError());
+                    assertTrue(failure.getMessage().contains(new FileHandle(files.image().toFile()).path()),
+                        failure::getMessage);
+                    assertTrue(failure.getMessage().contains(dimensions[0] + "x" + dimensions[1]), failure::getMessage);
+                    assertTrue(failure.getMessage().contains("limit of " + limit), failure::getMessage);
+                    assertEquals(GL_NO_ERROR, glGetError());
+                    assertEquals(callerTexture, glGetInteger(GL_TEXTURE_BINDING_2D));
+                }
+
+                writeReplacementImage(files.image(), limit, 2);
+                try (var atLimit = renderer.load(files.skeleton(), files.atlas(), 1, false)) {
+                    var region = (RegionAttachment) atLimit.newPlayback().skeleton().findSlot("image").getAttachment();
+                    glBindTexture(GL_TEXTURE_2D, region.getRegion().getTexture().getTextureObjectHandle());
+                    assertEquals(limit, glGetTexLevelParameteri(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH));
+                    glBindTexture(GL_TEXTURE_2D, callerTexture);
+                }
+
+                assertDoesNotThrow(() -> Files.copy(firstPage, files.image(), REPLACE_EXISTING));
+                try (var retried = renderer.load(files.skeleton(), files.atlas(), 1, false)) {
+                    var region = (RegionAttachment) retried.newPlayback().skeleton().findSlot("image").getAttachment();
+                    assertUploadedPixels(region.getRegion().getTexture().getTextureObjectHandle());
+                    assertEquals(callerTexture, glGetInteger(GL_TEXTURE_BINDING_2D));
+                    assertEquals(GL_NO_ERROR, glGetError());
+                }
+            } finally {
+                glDeleteTextures(callerTexture);
+            }
+        });
+    }
+
+    @Test
     void restoresLiveTextureOrZeroWhenClosingSpineResources() throws IOException {
         AssetFiles files = createAssetFiles();
         withRenderer(renderer -> verifyDisposalBindings(renderer, files));

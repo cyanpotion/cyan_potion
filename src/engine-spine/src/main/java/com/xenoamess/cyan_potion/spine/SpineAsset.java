@@ -11,9 +11,6 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
-import static org.lwjgl.opengl.GL11.GL_MAX_TEXTURE_SIZE;
-import static org.lwjgl.opengl.GL11.glGetInteger;
-
 /** Shared skeleton data with atlas pages owned by a Spine renderer on the game thread. */
 public final class SpineAsset implements AutoCloseable {
     private final SpineRenderer owner;
@@ -55,34 +52,12 @@ public final class SpineAsset implements AutoCloseable {
      */
     public TextureRegion loadRegion(Path path) {
         return owner.uploadForAsset(this, () -> {
-            Texture texture = loadReplacementTexture(path);
+            var image = TextureData.Factory.loadFromFile(new FileHandle(path.toFile()), false);
+            Texture texture = SpineRenderer.createTexture(image, "Spine replacement image " + path);
             additionalTextures.add(texture);
             texture.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
             return new TextureRegion(texture);
         });
-    }
-
-    private static Texture loadReplacementTexture(Path path) {
-        var image = TextureData.Factory.loadFromFile(new FileHandle(path.toFile()), false);
-        if (image.getType() == TextureData.TextureDataType.Pixmap) {
-            int width = image.getWidth();
-            int height = image.getHeight();
-            int limit = glGetInteger(GL_MAX_TEXTURE_SIZE);
-            if (width > limit || height > limit) {
-                var failure = new IllegalArgumentException("Spine replacement image " + path
-                    + " has size " + width + "x" + height + ", exceeding the OpenGL texture limit of " + limit);
-                if (image.disposePixmap()) {
-                    SpineRenderer.closeResource(() -> {
-                        if (!image.isPrepared()) {
-                            image.prepare();
-                        }
-                        image.consumePixmap().dispose();
-                    }, failure);
-                }
-                throw failure;
-            }
-        }
-        return new Texture(image);
     }
 
     boolean premultipliedAlpha() {
