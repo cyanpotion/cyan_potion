@@ -28,16 +28,8 @@ import com.fasterxml.jackson.annotation.JsonIgnore;
 import lombok.Data;
 import org.joml.Vector4f;
 import org.joml.Vector4fc;
-import org.lwjgl.stb.STBTruetype;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-
-import static org.lwjgl.opengl.GL11.GL_QUADS;
-import static org.lwjgl.opengl.GL11.GL_TEXTURE_2D;
-import static org.lwjgl.opengl.GL11.glBegin;
-import static org.lwjgl.opengl.GL11.glBindTexture;
-import static org.lwjgl.opengl.GL11.glEnable;
-import static org.lwjgl.opengl.GL11.glEnd;
 
 /**
  * DrawTextStruct
@@ -147,137 +139,88 @@ public class DrawTextStruct {
      * <p>bakePosXY.</p>
      */
     public void bakePosXY() {
-        assert (!Float.isNaN(this.getWidth()));
-        assert (!Float.isNaN(this.getHeight()));
-
-        if (!Float.isNaN(getLeftTopPosX()) && !Float.isNaN(getLeftTopPosY())) {
-            setCenterPosX(getLeftTopPosX() + getWidth() / 2f);
-            setCenterPosY(getLeftTopPosY() + getHeight() / 2f);
-        } else if (!Float.isNaN(getCenterPosX()) && !Float.isNaN(getCenterPosY())) {
-            setLeftTopPosX(getCenterPosX() - getWidth() / 2f);
-            setLeftTopPosY(getCenterPosY() - getHeight() / 2f);
-        } else {
-            LOGGER.info("all pos be NaN : {}", this);
+        if (!Float.isFinite(width) || !Float.isFinite(height)) {
+            return;
+        }
+        if (Float.isFinite(leftTopPosX) && Float.isFinite(leftTopPosY)) {
+            setCenterPosXY(leftTopPosX + width / 2f, leftTopPosY + height / 2f);
+        } else if (Float.isFinite(centerPosX) && Float.isFinite(centerPosY)) {
+            setLeftTopPosXY(centerPosX - width / 2f, centerPosY - height / 2f);
         }
     }
 
     /**
-     * <p>calculateScaleXYFromWidthHeight.</p>
+     * Recalculates the scales from the available dimensions and infers any missing dimension.
      */
     public void calculateScaleXYFromWidthHeight() {
-        assert (!Float.isNaN(this.getWidth()) || !Float.isNaN(this.getHeight()));
-        assert (this.getText() != null);
+        resolveSize(Float.NaN, Float.NaN);
+    }
 
-        this.getFont().bind();
-        getFont().getXb().put(0, 0);
-        getFont().getYb().put(0, 0);
-
-        glEnable(GL_TEXTURE_2D);
-
-        float lastXReal = 0;
-        //noinspection unused
-        float lastYReal = 0;
-        float lastXShould = 0;
-        float lastYShould = 0;
-
-        float x3 = Float.MIN_VALUE;
-        float y3 = Float.MIN_VALUE;
-
-        for (int i = 0; i < this.getText().length(); i++) {
-            if (this.getText().charAt(i) < 32) {
-                continue;
-            }
-            glBindTexture(
-                    GL_TEXTURE_2D,
-                    getFont().getFontTextures().getPrimitive(this.getText().charAt(i) / Font.EACH_CHAR_NUM)
-            );
-            glBegin(GL_QUADS);
-            STBTruetype.stbtt_GetPackedQuad(
-                    getFont().getCharDatas().get(this.getText().charAt(i) / Font.EACH_CHAR_NUM),
-                    Font.BITMAP_W,
-                    Font.BITMAP_H,
-                    this.getText().charAt(i) % Font.EACH_CHAR_NUM,
-                    getFont().getXb(),
-                    getFont().getYb(),
-                    getFont().getQ(),
-                    false
-            );
-//            LOGGER.debug("x0:" + q.x0() + " x1:" + q.x1() + " y0:" +
-//            q.y0() + " y1:" + q.y1());
-            float charWidthShould = getFont().getQ().x1() - getFont().getQ().x0();
-            float charHeightShould = getFont().getQ().y1() - getFont().getQ().y0();
-            float spaceLeftToCharShould = getFont().getQ().x0() - lastXShould;
-            //noinspection unused
-            float spaceUpToCharShould = getFont().getQ().y0() - lastYShould;
-            float nowX0 = lastXReal + spaceLeftToCharShould;
-            float nowY0 = 0;
-//            LOGGER.debug(charWidthShould + " " + charHeightShould + "
-//            " + spaceLeftToCharShould + " " + spaceUpToCharShould + " " +
-//            nowX0 + " " + nowY0);
-//            drawBoxTC(
-//                    nowX0, nowY0, nowX0 + charWidthShould * 1, nowY0 +
-//                    charHeightShould * 1,
-//                    q.s0(), q.t0(), q.s1(), q.t1()
-//            );
-            x3 = Math.max(x3, nowX0 + charWidthShould);
-            y3 = Math.max(y3, nowY0 + charHeightShould);
-            lastXReal = nowX0 + charWidthShould * 1;
-            //noinspection UnusedAssignment
-            lastYReal = 0;
-            lastXShould = getFont().getQ().x1();
-            lastYShould = 0;
-            glEnd();
+    private void resolveSize(float requestedScaleX, float requestedScaleY) {
+        if (font == null || text == null || !Float.isFinite(characterSpace)) {
+            return;
         }
-        assert (!Float.isNaN(this.getWidth()) || !Float.isNaN(this.getHeight()));
-        float calculatedScaleX = Float.isNaN(this.getWidth()) ? Float.NaN : this.getWidth() / (x3 - 0);
-        float calculatedScaleY = Float.isNaN(this.getHeight()) ? Float.NaN : this.getHeight() / (y3 - 0);
-        if (Float.isNaN(calculatedScaleX)) {
-            //noinspection SuspiciousNameCombination
-            calculatedScaleX = calculatedScaleY;
-        } else if (Float.isNaN(calculatedScaleY)) {
-            //noinspection SuspiciousNameCombination
-            calculatedScaleY = calculatedScaleX;
+        if (!Float.isFinite(width) && !Float.isFinite(height)
+                && !Float.isFinite(requestedScaleX) && !Float.isFinite(requestedScaleY)) {
+            return;
         }
-        this.setScaleXY(calculatedScaleX, calculatedScaleY);
-        if (Float.isNaN(this.getHeight())) {
-            this.setHeight(this.getWidth() / x3 * y3);
+
+        Font.TextMetrics metrics = font.measureText(text, characterSpace);
+        float naturalWidth = metrics.width();
+        float naturalHeight = metrics.height();
+        float resolvedScaleX = scaleForSize(requestedScaleX, width, naturalWidth);
+        float resolvedScaleY = scaleForSize(requestedScaleY, height, naturalHeight);
+
+        if (Float.isNaN(resolvedScaleX)) {
+            resolvedScaleX = Float.isNaN(resolvedScaleY) ? 1f : resolvedScaleY;
         }
-        if (Float.isNaN(this.getWidth())) {
-            this.setWidth(this.getHeight() / y3 * x3);
+        if (Float.isNaN(resolvedScaleY)) {
+            resolvedScaleY = resolvedScaleX;
+        }
+
+        float resolvedWidth = Float.isNaN(width) ? naturalWidth * resolvedScaleX : width;
+        float resolvedHeight = Float.isNaN(height) ? naturalHeight * resolvedScaleY : height;
+        if (Float.isFinite(resolvedWidth) && Float.isFinite(resolvedHeight)
+                && Float.isFinite(resolvedScaleX) && Float.isFinite(resolvedScaleY)) {
+            setWidthHeight(resolvedWidth, resolvedHeight);
+            setScaleXY(resolvedScaleX, resolvedScaleY);
         }
     }
 
+    private static float scaleForSize(float requestedScale, float size, float naturalSize) {
+        if (Float.isNaN(requestedScale) && Float.isFinite(size) && naturalSize > 0f) {
+            return size / naturalSize;
+        }
+        return requestedScale;
+    }
+
     /**
-     * <p>bake.</p>
+     * Resolves dimensions, scales, and positions without drawing.
      */
     public void bake() {
-        if (!Float.isNaN(this.getScaleX()) && !Float.isNaN(this.getScaleY()) && !Float.isNaN(this.getHeight())) {
-            //do nothing
-        } else if (!Float.isNaN(this.getScaleX()) && !Float.isNaN(this.getScaleY())) {
-            DrawTextStruct drawTextStruct = new DrawTextStruct(this);
-            drawTextStruct.setColor(new Vector4f(0, 0, 0, 0));
-            drawTextStruct.setLeftTopPosX(0);
-            drawTextStruct.setLeftTopPosY(0);
-            getFont().drawTextLeftTop(drawTextStruct);
-            this.setWidth(drawTextStruct.getWidth());
-            this.setHeight(drawTextStruct.getHeight());
-        } else if (!Float.isNaN(this.getWidth()) || !Float.isNaN(this.getHeight())) {
-            this.calculateScaleXYFromWidthHeight();
+        if (!hasResolvedSize()) {
+            resolveSize(scaleX, scaleY);
         }
-        this.bakePosXY();
+        bakePosXY();
+    }
+
+    private boolean hasResolvedSize() {
+        return Float.isFinite(width) && Float.isFinite(height)
+                && Float.isFinite(scaleX) && Float.isFinite(scaleY);
     }
 
     /**
-     * <p>draw.</p>
+     * Draws the text using the resolved geometry.
      */
     public void draw() {
-        if (Float.isNaN(getLeftTopPosX()) || Float.isNaN(getLeftTopPosY()) || Float.isNaN(getCenterPosX()) || Float.isNaN(getCenterPosY()) || Float.isNaN(getScaleX()) || Float.isNaN(getScaleY()) || Float.isNaN(getCharacterSpace()) || getText() == null || Float.isNaN(getHeight())) {
-            this.bake();
-            if (Float.isNaN(getLeftTopPosX()) || Float.isNaN(getLeftTopPosY()) || Float.isNaN(getCenterPosX()) || Float.isNaN(getCenterPosY()) || Float.isNaN(getScaleX()) || Float.isNaN(getScaleY()) || Float.isNaN(getCharacterSpace()) || getText() == null || Float.isNaN(getHeight())) {
-                LOGGER.info("This DrawTextStruct still cannot draw after bake, thus we will not draw it : {}" + this.toString());
-            } else {
-                this.getFont().drawTextLeftTop(this);
-            }
+        bake();
+        if (font == null || text == null || !hasResolvedSize() || !Float.isFinite(characterSpace)
+                || !Float.isFinite(leftTopPosX) || !Float.isFinite(leftTopPosY)) {
+            LOGGER.debug("Cannot draw incomplete text layout {}", this);
+            return;
+        }
+        if (!text.isEmpty()) {
+            font.paintTextLeftTop(this);
         }
     }
 

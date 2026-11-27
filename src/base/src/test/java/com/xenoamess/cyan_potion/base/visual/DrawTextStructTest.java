@@ -1,0 +1,163 @@
+package com.xenoamess.cyan_potion.base.visual;
+
+import com.xenoamess.cyan_potion.base.GameManager;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInstance;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
+class DrawTextStructTest {
+    private static final float TOLERANCE = 0.001f;
+    private static final String MIXED_TEXT = "H\u4E2DH";
+
+    private GameManager manager;
+    private Font font;
+
+    @BeforeAll
+    void loadFontWithoutWindow() {
+        manager = new GameManager();
+        Font.PUT_FONT_LOADER_TTF_FILE.apply(manager);
+        font = fixtureFont(manager);
+        assertTrue(font.load());
+    }
+
+    @AfterAll
+    void closeFont() {
+        if (font != null) {
+            font.close();
+        }
+    }
+
+    @Test
+    void bakesExplicitScalesAndComputesCenterWithoutUploadingTextures() {
+        float spacing = -3;
+        Font.TextMetrics natural = font.measureText(MIXED_TEXT, spacing);
+        assertTrue(Float.isFinite(natural.width()) && natural.width() > 0);
+        assertTrue(Float.isFinite(natural.height()) && natural.height() > 0);
+        assertTrue(natural.width() > font.measureText("HH", spacing).width());
+        assertEquals(font.measureText(MIXED_TEXT, 0).width() - 2 * spacing, natural.width(), TOLERANCE);
+        assertEquals(natural, font.measureText("H\t\u4E2D\nH", spacing));
+
+        DrawTextStruct layout = layout(MIXED_TEXT);
+        layout.setCharacterSpace(spacing);
+        layout.setScaleXY(1.5f, 0.75f);
+        layout.setLeftTopPosXY(10, 20);
+        layout.bake();
+
+        assertEquals(natural.width() * 1.5f, layout.getWidth(), TOLERANCE);
+        assertEquals(natural.height() * 0.75f, layout.getHeight(), TOLERANCE);
+        assertEquals(10 + layout.getWidth() / 2, layout.getCenterPosX(), TOLERANCE);
+        assertEquals(20 + layout.getHeight() / 2, layout.getCenterPosY(), TOLERANCE);
+        assertNull(font.getGameWindow());
+        assertTrue(font.getFontTextures().isEmpty());
+    }
+
+    @Test
+    void fitsSingleDimensionProportionallyAndBothDimensionsIndependently() {
+        Font.TextMetrics natural = font.measureText(MIXED_TEXT, 0);
+        DrawTextStruct widthOnly = layout(MIXED_TEXT);
+        widthOnly.setWidth(natural.width() * 2);
+        widthOnly.setCenterPosXY(120, 80);
+        widthOnly.bake();
+
+        assertEquals(natural.height() * 2, widthOnly.getHeight(), TOLERANCE);
+        assertEquals(2, widthOnly.getScaleX(), TOLERANCE);
+        assertEquals(2, widthOnly.getScaleY(), TOLERANCE);
+        assertEquals(120 - widthOnly.getWidth() / 2, widthOnly.getLeftTopPosX(), TOLERANCE);
+        assertEquals(80 - widthOnly.getHeight() / 2, widthOnly.getLeftTopPosY(), TOLERANCE);
+
+        DrawTextStruct heightOnly = layout(MIXED_TEXT);
+        heightOnly.setHeight(natural.height() / 2);
+        heightOnly.setLeftTopPosXY(0, 0);
+        heightOnly.bake();
+
+        assertEquals(natural.width() / 2, heightOnly.getWidth(), TOLERANCE);
+        assertEquals(0.5f, heightOnly.getScaleX(), TOLERANCE);
+        assertEquals(0.5f, heightOnly.getScaleY(), TOLERANCE);
+
+        DrawTextStruct bothDimensions = layout(MIXED_TEXT);
+        bothDimensions.setWidthHeight(natural.width() * 2, natural.height() / 2);
+        bothDimensions.setLeftTopPosXY(0, 0);
+        bothDimensions.bake();
+
+        assertEquals(2, bothDimensions.getScaleX(), TOLERANCE);
+        assertEquals(0.5f, bothDimensions.getScaleY(), TOLERANCE);
+    }
+
+    @Test
+    void keepsEmptyAndControlTextLayoutsFinite() {
+        for (String text : new String[]{"", "\t\n\r"}) {
+            DrawTextStruct layout = layout(text);
+            layout.setHeight(18);
+            layout.setLeftTopPosXY(12, 24);
+            layout.bake();
+
+            assertEquals(0, layout.getWidth(), TOLERANCE);
+            assertEquals(18, layout.getHeight(), TOLERANCE);
+            assertEquals(12, layout.getCenterPosX(), TOLERANCE);
+            assertEquals(33, layout.getCenterPosY(), TOLERANCE);
+            assertTrue(Float.isFinite(layout.getScaleX()));
+            assertTrue(Float.isFinite(layout.getScaleY()));
+        }
+    }
+
+    @Test
+    void releasesAndReloadsFontWithoutWindow() {
+        Font.TextMetrics beforeClose = font.measureText(MIXED_TEXT, 0);
+        font.close();
+        assertFalse(font.isInMemory());
+        assertTrue(font.getCharDatas().isEmpty());
+        assertTrue(font.getFontTextures().isEmpty());
+
+        assertTrue(font.load());
+        assertEquals(beforeClose, font.measureText(MIXED_TEXT, 0));
+        assertTrue(font.getFontTextures().isEmpty());
+    }
+
+    @Test
+    void rejectsTruncatedFontFile(@TempDir Path tempDirectory) throws IOException {
+        Path truncated = Files.write(tempDirectory.resolve("truncated.ttc"), new byte[]{0});
+        try (Font damagedFont = fontAt(manager, truncated)) {
+            assertFalse(damagedFont.load());
+            assertFalse(damagedFont.isInMemory());
+            assertTrue(damagedFont.getCharDatas().isEmpty());
+            assertTrue(damagedFont.getFontTextures().isEmpty());
+        }
+    }
+
+    private DrawTextStruct layout(String text) {
+        DrawTextStruct result = new DrawTextStruct();
+        result.setFont(font);
+        result.setText(text);
+        return result;
+    }
+
+    static Path assetsPath() {
+        Path assets = Path.of("resources");
+        return Files.isDirectory(assets) ? assets : Path.of("../../resources").normalize();
+    }
+
+    static Font fixtureFont(GameManager manager) {
+        return fontAt(manager, assetsPath().resolve("www/fonts/SourceHanSans-Normal.ttc"));
+    }
+
+    private static Font fontAt(GameManager manager, Path path) {
+        assertTrue(Files.isRegularFile(path), path.toString());
+        Font result = manager.getResourceManager().fetchResource(Font.class, Font.STRING_TTF_FILE,
+                path.toUri().toString());
+        assertNotNull(result);
+        return result;
+    }
+}
