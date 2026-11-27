@@ -25,6 +25,7 @@
 package com.xenoamess.cyan_potion.base.setting_file;
 
 import com.xenoamess.cyan_potion.base.plugins.CodePluginPosition;
+import com.xenoamess.cyan_potion.base.visual.Font;
 import com.xenoamess.multi_language.MultiLanguageStructure;
 import com.xenoamess.x8l.X8lTree;
 import lombok.Data;
@@ -118,7 +119,11 @@ public class GameSettings {
     private boolean debug;
 
     /**
-     * default Font Resource Json String
+     * JSON font resource descriptor from {@code commonSettings.defaultFontResourceURI}.
+     * The array starts with the {@link Font} class name, the loader name, and the file path.
+     * Relative paths resolve from the game's working directory.
+     *
+     * @see Font#PUT_FONT_LOADER_TTF_FILE
      */
     private String defaultFontResourceJsonString;
 
