@@ -183,9 +183,7 @@ class SaveFileContent {
      */
     public static final String STRING_RUNTIME_VARIABLE_STRUCT_LIST = "runtimeVariableStructList";
 
-    /**
-     * saveTime means what time does it saved.
-     */
+    /** Epoch milliseconds when serialization of this generation began. */
     private long saveTime;
 
     /**

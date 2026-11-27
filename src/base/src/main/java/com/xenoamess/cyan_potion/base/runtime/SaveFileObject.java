@@ -293,7 +293,7 @@ public class SaveFileObject {
                 String version = gameVersion();
                 synchronized (slotLock()) {
                     try (var channel = openSlotLockChannel(); var access = channel.lock()) {
-                        publish(staged, saveFileContent.getSaveTime(), version);
+                        publish(staged, version);
                     }
                 }
             } finally {
@@ -304,7 +304,7 @@ public class SaveFileObject {
         }
     }
 
-    private void publish(Path staged, long saveTime, String version) throws IOException {
+    private void publish(Path staged, String version) throws IOException {
         SaveFileObjectStatus next = readStatus();
         if (!next.hasGenerationIndex()) {
             requireNoGenerationFiles("Save status has no generation index");
@@ -318,11 +318,11 @@ public class SaveFileObject {
         boolean alternate = !previousAlternate && Files.isRegularFile(previous);
         Path destination = generationPath(index, alternate);
         next.setAlternateGenerationMask(alternate ? alternateMask | bit : alternateMask & ~bit);
-        next.setLastSaveTime(saveTime);
         next.setVersion(version);
         next.setNowIndex(index);
         Files.move(staged, destination, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
         try {
+            next.setLastSaveTime(System.currentTimeMillis());
             writeJson(statusPath, next);
         } catch (IOException | RuntimeException | Error failure) {
             discard(destination);

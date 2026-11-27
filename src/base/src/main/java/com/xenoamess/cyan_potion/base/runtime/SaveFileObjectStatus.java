@@ -50,6 +50,7 @@ public class SaveFileObjectStatus {
             LoggerFactory.getLogger(SaveFileObjectStatus.class);
 
     private String version;
+    /** Epoch milliseconds of the last publication, or the initialization time of a new slot. */
     private long lastSaveTime;
     /** Epoch milliseconds of the last successful generation read, or zero when none was recorded. */
     private long lastLoadTime;

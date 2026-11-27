@@ -148,6 +148,46 @@ class SavePublicationTest {
     }
 
     @Test
+    void slotSaveTimeFollowsPublicationOrderWhenSerializationFinishesOutOfOrder() throws Exception {
+        Path directory = temp.resolve("publication time across writers");
+        SaveFileObject slow = open(directory);
+        SaveFileObject fast = open(directory.toUri().toString());
+        var mapper = DataCenter.getObjectMapper();
+        CountDownLatch serializing = new CountDownLatch(1);
+        CountDownLatch finish = new CountDownLatch(1);
+        var worker = Executors.newSingleThreadExecutor();
+        try {
+            var delayed = worker.submit(() -> slow.save(List.of(new BlockingPayload(7, serializing, finish))));
+            SaveFileObjectStatus first;
+            long firstCapture;
+            try {
+                assertTrue(serializing.await(5, TimeUnit.SECONDS));
+                Thread.sleep(30);
+                fast.save(List.of(new Payload(8)));
+                first = fast.getSaveFileObjectStatus();
+                assertEquals(0, first.getNowIndex());
+                firstCapture = mapper.readTree(directory.resolve("0").toFile()).path("saveTime").longValue();
+            } finally {
+                finish.countDown();
+            }
+            delayed.get(5, TimeUnit.SECONDS);
+
+            SaveFileObject reopened = open(directory);
+            SaveFileObjectStatus latest = reopened.getSaveFileObjectStatus();
+            long latestCapture = mapper.readTree(directory.resolve("1").toFile()).path("saveTime").longValue();
+            assertAll(
+                    () -> assertEquals(1, latest.getNowIndex()),
+                    () -> assertEquals(7, loadValue(reopened)),
+                    () -> assertTrue(latestCapture < firstCapture),
+                    () -> assertTrue(latest.getLastSaveTime() >= first.getLastSaveTime(),
+                            () -> "Publication time moved from " + first.getLastSaveTime() + " to " + latest.getLastSaveTime())
+            );
+        } finally {
+            worker.shutdownNow();
+        }
+    }
+
+    @Test
     void concurrentProcessesPublishEveryGeneration() throws Exception {
         Path directory = temp.resolve("cross-process slot");
         SaveFileObject slot = open(directory);
@@ -1680,12 +1720,17 @@ class SavePublicationTest {
         private final CountDownLatch serializing;
         private final CountDownLatch finish;
 
+        public BlockingPayload() {
+            this(0, new CountDownLatch(0), new CountDownLatch(0));
+        }
+
         BlockingPayload(int value, CountDownLatch serializing, CountDownLatch finish) {
             super(value);
             this.serializing = serializing;
             this.finish = finish;
         }
 
+        @JsonProperty(access = JsonProperty.Access.READ_ONLY)
         public int getBlockingValue() throws InterruptedException {
             serializing.countDown();
             if (!finish.await(5, TimeUnit.SECONDS)) {
