@@ -120,21 +120,23 @@ public abstract class NormalResource implements AbstractResource {
     }
 
     /**
-     * start loading this AbstractResource
-     * if the AbstractResource is in memory now, do nothing.
-     * if the AbstractResource is already being loaded, do nothing.
+     * Starts loading a resource that is not resident or already queued.
+     * Game-managed resources use the game executor. Standalone resources are loaded before this method returns.
      *
-     * @return if this function start loading now, then true.
-     * if this function did not start the loading, then false.
+     * @return whether loading was queued or completed successfully
      */
     public synchronized boolean startLoad() {
         if (isInMemory() || pendingLoad != null) {
             return false;
         }
+        var gameManager = resourceManager.getGameManager();
+        if (gameManager == null) {
+            return loadByLoadTaskOrSelf();
+        }
         Preload preload = new Preload();
         pendingLoad = preload;
         try {
-            preload.future = resourceManager.getGameManager().getScheduledExecutorService().submit(preload);
+            preload.future = gameManager.getScheduledExecutorService().submit(preload);
         } catch (RuntimeException failure) {
             pendingLoad = null;
             throw failure;

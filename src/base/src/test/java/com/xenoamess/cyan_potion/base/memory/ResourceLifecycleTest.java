@@ -129,6 +129,27 @@ class ResourceLifecycleTest {
     }
 
     @Test
+    void standalonePreloadFinishesBeforeReturning() {
+        var descriptor = ResourceInfo.of(Font.class, Font.STRING_TTF_FILE, sourceHanSansUri());
+        try (var manager = new ResourceManager(null)) {
+            manager.putResourceLoader(Font.class, Font.STRING_TTF_FILE,
+                    font -> font.loadBitmap(descriptor.getFileObject()));
+            Font font = manager.fetchResource(descriptor);
+
+            assertTrue(font.startLoad());
+            assertTrue(font.isInMemory());
+            assertTrue(font.measureText("H", 0).width() > 0);
+            assertEquals(font.getMemorySize(), manager.getTotalMemorySize());
+            assertTrue(manager.getTotalMemorySize() > 0);
+            assertFalse(font.startLoad());
+
+            manager.close();
+            assertFalse(font.isInMemory());
+            assertEquals(0L, manager.getTotalMemorySize());
+        }
+    }
+
+    @Test
     void preloadsAndReloadsRegisteredFontSubclassThroughDeclaredLoader() throws Exception {
         try (var game = new GameManager()) {
             Font.PUT_FONT_LOADER_TTF_FILE.apply(game);
