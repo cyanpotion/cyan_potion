@@ -52,6 +52,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.LongSupplier;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -560,6 +561,69 @@ public class AudioManagerTest {
                     () -> assertEquals(wave.getAlBufferInt(),
                             AL10.alGetSourcei(live.getAlSourceInt(), AL10.AL_BUFFER)),
                     () -> assertTrue(live.isPlaying()));
+        }
+    }
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "CYAN_POTION_NATIVE_AUDIO_TESTS", matches = "true")
+    void anInvalidQueuedClipDoesNotRecycleTheSourceOfAnotherQueuedPlayback(@TempDir Path directory)
+            throws IOException {
+        try (var game = new GameManager() {
+            private final GameWindow window = new GameWindow(this) {
+                @Override
+                public void pollEvents() {
+                }
+            };
+
+            @Override
+            public GameWindow getGameWindow() {
+                return window;
+            }
+        }; var stack = MemoryStack.stackPush()) {
+            game.getDataCenter().setGameSettings(new GameSettings(null));
+            var audio = game.getAudioManager();
+            openLoopbackAudio(audio, stack, false);
+            WaveData previous = lookupWave(game, directory.resolve("previous"));
+            previous.bake(stack.shorts((short) 100, (short) 200), AL10.AL_FORMAT_MONO16, 48_000);
+            WaveData valid = lookupWave(game, directory.resolve("valid"));
+            valid.bake(stack.shorts((short) 300, (short) 400), AL10.AL_FORMAT_MONO16, 48_000);
+            Path brokenFile = Files.writeString(directory.resolve("broken.wav"), "not an audio file");
+            WaveData.PUT_WAVEDATA_LOADER_MUSIC.apply(game);
+            WaveData broken = game.getResourceManager().fetchResource(WaveData.class, WaveData.STRING_MUSIC,
+                    brokenFile.toUri().toString());
+
+            Source originalSource = audio.useSource(previous);
+            originalSource.play();
+            Source spare = audio.useSource();
+            assertNotSame(originalSource, spare);
+            audio.gc();
+
+            var completions = new AtomicInteger();
+            Event completion = ignored -> {
+                completions.incrementAndGet();
+                return null;
+            };
+            originalSource.setPlayOverEvent(completion);
+            originalSource.stop();
+            audio.playWaveData(broken);
+            audio.playWaveData(valid);
+            audio.play(new PlayAudioEvent(audio, originalSource, completion));
+
+            game.solveEvents();
+            game.solveEvents();
+
+            assertAll(
+                    () -> assertSame(previous, originalSource.getCurrentWaveData()),
+                    () -> assertSame(valid, spare.getCurrentWaveData()),
+                    () -> assertTrue(originalSource.isPlaying()),
+                    () -> assertTrue(spare.isPlaying()),
+                    () -> assertEquals(0, completions.get()),
+                    () -> assertEquals(AL10.AL_NO_ERROR, AL10.alGetError()));
+
+            originalSource.stop();
+            audio.update();
+            game.solveEvents();
+            assertEquals(1, completions.get());
         }
     }
 

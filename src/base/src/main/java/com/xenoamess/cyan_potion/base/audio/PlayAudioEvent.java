@@ -37,6 +37,7 @@ import org.joml.Vector3f;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.Objects;
 import java.util.Set;
 
 /**
@@ -81,7 +82,7 @@ public class PlayAudioEvent implements MainThreadEvent {
     private final WaveData waveData;
     /**
      * source.
-     * if null then will invoke this.getAudioManager().useSource() and grab an unused source and use it.
+     * A null source borrows a temporary source and binds the requested audio.
      */
     private final Source source;
 
@@ -197,12 +198,11 @@ public class PlayAudioEvent implements MainThreadEvent {
 
         Source usedSource = this.getSource();
         if (usedSource == null) {
-            usedSource = this.getAudioManager().useSource();
+            WaveData requested = Objects.requireNonNull(this.waveData, "No wave data is attached to the source");
+            usedSource = this.getAudioManager().useSource(requested);
         } else if (usedSource.isClosed()) {
             throw new IllegalStateException("Cannot play audio on a closed source");
-        }
-
-        if (this.waveData != null) {
+        } else if (this.waveData != null) {
             usedSource.setCurrentWaveData(this.waveData);
         }
 
