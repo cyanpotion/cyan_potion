@@ -70,6 +70,36 @@ class DrawTextStructTest {
     }
 
     @Test
+    void zeroWidthSpacesDoNotAddGlyphMetricsOrCharacterSpacing() {
+        String plain = "H\uD842\uDFB7 H";
+        String marked = "\u200BH\u200B\u200B\uD842\uDFB7 H\u200B";
+
+        for (float spacing : new float[]{0, -3, 3}) {
+            assertEquals(font.measureText(plain, spacing), font.measureText(marked, spacing));
+        }
+        assertTrue(font.measureText(plain, 0).width() > font.measureText("H\uD842\uDFB7H", 0).width());
+    }
+
+    @Test
+    void drawsZeroWidthSpaceLabelsWithoutStartingGraphics() {
+        GameWindow window = new GameWindow(manager);
+        window.setLogicWindowSize(320, 180);
+        window.setRealWindowSize(320, 180);
+        String text = "\u200B\u200B";
+
+        DrawTextStruct blank = window.drawTextCenter(font, 80, 45, 24, -3, Colors.WHITE, text);
+        DrawTextStruct spaced = window.drawTextCenter(font, 80, 45, 24, -3, Colors.WHITE, " ");
+
+        assertEquals(text, blank.getText());
+        assertEquals(0, blank.getWidth(), TOLERANCE);
+        assertEquals(80, blank.getLeftTopPosX(), TOLERANCE);
+        assertEquals(45, blank.getCenterPosY(), TOLERANCE);
+        assertEquals(24, blank.getHeight(), TOLERANCE);
+        assertTrue(spaced.getWidth() > 0);
+        assertTrue(font.getFontTextures().isEmpty());
+    }
+
+    @Test
     void laysOutBlankLabelsWithoutStartingGraphics() {
         GameWindow window = new GameWindow(manager);
         window.setLogicWindowSize(320, 180);

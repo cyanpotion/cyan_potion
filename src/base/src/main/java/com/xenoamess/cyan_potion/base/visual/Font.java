@@ -865,7 +865,7 @@ public class Font extends NormalResource {
             for (int i = 0; i < text.length();) {
                 int character = text.codePointAt(i);
                 i += Character.charCount(character);
-                if (character < ' ' || isVariationSelector(character)) {
+                if (isSkippedInSingleLine(character)) {
                     continue;
                 }
                 int page = writeGlyphQuad(character, penX, penY, quad);
@@ -900,6 +900,10 @@ public class Font extends NormalResource {
                 glEnd();
             }
         }
+    }
+
+    private static boolean isSkippedInSingleLine(int codePoint) {
+        return codePoint < ' ' || codePoint == '\u200B' || isVariationSelector(codePoint);
     }
 
     /**
@@ -1038,7 +1042,7 @@ public class Font extends NormalResource {
             for (int i = 0; i < text.length();) {
                 int character = text.codePointAt(i);
                 i += Character.charCount(character);
-                if (character < ' ' || isVariationSelector(character)) {
+                if (isSkippedInSingleLine(character)) {
                     continue;
                 }
                 writeGlyphQuad(character, penX, penY, quad);
