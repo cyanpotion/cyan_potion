@@ -213,10 +213,16 @@ public class ModManager implements AutoCloseable {
             return;
         }
 
-        // Check dependencies
+        prepareMod(mod);
+        loadedMods.put(modId, mod);
+        log.info("Loaded mod: {} v{}", modId, mod.getVersion());
+    }
+
+    private void prepareMod(ModContainer mod) throws ModLoadException {
+        String modId = mod.getId();
         for (String dependency : mod.getMetadata().getDependencies()) {
             String depId = parseDependencyId(dependency);
-            if (!loadedMods.containsKey(depId)) {
+            if (modId.equals(depId) || !loadedMods.containsKey(depId)) {
                 throw new ModLoadException("Missing dependency for mod " + modId + ": " + depId);
             }
         }
@@ -225,9 +231,6 @@ public class ModManager implements AutoCloseable {
             mod.load(scriptEngine);
             return null;
         }, "Failed to load mod: " + modId);
-
-        loadedMods.put(modId, mod);
-        log.info("Loaded mod: {} v{}", modId, mod.getVersion());
     }
 
     /**
@@ -455,8 +458,9 @@ public class ModManager implements AutoCloseable {
         }
         boolean wasEnabled = oldMod.isEnabled();
 
+        prepareMod(newMod);
         unloadMod(modId);
-        loadMod(newMod);
+        loadedMods.put(modId, newMod);
 
         if (wasEnabled) {
             enableMod(modId);
