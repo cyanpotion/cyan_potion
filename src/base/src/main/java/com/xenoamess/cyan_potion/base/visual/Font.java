@@ -129,7 +129,10 @@ import static org.lwjgl.stb.STBTruetype.stbtt_PackSetSkipMissingCodepoints;
  * @version 0.162.3
  */
 @EqualsAndHashCode(callSuper = true)
-@ToString(exclude = {"maxCharHeight", "supplementary", "textMeasurements", "recentMeasurementMisses", "atlasRevision"})
+@ToString(exclude = {
+        "maxCharHeight", "supplementary", "textMeasurements", "recentMeasurementMisses",
+        "recentMeasurementLabels", "atlasRevision"
+})
 public class Font extends NormalResource {
 
     @JsonIgnore
@@ -255,6 +258,8 @@ public class Font extends NormalResource {
     private final TextMeasurement[] textMeasurements = new TextMeasurement[TEXT_MEASUREMENT_BUCKETS * 2];
     @EqualsAndHashCode.Exclude
     private final long[] recentMeasurementMisses = new long[TEXT_MEASUREMENT_BUCKETS];
+    @EqualsAndHashCode.Exclude
+    private final String[] recentMeasurementLabels = new String[TEXT_MEASUREMENT_BUCKETS];
     @EqualsAndHashCode.Exclude
     private volatile long atlasRevision;
     private long textureContext;
@@ -912,12 +917,14 @@ public class Font extends NormalResource {
         TextMeasurement other = textMeasurements[first + 1];
         if (other == null || !other.matches(text, spacingBits)) {
             TextMetrics measured = measureLine(text, characterSpace);
-            // A one-off label records only its fingerprint and leaves reusable labels in place.
+            // A one-off label stays a candidate. Equal labels with the same fingerprint also share spacing bits.
             long fingerprint = Integer.toUnsignedLong(hash) + 1;
-            if (recentMeasurementMisses[bucket] != fingerprint) {
+            if (recentMeasurementMisses[bucket] != fingerprint || !text.equals(recentMeasurementLabels[bucket])) {
                 recentMeasurementMisses[bucket] = fingerprint;
+                recentMeasurementLabels[bucket] = text;
                 return measured;
             }
+            recentMeasurementLabels[bucket] = null;
             other = new TextMeasurement(text, spacingBits, measured);
         }
         textMeasurements[first + 1] = newest;
@@ -1056,6 +1063,7 @@ public class Font extends NormalResource {
         }
         Arrays.fill(textMeasurements, null);
         Arrays.fill(recentMeasurementMisses, 0);
+        Arrays.fill(recentMeasurementLabels, null);
         maxCharHeight = Float.NaN;
         setMemorySize(0);
     }

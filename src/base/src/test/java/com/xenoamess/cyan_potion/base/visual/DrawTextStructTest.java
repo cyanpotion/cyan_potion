@@ -208,6 +208,28 @@ class DrawTextStructTest {
     }
 
     @Test
+    void unrelatedLabelsWithTheSameHashDoNotEvictRecurringMeasurements() {
+        String title = "Player AaAaAa";
+        String status = "Player BBBBBB";
+        String firstVisitor = "Player AaBBAa";
+        String secondVisitor = "Player BBBBAa";
+        for (String label : List.of(status, firstVisitor, secondVisitor)) {
+            assertEquals(title.hashCode(), label.hashCode());
+        }
+
+        font.measureText(title, 0);
+        Font.TextMetrics titleMetrics = font.measureText(title, 0);
+        font.measureText(status, 0);
+        Font.TextMetrics statusMetrics = font.measureText(status, 0);
+
+        font.measureText(firstVisitor, 0);
+        font.measureText(secondVisitor, 0);
+
+        assertSame(titleMetrics, font.measureText(title, 0));
+        assertSame(statusMetrics, font.measureText(status, 0));
+    }
+
+    @Test
     void retainsRecentlyUsedLabelsAndDoesNotCacheLongText() {
         // These labels collide, so they compete for the same two cache slots.
         String coldText = "AaAa";
@@ -217,7 +239,11 @@ class DrawTextStructTest {
         assertEquals(hotText.hashCode(), newText.hashCode());
         font.measureText(coldText, 0);
         Font.TextMetrics cold = font.measureText(coldText, 0);
+        font.measureText(hotText, 0);
         Font.TextMetrics hot = font.measureText(hotText, 0);
+        assertSame(cold, font.measureText(coldText, 0));
+        assertSame(hot, font.measureText(hotText, 0));
+        font.measureText(newText, 0);
         assertSame(cold, font.measureText(coldText, 0));
         assertSame(hot, font.measureText(hotText, 0));
         font.measureText(newText, 0);
