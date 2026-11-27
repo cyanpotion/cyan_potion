@@ -34,6 +34,8 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.ToString;
 import org.apache.commons.vfs2.FileObject;
+import org.apache.commons.vfs2.provider.UriParser;
+import org.apache.commons.vfs2.provider.local.LocalFileName;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -154,7 +156,14 @@ public class SaveFileObject {
             return resolveResourcePath(path);
         }
         if (!local.isAbsolute()) {
-            return resolveResourcePath(path);
+            if (UriParser.extractScheme(path) != null) {
+                return resolveResourcePath(path);
+            }
+            FileObject base = ResourceManager.getFILE_SYSTEM_MANAGER().getBaseFile();
+            if (base == null || !(base.getName() instanceof LocalFileName localBase)) {
+                return resolveResourcePath(path);
+            }
+            local = Path.of(localBase.getRootFile() + localBase.getPathDecoded()).resolve(local);
         }
         local = local.normalize();
         if (path.indexOf('%') >= 0 && Files.notExists(local, LinkOption.NOFOLLOW_LINKS)) {

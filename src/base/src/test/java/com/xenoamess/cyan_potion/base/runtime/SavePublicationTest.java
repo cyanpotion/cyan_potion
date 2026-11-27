@@ -55,6 +55,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 class SavePublicationTest {
     private static final int SAVES_PER_PROCESS = 4;
@@ -1503,7 +1504,44 @@ class SavePublicationTest {
     void rootsWithOrdinaryPercentAndBracketsWorkThroughPathAndUri() throws Exception {
         Path percent = Files.createDirectory(temp.resolve("save 20% ready"));
         Path brackets = Files.createDirectory(temp.resolve("save[ready]"));
-        assertAll(() -> saveAndReopenRoot(percent, 7), () -> saveAndReopenRoot(brackets, 8));
+        assertAll(() -> saveAndReopenRoot(percent.toString(), percent, 7),
+                () -> saveAndReopenRoot(brackets.toString(), brackets, 8));
+    }
+
+    @Test
+    void relativeRootsPreserveLiteralNamesAndReopenThroughFileUri() throws Exception {
+        Path relative = relativeFixturePath();
+        Path decoded = Files.createDirectory(temp.resolve("save point"));
+        assertAll(
+                () -> saveAndReopenRoot(relative.resolve("save%20point").toString(), temp.resolve("save%20point"), 7),
+                () -> saveAndReopenRoot(relative.resolve("save 20% ready").toString(), temp.resolve("save 20% ready"), 8),
+                () -> saveAndReopenRoot(relative.resolve("save[ready]").toString(), temp.resolve("save[ready]"), 9),
+                () -> assertTrue(Files.notExists(decoded.resolve("save-test/0")))
+        );
+    }
+
+    @Test
+    void relativeRootsOpenOldDecodedSavesUntilLiteralSlotsExist() throws Exception {
+        String relative = relativeFixturePath().resolve("save%20point").toString();
+        Path literal = temp.resolve("save%20point");
+        Path decoded = temp.resolve("save point");
+        openSaveRoot(decoded.toString()).save(List.of(new Payload(7)));
+
+        SaveFileObject reopened = openSaveRoot(relative);
+        assertEquals(7, loadValue(reopened));
+        assertTrue(Files.notExists(literal.resolve("save-test/0")));
+        reopened.save(List.of(new Payload(8)));
+        Path decodedSlot = decoded.resolve("save-test/0");
+        Path decodedStatus = decodedSlot.resolve("status");
+        String untouched = Files.readString(decodedStatus);
+
+        openSaveRoot(literal.toUri().toString()).save(List.of(new Payload(9)));
+        SaveFileObject preferred = openSaveRoot(relative);
+        assertEquals(9, loadValue(preferred));
+        preferred.save(List.of(new Payload(10)));
+        assertEquals(10, readGeneration(literal.resolve("save-test/0"), 1));
+        assertEquals(8, readGeneration(decodedSlot, 1));
+        assertEquals(untouched, Files.readString(decodedStatus));
     }
 
     @Test
@@ -1524,8 +1562,15 @@ class SavePublicationTest {
         assertEquals(8, loadValue(old));
     }
 
-    private static void saveAndReopenRoot(Path root, int value) throws Exception {
-        openSaveRoot(root.toString()).save(List.of(new Payload(value)));
+    private Path relativeFixturePath() throws IOException {
+        Path base = Path.of(System.getProperty("user.dir")).toRealPath();
+        Path fixture = temp.toRealPath();
+        assumeTrue(base.getRoot().equals(fixture.getRoot()), "A relative save path must stay on the same filesystem root");
+        return base.relativize(fixture);
+    }
+
+    private static void saveAndReopenRoot(String configuredRoot, Path root, int value) throws Exception {
+        openSaveRoot(configuredRoot).save(List.of(new Payload(value)));
         assertEquals(value, readGeneration(root.resolve("save-test/0"), 0));
         assertEquals(value, loadValue(openSaveRoot(root.toUri().toString())));
     }
