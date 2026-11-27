@@ -19,11 +19,12 @@ public final class PhysicsDemo {
     public static void main(String[] args) {
         Map<String, String> settings = GameManager.generateArgsMap(args);
         settings.putIfAbsent("SettingFilePath", SETTINGS);
+        sessionFile(settings);
         new GameManager(settings).startup();
     }
 
-    static Path sessionFile(GameManager gameManager) {
-        String path = gameManager.getArgsMap().getOrDefault("SessionFile", SESSION);
+    static Path sessionFile(Map<String, String> settings) {
+        String path = settings.getOrDefault("SessionFile", SESSION);
         if (path.isBlank()) {
             throw new IllegalArgumentException("SessionFile must contain a path");
         }

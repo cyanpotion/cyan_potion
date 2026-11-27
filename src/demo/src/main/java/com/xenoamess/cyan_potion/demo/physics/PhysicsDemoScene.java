@@ -50,7 +50,7 @@ public final class PhysicsDemoScene extends AbstractGameWindowComponent {
      */
     public PhysicsDemoScene(GameWindow window) throws IOException {
         super(window);
-        Path sessionFile = PhysicsDemo.sessionFile(getGameManager());
+        Path sessionFile = PhysicsDemo.sessionFile(getGameManager().getArgsMap());
         glfwSetWindowTitle(window.getWindow(), "Cyan Potion Physics Demo");
         white = Colors.RESOURCE_INFO_WHITE.fetchResource(getResourceManager());
         circle = createCircle();
