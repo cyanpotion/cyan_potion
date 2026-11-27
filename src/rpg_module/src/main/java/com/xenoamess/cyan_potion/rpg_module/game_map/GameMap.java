@@ -90,37 +90,28 @@ public class GameMap {
         this.setWorld(world);
         this.setGameMapInfoJson(gameMapInfoJson);
 
-        String gameMapJsonURI = gameMapInfoNameToGameMapJsonURI(world, this.getGameMapInfoJson().getName());
-        LOGGER.debug("GameMapJsonURI {}", gameMapJsonURI);
-
-        int tmpId = this.getGameMapInfoJson().getId();
-        this.setGameMapJson(GameMapJson.getGameMapJson(DataCenter.getObjectMapper(),
-                ResourceManager.resolveFile(gameMapInfoNameToGameMapJsonURI(world,
-                        "Map" + (tmpId > 99 ? "" : "0") + (tmpId > 9 ? "" :
-                        "0") + tmpId))));
-        initFromGameMapJson(this.getGameMapJson());
+        int id = gameMapInfoJson.getId();
+        String mapName = "Map" + (id > 99 ? "" : "0") + (id > 9 ? "" : "0") + id;
+        String mapUri = gameMapInfoNameToGameMapJsonURI(world, mapName);
+        LOGGER.debug("GameMapJsonURI {}", mapUri);
+        initFromGameMapJson(GameMapJson.getGameMapJson(DataCenter.getObjectMapper(), ResourceManager.resolveFile(mapUri)));
     }
 
     private void initFromGameMapJson(GameMapJson gameMapJson) {
         this.setGameMapJson(gameMapJson);
 
-        this.getGameTiles().clear();
-
-        int ti = this.getGameMapJson().width * this.getGameMapJson().height;
-        for (int i = 0; i < ti; i++) {
-            this.getGameTiles().add(new GameTile());
+        int tileCount = gameMapJson.width * gameMapJson.height;
+        GameTileset tileset = getGameTileset();
+        gameTiles.clear();
+        gameTiles.ensureCapacity(tileCount);
+        for (int i = 0; i < tileCount; i++) {
+            gameTiles.add(new GameTile());
         }
 
-        for (int nowStartPos = 0; nowStartPos < this.getGameMapJson().data.size(); nowStartPos += ti) {
-            for (int i = 0; i < ti; i++) {
-                this.getGameTiles()
-                        .get(i)
-                        .addBindable(
-                                getGameTileset()
-                                        .getGameTilesetTextureByID(
-                                                gameMapJson.data.get(nowStartPos + i)
-                                        )
-                        );
+        for (int offset = 0; offset < gameMapJson.data.size(); offset += tileCount) {
+            for (int i = 0; i < tileCount; i++) {
+                int textureId = gameMapJson.data.getPrimitive(offset + i);
+                gameTiles.get(i).addBindable(tileset.getGameTilesetTextureByID(textureId));
             }
         }
 

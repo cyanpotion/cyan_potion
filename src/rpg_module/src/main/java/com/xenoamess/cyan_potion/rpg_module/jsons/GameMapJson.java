@@ -24,13 +24,11 @@
 
 package com.xenoamess.cyan_potion.rpg_module.jsons;
 
-import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.xenoamess.commons.primitive.collections.lists.array_lists.IntArrayList;
 import lombok.Data;
 import org.apache.commons.vfs2.FileObject;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -45,10 +43,6 @@ import java.util.ArrayList;
  */
 @Data
 public class GameMapJson implements Serializable {
-    @JsonIgnore
-    private static final transient Logger LOGGER =
-            LoggerFactory.getLogger(GameMapJson.class);
-
     /*
      * basic
      */
@@ -105,28 +99,36 @@ public class GameMapJson implements Serializable {
 
 
     /**
-     * <p>getGameMapJson.</p>
+     * Reads an RPG map with positive dimensions and complete tile layers.
      *
      * @param objectMapper      objectMapper
      * @param gameMapFileObject gameMapFileObject
-     * @return return
+     * @return the validated map
      */
     public static GameMapJson getGameMapJson(ObjectMapper objectMapper,
                                              FileObject gameMapFileObject) {
-        GameMapJson res = null;
-        try (InputStream inputStream = gameMapFileObject.getContent().getInputStream()) {
-            res = objectMapper.readValue(inputStream, GameMapJson.class);
-        } catch (IOException e) {
-            LOGGER.error("GameMapJson.getGameMapJson(" +
-                            "ObjectMapper objectMapper," +
-                            " FileObject gameMapFileObject" +
-                            ") " +
-                            "fails:{},{}",
-                    objectMapper,
-                    gameMapFileObject,
-                    e
-            );
+        if (gameMapFileObject == null) {
+            throw new IllegalStateException("Cannot resolve RPG map location");
         }
-        return res;
+        try (InputStream inputStream = gameMapFileObject.getContent().getInputStream()) {
+            GameMapJson map = objectMapper.readerFor(GameMapJson.class)
+                    .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).readValue(inputStream);
+            if (map == null) {
+                throw new IOException("Missing map object");
+            }
+            long tileCount = (long) map.width * map.height;
+            if (map.width <= 0 || map.height <= 0 || tileCount > Integer.MAX_VALUE) {
+                throw new IOException("Invalid map dimensions " + map.width + " × " + map.height);
+            }
+            if (map.data == null || map.data.size() < tileCount || map.data.size() % tileCount != 0) {
+                throw new IOException("Expected one or more complete tile layers of " + tileCount + " tiles");
+            }
+            if (map.events == null) {
+                map.events = new ArrayList<>();
+            }
+            return map;
+        } catch (IOException failure) {
+            throw new IllegalStateException("Cannot load RPG map " + gameMapFileObject.getName().getURI(), failure);
+        }
     }
 }
