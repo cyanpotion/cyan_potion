@@ -114,30 +114,15 @@ public class SaveFileObject {
             synchronized (slotLock()) {
                 try (var channel = openSlotLockForReading();
                      var access = channel == null ? null : channel.lock()) {
-                    if (access == null) {
-                        readStatus();
+                    if (access != null && Files.notExists(statusPath)) {
+                        initializeEmptyStatus(System.currentTimeMillis());
                     } else {
-                        initializeOrTouchStatus();
+                        readStatus();
                     }
                 }
             }
         } catch (IOException | URISyntaxException failure) {
             throw new IllegalStateException("Cannot open save slot " + path, failure);
-        }
-    }
-
-    private void initializeOrTouchStatus() throws IOException {
-        long now = System.currentTimeMillis();
-        if (Files.notExists(statusPath)) {
-            initializeEmptyStatus(now);
-            return;
-        }
-        SaveFileObjectStatus status = readStatus();
-        status.setLastLoadTime(now);
-        try {
-            writeJson(statusPath, status);
-        } catch (IOException failure) {
-            LOGGER.warn("Cannot update the last access time for {}", statusPath, failure);
         }
     }
 
@@ -159,7 +144,6 @@ public class SaveFileObject {
         SaveFileObjectStatus status = new SaveFileObjectStatus();
         status.setVersion(gameVersion());
         status.setLastSaveTime(now);
-        status.setLastLoadTime(now);
         writeJson(statusPath, status);
     }
 
@@ -180,24 +164,39 @@ public class SaveFileObject {
                     return new ArrayList<>();
                 }
                 Path contentPath = generationPath(index, (status.getAlternateGenerationMask() & (1 << index)) != 0);
+                SaveFileContent content;
                 try (InputStream input = Files.newInputStream(contentPath)) {
                     if (access != null) {
                         // The opened stream retains this generation during application callbacks.
                         access.release();
                     }
-                    SaveFileContent content = DataCenter.getObjectMapper().readerFor(SaveFileContent.class)
+                    content = DataCenter.getObjectMapper().readerFor(SaveFileContent.class)
                             .with(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
                             .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
                             .withAttribute(SaveFileContent.REGISTERED_RUNTIME_TYPES, registeredTypes)
                             .readValue(input);
-                    if (content == null || content.getRuntimeVariableStructList().stream().anyMatch(Objects::isNull)) {
-                        throw new IOException("Invalid runtime data in save");
-                    }
-                    return content.getRuntimeVariableStructList();
                 }
+                if (content == null || content.getRuntimeVariableStructList().stream().anyMatch(Objects::isNull)) {
+                    throw new IOException("Invalid runtime data in save");
+                }
+                if (channel != null) {
+                    recordLastLoadTime();
+                }
+                return content.getRuntimeVariableStructList();
             } catch (IOException failure) {
                 throw new IllegalStateException("Cannot read save slot " + path, failure);
             }
+        }
+    }
+
+    private void recordLastLoadTime() {
+        try (var channel = openSlotLockChannel(); var access = channel.lock()) {
+            // A callback or another process may have published while this generation was read.
+            SaveFileObjectStatus current = readStatus();
+            current.setLastLoadTime(System.currentTimeMillis());
+            writeJson(statusPath, current);
+        } catch (IOException failure) {
+            LOGGER.warn("Cannot record the last load time for {}", statusPath, failure);
         }
     }
 
@@ -245,7 +244,6 @@ public class SaveFileObject {
         Path destination = generationPath(index, alternate);
         next.setAlternateGenerationMask(alternate ? alternateMask | bit : alternateMask & ~bit);
         next.setLastSaveTime(saveTime);
-        next.setLastLoadTime(saveTime);
         next.setVersion(version);
         next.setNowIndex(index);
         Files.move(staged, destination, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);

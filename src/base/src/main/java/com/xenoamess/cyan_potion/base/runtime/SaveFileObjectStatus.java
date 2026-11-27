@@ -45,6 +45,7 @@ public class SaveFileObjectStatus {
 
     private String version;
     private long lastSaveTime;
+    /** Epoch milliseconds of the last successful generation read, or zero when none was recorded. */
     private long lastLoadTime;
     /**
      * the current used file index of save file object.

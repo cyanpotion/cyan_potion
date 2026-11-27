@@ -33,6 +33,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -59,12 +60,13 @@ class SavePublicationTest {
         assertThrows(IllegalStateException.class, () -> slot.save(List.of(new BrokenPayload())));
         assertEquals(status, Files.readString(directory.resolve("status")));
         assertEquals(7, ((Payload) slot.load().get(0)).value);
+        String statusAfterRead = Files.readString(directory.resolve("status"));
         assertFalse(Files.exists(directory.resolve("1")));
 
         Path blocked = Files.createDirectory(directory.resolve("1"));
         assertThrows(IllegalStateException.class, () -> slot.save(List.of(new Payload(8))));
         assertEquals(0, slot.getNowIndex());
-        assertEquals(status, Files.readString(directory.resolve("status")));
+        assertEquals(statusAfterRead, Files.readString(directory.resolve("status")));
         Files.delete(blocked);
 
         slot.save(List.of(new Payload(8)));
@@ -222,6 +224,49 @@ class SavePublicationTest {
         slot.save(List.of(new Payload(7)));
         assertEquals(0, slot.getNowIndex());
         assertEquals(7, readGeneration(directory, 0));
+    }
+
+    @Test
+    void openingAndSavingPreserveLastLoadTime() throws Exception {
+        Path directory = temp.resolve("load time on open and save");
+        SaveFileObject slot = open(directory);
+        slot.save(List.of(new Payload(7)));
+        setLastLoadTime(slot, directory, 123);
+
+        SaveFileObject reopened = open(directory);
+        long afterOpen = reopened.getSaveFileObjectStatus().getLastLoadTime();
+        setLastLoadTime(reopened, directory, 123);
+        reopened.save(List.of(new Payload(8)));
+
+        assertAll(
+                () -> assertEquals(123, afterOpen),
+                () -> assertEquals(123, reopened.getSaveFileObjectStatus().getLastLoadTime()));
+    }
+
+    @Test
+    void lastLoadTimeChangesWhenThePublishedGenerationHasBeenRead() throws Exception {
+        Path directory = temp.resolve("load time after repairing generation");
+        SaveFileObject slot = open(directory);
+        slot.save(List.of(new Payload(7)));
+        setLastLoadTime(slot, directory, 123);
+        long lastSaveTime = slot.getSaveFileObjectStatus().getLastSaveTime();
+        Path generation = directory.resolve("0");
+        String saved = Files.readString(generation);
+        Files.writeString(generation, "{}");
+
+        assertThrows(IllegalStateException.class, slot::load);
+        assertEquals(123, slot.getSaveFileObjectStatus().getLastLoadTime());
+
+        Files.writeString(generation, saved);
+        assertEquals(7, loadValue(slot));
+        assertTrue(slot.getSaveFileObjectStatus().getLastLoadTime() > 123);
+        assertEquals(lastSaveTime, slot.getSaveFileObjectStatus().getLastSaveTime());
+    }
+
+    private static void setLastLoadTime(SaveFileObject slot, Path directory, long lastLoadTime) throws IOException {
+        SaveFileObjectStatus status = slot.getSaveFileObjectStatus();
+        status.setLastLoadTime(lastLoadTime);
+        DataCenter.getObjectMapper().writeValue(directory.resolve("status").toFile(), status);
     }
 
     @Test
