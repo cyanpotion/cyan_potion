@@ -894,6 +894,8 @@ public class Font extends NormalResource {
         }
         float left = layout.getLeftTopPosX();
         float baseline = layout.getLeftTopPosY() + layout.getHeight() * 0.8f;
+        boolean checkPackedSpace = getClass() == Font.class;
+        float blankSpaceAdvance = Float.NaN;
         int activePage = -1;
         boolean previousDeferred = supplementary.retryDeferred;
         supplementary.retryDeferred = true;
@@ -906,6 +908,19 @@ public class Font extends NormalResource {
                 i += Character.charCount(character);
                 if (isSkippedInSingleLine(character)) {
                     continue;
+                }
+                if (character == ' ') {
+                    if (checkPackedSpace && !charDatas.isEmpty()) {
+                        checkPackedSpace = false;
+                        STBTTPackedchar space = charDatas.get(0).get(' ');
+                        if (space.xoff() == space.xoff2() || space.yoff() == space.yoff2()) {
+                            blankSpaceAdvance = space.xadvance();
+                        }
+                    }
+                    if (Float.isFinite(blankSpaceAdvance)) {
+                        penX.put(0, penX.get(0) + blankSpaceAdvance - layout.getCharacterSpace());
+                        continue;
+                    }
                 }
                 int page = writeGlyphQuad(character, penX, penY, quad);
                 penX.put(0, penX.get(0) - layout.getCharacterSpace());
