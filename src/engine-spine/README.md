@@ -7,7 +7,7 @@
 在仓库根目录启用 Maven 的 `spine` profile。要使用此模块，游戏 POM 依赖同版本的 `com.xenoamess.cyan_potion:engine-spine`。以 Spine 为必需依赖的游戏可以登记在根 POM 的同一个 profile 中，与引擎扩展一起构建。
 
 ```powershell
-./mvnw.cmd -Pspine -pl src/engine-spine -am test '-Dtest=SpinePlaybackTest' '-Dsurefire.failIfNoSpecifiedTests=false'
+./mvnw.cmd -Pspine -pl src/engine-spine -am test '-Dtest=SpineDataTest,SpinePlaybackTest' '-Dsurefire.failIfNoSpecifiedTests=false'
 ```
 
 模块使用 `spine-libgdx` 4.2.12，与 Spine 编辑器 4.2.x 导出的骨骼匹配。骨骼文件、`.atlas` 和图集引用的 PNG 页由游戏提供。应按各自的条款使用运行时和素材。参见 [Spine 运行时许可](https://esotericsoftware.com/spine-runtimes-license)和[编辑器与运行时的版本管理](https://esotericsoftware.com/spine-versioning)。
@@ -39,6 +39,6 @@ Spine 的窗口逻辑坐标从左下角起算。可通过 `playback.skeleton()` 
 
 ## 验证
 
-无窗口测试使用自制 JSON 骨骼验证动画时间、坐标缩放、实例隔离和错误输入。原生验收通过游戏会话发现并切换动画，读回状态和事件，再用 `engine_screenshot` 检查完整角色、动作帧差异、换肤和透明边缘。白绮验收所用的本机骨骼、图集和模组贴图分别来自《开拓物语》安装和本地模组，通过路径加载。
+无窗口测试使用自制 JSON 和二进制骨骼验证版本检查、文件名、坐标缩放、动画时间和实例隔离。不兼容版本的诊断包含文件路径和版本号。原生验收通过游戏会话发现并切换动画，读回状态和事件，再用 `engine_screenshot` 检查完整角色、动作帧差异、换肤和透明边缘。白绮验收所用的本机骨骼、图集和模组贴图分别来自《开拓物语》安装和本地模组，通过路径加载。
 
 在 Windows、JDK 21 和 OpenGL 4.6 上验证了两条路径。白绮使用 4.2.43 二进制骨骼和直通 Alpha，核对了正面、背面、跑步及附件替换。官方 Spineboy 使用 4.2.22 JSON 和预乘图集，核对了跑步、裁剪及绘制后 OpenGL 混合状态的恢复。
