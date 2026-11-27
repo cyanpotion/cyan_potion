@@ -32,13 +32,14 @@ public final class AutomationBridge implements AutoCloseable {
     private final String token;
     private final Path sessionFile;
     private long sequence;
-    private volatile boolean closed;
+    private boolean closed;
 
     private record Job(JsonNode request, CompletableFuture<JsonNode> result) { }
 
     public AutomationBridge(AutomationTarget target, Path sessionFile, int port) throws IOException {
         this.target = target;
-        this.sessionFile = sessionFile.toAbsolutePath();
+        this.sessionFile = sessionFile.toAbsolutePath().normalize();
+        Files.createDirectories(this.sessionFile.getParent());
         byte[] random = new byte[32];
         new SecureRandom().nextBytes(random);
         token = Base64.getUrlEncoder().withoutPadding().encodeToString(random);
@@ -48,13 +49,18 @@ public final class AutomationBridge implements AutoCloseable {
             thread.setDaemon(true);
             return thread;
         });
-        server.setExecutor(workers);
-        server.createContext("/automation", this::handle);
-        Files.createDirectories(this.sessionFile.getParent());
-        JSON.writeValue(this.sessionFile.toFile(), Map.of("url", "http://127.0.0.1:"
-                + server.getAddress().getPort() + "/automation", "token", token,
-                "pid", ProcessHandle.current().pid(), "startedAt", Instant.now().toString()));
-        server.start();
+        try {
+            server.setExecutor(workers);
+            server.createContext("/automation", this::handle);
+            server.start();
+            JSON.writeValue(this.sessionFile.toFile(), Map.of("url", "http://127.0.0.1:"
+                    + server.getAddress().getPort() + "/automation", "token", token,
+                    "pid", ProcessHandle.current().pid(), "startedAt", Instant.now().toString()));
+        } catch (IOException | RuntimeException failure) {
+            server.stop(0);
+            workers.shutdownNow();
+            throw failure;
+        }
     }
 
     private void handle(HttpExchange exchange) throws IOException {
@@ -72,7 +78,7 @@ public final class AutomationBridge implements AutoCloseable {
             }
             CompletableFuture<JsonNode> result = new CompletableFuture<>();
             Job job = new Job(request, result);
-            if (closed || !jobs.offer(job)) { reply(exchange, 503, Map.of("error", "Automation queue unavailable")); return; }
+            if (!enqueue(job)) { reply(exchange, 503, Map.of("error", "Automation queue unavailable")); return; }
             try {
                 reply(exchange, 200, result.get(10, TimeUnit.SECONDS));
             } catch (java.util.concurrent.TimeoutException timeout) {
@@ -94,10 +100,18 @@ public final class AutomationBridge implements AutoCloseable {
         exchange.getResponseBody().write(bytes);
     }
 
+    private synchronized boolean enqueue(Job job) {
+        return !closed && jobs.offer(job);
+    }
+
+    private synchronized Job takeJob() {
+        return closed ? null : jobs.poll();
+    }
+
     /** Call once per frame, on the thread which owns game state and the GL context. */
     public void drain() {
         for (int count = 0; count < 128; count++) {
-            Job job = jobs.poll();
+            Job job = takeJob();
             if (job == null) return;
             if (job.result.isCancelled()) continue;
             try { job.result.complete(dispatch(job.request)); }
@@ -136,11 +150,16 @@ public final class AutomationBridge implements AutoCloseable {
     }
 
     @Override public void close() {
-        closed = true;
-        server.stop(0);
-        workers.shutdownNow();
+        synchronized (this) {
+            if (closed) {
+                return;
+            }
+            closed = true;
+        }
         Job job;
         while ((job = jobs.poll()) != null) job.result.completeExceptionally(new IllegalStateException("Engine closed"));
+        server.stop(0);
+        workers.shutdownNow();
         try {
             if (Files.exists(sessionFile) && JSON.readTree(sessionFile.toFile()).path("token").asText().equals(token)) Files.delete(sessionFile);
         } catch (IOException ignored) { /* A newer session may already own the file. */ }

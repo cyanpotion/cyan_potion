@@ -21,3 +21,5 @@
 新增游戏能力时，同步维护命令 schema、界面入口和自动化测试。新增规则应由界面与自动化调用同一实现；不要增加只有测试路径才能成功的旁路。图形截图必须来自实际窗口；无窗口测试画面应明确标注运行模式。扩展协议时补充握手、错误、通知和真实进程测试。
 
 chess 的接入、启动和测试方法会记录在其模块 README 中。Codex 的项目配置使用 `.codex/config.toml`，参见 [OpenAI 官方 MCP 配置文档](https://developers.openai.com/codex/mcp)。
+
+运行任一已接入游戏的构建脚本会生成 `src/engine-mcp/target/runtime-classpath.txt`。PowerShell 与 Node 启动器均读取该清单。升级旧版构建产物、搬移工作区或更新依赖后，重新构建以生成当前环境的清单。

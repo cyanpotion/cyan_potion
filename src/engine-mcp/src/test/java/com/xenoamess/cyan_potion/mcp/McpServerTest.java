@@ -53,6 +53,9 @@ class McpServerTest {
             var response = java.net.http.HttpClient.newHttpClient().send(java.net.http.HttpRequest.newBuilder(java.net.URI.create(credentials.path("url").asText()))
                     .POST(java.net.http.HttpRequest.BodyPublishers.ofString("{}" )).build(), java.net.http.HttpResponse.BodyHandlers.ofString());
             assertEquals(401, response.statusCode());
+            bridge.close();
+            assertFalse(Files.exists(session));
+            assertDoesNotThrow(bridge::close);
         } finally { owner.shutdownNow(); Files.deleteIfExists(session); Files.deleteIfExists(directory); }
     }
 }
