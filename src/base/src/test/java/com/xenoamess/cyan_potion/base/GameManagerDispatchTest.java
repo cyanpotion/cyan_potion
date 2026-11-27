@@ -51,9 +51,11 @@ import static org.lwjgl.glfw.GLFW.GLFW_KEY_UP;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_V;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_X;
 import static org.lwjgl.glfw.GLFW.GLFW_MOD_CONTROL;
+import static org.lwjgl.glfw.GLFW.GLFW_MOD_SHIFT;
 import static org.lwjgl.glfw.GLFW.GLFW_MOUSE_BUTTON_LEFT;
 import static org.lwjgl.glfw.GLFW.GLFW_PRESS;
 import static org.lwjgl.glfw.GLFW.GLFW_RELEASE;
+import static org.lwjgl.glfw.GLFW.GLFW_REPEAT;
 
 class GameManagerDispatchTest {
     @Test
@@ -499,6 +501,58 @@ class GameManagerDispatchTest {
         input.setContentStringLengthLimit(2);
         input.setContentString("A\uD83D\uDE80B");
         assertEquals("A", input.getContentString());
+    }
+
+    @Test
+    void shiftLeftSelectsAndReplacesASupplementaryCodePoint() {
+        TestGameManager manager = new TestGameManager();
+        InputBox input = new InputBox(manager.getGameWindow());
+        input.setInFocusNow(true);
+        input.setContentString("A\uD842\uDFB7B");
+        input.setNowInsertPos(3);
+        manager.getGameWindowComponentTree().getRoot().newNode(input);
+
+        manager.poll = () -> {
+            manager.getCallbackManager().getKeyCallback().invoke(0, GLFW_KEY_LEFT, 0, GLFW_PRESS, GLFW_MOD_SHIFT);
+            manager.getCallbackManager().getCharCallback().invoke(0, 'x');
+        };
+        manager.solveEvents();
+
+        assertEquals("AxB", input.getContentString());
+        assertInputSelection(input, -1, -1, 2);
+    }
+
+    @Test
+    void shiftArrowsExtendAndReverseSelectionUsingKeyRepeats() {
+        TestGameManager manager = new TestGameManager();
+        InputBox input = new InputBox(manager.getGameWindow());
+        input.setInFocusNow(true);
+        input.setContentString("abc");
+        input.setNowInsertPos(1);
+        manager.getGameWindowComponentTree().getRoot().newNode(input);
+
+        dispatchShiftArrow(manager, GLFW_KEY_RIGHT, GLFW_PRESS);
+        assertInputSelection(input, 1, 2, 2);
+        dispatchShiftArrow(manager, GLFW_KEY_RIGHT, GLFW_REPEAT);
+        assertInputSelection(input, 1, 3, 3);
+        dispatchShiftArrow(manager, GLFW_KEY_LEFT, GLFW_PRESS);
+        assertInputSelection(input, 1, 2, 2);
+        dispatchShiftArrow(manager, GLFW_KEY_LEFT, GLFW_REPEAT);
+        assertInputSelection(input, -1, -1, 1);
+        dispatchShiftArrow(manager, GLFW_KEY_LEFT, GLFW_REPEAT);
+        assertInputSelection(input, 0, 1, 0);
+    }
+
+    private static void dispatchShiftArrow(TestGameManager manager, int key, int action) {
+        manager.poll = () -> manager.getCallbackManager().getKeyCallback()
+                .invoke(0, key, 0, action, GLFW_MOD_SHIFT);
+        manager.solveEvents();
+    }
+
+    private static void assertInputSelection(InputBox input, int start, int end, int caret) {
+        assertEquals(start, input.getNowSelectStartPos());
+        assertEquals(end, input.getNowSelectEndPos());
+        assertEquals(caret, input.getNowInsertPos());
     }
 
     @Test
