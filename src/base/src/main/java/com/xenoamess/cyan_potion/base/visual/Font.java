@@ -774,13 +774,6 @@ public class Font extends NormalResource {
         if (text.isEmpty()) {
             return;
         }
-        bind();
-        glEnable(GL_TEXTURE_2D);
-        Vector4fc color = layout.getColor();
-        if (color != null) {
-            glColor4f(color.x(), color.y(), color.z(), color.w());
-        }
-
         float left = layout.getLeftTopPosX();
         float baseline = layout.getLeftTopPosY() + layout.getHeight() * 0.8f;
         int activePage = -1;
@@ -795,10 +788,21 @@ public class Font extends NormalResource {
                     continue;
                 }
                 int page = writeGlyphQuad(character, penX, penY, quad);
+                penX.put(0, penX.get(0) - layout.getCharacterSpace());
+                if (quad.x0() == quad.x1() || quad.y0() == quad.y1()) {
+                    continue;
+                }
                 if (page != activePage) {
                     if (activePage >= 0) {
                         glEnd();
                         activePage = -1;
+                    } else {
+                        bind();
+                        glEnable(GL_TEXTURE_2D);
+                        Vector4fc color = layout.getColor();
+                        if (color != null) {
+                            glColor4f(color.x(), color.y(), color.z(), color.w());
+                        }
                     }
                     glBindTexture(GL_TEXTURE_2D, atlasTexture(page));
                     glBegin(GL_QUADS);
@@ -808,7 +812,6 @@ public class Font extends NormalResource {
                         left + quad.x0() * layout.getScaleX(), baseline + quad.y0() * layout.getScaleY(),
                         left + quad.x1() * layout.getScaleX(), baseline + quad.y1() * layout.getScaleY(),
                         quad.s0(), quad.t0(), quad.s1(), quad.t1());
-                penX.put(0, penX.get(0) - layout.getCharacterSpace());
             }
         } finally {
             if (activePage >= 0) {

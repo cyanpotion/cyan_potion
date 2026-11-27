@@ -51,6 +51,24 @@ class DrawTextStructTest {
     }
 
     @Test
+    void laysOutBlankLabelsWithoutStartingGraphics() {
+        GameWindow window = new GameWindow(manager);
+        window.setLogicWindowSize(320, 180);
+        window.setRealWindowSize(320, 180);
+        String text = " \t \n";
+        Font.TextMetrics expected = font.measureText(text, 0);
+
+        DrawTextStruct blank = window.drawTextLeftTop(font, 20, 30, 24, 0, Colors.WHITE, text);
+
+        assertTrue(expected.width() > 0, "the spaces still advance the pen");
+        assertEquals(expected.width() * blank.getScaleX(), blank.getWidth(), TOLERANCE);
+        assertEquals(24, blank.getHeight(), TOLERANCE);
+        assertEquals(20, blank.getLeftTopPosX(), TOLERANCE);
+        assertEquals(30, blank.getLeftTopPosY(), TOLERANCE);
+        assertTrue(font.getFontTextures().isEmpty());
+    }
+
+    @Test
     void windowTextOverloadsUseTheHorizontalRatioForSpacing() {
         GameWindow window = new GameWindow(manager);
         window.setLogicWindowSize(1000, 1000);

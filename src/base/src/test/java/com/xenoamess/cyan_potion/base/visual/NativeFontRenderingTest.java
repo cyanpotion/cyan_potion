@@ -4,6 +4,7 @@ import com.xenoamess.cyan_potion.base.GameManager;
 import com.xenoamess.cyan_potion.base.GameWindow;
 import com.xenoamess.cyan_potion.base.game_window_components.controllable_game_window_components.InputBox;
 import com.xenoamess.cyan_potion.base.game_window_components.controllable_game_window_components.TextBox;
+import com.xenoamess.cyan_potion.base.memory.ResourceInfo;
 import com.xenoamess.cyan_potion.base.render.FramebufferCapture;
 import com.xenoamess.cyan_potion.base.setting_file.GameSettings;
 import com.xenoamess.multi_language.MultiLanguageStructure;
@@ -16,6 +17,7 @@ import org.lwjgl.system.MemoryUtil;
 
 import java.nio.ByteBuffer;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -47,6 +49,81 @@ import static org.lwjgl.opengl.GL11.glReadPixels;
 
 @EnabledIfEnvironmentVariable(named = "CYAN_POTION_NATIVE_TESTS", matches = "true")
 class NativeFontRenderingTest {
+    @Test
+    void blankGlyphsKeepVisibleGlyphPositionsAndDoNotSplitAtlasBatches() {
+        GameManager manager = createManager();
+        GameWindow window = manager.getGameWindow();
+        Path asset = DrawTextStructTest.assetsPath().resolve("www/fonts/SourceHanSans-Normal.ttc");
+        ResourceInfo<Font> source = ResourceInfo.of(Font.class, Font.STRING_TTF_FILE, asset.toUri().toString());
+
+        try (window; BatchCountingFont font = new BatchCountingFont(manager, source)) {
+            window.init();
+            window.showWindow();
+
+            assertSpacedGlyphsBatchTogether(window, font, "\u4E0A");
+            assertSpacedGlyphsBatchTogether(window, font, "\uD842\uDFB7");
+            assertSpacedGlyphsBatchTogether(window, font, "\uD83D\uDE80");
+        }
+    }
+
+    private static void assertSpacedGlyphsBatchTogether(GameWindow window, BatchCountingFont font, String glyph) {
+        String label = glyph + " " + glyph + " " + glyph;
+        int codePoint = glyph.codePointAt(0);
+        float characterSpace = -2;
+        float stride;
+        int page;
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            var penX = stack.floats(0);
+            var penY = stack.floats(0);
+            var quad = STBTTAlignedQuad.malloc(stack);
+            page = font.writeGlyphQuad(codePoint, penX, penY, quad);
+            penX.put(0, penX.get(0) - characterSpace);
+            font.writeGlyphQuad(' ', penX, penY, quad);
+            stride = penX.get(0) - characterSpace;
+        }
+
+        glClearColor(0, 0, 0, 1);
+        Font.TextMetrics natural = font.measureText(glyph, characterSpace);
+        glClear(GL_COLOR_BUFFER_BIT);
+        font.pages.clear();
+        DrawTextStruct layout = window.drawTextLeftTop(font, 28, 32, natural.height(), characterSpace,
+                Colors.WHITE, label);
+        var usedPages = List.copyOf(font.pages);
+        int[] together = capturePixels(window);
+
+        glClear(GL_COLOR_BUFFER_BIT);
+        for (int i = 0; i < 3; i++) {
+            font.drawTextLeftTop(layout.getLeftTopPosX() + i * stride * layout.getScaleX(), layout.getLeftTopPosY(),
+                    layout.getScaleX(), layout.getScaleY(), layout.getCharacterSpace(), Colors.WHITE, glyph);
+        }
+        int[] reference = capturePixels(window);
+
+        assertTrue(Arrays.stream(together).anyMatch(pixel -> (pixel & 0xffffff) != 0));
+        assertArrayEquals(reference, together);
+        assertEquals(List.of(page), usedPages, () -> "visible atlas batches for U+" + Integer.toHexString(codePoint)
+                + ", frame hash " + Arrays.hashCode(together));
+    }
+
+    private static int[] capturePixels(GameWindow window) {
+        var frame = FramebufferCapture.readBackBuffer(window, false);
+        assertEquals(GL_NO_ERROR, glGetError());
+        return frame.getRGB(0, 0, frame.getWidth(), frame.getHeight(), null, 0, frame.getWidth());
+    }
+
+    private static final class BatchCountingFont extends Font {
+        private final List<Integer> pages = new ArrayList<>();
+
+        private BatchCountingFont(GameManager manager, ResourceInfo<Font> source) {
+            super(manager.getResourceManager(), source);
+        }
+
+        @Override
+        public synchronized int atlasTexture(int page) {
+            pages.add(page);
+            return super.atlasTexture(page);
+        }
+    }
+
     @Test
     void drawsBakedMixedAtlasTextAgainAndReloadsItsTextures() {
         GameManager manager = createManager();
