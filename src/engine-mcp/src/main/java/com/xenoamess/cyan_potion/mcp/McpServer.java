@@ -1,8 +1,6 @@
 package com.xenoamess.cyan_potion.mcp;
 
-import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectReader;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
@@ -20,8 +18,6 @@ import java.util.Set;
 
 /** MCP stdio transport pinned to the 2025-11-25 handshake protocol. */
 public final class McpServer {
-    private static final ObjectReader REQUESTS = AutomationBridge.REQUEST_DOCUMENTS
-            .with(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS);
     private static final List<ToolSpec> TOOL_SPECS = List.of(
             tool("engine_status", "Read the running engine and game state", Map.of(), List.of(), true),
             tool("engine_commands", "Discover game commands and their JSON schemas", Map.of(), List.of(), true),
@@ -66,7 +62,7 @@ public final class McpServer {
 
     public JsonNode process(String line) {
         JsonNode request;
-        try { request = REQUESTS.readTree(line); }
+        try { request = AutomationBridge.REQUEST_DOCUMENTS.readTree(line); }
         catch (Exception invalid) { return error(null, -32700, "Parse error"); }
         if (request == null || !request.isObject() || !"2.0".equals(request.path("jsonrpc").asText())
                 || !request.path("method").isTextual() || (request.has("id") && !request.get("id").isTextual() && !request.get("id").isIntegralNumber())) {

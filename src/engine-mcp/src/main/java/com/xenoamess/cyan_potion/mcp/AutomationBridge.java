@@ -27,7 +27,8 @@ import java.util.concurrent.TimeoutException;
 /** Loopback-only bridge. The host must call drain() on its game/render thread. */
 public final class AutomationBridge implements AutoCloseable {
     public static final ObjectMapper JSON = new ObjectMapper();
-    static final ObjectReader REQUEST_DOCUMENTS = JSON.reader().with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
+    static final ObjectReader REQUEST_DOCUMENTS = JSON.reader().with(
+            DeserializationFeature.FAIL_ON_TRAILING_TOKENS, DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS);
     private final AutomationTarget target;
     private final HttpServer server;
     private final java.util.concurrent.ExecutorService workers;
