@@ -736,6 +736,64 @@ class GameManagerDispatchTest {
         verifyInputBoxStopsEditingAfterFocusLoss(true);
     }
 
+    @Test
+    void focusCallbacksKeepOpposingRequestsForTheNextTreeUpdate() {
+        try (var manager = new TestGameManager()) {
+            var input = attachMouseSelectionInput(manager);
+            input.setContentString("AB");
+            var tree = manager.getGameWindowComponentTree();
+            List<String> transitions = new ArrayList<>();
+            input.registerOnGainFocusCallback(event -> {
+                transitions.add("gain " + input.isInFocusNow());
+                if (transitions.size() == 1) {
+                    input.loseFocus();
+                }
+                return null;
+            });
+            input.registerOnLoseFocusCallback(event -> {
+                transitions.add("lose " + input.isInFocusNow());
+                if (transitions.size() == 2) {
+                    input.gainFocus();
+                }
+                return null;
+            });
+            List<String> routed = new ArrayList<>();
+            var lower = new TestComponent(manager.getGameWindow());
+            lower.registerProcessor(TextEvent.class, event -> {
+                routed.add(event.getContentString());
+                return null;
+            });
+            tree.getRoot().newNode(lower);
+
+            manager.mouseAt(30, GLFW_PRESS);
+            manager.mouseAt(30, GLFW_RELEASE);
+            tree.update();
+            boolean afterGain = input.isInFocusNow();
+            manager.poll = () -> manager.getCallbackManager().getCharCallback().invoke(0, 'x');
+            manager.solveEvents();
+
+            tree.update();
+            boolean afterLoss = input.isInFocusNow();
+            tree.update();
+            boolean afterRegain = input.isInFocusNow();
+            tree.update();
+            manager.poll = () -> manager.getCallbackManager().getCharCallback().invoke(0, 'y');
+            manager.solveEvents();
+            manager.mouseAt(150, GLFW_PRESS);
+            tree.update();
+            tree.update();
+
+            assertAll(
+                    () -> assertEquals(List.of("gain true", "lose false", "gain true", "lose false"), transitions),
+                    () -> assertTrue(afterGain),
+                    () -> assertFalse(afterLoss),
+                    () -> assertTrue(afterRegain),
+                    () -> assertEquals(List.of("x"), routed),
+                    () -> assertEquals("AyB", input.getContentString()),
+                    () -> assertFalse(input.isInFocusNow()));
+        }
+    }
+
     private static void verifyInputBoxStopsEditingAfterFocusLoss(boolean clickOutside) {
         try (TestGameManager manager = new TestGameManager()) {
             InputBox input = attachMouseSelectionInput(manager);

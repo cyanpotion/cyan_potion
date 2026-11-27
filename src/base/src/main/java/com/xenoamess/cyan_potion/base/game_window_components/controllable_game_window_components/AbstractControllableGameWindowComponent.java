@@ -593,14 +593,14 @@ public abstract class AbstractControllableGameWindowComponent extends AbstractGa
      * @return return
      */
     protected Event processGainFocusAndLoseFocus() {
-        Event res = null;
-        if (isInFocusNow() && !isWillStillInFocus()) {
-            res = this.onLoseFocus();
-        } else if (!isInFocusNow() && isWillStillInFocus()) {
-            res = this.onGainFocus();
+        boolean previouslyFocused = isInFocusNow();
+        boolean requestedFocus = isWillStillInFocus();
+        // A focus callback can request another transition for the next update.
+        setInFocusNow(requestedFocus);
+        if (previouslyFocused == requestedFocus) {
+            return null;
         }
-        this.setInFocusNow(isWillStillInFocus());
-        return res;
+        return requestedFocus ? onGainFocus() : onLoseFocus();
     }
 
     /**
