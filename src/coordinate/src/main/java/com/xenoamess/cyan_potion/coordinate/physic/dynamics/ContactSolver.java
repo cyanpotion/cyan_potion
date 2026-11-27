@@ -31,6 +31,8 @@ import com.xenoamess.cyan_potion.coordinate.physic.dynamics.PhysicsWorld2D.Body;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -227,7 +229,7 @@ final class ContactSolver {
             if (!joints.isEmpty() || (positions != null && positions.needsCorrection)) {
                 correctPositions(solidBodies, joints, settings);
             }
-            Map<BodyPair, CachedImpulse> impulses = new LinkedHashMap<>();
+            Map<BodyPair, CachedImpulse> impulses = new HashMap<>();
             for (var entry : afterMove.entrySet()) {
                 VelocityConstraint constraint = entry.getValue();
                 CachedImpulse impulse = constraint.cacheImpulse();
@@ -237,7 +239,7 @@ final class ContactSolver {
                     constraint.b.nextHasWarmStart = true;
                 }
             }
-            Map<DistanceJointHandle, DistanceJoint.Impulse> jointImpulses = new LinkedHashMap<>();
+            Map<DistanceJointHandle, DistanceJoint.Impulse> jointImpulses = new HashMap<>();
             for (VelocityRow joint : joints) {
                 jointImpulses.put(joint.handle(), joint.stageWarmStart());
             }
@@ -262,8 +264,13 @@ final class ContactSolver {
 
         private Cache(Map<BodyPair, CachedImpulse> impulses,
                       Map<DistanceJointHandle, DistanceJoint.Impulse> jointImpulses) {
-            this.impulses = Map.copyOf(impulses);
-            this.jointImpulses = Map.copyOf(jointImpulses);
+            this.impulses = readOnlyLookup(impulses);
+            this.jointImpulses = readOnlyLookup(jointImpulses);
+        }
+
+        private static <K, V> Map<K, V> readOnlyLookup(Map<K, V> entries) {
+            // The step transfers its freshly built table and retains no writer.
+            return entries.size() <= 1 ? Map.copyOf(entries) : Collections.unmodifiableMap(entries);
         }
     }
 
