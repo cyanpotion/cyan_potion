@@ -197,10 +197,20 @@ public final class AutomationBridge implements AutoCloseable {
                 appendEvent(name, argumentsSnapshot, resultSnapshot);
                 yield resultSnapshot;
             }
-            case "events" -> eventsAfter(request.path("after").asLong(0));
+            case "events" -> eventsAfter(eventCursor(request.get("after")));
             default -> throw new IllegalArgumentException("Unknown automation operation");
         };
         return () -> response;
+    }
+
+    static long eventCursor(JsonNode after) {
+        if (after == null) {
+            return 0;
+        }
+        if (after.canConvertToLong() && after.canConvertToExactIntegral() && after.longValue() >= 0) {
+            return after.longValue();
+        }
+        throw new IllegalArgumentException("after must be a nonnegative integer no larger than " + Long.MAX_VALUE);
     }
 
     private ArrayNode eventsAfter(long cursor) {

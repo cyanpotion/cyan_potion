@@ -142,7 +142,8 @@ public final class McpServer {
                 case "engine_status" -> operation.put("operation", "status");
                 case "engine_commands" -> operation.put("operation", "commands");
                 case "engine_screenshot" -> operation.put("operation", "screenshot");
-                case "engine_events" -> operation.put("operation", "events").put("after", eventCursor(arguments.get("after")));
+                case "engine_events" -> operation.put("operation", "events")
+                        .put("after", AutomationBridge.eventCursor(arguments.get("after")));
                 case "engine_command" -> {
                     if (!arguments.path("name").isTextual() || !arguments.path("arguments").isObject()) throw new IllegalArgumentException("name and object arguments are required");
                     operation.put("operation", "command").put("name", arguments.path("name").asText()).set("arguments", arguments.get("arguments"));
@@ -159,16 +160,6 @@ public final class McpServer {
             }
             return result(id, Map.of("content", List.of(Map.of("type", "text", "text", failure.getMessage() == null ? failure.toString() : failure.getMessage())), "isError", true));
         }
-    }
-
-    private static long eventCursor(JsonNode after) {
-        if (after == null) {
-            return 0;
-        }
-        if (after.canConvertToLong() && after.canConvertToExactIntegral() && after.longValue() >= 0) {
-            return after.longValue();
-        }
-        throw new IllegalArgumentException("after must be a nonnegative integer no larger than " + Long.MAX_VALUE);
     }
 
     private JsonNode request(JsonNode operation) throws Exception {

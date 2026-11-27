@@ -458,16 +458,11 @@ class McpServerTest {
         var owner = Executors.newSingleThreadScheduledExecutor();
         try (AutomationBridge bridge = new AutomationBridge(target, session, 0)) {
             owner.scheduleAtFixedRate(bridge::drain, 0, 5, TimeUnit.MILLISECONDS);
-            JsonNode descriptor = AutomationBridge.JSON.readTree(session.toFile());
-            var request = HttpRequest.newBuilder(URI.create(descriptor.path("url").asText()))
-                    .header("Authorization", "Bearer " + descriptor.path("token").asText())
-                    .header("Content-Type", "application/json")
-                    .timeout(Duration.ofSeconds(5));
+            var request = loopbackRequest(session);
             var client = HttpClient.newHttpClient();
             String command = "{\"operation\":\"command\",\"name\":\"increment\",\"arguments\":{}}";
             for (String suffix : List.of(" {}", " incomplete")) {
-                var response = client.send(request.POST(HttpRequest.BodyPublishers.ofString(command + suffix)).build(),
-                        HttpResponse.BodyHandlers.ofString());
+                var response = postLoopback(client, request, command + suffix);
                 assertEquals(400, response.statusCode());
             }
             var mcp = new McpServer(session);
@@ -478,8 +473,7 @@ class McpServerTest {
             assertTrue(noEvents.isArray());
             assertTrue(noEvents.isEmpty());
 
-            var response = client.send(request.POST(HttpRequest.BodyPublishers.ofString(command + " \r\n\t")).build(),
-                    HttpResponse.BodyHandlers.ofString());
+            var response = postLoopback(client, request, command + " \r\n\t");
             assertEquals(200, response.statusCode());
             JsonNode after = mcp.process(rpc(3, "tools/call", Map.of("name", "engine_status")));
             assertEquals(1, after.at("/result/structuredContent/data/value").asInt(-1));
@@ -490,6 +484,65 @@ class McpServerTest {
         } finally {
             owner.shutdownNow();
         }
+    }
+
+    @Test void loopbackEventCursorUsesExactNonnegativeIntegers(@TempDir Path directory) throws Exception {
+        Path session = directory.resolve("session.json");
+        var owner = Executors.newSingleThreadScheduledExecutor();
+        try (AutomationBridge bridge = new AutomationBridge(targetWithValue(12), session, 0)) {
+            owner.submit(() -> {
+                JsonNode value = AutomationBridge.JSON.createObjectNode();
+                bridge.record("first", value, value);
+                bridge.record("second", value, value);
+            }).get(5, TimeUnit.SECONDS);
+            owner.scheduleAtFixedRate(bridge::drain, 0, 5, TimeUnit.MILLISECONDS);
+            var request = loopbackRequest(session);
+            var client = HttpClient.newHttpClient();
+            String eventsWithCursor = """
+                    {"operation":"events","after":%s}
+                    """;
+
+            for (String cursor : List.of("1.5", "-1", "\"1\"", "null", "9223372036854775808",
+                    "1.00000000000000000001")) {
+                var invalid = postLoopback(client, request, eventsWithCursor.formatted(cursor));
+                assertEquals(400, invalid.statusCode(), cursor);
+                assertTrue(AutomationBridge.JSON.readTree(invalid.body()).path("error").asText()
+                        .contains("after must be a nonnegative integer"), invalid::body);
+            }
+
+            var all = postLoopback(client, request, "{\"operation\":\"events\"}");
+            assertEquals(200, all.statusCode(), all::body);
+            JsonNode events = AutomationBridge.JSON.readTree(all.body());
+            assertEquals(2, events.size());
+            assertEquals(1, events.at("/0/sequence").asInt(-1));
+            assertEquals(2, events.at("/1/sequence").asInt(-1));
+
+            var afterOne = postLoopback(client, request, eventsWithCursor.formatted("1.0"));
+            assertEquals(200, afterOne.statusCode(), afterOne::body);
+            JsonNode afterOneEvents = AutomationBridge.JSON.readTree(afterOne.body());
+            assertEquals(1, afterOneEvents.size());
+            assertEquals(2, afterOneEvents.at("/0/sequence").asInt(-1));
+
+            var afterMax = postLoopback(client, request, eventsWithCursor.formatted(Long.MAX_VALUE));
+            assertEquals(200, afterMax.statusCode(), afterMax::body);
+            assertEquals(AutomationBridge.JSON.createArrayNode(), AutomationBridge.JSON.readTree(afterMax.body()));
+        } finally {
+            owner.shutdownNow();
+        }
+    }
+
+    private static HttpRequest.Builder loopbackRequest(Path session) throws IOException {
+        JsonNode descriptor = AutomationBridge.JSON.readTree(session.toFile());
+        return HttpRequest.newBuilder(URI.create(descriptor.path("url").asText()))
+                .header("Authorization", "Bearer " + descriptor.path("token").asText())
+                .header("Content-Type", "application/json")
+                .timeout(Duration.ofSeconds(5));
+    }
+
+    private static HttpResponse<String> postLoopback(HttpClient client, HttpRequest.Builder request, String body)
+            throws IOException, InterruptedException {
+        return client.send(request.POST(HttpRequest.BodyPublishers.ofString(body)).build(),
+                HttpResponse.BodyHandlers.ofString());
     }
 
     @Test void commandsTravelThroughLoopbackAndOwnerQueue(@TempDir Path directory) throws Exception {
