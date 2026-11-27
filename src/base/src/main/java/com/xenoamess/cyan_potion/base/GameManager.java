@@ -639,7 +639,7 @@ public class GameManager implements Closeable {
             try {
                 Class<? extends GameWindow> windowClass = this.getClass().getClassLoader()
                         .loadClass(gameWindowClassName).asSubclass(GameWindow.class);
-                this.gameWindow = windowClass.getConstructor(this.getClass()).newInstance(this);
+                this.gameWindow = createGameWindow(windowClass);
             } catch (ReflectiveOperationException | ClassCastException failure) {
                 Throwable cause = failure instanceof InvocationTargetException invocation
                         ? invocation.getCause() : failure;
@@ -667,6 +667,20 @@ public class GameManager implements Closeable {
         if (this.getDataCenter().getGameSettings().isAutoShowGameWindowAfterInit()) {
             this.getGameWindow().showWindow();
             this.getGameWindow().focusWindow();
+        }
+    }
+
+    private GameWindow createGameWindow(Class<? extends GameWindow> windowClass) throws ReflectiveOperationException {
+        Class<?> managerType = getClass();
+        while (true) {
+            try {
+                return windowClass.getConstructor(managerType).newInstance(this);
+            } catch (NoSuchMethodException missing) {
+                if (managerType == GameManager.class) {
+                    throw missing;
+                }
+                managerType = managerType.getSuperclass();
+            }
         }
     }
 

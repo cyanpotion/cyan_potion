@@ -238,6 +238,65 @@ class GameManagerLifecycleTest {
     }
 
     @Test
+    void configuredWindowUsesTheMostSpecificAvailableManagerConstructor() {
+        try (var baseSubclass = new GameManager() {};
+             var derivedManager = new SpecializedManager() {};
+             var exactManager = new SpecializedManager()) {
+            assertSame(GameManager.class, openConfiguredWindow(baseSubclass).constructorType);
+            assertSame(SpecializedManager.class, openConfiguredWindow(derivedManager).constructorType);
+            assertSame(SpecializedManager.class, openConfiguredWindow(exactManager).constructorType);
+        }
+    }
+
+    @Test
+    void reportsTheSelectedWindowConstructorFailure() {
+        try (var manager = new FailingWindowManager()) {
+            var failure = assertThrows(IllegalStateException.class, () -> openConfiguredWindow(manager));
+            assertSame(manager.failure, failure.getCause());
+            assertNull(manager.getGameWindow());
+        }
+    }
+
+    private static ConfiguredWindow openConfiguredWindow(GameManager manager) {
+        var settings = new GameSettings(null);
+        settings.setGameWindowClassName(ConfiguredWindow.class.getName());
+        settings.setAutoShowGameWindowAfterInit(false);
+        manager.getDataCenter().setGameSettings(settings);
+        manager.initGameWindow();
+        return (ConfiguredWindow) manager.getGameWindow();
+    }
+
+    public static class ConfiguredWindow extends GameWindow {
+        private final Class<? extends GameManager> constructorType;
+
+        public ConfiguredWindow(GameManager manager) {
+            super(manager);
+            constructorType = GameManager.class;
+        }
+
+        public ConfiguredWindow(SpecializedManager manager) {
+            super(manager);
+            constructorType = SpecializedManager.class;
+        }
+
+        public ConfiguredWindow(FailingWindowManager manager) {
+            super(manager);
+            throw manager.failure;
+        }
+
+        @Override
+        public void init() {
+        }
+    }
+
+    public static class SpecializedManager extends GameManager {
+    }
+
+    public static class FailingWindowManager extends SpecializedManager {
+        private final IllegalArgumentException failure = new IllegalArgumentException("window construction failed");
+    }
+
+    @Test
     @EnabledIfEnvironmentVariable(named = "CYAN_POTION_NATIVE_AUDIO_TESTS", matches = "true")
     void earlyFailurePreservesExistingOpenAlContext() {
         long device = SOFTLoopback.alcLoopbackOpenDeviceSOFT((ByteBuffer) null);
