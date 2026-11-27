@@ -33,6 +33,36 @@ class GameRuntimeTest {
     }
 
     @Test
+    void restoresLogicalValuesFromListsWithSpareCapacity() {
+        GameRuntime source = new GameRuntime();
+        int count = 65;
+        source.getRuntimeIntegerVariables().ensureCapacity(256);
+        source.getRuntimeSwitches().ensureCapacity(256);
+        for (int index = 0; index < count; index++) {
+            source.getRuntimeIntegerVariables().addPrimitive(-index);
+            source.getRuntimeSwitches().addPrimitive(index % 2 == 0);
+        }
+
+        GameRuntime target = new GameRuntime();
+        var variables = target.getRuntimeIntegerVariables();
+        var switches = target.getRuntimeSwitches();
+        target.loadFrom(source);
+
+        assertEquals(count, variables.size());
+        assertEquals(count, switches.size());
+        for (int index = 0; index < count; index++) {
+            assertEquals(-index, variables.getPrimitive(index));
+            assertEquals(index % 2 == 0, switches.getPrimitive(index));
+        }
+
+        target.loadFrom(new GameRuntime());
+        assertSame(variables, target.getRuntimeIntegerVariables());
+        assertSame(switches, target.getRuntimeSwitches());
+        assertEquals(0, variables.size());
+        assertEquals(0, switches.size());
+    }
+
+    @Test
     void loadsThroughRuntimeManager(@TempDir Path directory) {
         GameManager manager = new GameManager();
         GameSettings settings = new GameSettings(null);

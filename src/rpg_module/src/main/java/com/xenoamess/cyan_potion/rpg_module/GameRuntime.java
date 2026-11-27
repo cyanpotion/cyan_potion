@@ -112,13 +112,18 @@ public class GameRuntime extends RuntimeVariableStruct {
         BooleanArrayList loadedSwitches = Objects.requireNonNull(
                 loadedRuntime.runtimeSwitches, "Loaded RPG switches are required");
 
-        // Bulk copying these primitive lists can include unused backing capacity.
+        int variableCount = loadedVariables.size();
+        int switchCount = loadedSwitches.size();
+        runtimeIntegerVariables.ensureCapacity(variableCount);
+        runtimeSwitches.ensureCapacity(switchCount);
+
+        // Copy only the values within the saved list sizes.
         runtimeIntegerVariables.clear();
-        for (int index = 0; index < loadedVariables.size(); index++) {
+        for (int index = 0; index < variableCount; index++) {
             runtimeIntegerVariables.addPrimitive(loadedVariables.getPrimitive(index));
         }
         runtimeSwitches.clear();
-        for (int index = 0; index < loadedSwitches.size(); index++) {
+        for (int index = 0; index < switchCount; index++) {
             runtimeSwitches.addPrimitive(loadedSwitches.getPrimitive(index));
         }
     }
