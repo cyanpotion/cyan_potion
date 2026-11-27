@@ -28,12 +28,15 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.locks.LockSupport;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_A;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_BACKSPACE;
@@ -656,6 +659,67 @@ class GameManagerDispatchTest {
         assertEquals(2, waits.get());
         assertEquals(List.of(0.05, 0.05, 0.05, 0.05, 0.05, 0.05), steps);
         assertFalse(manager.isCanRender());
+    }
+
+    @Test
+    void interruptionEndsTheFrameWaitWithoutAnotherWait() {
+        runOnFrameLoopThread(() -> {
+            try (var manager = new TestGameManager()) {
+                manager.getDataCenter().getGameSettings().setMaxFPS(20);
+                manager.setAlive(true);
+                var waits = new AtomicInteger();
+
+                manager.runLoop(() -> 0L, nanos -> {
+                    if (waits.incrementAndGet() == 1) {
+                        Thread.currentThread().interrupt();
+                        LockSupport.parkNanos(nanos);
+                    } else {
+                        manager.shutdown();
+                    }
+                });
+
+                assertEquals(1, waits.get());
+                assertTrue(Thread.currentThread().isInterrupted());
+            }
+        });
+    }
+
+    @Test
+    void interruptionDuringCatchUpSkipsRemainingStepsAndDraw() {
+        runOnFrameLoopThread(() -> {
+            var steps = new AtomicInteger();
+            var draws = new AtomicInteger();
+            try (var manager = new TestGameManager() {
+                @Override
+                protected void loopOnce() {
+                    if (steps.incrementAndGet() == 1) {
+                        Thread.currentThread().interrupt();
+                    }
+                }
+
+                @Override
+                protected void draw() {
+                    draws.incrementAndGet();
+                }
+            }) {
+                manager.getDataCenter().getGameSettings().setMaxFPS(20);
+                manager.setAlive(true);
+                var time = new AtomicLong();
+
+                manager.runLoop(() -> time.getAndSet(250_000_000), ignored -> manager.shutdown());
+
+                assertAll(
+                        () -> assertEquals(1, steps.get()),
+                        () -> assertEquals(0, draws.get()),
+                        () -> assertFalse(manager.isCanRender()),
+                        () -> assertTrue(Thread.currentThread().isInterrupted()));
+            }
+        });
+    }
+
+    private static void runOnFrameLoopThread(Runnable test) {
+        CompletableFuture.runAsync(test, task -> new Thread(task, "interrupted-frame-loop-test").start())
+                .orTimeout(5, TimeUnit.SECONDS).join();
     }
 
     @Test

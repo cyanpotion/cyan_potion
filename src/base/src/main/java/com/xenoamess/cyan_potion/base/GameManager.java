@@ -793,13 +793,14 @@ public class GameManager implements Closeable {
     }
 
     void runLoop(LongSupplier clock, LongConsumer waitForFrame) {
+        Thread loopThread = Thread.currentThread();
         double timeForFPS = 0;
         int drawFramesForFPS = 0;
         long lastTick = clock.getAsLong();
         long frameCredit = 0;
         int previousFps = 0;
 
-        while (this.isAlive()) {
+        while (this.isAlive() && !loopThread.isInterrupted()) {
             long frameStart = clock.getAsLong();
             long passedNanos = Math.max(0, frameStart - lastTick);
             double passed = (double) passedNanos / NANOS_PER_SECOND;
@@ -817,7 +818,7 @@ public class GameManager implements Closeable {
                 long updates = Math.min(MAX_CATCH_UP_STEPS, wholeSteps + frameCredit / NANOS_PER_SECOND);
                 frameCredit %= NANOS_PER_SECOND;
                 double step = 1.0 / maxFps;
-                for (int i = 0; i < updates && isAlive(); i++) {
+                for (int i = 0; i < updates && isAlive() && !loopThread.isInterrupted(); i++) {
                     this.setCurrentTimeMillis(System.currentTimeMillis());
                     this.setTimeToLastUpdate(step);
                     setCanRender(true);
@@ -833,7 +834,7 @@ public class GameManager implements Closeable {
             }
             previousFps = maxFps;
 
-            if (!isAlive()) {
+            if (!isAlive() || loopThread.isInterrupted()) {
                 break;
             }
             if (isCanRender()) {
@@ -854,6 +855,7 @@ public class GameManager implements Closeable {
                 }
             }
         }
+        setCanRender(false);
     }
 
     /**
