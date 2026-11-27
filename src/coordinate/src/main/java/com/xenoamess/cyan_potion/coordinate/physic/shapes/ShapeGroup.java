@@ -41,7 +41,7 @@ import java.util.Set;
 /**
  * Compound collision shape whose children are positioned in world coordinates.
  * Relations involving a group report whether any of its children collide.
- * The child instances and the list returned by {@link #getShapes()} are shared with callers.
+ * The child instances and the list returned by {@code getShapes()} are shared with callers.
  * Register the group as a single shape and use {@link #tryMove(float, float)} or
  * {@link #forceMove(float, float)} to move its indexed geometry. After editing the children
  * directly, call {@link #register()} again to refresh the group's collision index.
