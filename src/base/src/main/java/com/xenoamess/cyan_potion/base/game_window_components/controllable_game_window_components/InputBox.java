@@ -62,7 +62,9 @@ import static org.lwjgl.glfw.GLFW.GLFW_KEY_TAB;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_UP;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_V;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_X;
+import static org.lwjgl.glfw.GLFW.GLFW_MOD_CAPS_LOCK;
 import static org.lwjgl.glfw.GLFW.GLFW_MOD_CONTROL;
+import static org.lwjgl.glfw.GLFW.GLFW_MOD_NUM_LOCK;
 import static org.lwjgl.glfw.GLFW.GLFW_MOD_SHIFT;
 import static org.lwjgl.glfw.GLFW.GLFW_PRESS;
 import static org.lwjgl.glfw.GLFW.GLFW_REPEAT;
@@ -292,19 +294,19 @@ public class InputBox extends AbstractControllableGameWindowComponent {
                                                     keyboardEvent.checkMods(GLFW_MOD_SHIFT));
                                             return null;
                                         case GLFW_KEY_A:
-                                            if (keyboardEvent.getAction() == GLFW_PRESS && keyboardEvent.getMods() == GLFW_MOD_CONTROL) {
+                                            if (isControlShortcutPress(keyboardEvent)) {
                                                 setNowSelectStartPos(0);
                                                 setNowSelectEndPos(this.getContentString().length());
                                                 setNowInsertPos(0);
                                             }
                                             return null;
                                         case GLFW_KEY_C:
-                                            if (keyboardEvent.getAction() == GLFW_PRESS && keyboardEvent.getMods() == GLFW_MOD_CONTROL) {
+                                            if (isControlShortcutPress(keyboardEvent)) {
                                                 copySelection();
                                             }
                                             return null;
                                         case GLFW_KEY_V:
-                                            if (keyboardEvent.getAction() == GLFW_PRESS && keyboardEvent.getMods() == GLFW_MOD_CONTROL) {
+                                            if (isControlShortcutPress(keyboardEvent)) {
                                                 String pasted = ClipboardUtil.getText();
                                                 if (!pasted.isEmpty()) {
                                                     insertString(pasted);
@@ -312,8 +314,7 @@ public class InputBox extends AbstractControllableGameWindowComponent {
                                             }
                                             return null;
                                         case GLFW_KEY_X:
-                                            if (keyboardEvent.getAction() == GLFW_PRESS
-                                                    && keyboardEvent.getMods() == GLFW_MOD_CONTROL && copySelection()) {
+                                            if (isControlShortcutPress(keyboardEvent) && copySelection()) {
                                                 insertStringToBetweenNowSelectStartPosAndNowSelectEndPos("");
                                             }
                                             return null;
@@ -464,6 +465,11 @@ public class InputBox extends AbstractControllableGameWindowComponent {
     private boolean hasSelection() {
         return getNowSelectStartPos() >= 0 && getNowSelectEndPos() >= 0
                 && getNowSelectStartPos() != getNowSelectEndPos();
+    }
+
+    private static boolean isControlShortcutPress(KeyboardEvent event) {
+        int heldModifiers = event.getMods() & ~(GLFW_MOD_CAPS_LOCK | GLFW_MOD_NUM_LOCK);
+        return event.getAction() == GLFW_PRESS && heldModifiers == GLFW_MOD_CONTROL;
     }
 
     private boolean copySelection() {

@@ -58,8 +58,12 @@ import static org.lwjgl.glfw.GLFW.GLFW_KEY_UNKNOWN;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_UP;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_V;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_X;
+import static org.lwjgl.glfw.GLFW.GLFW_MOD_ALT;
+import static org.lwjgl.glfw.GLFW.GLFW_MOD_CAPS_LOCK;
 import static org.lwjgl.glfw.GLFW.GLFW_MOD_CONTROL;
+import static org.lwjgl.glfw.GLFW.GLFW_MOD_NUM_LOCK;
 import static org.lwjgl.glfw.GLFW.GLFW_MOD_SHIFT;
+import static org.lwjgl.glfw.GLFW.GLFW_MOD_SUPER;
 import static org.lwjgl.glfw.GLFW.GLFW_MOUSE_BUTTON_LEFT;
 import static org.lwjgl.glfw.GLFW.GLFW_PRESS;
 import static org.lwjgl.glfw.GLFW.GLFW_RELEASE;
@@ -540,6 +544,36 @@ class GameManagerDispatchTest {
         });
         manager.getGameWindowComponentTree().getRoot().newNode(behind);
         return actions;
+    }
+
+    @Test
+    void controlSelectAllIgnoresOnlyLockStatesOnKeyPress() {
+        TestGameManager manager = new TestGameManager();
+        InputBox input = new InputBox(manager.getGameWindow());
+        String text = "A\uD842\uDFB7B";
+        input.setContentString(text);
+        input.setInFocusNow(true);
+        manager.getGameWindowComponentTree().getRoot().newNode(input);
+
+        int bothLocks = GLFW_MOD_CAPS_LOCK | GLFW_MOD_NUM_LOCK;
+        for (int locks : List.of(0, GLFW_MOD_CAPS_LOCK, GLFW_MOD_NUM_LOCK, bothLocks)) {
+            input.setNowInsertPos(1);
+            input.setNowSelectStartPos(-1);
+            input.setNowSelectEndPos(-1);
+            dispatchKey(manager, GLFW_KEY_A, GLFW_PRESS, GLFW_MOD_CONTROL | locks);
+            assertInputSelection(input, 0, text.length(), 0);
+        }
+
+        input.setNowInsertPos(1);
+        input.setNowSelectStartPos(-1);
+        input.setNowSelectEndPos(-1);
+        for (int held : List.of(GLFW_MOD_SHIFT, GLFW_MOD_ALT, GLFW_MOD_SUPER)) {
+            dispatchKey(manager, GLFW_KEY_A, GLFW_PRESS, GLFW_MOD_CONTROL | bothLocks | held);
+            assertInputSelection(input, -1, -1, 1);
+        }
+        dispatchKey(manager, GLFW_KEY_A, GLFW_REPEAT, GLFW_MOD_CONTROL | bothLocks);
+        dispatchKey(manager, GLFW_KEY_A, GLFW_RELEASE, GLFW_MOD_CONTROL | bothLocks);
+        assertInputSelection(input, -1, -1, 1);
     }
 
     @Test
