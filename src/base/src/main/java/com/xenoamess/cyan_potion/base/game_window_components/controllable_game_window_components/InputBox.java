@@ -768,6 +768,8 @@ public class InputBox extends AbstractControllableGameWindowComponent {
         String text = getContentString();
         this.contentString = text.substring(0, contentLengthEnd(text));
         preferredVerticalColumn = Float.NaN;
+        limitNowInsertPos();
+        limitSelection();
     }
 
     /**

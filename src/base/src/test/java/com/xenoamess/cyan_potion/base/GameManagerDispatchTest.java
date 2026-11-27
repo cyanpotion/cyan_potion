@@ -599,6 +599,51 @@ class GameManagerDispatchTest {
     }
 
     @Test
+    void applyingTheLengthLimitClampsTheCaretAndRetainedReverseSelection() {
+        TestGameManager manager = new TestGameManager();
+        InputBox input = new InputBox(manager.getGameWindow());
+        input.setContentString("A\uD842\uDFB7BC");
+        input.setNowInsertPos(5);
+        input.setNowSelectStartPos(5);
+        input.setNowSelectEndPos(3);
+        input.setContentStringLengthLimit(4);
+
+        input.applyContentStringLengthLimit();
+
+        assertAll(
+                () -> assertEquals("A\uD842\uDFB7B", input.getContentString()),
+                () -> assertEquals(4, input.getNowInsertPos()),
+                () -> assertEquals(4, input.getNowSelectStartPos()),
+                () -> assertEquals(3, input.getNowSelectEndPos()));
+    }
+
+    @Test
+    void applyingALengthLimitInsideASupplementaryPairClearsTheRemovedSelection() {
+        TestGameManager manager = new TestGameManager();
+        InputBox input = new InputBox(manager.getGameWindow());
+        input.setContentString("A\uD842\uDFB7B");
+        input.setNowInsertPos(3);
+        input.setNowSelectStartPos(1);
+        input.setNowSelectEndPos(3);
+        input.setInFocusNow(true);
+        manager.getGameWindowComponentTree().getRoot().newNode(input);
+        input.setContentStringLengthLimit(2);
+
+        input.applyContentStringLengthLimit();
+
+        assertAll(
+                () -> assertEquals("A", input.getContentString()),
+                () -> assertEquals(1, input.getNowInsertPos()),
+                () -> assertEquals(-1, input.getNowSelectStartPos()),
+                () -> assertEquals(-1, input.getNowSelectEndPos()));
+
+        manager.poll = () -> manager.getCallbackManager().getCharCallback().invoke(0, 'x');
+        manager.solveEvents();
+        assertEquals("Ax", input.getContentString());
+        assertEquals(2, input.getNowInsertPos());
+    }
+
+    @Test
     void lengthLimitsDoNotLeaveHalfOfASupplementaryCharacter() {
         TestGameManager manager = new TestGameManager();
         InputBox input = new InputBox(manager.getGameWindow());
