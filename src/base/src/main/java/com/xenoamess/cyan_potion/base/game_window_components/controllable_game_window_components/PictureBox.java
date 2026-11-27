@@ -128,8 +128,7 @@ public class PictureBox extends AbstractControllableGameWindowComponent implemen
      */
     @Override
     public void draw(GameWindow gameWindow) {
-        syncPictureBounds();
-        this.picture.draw(gameWindow);
+        syncPictureBounds(picture).draw(gameWindow);
     }
 
     /**
@@ -137,17 +136,7 @@ public class PictureBox extends AbstractControllableGameWindowComponent implemen
      */
     @Override
     public void draw(AbstractScene abstractScene) {
-        syncPictureBounds();
-        this.picture.draw(abstractScene);
-    }
-
-    private void syncPictureBounds() {
-        if (Float.compare(picture.getWidth(), getWidth()) != 0
-                || Float.compare(picture.getHeight(), getHeight()) != 0
-                || Float.compare(picture.getCenterPosX(), getCenterPosX()) != 0
-                || Float.compare(picture.getCenterPosY(), getCenterPosY()) != 0) {
-            picture.cover(this);
-        }
+        syncPictureBounds(picture).draw(abstractScene);
     }
 
     /**

@@ -118,7 +118,7 @@ public class Panel extends AbstractControllableGameWindowComponent {
                             abstractGameWindowComponent.addToGameWindowComponentTree(panel.getSubGameWindowComponentTree().getRoot());
                         }
                     }
-                    panel.getBackgroundPicture().cover(panel);
+                    panel.syncPictureBounds(panel.getBackgroundPicture());
                     panel.getSubGameWindowComponentTree().update();
                     return true;
                 }
@@ -344,7 +344,7 @@ public class Panel extends AbstractControllableGameWindowComponent {
      */
     @Override
     public boolean ifVisibleThenDraw() {
-        this.getBackgroundPicture().draw(this.getGameWindow());
+        syncPictureBounds(getBackgroundPicture()).draw(getGameWindow());
         this.getSubGameWindowComponentTree().draw();
         return true;
     }

@@ -37,6 +37,7 @@ import com.xenoamess.cyan_potion.base.game_window_components.UpdaterBuilder;
 import com.xenoamess.cyan_potion.base.game_window_components.UpdaterInterface;
 import com.xenoamess.cyan_potion.base.io.input.key.Keymap;
 import com.xenoamess.cyan_potion.base.io.input.mouse.MouseButtonEvent;
+import com.xenoamess.cyan_potion.base.visual.AbstractPictureInterface;
 import lombok.EqualsAndHashCode;
 import lombok.ToString;
 import org.jetbrains.annotations.NotNull;
@@ -763,6 +764,16 @@ public abstract class AbstractControllableGameWindowComponent extends AbstractGa
     @SuppressWarnings("SameReturnValue")
     public boolean ifVisibleThenDraw() {
         return true;
+    }
+
+    final AbstractPictureInterface syncPictureBounds(AbstractPictureInterface picture) {
+        if (Float.compare(picture.getWidth(), getWidth()) != 0
+                || Float.compare(picture.getHeight(), getHeight()) != 0
+                || Float.compare(picture.getCenterPosX(), getCenterPosX()) != 0
+                || Float.compare(picture.getCenterPosY(), getCenterPosY()) != 0) {
+            picture.cover(this);
+        }
+        return picture;
     }
 
     //-----getters and setters-----
