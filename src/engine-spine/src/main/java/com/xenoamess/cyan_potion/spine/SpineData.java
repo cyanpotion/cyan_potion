@@ -110,6 +110,13 @@ final class SpineData {
             if (!names.add(boneName)) {
                 throw new IllegalArgumentException("Duplicate Spine bone name '" + boneName + "' in " + file);
             }
+            requireFiniteBoneSetup(boneName, "x", bone.getX(), file);
+            requireFiniteBoneSetup(boneName, "y", bone.getY(), file);
+            requireFiniteBoneSetup(boneName, "rotation", bone.getRotation(), file);
+            requireFiniteBoneSetup(boneName, "scaleX", bone.getScaleX(), file);
+            requireFiniteBoneSetup(boneName, "scaleY", bone.getScaleY(), file);
+            requireFiniteBoneSetup(boneName, "shearX", bone.getShearX(), file);
+            requireFiniteBoneSetup(boneName, "shearY", bone.getShearY(), file);
             if (bone.getParent() == null) {
                 if (rootName != null) {
                     throw new IllegalArgumentException("Multiple Spine root bones '" + rootName
@@ -198,6 +205,13 @@ final class SpineData {
     private static void requireVersion(String version, FileHandle file) {
         if (version == null || !version.startsWith("4.2.")) {
             throw new IllegalArgumentException("Expected a Spine 4.2 export, found " + version + " in " + file);
+        }
+    }
+
+    private static void requireFiniteBoneSetup(String boneName, String property, float value, FileHandle file) {
+        if (!Float.isFinite(value)) {
+            throw new IllegalArgumentException("Spine bone '" + boneName + "' has nonfinite setup "
+                + property + " " + value + " in " + file);
         }
     }
 }

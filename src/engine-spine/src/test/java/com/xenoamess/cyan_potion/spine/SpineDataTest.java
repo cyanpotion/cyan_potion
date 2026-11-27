@@ -420,6 +420,52 @@ class SpineDataTest {
     }
 
     @Test
+    void rejectsJsonBoneTranslationOverflowAfterApplyingImportScale() throws IOException {
+        Path export = Files.writeString(directory.resolve("overflowing-translation.json"), """
+            {"skeleton": {"spine": "4.2.43"}, "bones": [{"name": "root", "x": 4}]}
+            """);
+
+        assertNonfiniteBoneSetupFailure(export, Float.MAX_VALUE, "x");
+    }
+
+    @Test
+    void rejectsJsonBoneRotationOutsideTheFloatRange() throws IOException {
+        Path export = Files.writeString(directory.resolve("overflowing-rotation.json"), """
+            {"skeleton": {"spine": "4.2.43"}, "bones": [{"name": "root", "rotation": 1e40}]}
+            """);
+
+        assertNonfiniteBoneSetupFailure(export, 1, "rotation");
+    }
+
+    @Test
+    void rejectsNonfiniteBinaryBoneTranslation() throws IOException {
+        Path export = directory.resolve("nonfinite-translation.skel");
+        try (var output = new DataOutput(Files.newOutputStream(export))) {
+            writeBinarySkeletonHeader(output);
+            output.writeInt(1, true); // Bone count.
+            writeBinaryBone(output, "root", -1, Float.POSITIVE_INFINITY);
+            writeEmptyBinarySections(output);
+        }
+
+        assertNonfiniteBoneSetupFailure(export, 1, "x");
+    }
+
+    @Test
+    void preservesFiniteMirroringInTheSetupPose() throws IOException {
+        Path export = Files.writeString(directory.resolve("mirrored-setup.json"), """
+            {
+              "skeleton": {"spine": "4.2.43"},
+              "bones": [{"name": "root", "x": 4, "scaleX": -1},
+                        {"name": "child", "parent": "root", "x": 1}]
+            }
+            """);
+        var skeleton = new SpinePlayback(read(export)).skeleton();
+
+        assertEquals(8, skeleton.getRootBone().getWorldX(), 0.001f);
+        assertEquals(6, skeleton.findBone("child").getWorldX(), 0.001f);
+    }
+
+    @Test
     void preservesTheNamesAndScaledBonesForSupportedExports() throws IOException {
         Path json = Files.writeString(directory.resolve("example.JSON"), """
             {
@@ -633,6 +679,14 @@ class SpineDataTest {
     private static void assertMissingRootFailure(Path export) {
         var failure = assertThrows(IllegalArgumentException.class, () -> read(export));
         assertTrue(failure.getMessage().contains("Spine export has no root bone"), failure::getMessage);
+        assertSourcePath(failure, export);
+    }
+
+    private static void assertNonfiniteBoneSetupFailure(Path export, float scale, String property) {
+        var failure = assertThrows(IllegalArgumentException.class,
+            () -> SpineData.read(new FileHandle(export.toFile()), new TextureAtlas(), scale));
+        assertTrue(failure.getMessage().contains("Spine bone 'root' has nonfinite setup " + property + " Infinity"),
+            failure::getMessage);
         assertSourcePath(failure, export);
     }
 
