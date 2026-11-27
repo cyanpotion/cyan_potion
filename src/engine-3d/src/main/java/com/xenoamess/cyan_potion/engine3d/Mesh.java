@@ -24,15 +24,10 @@
 
 package com.xenoamess.cyan_potion.engine3d;
 
-import org.joml.Vector2f;
-import org.joml.Vector3f;
-
-import java.nio.FloatBuffer;
-import java.nio.IntBuffer;
+import java.util.Objects;
 
 /**
- * Represents a 3D mesh containing vertex data.
- * A mesh consists of vertices, normals, texture coordinates, and indices.
+ * Represents a triangle mesh with immutable vertex data.
  *
  * @author XenoAmess
  * @version 0.167.4
@@ -58,13 +53,34 @@ public class Mesh {
      * @param positions vertex positions (x, y, z for each vertex)
      * @param normals   vertex normals (nx, ny, nz for each vertex)
      * @param texCoords texture coordinates (u, v for each vertex)
-     * @param indices   vertex indices for indexed rendering
+     * @param indices   vertex indices in groups of three
+     * @throws IllegalArgumentException if attributes are incomplete or indices do not describe triangles in range
+     * @throws NullPointerException if any attribute or index array is null
      */
     public Mesh(float[] positions, float[] normals, float[] texCoords, int[] indices) {
-        this.positions = positions;
-        this.normals = normals;
-        this.texCoords = texCoords;
-        this.indices = indices;
+        this.positions = Objects.requireNonNull(positions, "positions").clone();
+        this.normals = Objects.requireNonNull(normals, "normals").clone();
+        this.texCoords = Objects.requireNonNull(texCoords, "texCoords").clone();
+        this.indices = Objects.requireNonNull(indices, "indices").clone();
+
+        if (this.positions.length % 3 != 0) {
+            throw new IllegalArgumentException("Each vertex must have three position components");
+        }
+        if (this.normals.length != this.positions.length) {
+            throw new IllegalArgumentException("Each vertex must have three normal components");
+        }
+        int vertexCount = this.positions.length / 3;
+        if (this.texCoords.length != vertexCount * 2) {
+            throw new IllegalArgumentException("Each vertex must have two texture coordinates");
+        }
+        if (this.indices.length % 3 != 0) {
+            throw new IllegalArgumentException("Triangle indices must be in groups of three");
+        }
+        for (int index : this.indices) {
+            if (index < 0 || index >= vertexCount) {
+                throw new IllegalArgumentException("Vertex index out of range: " + index);
+            }
+        }
     }
 
     /**
@@ -75,71 +91,83 @@ public class Mesh {
      */
     public static Mesh createCube(float size) {
         float halfSize = size / 2.0f;
-        
-        // Vertices for a cube
+
         float[] positions = {
-            // Front face
+            // Front
             -halfSize, -halfSize,  halfSize,
              halfSize, -halfSize,  halfSize,
              halfSize,  halfSize,  halfSize,
             -halfSize,  halfSize,  halfSize,
-            // Back face
+            // Back
+             halfSize, -halfSize, -halfSize,
             -halfSize, -halfSize, -halfSize,
             -halfSize,  halfSize, -halfSize,
              halfSize,  halfSize, -halfSize,
+            // Top
+            -halfSize,  halfSize,  halfSize,
+             halfSize,  halfSize,  halfSize,
+             halfSize,  halfSize, -halfSize,
+            -halfSize,  halfSize, -halfSize,
+            // Bottom
+            -halfSize, -halfSize, -halfSize,
              halfSize, -halfSize, -halfSize,
+             halfSize, -halfSize,  halfSize,
+            -halfSize, -halfSize,  halfSize,
+            // Left
+            -halfSize, -halfSize, -halfSize,
+            -halfSize, -halfSize,  halfSize,
+            -halfSize,  halfSize,  halfSize,
+            -halfSize,  halfSize, -halfSize,
+            // Right
+             halfSize, -halfSize,  halfSize,
+             halfSize, -halfSize, -halfSize,
+             halfSize,  halfSize, -halfSize,
+             halfSize,  halfSize,  halfSize,
         };
-        
-        float[] normals = {
-            // Front face
-            0.0f, 0.0f, 1.0f,
-            0.0f, 0.0f, 1.0f,
-            0.0f, 0.0f, 1.0f,
-            0.0f, 0.0f, 1.0f,
-            // Back face
-            0.0f, 0.0f, -1.0f,
-            0.0f, 0.0f, -1.0f,
-            0.0f, 0.0f, -1.0f,
-            0.0f, 0.0f, -1.0f,
+        float[] faceNormals = {
+            0, 0, 1,
+            0, 0, -1,
+            0, 1, 0,
+            0, -1, 0,
+            -1, 0, 0,
+            1, 0, 0,
         };
-        
-        float[] texCoords = {
-            0.0f, 0.0f,
-            1.0f, 0.0f,
-            1.0f, 1.0f,
-            0.0f, 1.0f,
-            0.0f, 0.0f,
-            0.0f, 1.0f,
-            1.0f, 1.0f,
-            1.0f, 0.0f,
-        };
-        
-        int[] indices = {
-            0, 1, 2, 2, 3, 0,       // Front face
-            4, 5, 6, 6, 7, 4,       // Back face
-            3, 2, 6, 6, 5, 3,       // Top face
-            0, 4, 7, 7, 1, 0,       // Bottom face
-            0, 3, 5, 5, 4, 0,       // Left face
-            1, 7, 6, 6, 2, 1,       // Right face
-        };
-        
+        float[] quadTexCoords = {0, 0, 1, 0, 1, 1, 0, 1};
+        int[] quadIndices = {0, 1, 2, 2, 3, 0};
+        int faceCount = faceNormals.length / 3;
+        int verticesPerFace = quadTexCoords.length / 2;
+        float[] normals = new float[positions.length];
+        float[] texCoords = new float[faceCount * quadTexCoords.length];
+        int[] indices = new int[faceCount * quadIndices.length];
+
+        for (int face = 0; face < faceCount; face++) {
+            int firstVertex = face * verticesPerFace;
+            for (int vertex = 0; vertex < verticesPerFace; vertex++) {
+                System.arraycopy(faceNormals, face * 3, normals, (firstVertex + vertex) * 3, 3);
+            }
+            System.arraycopy(quadTexCoords, 0, texCoords, face * quadTexCoords.length, quadTexCoords.length);
+            for (int index = 0; index < quadIndices.length; index++) {
+                indices[face * quadIndices.length + index] = firstVertex + quadIndices[index];
+            }
+        }
+
         return new Mesh(positions, normals, texCoords, indices);
     }
 
     public float[] getPositions() {
-        return positions;
+        return positions.clone();
     }
 
     public float[] getNormals() {
-        return normals;
+        return normals.clone();
     }
 
     public float[] getTexCoords() {
-        return texCoords;
+        return texCoords.clone();
     }
 
     public int[] getIndices() {
-        return indices;
+        return indices.clone();
     }
 
     public int getVertexCount() {
