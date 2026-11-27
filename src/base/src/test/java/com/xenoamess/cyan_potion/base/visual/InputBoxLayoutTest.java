@@ -18,6 +18,7 @@ import java.nio.FloatBuffer;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_DOWN;
+import static org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_UP;
 import static org.lwjgl.glfw.GLFW.GLFW_MOUSE_BUTTON_LEFT;
 import static org.lwjgl.glfw.GLFW.GLFW_PRESS;
@@ -79,7 +80,7 @@ class InputBoxLayoutTest {
         font.measuredGlyphs = 0;
         input.process(new KeyboardEvent(0, GLFW_KEY_DOWN, 0, GLFW_PRESS, 0));
 
-        assertEquals(4, input.getNowInsertPos());
+        assertEquals(5, input.getNowInsertPos());
         assertEquals(2, font.measuredGlyphs);
     }
 
@@ -128,6 +129,52 @@ class InputBoxLayoutTest {
         input.process(new TextEvent(0, "Z"));
 
         assertContentBeforeLongTail("ZAB\nAB\n");
+    }
+
+    @Test
+    void keepsTheOriginalColumnAcrossShortAndEmptyRowsAndWindowResizing() {
+        String row = "A\uD842\uDFB7B";
+        input.setContentString(row + "\nQ\n\n" + row);
+        input.setNowInsertPos(3);
+        input.setInFocusNow(true);
+
+        navigate(GLFW_KEY_DOWN);
+        assertEquals(6, input.getNowInsertPos());
+        navigate(GLFW_KEY_DOWN);
+        assertEquals(7, input.getNowInsertPos());
+
+        input.getGameWindow().setRealWindowSize(150, 100);
+        navigate(GLFW_KEY_DOWN);
+        assertEquals(11, input.getNowInsertPos());
+        navigate(GLFW_KEY_UP);
+        navigate(GLFW_KEY_UP);
+        navigate(GLFW_KEY_UP);
+        assertEquals(3, input.getNowInsertPos());
+    }
+
+    @Test
+    void resetsTheColumnAfterHorizontalMovementAndTextReplacement() {
+        String text = "AAAA\nA\nAAAA";
+        input.setContentString(text);
+        input.setInFocusNow(true);
+        input.setNowInsertPos(3);
+
+        navigate(GLFW_KEY_DOWN);
+        assertEquals(6, input.getNowInsertPos());
+        navigate(GLFW_KEY_LEFT);
+        navigate(GLFW_KEY_DOWN);
+        assertEquals(7, input.getNowInsertPos());
+
+        input.setNowInsertPos(3);
+        navigate(GLFW_KEY_DOWN);
+        assertEquals(6, input.getNowInsertPos());
+        input.setContentString(text + "!");
+        navigate(GLFW_KEY_DOWN);
+        assertEquals(8, input.getNowInsertPos());
+    }
+
+    private void navigate(int key) {
+        input.process(new KeyboardEvent(0, key, 0, GLFW_PRESS, 0));
     }
 
     private void assertContentBeforeLongTail(String expected) {

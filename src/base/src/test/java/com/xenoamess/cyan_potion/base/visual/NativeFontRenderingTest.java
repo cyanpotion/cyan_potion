@@ -137,7 +137,7 @@ class NativeFontRenderingTest {
                 key(window, GLFW_KEY_DOWN);
                 assertEquals(6, input.getNowInsertPos());
                 key(window, GLFW_KEY_DOWN);
-                assertEquals(7, input.getNowInsertPos());
+                assertEquals(12, input.getNowInsertPos());
                 key(window, GLFW_KEY_UP);
                 assertEquals(6, input.getNowInsertPos());
 

@@ -101,8 +101,11 @@ public class InputBox extends AbstractControllableGameWindowComponent {
     private String contentString = "";
 
     @Getter
-    @Setter
     private int nowInsertPos = 0;
+
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    private float preferredVerticalColumn = Float.NaN;
 
     @Getter
     @Setter
@@ -334,8 +337,22 @@ public class InputBox extends AbstractControllableGameWindowComponent {
         );
     }
 
+    /**
+     * Sets the insertion position and starts a new vertical navigation sequence.
+     *
+     * @param nowInsertPos insertion offset in UTF-16 code units
+     */
+    public void setNowInsertPos(int nowInsertPos) {
+        this.nowInsertPos = nowInsertPos;
+        preferredVerticalColumn = Float.NaN;
+    }
+
     private void limitNowInsertPos() {
-        setNowInsertPos(textBoundary(getNowInsertPos()));
+        int position = getNowInsertPos();
+        int boundary = textBoundary(position);
+        if (boundary != position) {
+            setNowInsertPos(boundary);
+        }
     }
 
     private int indexAtMouse(MouseButtonEvent event) {
@@ -346,9 +363,20 @@ public class InputBox extends AbstractControllableGameWindowComponent {
     private void moveInsertVertically(int direction) {
         Vector2f position = new Vector2f();
         drawTextGivenHeightLeftTopAndGetIndex(Float.NaN, Float.NaN, false, position);
-        int index = drawTextGivenHeightLeftTopAndGetIndex(position.x, position.y + direction * toRealY(getCharHeight()),
-                false, null);
+        float rowHeight = toRealY(getCharHeight());
+        float left = toRealX(getLeftTopPosX());
+        float column = preferredVerticalColumn;
+        float targetX = position.x;
+        if (Float.isFinite(left) && Float.isFinite(rowHeight) && rowHeight > 0) {
+            if (Float.isFinite(column)) {
+                targetX = left + column * rowHeight;
+            } else {
+                column = (position.x - left) / rowHeight;
+            }
+        }
+        int index = drawTextGivenHeightLeftTopAndGetIndex(targetX, position.y + direction * rowHeight, false, null);
         setNowInsertPos(textBoundary(index));
+        preferredVerticalColumn = column;
     }
 
     private float toRealX(float logicalX) {
@@ -406,6 +434,7 @@ public class InputBox extends AbstractControllableGameWindowComponent {
     }
 
     private void moveInsertPos(int direction) {
+        preferredVerticalColumn = Float.NaN;
         if (hasSelection()) {
             int start = getNowSelectStartPos();
             int end = getNowSelectEndPos();
@@ -639,6 +668,7 @@ public class InputBox extends AbstractControllableGameWindowComponent {
         }
 
         this.contentString = text;
+        preferredVerticalColumn = Float.NaN;
         if (caret >= 0) {
             setNowInsertPos(caret);
         }
@@ -659,6 +689,7 @@ public class InputBox extends AbstractControllableGameWindowComponent {
     public void applyContentStringLengthLimit() {
         String text = getContentString();
         this.contentString = text.substring(0, contentLengthEnd(text));
+        preferredVerticalColumn = Float.NaN;
     }
 
     /**
