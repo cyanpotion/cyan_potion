@@ -1,0 +1,194 @@
+package com.xenoamess.cyan_potion.base.render;
+
+import com.xenoamess.cyan_potion.base.GameManager;
+import com.xenoamess.cyan_potion.base.GameWindow;
+import com.xenoamess.cyan_potion.base.setting_file.GameSettings;
+import com.xenoamess.multi_language.MultiLanguageStructure;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.lwjgl.opengl.GL;
+
+import java.awt.image.BufferedImage;
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+import static com.xenoamess.multi_language.MultiLanguageStructure.ENGLISH;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
+import static org.lwjgl.opengl.GL11.GL_BACK;
+import static org.lwjgl.opengl.GL11.GL_COLOR_BUFFER_BIT;
+import static org.lwjgl.opengl.GL11.GL_DITHER;
+import static org.lwjgl.opengl.GL11.GL_FRONT;
+import static org.lwjgl.opengl.GL11.GL_NO_ERROR;
+import static org.lwjgl.opengl.GL11.GL_PACK_ALIGNMENT;
+import static org.lwjgl.opengl.GL11.GL_PACK_ROW_LENGTH;
+import static org.lwjgl.opengl.GL11.GL_PACK_SKIP_PIXELS;
+import static org.lwjgl.opengl.GL11.GL_PACK_SKIP_ROWS;
+import static org.lwjgl.opengl.GL11.GL_PACK_SWAP_BYTES;
+import static org.lwjgl.opengl.GL11.GL_READ_BUFFER;
+import static org.lwjgl.opengl.GL11.GL_RGBA8;
+import static org.lwjgl.opengl.GL11.GL_SCISSOR_TEST;
+import static org.lwjgl.opengl.GL11.GL_TRUE;
+import static org.lwjgl.opengl.GL11.glClear;
+import static org.lwjgl.opengl.GL11.glClearColor;
+import static org.lwjgl.opengl.GL11.glDisable;
+import static org.lwjgl.opengl.GL11.glDrawBuffer;
+import static org.lwjgl.opengl.GL11.glEnable;
+import static org.lwjgl.opengl.GL11.glGetError;
+import static org.lwjgl.opengl.GL11.glGetInteger;
+import static org.lwjgl.opengl.GL11.glPixelStorei;
+import static org.lwjgl.opengl.GL11.glReadBuffer;
+import static org.lwjgl.opengl.GL11.glScissor;
+import static org.lwjgl.opengl.GL15.GL_STREAM_READ;
+import static org.lwjgl.opengl.GL15.glBindBuffer;
+import static org.lwjgl.opengl.GL15.glBufferData;
+import static org.lwjgl.opengl.GL15.glDeleteBuffers;
+import static org.lwjgl.opengl.GL15.glGenBuffers;
+import static org.lwjgl.opengl.GL21.GL_PIXEL_PACK_BUFFER;
+import static org.lwjgl.opengl.GL21.GL_PIXEL_PACK_BUFFER_BINDING;
+import static org.lwjgl.opengl.GL30.GL_COLOR_ATTACHMENT0;
+import static org.lwjgl.opengl.GL30.GL_DRAW_FRAMEBUFFER;
+import static org.lwjgl.opengl.GL30.GL_DRAW_FRAMEBUFFER_BINDING;
+import static org.lwjgl.opengl.GL30.GL_FRAMEBUFFER;
+import static org.lwjgl.opengl.GL30.GL_FRAMEBUFFER_COMPLETE;
+import static org.lwjgl.opengl.GL30.GL_READ_FRAMEBUFFER;
+import static org.lwjgl.opengl.GL30.GL_READ_FRAMEBUFFER_BINDING;
+import static org.lwjgl.opengl.GL30.GL_RENDERBUFFER;
+import static org.lwjgl.opengl.GL30.glBindFramebuffer;
+import static org.lwjgl.opengl.GL30.glBindRenderbuffer;
+import static org.lwjgl.opengl.GL30.glCheckFramebufferStatus;
+import static org.lwjgl.opengl.GL30.glDeleteFramebuffers;
+import static org.lwjgl.opengl.GL30.glDeleteRenderbuffers;
+import static org.lwjgl.opengl.GL30.glFramebufferRenderbuffer;
+import static org.lwjgl.opengl.GL30.glGenFramebuffers;
+import static org.lwjgl.opengl.GL30.glGenRenderbuffers;
+import static org.lwjgl.opengl.GL30.glRenderbufferStorage;
+
+class NativeFramebufferCaptureTest {
+    @Test
+    void rejectsAWindowWithoutADrawableFramebuffer() {
+        GameWindow window = new GameWindow(new GameManager());
+        assertThrows(IllegalStateException.class, () -> FramebufferCapture.readBackBuffer(window, true));
+    }
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "CYAN_POTION_NATIVE_TESTS", matches = "true")
+    void capturesTheDefaultBackBufferAndRestoresPackAndFramebufferState() {
+        GameWindow window = createWindow();
+        try {
+            window.init();
+            window.showWindow();
+            assumeTrue(GL.getCapabilities().OpenGL30, "The state sentinels require core framebuffer bindings");
+
+            int width = window.getFramebufferWidth();
+            int height = window.getFramebufferHeight();
+            paintBackBuffer(width, height);
+            verifyWithStateSentinels(window, width, height);
+            assertEquals(GL_NO_ERROR, glGetError());
+        } finally {
+            window.close();
+        }
+    }
+
+    private static void paintBackBuffer(int width, int height) {
+        glDrawBuffer(GL_BACK);
+        glDisable(GL_DITHER);
+        glClearColor(1f, 0f, 0f, 64f / 255f);
+        glClear(GL_COLOR_BUFFER_BIT);
+        glEnable(GL_SCISSOR_TEST);
+        glScissor(0, height / 2, width, height - height / 2);
+        glClearColor(0f, 0f, 1f, 192f / 255f);
+        glClear(GL_COLOR_BUFFER_BIT);
+        glDisable(GL_SCISSOR_TEST);
+    }
+
+    private static void verifyWithStateSentinels(GameWindow window, int width, int height) {
+        int packBuffer = glGenBuffers();
+        int readFramebuffer = glGenFramebuffers();
+        int drawFramebuffer = glGenFramebuffers();
+        int readColor = glGenRenderbuffers();
+        try {
+            glReadBuffer(GL_FRONT);
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, readFramebuffer);
+            glBindRenderbuffer(GL_RENDERBUFFER, readColor);
+            glRenderbufferStorage(GL_RENDERBUFFER, GL_RGBA8, 1, 1);
+            glFramebufferRenderbuffer(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, readColor);
+            glReadBuffer(GL_COLOR_ATTACHMENT0);
+            assertEquals(GL_FRAMEBUFFER_COMPLETE, glCheckFramebufferStatus(GL_READ_FRAMEBUFFER));
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, drawFramebuffer);
+
+            glBindBuffer(GL_PIXEL_PACK_BUFFER, packBuffer);
+            glBufferData(GL_PIXEL_PACK_BUFFER, 64, GL_STREAM_READ);
+            int rowLength = width / 2;
+            glPixelStorei(GL_PACK_ALIGNMENT, 8);
+            glPixelStorei(GL_PACK_ROW_LENGTH, rowLength);
+            glPixelStorei(GL_PACK_SKIP_ROWS, 1);
+            glPixelStorei(GL_PACK_SKIP_PIXELS, 2);
+            glPixelStorei(GL_PACK_SWAP_BYTES, GL_TRUE);
+
+            BufferedImage alpha = FramebufferCapture.readBackBuffer(window, true);
+            BufferedImage opaque = FramebufferCapture.readBackBuffer(window, false);
+            assertPixels(alpha, width, height, BufferedImage.TYPE_INT_ARGB, 0xC00000FF, 0x40FF0000);
+            assertPixels(opaque, width, height, BufferedImage.TYPE_INT_RGB, 0xFF0000FF, 0xFFFF0000);
+            assertNotSame(alpha.getRaster().getDataBuffer(), opaque.getRaster().getDataBuffer());
+
+            assertEquals(readFramebuffer, glGetInteger(GL_READ_FRAMEBUFFER_BINDING));
+            assertEquals(drawFramebuffer, glGetInteger(GL_DRAW_FRAMEBUFFER_BINDING));
+            assertEquals(GL_COLOR_ATTACHMENT0, glGetInteger(GL_READ_BUFFER));
+            assertEquals(packBuffer, glGetInteger(GL_PIXEL_PACK_BUFFER_BINDING));
+            assertEquals(8, glGetInteger(GL_PACK_ALIGNMENT));
+            assertEquals(rowLength, glGetInteger(GL_PACK_ROW_LENGTH));
+            assertEquals(1, glGetInteger(GL_PACK_SKIP_ROWS));
+            assertEquals(2, glGetInteger(GL_PACK_SKIP_PIXELS));
+            assertEquals(GL_TRUE, glGetInteger(GL_PACK_SWAP_BYTES));
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+            assertEquals(GL_FRONT, glGetInteger(GL_READ_BUFFER));
+        } finally {
+            glBindFramebuffer(GL_FRAMEBUFFER, 0);
+            glBindRenderbuffer(GL_RENDERBUFFER, 0);
+            glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+            glDeleteFramebuffers(readFramebuffer);
+            glDeleteFramebuffers(drawFramebuffer);
+            glDeleteRenderbuffers(readColor);
+            glDeleteBuffers(packBuffer);
+        }
+    }
+
+    private static void assertPixels(BufferedImage image, int width, int height, int type, int top, int bottom) {
+        assertEquals(type, image.getType());
+        assertEquals(width, image.getWidth());
+        assertEquals(height, image.getHeight());
+        assertEquals(top, image.getRGB(width / 2, 0));
+        assertEquals(bottom, image.getRGB(width / 2, height - 1));
+    }
+
+    private static GameWindow createWindow() {
+        GameManager manager = new GameManager() {
+            private final GameWindow window = new GameWindow(this);
+
+            @Override
+            public GameWindow getGameWindow() {
+                return window;
+            }
+        };
+        Path assets = Path.of("resources");
+        if (!Files.isDirectory(assets)) {
+            assets = Path.of("../../resources").normalize();
+        }
+        GameSettings settings = new GameSettings(null);
+        settings.setTitleTextID("framebuffer-capture-test");
+        settings.setIconFilePath(assets.resolve("www/icon/icon.png").toUri().toString());
+        settings.setShaderFolderPath(assets.resolve("shaders").toUri().toString());
+        manager.getDataCenter().setGameSettings(settings);
+        MultiLanguageStructure text = new MultiLanguageStructure();
+        text.putText(ENGLISH, "framebuffer-capture-test", "Framebuffer capture test");
+        text.setCurrentLanguage(ENGLISH);
+        manager.getDataCenter().setTextStructure(text);
+        GameWindow window = manager.getGameWindow();
+        window.setLogicWindowSize(160, 90);
+        window.setRealWindowSize(96, 64);
+        return window;
+    }
+}
