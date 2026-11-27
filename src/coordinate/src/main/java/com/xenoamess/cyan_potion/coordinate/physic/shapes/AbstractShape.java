@@ -276,6 +276,10 @@ public abstract class AbstractShape implements AbstractMutableArea {
      * @throws IllegalArgumentException if the bounds exceed the spatial index's range or cell limit
      */
     public Set<ImmutablePair<Integer, Integer>> getBoxes() {
+        return collectBoxes(null);
+    }
+
+    private Set<ImmutablePair<Integer, Integer>> collectBoxes(Set<ImmutablePair<Integer, Integer>> reusableBoxes) {
         float left = minX();
         float right = maxX();
         float top = minY();
@@ -294,10 +298,18 @@ public abstract class AbstractShape implements AbstractMutableArea {
             return getBoxesForOversizedBounds();
         }
         int boxCount = (int) (columns * rows);
+        var firstBox = new ImmutablePair<>(minBoxX, minBoxY);
+        // Both corners and the count determine equality for rectangular cell coverage.
+        if (reusableBoxes != null && reusableBoxes.size() == boxCount && reusableBoxes.contains(firstBox)
+                && (boxCount == 1 || reusableBoxes.contains(new ImmutablePair<>(maxBoxX, maxBoxY)))) {
+            return reusableBoxes;
+        }
         int initialCapacity = (boxCount * 4 + 2) / 3; // Round up for the default 0.75 load factor.
         Set<ImmutablePair<Integer, Integer>> boxes = new HashSet<>(initialCapacity);
+        boxes.add(firstBox);
         for (long y = minBoxY; y <= maxBoxY; y++) {
-            for (long x = minBoxX; x <= maxBoxX; x++) {
+            long firstX = y == minBoxY ? (long) minBoxX + 1 : minBoxX;
+            for (long x = firstX; x <= maxBoxX; x++) {
                 boxes.add(new ImmutablePair<>((int) x, (int) y));
             }
         }
@@ -418,11 +430,19 @@ public abstract class AbstractShape implements AbstractMutableArea {
         return projected;
     }
 
+    private Set<ImmutablePair<Integer, Integer>> projectedBoxes(AbstractShape projected) {
+        Class<?> type = getClass();
+        if (type == HorizontalRectangle.class || type == Circle.class) {
+            return projected.collectBoxes(registeredBoxes);
+        }
+        return projected.getBoxes();
+    }
+
     private boolean checkMovement(float movementX, float movementY, boolean commit) {
         AbstractEntityScene scene = getEntity().getScene();
         synchronized (scene) {
             AbstractShape projected = projectMovement(movementX, movementY);
-            Set<ImmutablePair<Integer, Integer>> boxes = projected.getBoxes();
+            Set<ImmutablePair<Integer, Integer>> boxes = projectedBoxes(projected);
             Set<AbstractShape> collisions = findCollisions(scene, projected, boxes);
             if (!scene.getShapeCollisionSet().getOrDefault(this, Set.of()).containsAll(collisions)) {
                 return false;
@@ -454,21 +474,23 @@ public abstract class AbstractShape implements AbstractMutableArea {
 
     private void updateRegistration(AbstractEntityScene scene, Set<ImmutablePair<Integer, Integer>> boxes,
                                     Set<AbstractShape> collisions) {
-        var spatialIndex = scene.getBoxToShapeMap();
-        for (var box : registeredBoxes) {
-            if (!boxes.contains(box)) {
-                spatialIndex.computeIfPresent(box, (ignored, shapes) -> {
-                    shapes.remove(this);
-                    return shapes.isEmpty() ? null : shapes;
-                });
+        if (boxes != registeredBoxes) {
+            var spatialIndex = scene.getBoxToShapeMap();
+            for (var box : registeredBoxes) {
+                if (!boxes.contains(box)) {
+                    spatialIndex.computeIfPresent(box, (ignored, shapes) -> {
+                        shapes.remove(this);
+                        return shapes.isEmpty() ? null : shapes;
+                    });
+                }
             }
-        }
-        for (var box : boxes) {
-            if (!registeredBoxes.contains(box)) {
-                spatialIndex.computeIfAbsent(box, ignored -> newIdentitySet()).add(this);
+            for (var box : boxes) {
+                if (!registeredBoxes.contains(box)) {
+                    spatialIndex.computeIfAbsent(box, ignored -> newIdentitySet()).add(this);
+                }
             }
+            registeredBoxes = boxes;
         }
-        registeredBoxes = boxes;
 
         var collisionIndex = scene.getShapeCollisionSet();
         Set<AbstractShape> previous = collisionIndex.getOrDefault(this, Set.of());
@@ -513,7 +535,7 @@ public abstract class AbstractShape implements AbstractMutableArea {
         }
         synchronized (scene) {
             AbstractShape projected = projectMovement(movementX, movementY);
-            Set<ImmutablePair<Integer, Integer>> boxes = projected.getBoxes();
+            Set<ImmutablePair<Integer, Integer>> boxes = projectedBoxes(projected);
             Set<AbstractShape> collisions = findCollisions(scene, projected, boxes);
             move(movementX, movementY);
             if (registeredScene == scene) {
