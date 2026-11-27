@@ -56,3 +56,15 @@ ticks. The sensor begins at tick 42 and ends at tick 53. The floor contact begin
 approximately `y = 460` at tick 120. Capture the resting pose, inspect `engine_events`, then reset and check tick zero.
 Compare the rope end across screenshots and check that the pinned node keeps its original coordinates.
 `PhysicsDemoSessionTest` checks the same rules and command validation without starting GLFW.
+
+## Z-axis example
+
+Start the example in a native engine window after building the demos.
+
+```powershell
+java -cp $demoClasspath com.xenoamess.cyan_potion.demo.ZAxisExample
+```
+
+The four colored panels have Z values of 0, 10, 20, and 1000. Click a panel to see the Z value of the top layer at that point.
+
+The example publishes `src/demo/target/z-axis-automation-session.json`. Pass `SessionFile=path` as one argument to change it. MCP exposes `ui_click` with integer `x` and `y` coordinates in the logical viewport. `engine_status` reports `lastClickedZ`, which starts as `null`. `engine_screenshot` captures the rendered layers. Run `node scripts/z-axis-smoke.mjs` to check the native window and public MCP command.
