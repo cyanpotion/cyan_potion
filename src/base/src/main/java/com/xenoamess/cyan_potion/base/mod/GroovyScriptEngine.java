@@ -162,14 +162,21 @@ public class GroovyScriptEngine implements AutoCloseable {
      * @throws ScriptException if execution fails
      */
     public Object executeScript(String script, Bindings bindings) throws ScriptException {
-        String cacheKey = generateCacheKey(script);
-        CompiledScript compiled = compiledScriptCache.computeIfAbsent(cacheKey, k -> {
-            try {
-                return compile(script);
-            } catch (ScriptException e) {
-                throw new RuntimeException("Failed to compile script", e);
+        CompiledScript compiled;
+        try {
+            compiled = compiledScriptCache.computeIfAbsent(script, source -> {
+                try {
+                    return compile(source);
+                } catch (ScriptException failure) {
+                    throw new RuntimeException(failure);
+                }
+            });
+        } catch (RuntimeException failure) {
+            if (failure.getCause() instanceof ScriptException compilationFailure) {
+                throw compilationFailure;
             }
-        });
+            throw failure;
+        }
         return compiled.eval(bindings);
     }
 
@@ -294,16 +301,6 @@ public class GroovyScriptEngine implements AutoCloseable {
         bindings.put("__engine__", this);
         
         return bindings;
-    }
-
-    /**
-     * Generates a cache key for a script.
-     *
-     * @param script the script source
-     * @return the cache key
-     */
-    private String generateCacheKey(String script) {
-        return Integer.toHexString(script.hashCode());
     }
 
     /**
