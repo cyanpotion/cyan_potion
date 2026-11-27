@@ -1,0 +1,146 @@
+package com.xenoamess.cyan_potion.coordinate.physic.dynamics;
+
+import com.xenoamess.cyan_potion.coordinate.physic.dynamics.ColliderSlide2D.Motion;
+import com.xenoamess.cyan_potion.coordinate.physic.dynamics.ColliderSlide2D.Obstacle;
+import com.xenoamess.cyan_potion.coordinate.physic.dynamics.ColliderSlide2D.Status;
+import com.xenoamess.cyan_potion.coordinate.physic.dynamics.ColliderSlide2D.Touch;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class ColliderSlide2DTest {
+    private static final double EPSILON = 1e-12;
+    private static final ColliderShape.Box BOX = new ColliderShape.Box(0.5, 0.5);
+    private static final ColliderShape.Circle CIRCLE = new ColliderShape.Circle(0.5);
+
+    @Test
+    void stopsAtThinWallWithAClearEndpointAndSlidesAlongIt() {
+        Obstacle wall = new Obstacle(1, new ColliderShape.Box(0.1, 10), 0, 0);
+
+        Motion motion = ColliderSlide2D.moveAndSlide(BOX, -5, 0, 10, 4, List.of(wall));
+
+        assertMotion(motion, -0.6, 4, 4.4, 4, Status.RESOLVED);
+        assertEquals(List.of(new Touch(1, -1, 0)), motion.touches());
+    }
+
+    @Test
+    void perpendicularWallsStopBothAxesAndTieOrderIsStable() {
+        Obstacle right = new Obstacle(41, new ColliderShape.Box(0.5, 10), 2.5, 0);
+        Obstacle top = new Obstacle(3, new ColliderShape.Box(10, 0.5), 0, 2.5);
+
+        Motion motion = ColliderSlide2D.moveAndSlide(BOX, 0, 0, 3, 3, List.of(right, top));
+
+        assertMotion(motion, 1.5, 1.5, 1.5, 1.5, Status.RESOLVED);
+        assertEquals(List.of(new Touch(3, 0, -1), new Touch(41, -1, 0)), motion.touches());
+        assertEquals(motion, ColliderSlide2D.moveAndSlide(BOX, 0, 0, 3, 3, List.of(top, right)));
+    }
+
+    @Test
+    void singleBoxCornerCanSlideAlongTheAlternateAxis() {
+        Obstacle corner = new Obstacle(1, BOX, 2.5, 2.5);
+
+        Motion motion = ColliderSlide2D.moveAndSlide(BOX, 0, 0.75, 4, 2, List.of(corner));
+
+        assertMotion(motion, 4, 1.5, 4, 0.75, Status.RESOLVED);
+        assertEquals(List.of(new Touch(1, -1, 0)), motion.touches());
+    }
+
+    @Test
+    void strictStartingPenetrationHoldsAndTouchOnlyBlocksInwardMovement() {
+        Obstacle circle = new Obstacle(2, CIRCLE, 0, 0);
+        List<Obstacle> obstacles = List.of(circle);
+
+        Motion initial = ColliderSlide2D.moveAndSlide(CIRCLE, -0.75, 0, -3, 0, obstacles);
+        assertMotion(initial, -0.75, 0, 0, 0, Status.INITIAL_OVERLAP);
+        assertEquals(List.of(new Touch(2, -1, 0)), initial.touches());
+
+        Motion tangent = ColliderSlide2D.moveAndSlide(CIRCLE, -1, 0, 0, 1, obstacles);
+        assertMotion(tangent, -1, 1, 0, 1, Status.RESOLVED);
+        assertTrue(tangent.touches().isEmpty());
+
+        Motion away = ColliderSlide2D.moveAndSlide(CIRCLE, -1, 0, -1, 0, obstacles);
+        assertMotion(away, -2, 0, -1, 0, Status.RESOLVED);
+        assertTrue(away.touches().isEmpty());
+
+        Motion inward = ColliderSlide2D.moveAndSlide(CIRCLE, -1, 0, 1, 0, obstacles);
+        assertMotion(inward, -1, 0, 0, 0, Status.RESOLVED);
+        assertEquals(List.of(new Touch(2, -1, 0)), inward.touches());
+    }
+
+    @Test
+    void curvedProjectionSearchesASecondObstacleOutsideTheOriginalSweep() {
+        Obstacle curve = new Obstacle(9, CIRCLE, 2, -0.6);
+        Obstacle ceiling = new Obstacle(2, new ColliderShape.Box(2, 0.1), 2, 1.5);
+
+        Motion motion = ColliderSlide2D.moveAndSlide(CIRCLE, 0, 0, 4, 0, List.of(ceiling, curve));
+
+        assertMotion(motion, 2.208, 0.9, 2.208, 0.9, Status.RESOLVED);
+        assertEquals(List.of(9L, 2L), motion.touches().stream().map(Touch::obstacleId).toList());
+        assertEquals(-0.8, motion.touches().get(0).normalX(), EPSILON);
+        assertEquals(0.6, motion.touches().get(0).normalY(), EPSILON);
+        assertEquals(new Touch(2, 0, -1), motion.touches().get(1));
+    }
+
+    @Test
+    void reportsAContactAtTheTerminalPosition() {
+        Obstacle target = new Obstacle(5, BOX, 2, 0);
+
+        Motion motion = ColliderSlide2D.moveAndSlide(BOX, 0, 0, 1, 0, List.of(target));
+
+        assertMotion(motion, 1, 0, 1, 0, Status.RESOLVED);
+        assertEquals(List.of(new Touch(5, -1, 0)), motion.touches());
+    }
+
+    @Test
+    void roundedImpactCannotPassToTheFarSideOfATinyObstacle() {
+        var small = new ColliderShape.Box(0.125, 0.125);
+        Obstacle target = new Obstacle(4, small, -0.5, 0);
+        double start = -0x1p60;
+
+        Motion motion = ColliderSlide2D.moveAndSlide(small, start, 0, 0x1p61, 0, List.of(target));
+
+        assertTrue(motion.x() > start);
+        assertTrue(motion.x() <= -0.75);
+        assertEquals(motion.x() - start, motion.appliedX());
+        assertEquals(Status.RESOLVED, motion.status());
+        assertEquals(List.of(new Touch(4, -1, 0)), motion.touches());
+    }
+
+    @Test
+    void shortImpactStepRetreatsEnoughToSlidePastRoundedContact() {
+        var moving = new ColliderShape.Box(1.034218473381504, 0.8888178958281441);
+        var blocker = new ColliderShape.Box(0.2731555391347754, 0.7219304849423859);
+        Obstacle target = new Obstacle(7, blocker, 0.48734693768383686, 1.6624326870358885);
+        double dx = 11.33485422083713;
+        double dy = 1.7443756580428307;
+        double contactY = target.y() - moving.halfHeight() - blocker.halfHeight();
+
+        Motion motion = ColliderSlide2D.moveAndSlide(moving, 0, 0, dx, dy, List.of(target));
+
+        assertMotion(motion, dx, contactY, dx, contactY, Status.RESOLVED);
+        assertEquals(List.of(new Touch(7, 0, -1)), motion.touches());
+    }
+
+    @Test
+    void rejectsDuplicateObstacleIdsAndMakesTouchesImmutable() {
+        Obstacle target = new Obstacle(4, BOX, 2, 0);
+        assertThrows(IllegalArgumentException.class,
+                () -> ColliderSlide2D.moveAndSlide(BOX, 0, 0, 4, 0,
+                        List.of(target, new Obstacle(4, BOX, 4, 0))));
+
+        Motion motion = ColliderSlide2D.moveAndSlide(BOX, 0, 0, 2, 0, List.of(target));
+        assertThrows(UnsupportedOperationException.class, () -> motion.touches().clear());
+    }
+
+    private static void assertMotion(Motion motion, double x, double y, double dx, double dy, Status status) {
+        assertEquals(x, motion.x(), EPSILON);
+        assertEquals(y, motion.y(), EPSILON);
+        assertEquals(dx, motion.appliedX(), EPSILON);
+        assertEquals(dy, motion.appliedY(), EPSILON);
+        assertEquals(status, motion.status());
+    }
+}
