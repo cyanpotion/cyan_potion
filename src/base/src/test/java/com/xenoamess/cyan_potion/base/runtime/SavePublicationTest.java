@@ -1212,6 +1212,35 @@ class SavePublicationTest {
     }
 
     @Test
+    void anEmptyConfiguredDirectoryCanReopenTheOldConcatenatedSlot() throws Exception {
+        Path saveRoot = Files.createDirectory(temp.resolve("placeholder root"));
+        SaveFileObject legacy = open(temp.resolve("placeholder rootsave-test/0"));
+        legacy.save(List.of(new Payload(7)));
+        Path configured = Files.createDirectories(saveRoot.resolve("save-test/0"));
+
+        SaveFileObject reopened = openSaveRoot(saveRoot.toString());
+        assertAll(
+                () -> assertEquals(7, loadValue(reopened)),
+                () -> assertTrue(Files.notExists(configured.resolve("status"))),
+                () -> assertTrue(Files.notExists(configured.resolve(".save-slot.lock"))),
+                () -> {
+                    reopened.save(List.of(new Payload(8)));
+                    assertEquals(8, loadValue(legacy));
+                }
+        );
+        try (var entries = Files.list(configured)) {
+            assertEquals(0, entries.count());
+        }
+
+        Files.createFile(configured.resolve(".save-slot.lock"));
+        SaveFileObject intended = openSaveRoot(saveRoot.toString());
+        assertFalse(intended.exist());
+        intended.save(List.of(new Payload(9)));
+        assertEquals(9, loadValue(openSaveRoot(saveRoot.toString())));
+        assertEquals(8, loadValue(legacy));
+    }
+
+    @Test
     void missingStatusInTheOldLocationDoesNotCreateAnEmptyConfiguredSlot() throws Exception {
         Path configuredRoot = Files.createDirectory(temp.resolve("old root"));
         Path legacyDirectory = temp.resolve("old rootsave-test/0");

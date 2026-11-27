@@ -35,8 +35,11 @@ import lombok.ToString;
 import java.io.File;
 import java.io.IOException;
 import java.net.URISyntaxException;
+import java.nio.file.DirectoryIteratorException;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
+import java.nio.file.LinkOption;
+import java.nio.file.Path;
 
 /**
  * SaveManager
@@ -104,12 +107,26 @@ public class SaveManager extends SubManager {
 
     private static String chooseSlotPath(String configured, String legacy) {
         try {
-            if (Files.notExists(SaveFileObject.resolveLocalSavePath(configured)) && hasLegacySaveFiles(legacy)) {
+            if (isMissingOrEmptyDirectory(SaveFileObject.resolveLocalSavePath(configured)) && hasLegacySaveFiles(legacy)) {
                 return legacy;
             }
             return configured;
         } catch (IOException | URISyntaxException failure) {
             throw new IllegalStateException("Cannot resolve save slot " + configured, failure);
+        }
+    }
+
+    private static boolean isMissingOrEmptyDirectory(Path directory) {
+        if (Files.notExists(directory)) {
+            return true;
+        }
+        if (!Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS)) {
+            return false;
+        }
+        try (var entries = Files.newDirectoryStream(directory)) {
+            return !entries.iterator().hasNext();
+        } catch (IOException | DirectoryIteratorException ignored) {
+            return false;
         }
     }
 
