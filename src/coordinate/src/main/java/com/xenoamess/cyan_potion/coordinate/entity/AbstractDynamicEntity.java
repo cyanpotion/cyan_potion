@@ -80,11 +80,10 @@ public abstract class AbstractDynamicEntity extends AbstractEntity {
      * @param movementY a float.
      */
     public void forceMove(float movementX, float movementY) {
-        this.move(movementX, movementY);
         if (this.getShape() != null) {
             this.getShape().forceMove(movementX, movementY);
         }
-        this.getPicture().cover(this);
+        movePictureAndEntity(movementX, movementY);
     }
 
     /**
@@ -96,12 +95,16 @@ public abstract class AbstractDynamicEntity extends AbstractEntity {
      */
     @SuppressWarnings("UnusedReturnValue")
     public boolean tryMove(float movementX, float movementY) {
-        if (this.canMove(movementX, movementY)) {
-            this.forceMove(movementX, movementY);
-            return true;
-        } else {
+        if (getShape() != null && !getShape().tryMove(movementX, movementY)) {
             return false;
         }
+        movePictureAndEntity(movementX, movementY);
+        return true;
+    }
+
+    private void movePictureAndEntity(float movementX, float movementY) {
+        move(movementX, movementY);
+        getPicture().cover(this);
     }
 
     /**

@@ -27,16 +27,17 @@ package com.xenoamess.cyan_potion.engine3d;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL15;
 import org.lwjgl.opengl.GL20;
 import org.lwjgl.opengl.GL30;
-import org.lwjgl.system.MemoryUtil;
+import org.lwjgl.system.MemoryStack;
 
 import java.nio.FloatBuffer;
-import java.nio.IntBuffer;
-import java.util.EnumSet;
-import java.util.Set;
+import java.util.IdentityHashMap;
+import java.util.Map;
 
+import static org.lwjgl.glfw.GLFW.glfwGetCurrentContext;
 import static org.lwjgl.opengl.GL11.*;
 
 /**
@@ -49,46 +50,39 @@ public class Renderer3DImpl implements Renderer3D {
 
     private static final int MAX_BATCH_SIZE = 10000;
     
-    private final Set<Feature> supportedFeatures;
-    private boolean initialized = false;
+    private final Map<Mesh, MeshBuffers> meshes = new IdentityHashMap<>();
+    private Thread owner;
+    private long context;
+    private FrameState frame;
+    private boolean depthTest = true;
+    private boolean faceCulling = true;
     
     // Matrices
     private final Matrix4f viewMatrix = new Matrix4f();
     private final Matrix4f projectionMatrix = new Matrix4f();
-    private Vector3f cameraPosition = new Vector3f();
+    private final Vector3f cameraPosition = new Vector3f();
     
     // Default shader (simplified)
-    private int shaderProgram = -1;
-    
-    public Renderer3DImpl() {
-        this.supportedFeatures = EnumSet.of(
-            Feature.NORMAL_MAPPING,
-            Feature.MULTI_TEXTURE
-        );
-    }
+    private int shaderProgram;
+    private Uniforms uniforms;
     
     @Override
     public void init() {
-        if (initialized) {
+        if (shaderProgram != 0) {
+            requireContext();
             return;
         }
-        
-        // Enable depth testing by default
-        GL11.glEnable(GL11.GL_DEPTH_TEST);
-        GL11.glDepthFunc(GL11.GL_LESS);
-        
-        // Enable back-face culling
-        GL11.glEnable(GL11.GL_CULL_FACE);
-        GL11.glCullFace(GL11.GL_BACK);
-        GL11.glFrontFace(GL11.GL_CCW);
-        
-        // Create default shader
-        createDefaultShader();
-        
-        initialized = true;
+        long currentContext = glfwGetCurrentContext();
+        if (currentContext == 0) {
+            throw new IllegalStateException("A current OpenGL context is required");
+        }
+        shaderProgram = createDefaultShader();
+        uniforms = Uniforms.find(shaderProgram);
+        context = currentContext;
+        owner = Thread.currentThread();
     }
     
-    private void createDefaultShader() {
+    private static int createDefaultShader() {
         // Vertex shader source
         String vertexShaderSource =
             "#version 330 core\n" +
@@ -139,51 +133,78 @@ public class Renderer3DImpl implements Renderer3D {
             "    FragColor = vec4(ambient + diffuse, 1.0);\n" +
             "}\n";
         
-        // Compile shaders
-        int vertexShader = GL20.glCreateShader(GL20.GL_VERTEX_SHADER);
-        GL20.glShaderSource(vertexShader, vertexShaderSource);
-        GL20.glCompileShader(vertexShader);
-        
-        int fragmentShader = GL20.glCreateShader(GL20.GL_FRAGMENT_SHADER);
-        GL20.glShaderSource(fragmentShader, fragmentShaderSource);
-        GL20.glCompileShader(fragmentShader);
-        
-        // Link program
-        shaderProgram = GL20.glCreateProgram();
-        GL20.glAttachShader(shaderProgram, vertexShader);
-        GL20.glAttachShader(shaderProgram, fragmentShader);
-        GL20.glLinkProgram(shaderProgram);
-        
-        // Cleanup
-        GL20.glDeleteShader(vertexShader);
-        GL20.glDeleteShader(fragmentShader);
+        int vertex = compileShader(GL20.GL_VERTEX_SHADER, vertexShaderSource);
+        int fragment = 0;
+        int program = 0;
+        try {
+            fragment = compileShader(GL20.GL_FRAGMENT_SHADER, fragmentShaderSource);
+            program = GL20.glCreateProgram();
+            GL20.glAttachShader(program, vertex);
+            GL20.glAttachShader(program, fragment);
+            GL20.glLinkProgram(program);
+            if (GL20.glGetProgrami(program, GL20.GL_LINK_STATUS) == GL_FALSE) {
+                throw new IllegalStateException(GL20.glGetProgramInfoLog(program));
+            }
+            return program;
+        } catch (RuntimeException | Error failure) {
+            if (program != 0) {
+                GL20.glDeleteProgram(program);
+            }
+            throw failure;
+        } finally {
+            GL20.glDeleteShader(vertex);
+            if (fragment != 0) {
+                GL20.glDeleteShader(fragment);
+            }
+        }
+    }
+
+    private static int compileShader(int type, String source) {
+        int shader = GL20.glCreateShader(type);
+        try {
+            GL20.glShaderSource(shader, source);
+            GL20.glCompileShader(shader);
+            if (GL20.glGetShaderi(shader, GL20.GL_COMPILE_STATUS) == GL_FALSE) {
+                throw new IllegalStateException(GL20.glGetShaderInfoLog(shader));
+            }
+            return shader;
+        } catch (RuntimeException | Error failure) {
+            GL20.glDeleteShader(shader);
+            throw failure;
+        }
     }
     
     @Override
     public void begin() {
-        if (!initialized) {
-            init();
+        init();
+        if (frame != null) {
+            throw new IllegalStateException("The 3D frame is already active");
         }
-        GL20.glUseProgram(shaderProgram);
-        
-        // Set matrices
-        int viewLoc = GL20.glGetUniformLocation(shaderProgram, "view");
-        int projLoc = GL20.glGetUniformLocation(shaderProgram, "projection");
-        
-        FloatBuffer viewBuffer = MemoryUtil.memAllocFloat(16);
-        viewMatrix.get(viewBuffer);
-        GL20.glUniformMatrix4fv(viewLoc, false, viewBuffer);
-        MemoryUtil.memFree(viewBuffer);
-        
-        FloatBuffer projBuffer = MemoryUtil.memAllocFloat(16);
-        projectionMatrix.get(projBuffer);
-        GL20.glUniformMatrix4fv(projLoc, false, projBuffer);
-        MemoryUtil.memFree(projBuffer);
+        frame = FrameState.capture();
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            enable(GL_DEPTH_TEST, depthTest);
+            glDepthFunc(GL_LESS);
+            enable(GL_CULL_FACE, faceCulling);
+            glCullFace(GL_BACK);
+            glFrontFace(GL_CCW);
+            GL20.glUseProgram(shaderProgram);
+            FloatBuffer matrix = stack.mallocFloat(16);
+            GL20.glUniformMatrix4fv(uniforms.view(), false, viewMatrix.get(matrix));
+            GL20.glUniformMatrix4fv(uniforms.projection(), false, projectionMatrix.get(matrix));
+            GL20.glUniform1i(uniforms.diffuseTexture(), 0);
+        } catch (RuntimeException | Error failure) {
+            end();
+            throw failure;
+        }
     }
     
     @Override
     public void end() {
-        GL20.glUseProgram(0);
+        if (frame != null) {
+            requireContext();
+            frame.restore();
+            frame = null;
+        }
     }
     
     @Override
@@ -195,83 +216,53 @@ public class Renderer3DImpl implements Renderer3D {
     
     @Override
     public void renderMesh(Mesh mesh, Material material, Matrix4f transform) {
-        // Upload mesh if not already uploaded
-        if (!mesh.isUploaded()) {
-            uploadMesh(mesh);
+        if (frame == null) {
+            throw new IllegalStateException("Begin a 3D frame before drawing");
         }
-        
-        // Set material uniforms
-        int diffColorLoc = GL20.glGetUniformLocation(shaderProgram, "diffuseColor");
-        GL20.glUniform3f(diffColorLoc, 
+        requireContext();
+        MeshBuffers buffers = meshes.computeIfAbsent(mesh, Renderer3DImpl::uploadMesh);
+        mesh.recordUpload(this, buffers.vao(), buffers.position(), buffers.normal(), buffers.uv(), buffers.indices());
+        GL20.glUniform3f(uniforms.diffuseColor(),
             material.getDiffuseColor().x,
             material.getDiffuseColor().y,
             material.getDiffuseColor().z);
-        
-        int hasTexLoc = GL20.glGetUniformLocation(shaderProgram, "hasTexture");
-        GL20.glUniform1i(hasTexLoc, material.hasDiffuseTexture() ? 1 : 0);
-        
-        // Set model matrix
-        int modelLoc = GL20.glGetUniformLocation(shaderProgram, "model");
-        FloatBuffer modelBuffer = MemoryUtil.memAllocFloat(16);
-        transform.get(modelBuffer);
-        GL20.glUniformMatrix4fv(modelLoc, false, modelBuffer);
-        MemoryUtil.memFree(modelBuffer);
-        
-        // Bind VAO and draw
-        GL30.glBindVertexArray(mesh.getVaoId());
-        GL11.glDrawElements(GL11.GL_TRIANGLES, mesh.getIndexCount(), GL11.GL_UNSIGNED_INT, 0);
-        GL30.glBindVertexArray(0);
+        int texture = material.getDiffuseTextureId();
+        GL20.glUniform1i(uniforms.hasTexture(), texture > 0 ? 1 : 0);
+        if (texture > 0) {
+            GL13.glActiveTexture(GL13.GL_TEXTURE0);
+            glBindTexture(GL_TEXTURE_2D, texture);
+        }
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            GL20.glUniformMatrix4fv(uniforms.model(), false, transform.get(stack.mallocFloat(16)));
+        }
+
+        GL30.glBindVertexArray(buffers.vao());
+        glDrawElements(GL_TRIANGLES, mesh.getIndexCount(), GL_UNSIGNED_INT, 0);
     }
     
-    private void uploadMesh(Mesh mesh) {
-        // Create VAO
-        int vao = GL30.glGenVertexArrays();
-        mesh.setVaoId(vao);
-        GL30.glBindVertexArray(vao);
-        
-        // Position VBO
-        int posVbo = GL15.glGenBuffers();
-        mesh.setVboPositionId(posVbo);
-        GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, posVbo);
-        FloatBuffer posBuffer = MemoryUtil.memAllocFloat(mesh.getPositions().length);
-        posBuffer.put(mesh.getPositions()).flip();
-        GL15.glBufferData(GL15.GL_ARRAY_BUFFER, posBuffer, GL15.GL_STATIC_DRAW);
-        GL20.glVertexAttribPointer(0, 3, GL11.GL_FLOAT, false, 0, 0);
-        GL20.glEnableVertexAttribArray(0);
-        MemoryUtil.memFree(posBuffer);
-        
-        // Normal VBO
-        int normVbo = GL15.glGenBuffers();
-        mesh.setVboNormalId(normVbo);
-        GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, normVbo);
-        FloatBuffer normBuffer = MemoryUtil.memAllocFloat(mesh.getNormals().length);
-        normBuffer.put(mesh.getNormals()).flip();
-        GL15.glBufferData(GL15.GL_ARRAY_BUFFER, normBuffer, GL15.GL_STATIC_DRAW);
-        GL20.glVertexAttribPointer(1, 3, GL11.GL_FLOAT, false, 0, 0);
-        GL20.glEnableVertexAttribArray(1);
-        MemoryUtil.memFree(normBuffer);
-        
-        // TexCoord VBO
-        int texVbo = GL15.glGenBuffers();
-        mesh.setVboTexCoordId(texVbo);
-        GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, texVbo);
-        FloatBuffer texBuffer = MemoryUtil.memAllocFloat(mesh.getTexCoords().length);
-        texBuffer.put(mesh.getTexCoords()).flip();
-        GL15.glBufferData(GL15.GL_ARRAY_BUFFER, texBuffer, GL15.GL_STATIC_DRAW);
-        GL20.glVertexAttribPointer(2, 2, GL11.GL_FLOAT, false, 0, 0);
-        GL20.glEnableVertexAttribArray(2);
-        MemoryUtil.memFree(texBuffer);
-        
-        // EBO
-        int ebo = GL15.glGenBuffers();
-        mesh.setEboId(ebo);
-        GL15.glBindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, ebo);
-        IntBuffer indexBuffer = MemoryUtil.memAllocInt(mesh.getIndices().length);
-        indexBuffer.put(mesh.getIndices()).flip();
-        GL15.glBufferData(GL15.GL_ELEMENT_ARRAY_BUFFER, indexBuffer, GL15.GL_STATIC_DRAW);
-        MemoryUtil.memFree(indexBuffer);
-        
-        GL30.glBindVertexArray(0);
+    private static MeshBuffers uploadMesh(Mesh mesh) {
+        int[] ids = new int[4];
+        GL15.glGenBuffers(ids);
+        MeshBuffers buffers = new MeshBuffers(GL30.glGenVertexArrays(), ids[0], ids[1], ids[2], ids[3]);
+        try {
+            GL30.glBindVertexArray(buffers.vao());
+            uploadAttribute(buffers.position(), 0, 3, mesh.getPositions());
+            uploadAttribute(buffers.normal(), 1, 3, mesh.getNormals());
+            uploadAttribute(buffers.uv(), 2, 2, mesh.getTexCoords());
+            GL15.glBindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, buffers.indices());
+            GL15.glBufferData(GL15.GL_ELEMENT_ARRAY_BUFFER, mesh.getIndices(), GL15.GL_STATIC_DRAW);
+            return buffers;
+        } catch (RuntimeException | Error failure) {
+            buffers.delete();
+            throw failure;
+        }
+    }
+
+    private static void uploadAttribute(int buffer, int location, int components, float[] data) {
+        GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, buffer);
+        GL15.glBufferData(GL15.GL_ARRAY_BUFFER, data, GL15.GL_STATIC_DRAW);
+        GL20.glVertexAttribPointer(location, components, GL_FLOAT, false, 0, 0);
+        GL20.glEnableVertexAttribArray(location);
     }
     
     @Override
@@ -291,19 +282,19 @@ public class Renderer3DImpl implements Renderer3D {
     
     @Override
     public void setDepthTest(boolean enable) {
-        if (enable) {
-            GL11.glEnable(GL11.GL_DEPTH_TEST);
-        } else {
-            GL11.glDisable(GL11.GL_DEPTH_TEST);
+        depthTest = enable;
+        if (frame != null) {
+            requireContext();
+            enable(GL_DEPTH_TEST, enable);
         }
     }
     
     @Override
     public void setFaceCulling(boolean enable) {
-        if (enable) {
-            GL11.glEnable(GL11.GL_CULL_FACE);
-        } else {
-            GL11.glDisable(GL11.GL_CULL_FACE);
+        faceCulling = enable;
+        if (frame != null) {
+            requireContext();
+            enable(GL_CULL_FACE, enable);
         }
     }
     
@@ -324,15 +315,83 @@ public class Renderer3DImpl implements Renderer3D {
     
     @Override
     public boolean supportsFeature(Feature feature) {
-        return supportedFeatures.contains(feature);
+        return false;
     }
     
     @Override
     public void dispose() {
-        if (shaderProgram != -1) {
-            GL20.glDeleteProgram(shaderProgram);
-            shaderProgram = -1;
+        if (shaderProgram == 0) {
+            return;
         }
-        initialized = false;
+        requireContext();
+        end();
+        meshes.forEach((mesh, buffers) -> {
+            buffers.delete();
+            mesh.clearUpload(this);
+        });
+        meshes.clear();
+        GL20.glDeleteProgram(shaderProgram);
+        shaderProgram = 0;
+        uniforms = null;
+        owner = null;
+        context = 0;
+    }
+
+    private void requireContext() {
+        if (Thread.currentThread() != owner || glfwGetCurrentContext() != context) {
+            throw new IllegalStateException("Use the 3D renderer on its owning thread with its context current");
+        }
+    }
+
+    private static void enable(int capability, boolean enabled) {
+        if (enabled) {
+            glEnable(capability);
+        } else {
+            glDisable(capability);
+        }
+    }
+
+    private record Uniforms(int view, int projection, int model, int diffuseColor, int diffuseTexture, int hasTexture) {
+        static Uniforms find(int program) {
+            return new Uniforms(GL20.glGetUniformLocation(program, "view"),
+                    GL20.glGetUniformLocation(program, "projection"),
+                    GL20.glGetUniformLocation(program, "model"),
+                    GL20.glGetUniformLocation(program, "diffuseColor"),
+                    GL20.glGetUniformLocation(program, "diffuseTexture"),
+                    GL20.glGetUniformLocation(program, "hasTexture"));
+        }
+    }
+
+    private record MeshBuffers(int vao, int position, int normal, int uv, int indices) {
+        void delete() {
+            GL30.glDeleteVertexArrays(vao);
+            GL15.glDeleteBuffers(new int[]{position, normal, uv, indices});
+        }
+    }
+
+    private record FrameState(int program, int vao, int arrayBuffer, int activeTexture, int texture,
+                              boolean depthTest, int depthFunction, boolean culling, int cullMode, int frontMode) {
+        static FrameState capture() {
+            int activeTexture = glGetInteger(GL13.GL_ACTIVE_TEXTURE);
+            GL13.glActiveTexture(GL13.GL_TEXTURE0);
+            return new FrameState(glGetInteger(GL20.GL_CURRENT_PROGRAM), glGetInteger(GL30.GL_VERTEX_ARRAY_BINDING),
+                    glGetInteger(GL15.GL_ARRAY_BUFFER_BINDING), activeTexture, glGetInteger(GL_TEXTURE_BINDING_2D),
+                    glIsEnabled(GL_DEPTH_TEST), glGetInteger(GL_DEPTH_FUNC), glIsEnabled(GL_CULL_FACE),
+                    glGetInteger(GL_CULL_FACE_MODE), glGetInteger(GL_FRONT_FACE));
+        }
+
+        void restore() {
+            GL20.glUseProgram(program);
+            GL30.glBindVertexArray(vao);
+            GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, arrayBuffer);
+            GL13.glActiveTexture(GL13.GL_TEXTURE0);
+            glBindTexture(GL_TEXTURE_2D, texture);
+            GL13.glActiveTexture(activeTexture);
+            enable(GL_DEPTH_TEST, depthTest);
+            glDepthFunc(depthFunction);
+            enable(GL_CULL_FACE, culling);
+            glCullFace(cullMode);
+            glFrontFace(frontMode);
+        }
     }
 }

@@ -50,6 +50,7 @@ public class Mesh {
     private int vboNormalId = -1;
     private int vboTexCoordId = -1;
     private int eboId = -1;
+    private Renderer3DImpl lastUploader;
 
     /**
      * Creates a new mesh.
@@ -198,5 +199,20 @@ public class Mesh {
      */
     public boolean isUploaded() {
         return vaoId != -1;
+    }
+
+    void recordUpload(Renderer3DImpl renderer, int vao, int position, int normal, int texture, int indices) {
+        lastUploader = renderer;
+        vaoId = vao;
+        vboPositionId = position;
+        vboNormalId = normal;
+        vboTexCoordId = texture;
+        eboId = indices;
+    }
+
+    void clearUpload(Renderer3DImpl renderer) {
+        if (lastUploader == renderer) {
+            recordUpload(null, -1, -1, -1, -1, -1);
+        }
     }
 }

@@ -44,8 +44,9 @@ import org.slf4j.LoggerFactory;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
-import java.util.Collection;
+import java.util.Collections;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -93,6 +94,14 @@ public abstract class AbstractShape implements AbstractMutableArea {
     @Getter
     @Setter
     private Vector3f size;
+
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    private AbstractEntityScene registeredScene;
+
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    private Set<ImmutablePair<Integer, Integer>> registeredBoxes = Set.of();
 
     /**
      * <p>Constructor for AbstractShape.</p>
@@ -326,27 +335,29 @@ public abstract class AbstractShape implements AbstractMutableArea {
      */
     @SuppressWarnings("UnusedReturnValue")
     public boolean register() {
-        boolean res = true;
-        Set<ImmutablePair<Integer, Integer>> newBoxes = this.getBoxes();
-        for (ImmutablePair<Integer, Integer> au : newBoxes) {
-            Set<AbstractShape> shapes =
-                    this.getEntity().getScene().getBoxToShapeMap().get(au);
-            if (shapes != null) {
-                for (AbstractShape au2 : shapes) {
-                    if (au2 == this) {
-                        continue;
-                    }
-                    if (this.relation(au2, true) == RELATION_COLLIDE) {
-                        res = false;
-                    }
-                }
-            } else {
-                shapes = new HashSet<>();
-                this.getEntity().getScene().getBoxToShapeMap().put(au, shapes);
-            }
-            shapes.add(this);
+        AbstractEntityScene scene = getEntity().getScene();
+        if (registeredScene != null && registeredScene != scene) {
+            unregister();
         }
-        return res;
+        synchronized (scene) {
+            Set<ImmutablePair<Integer, Integer>> boxes = getBoxes();
+            Set<AbstractShape> collisions = findCollisions(scene, this, boxes);
+            updateRegistration(scene, boxes, collisions);
+            registeredScene = scene;
+            return collisions.isEmpty();
+        }
+    }
+
+    /** Removes this shape and its collision links from the scene index. */
+    public void unregister() {
+        AbstractEntityScene scene = registeredScene;
+        if (scene == null) {
+            return;
+        }
+        synchronized (scene) {
+            updateRegistration(scene, Set.of(), Set.of());
+            registeredScene = null;
+        }
     }
 
     /**
@@ -357,69 +368,82 @@ public abstract class AbstractShape implements AbstractMutableArea {
      * @return true: can move. false: cannot move.
      */
     public boolean canMove(float movementX, float movementY) {
-        AbstractShape tmpCopy = this.copy();
-        tmpCopy.forceMove(movementX, movementY);
+        return checkMovement(movementX, movementY, false);
+    }
 
-        Set<AbstractShape> newCollisionSet = new HashSet<>();
-        Set<AbstractShape> oldCollisionSet =
-                this.getEntity().getScene().getShapeCollisionSet().get(this);
-        if (oldCollisionSet == null) {
-            oldCollisionSet = new HashSet<>();
+    private boolean checkMovement(float movementX, float movementY, boolean commit) {
+        AbstractEntityScene scene = getEntity().getScene();
+        synchronized (scene) {
+            AbstractShape projected = copy();
+            projected.move(movementX, movementY);
+            Set<ImmutablePair<Integer, Integer>> boxes = projected.getBoxes();
+            Set<AbstractShape> collisions = findCollisions(scene, projected, boxes);
+            if (!scene.getShapeCollisionSet().getOrDefault(this, Set.of()).containsAll(collisions)) {
+                return false;
+            }
+            if (commit) {
+                move(movementX, movementY);
+                if (registeredScene == scene) {
+                    updateRegistration(scene, boxes, collisions);
+                }
+            }
+            return true;
         }
+    }
 
-        Set<ImmutablePair<Integer, Integer>> newBoxes = tmpCopy.getBoxes();
-
-        for (ImmutablePair<Integer, Integer> au : newBoxes) {
-            Collection<AbstractShape> shapes =
-                    this.getEntity().getScene().getBoxToShapeMap().get(au);
-            if (shapes != null) {
-                for (AbstractShape au2 : shapes) {
-                    if (au2 == this) {
-                        continue;
-                    }
-                    if (tmpCopy.relation(au2, true) == RELATION_COLLIDE) {
-                        if (!oldCollisionSet.contains(au2)) {
-                            return false;
-                        }
-                        oldCollisionSet.remove(au2);
-                        newCollisionSet.add(au2);
-                    }
+    private Set<AbstractShape> findCollisions(AbstractEntityScene scene, AbstractShape candidate,
+                                              Set<ImmutablePair<Integer, Integer>> boxes) {
+        Set<AbstractShape> visited = newIdentitySet();
+        Set<AbstractShape> collisions = newIdentitySet();
+        visited.add(this);
+        for (var box : boxes) {
+            for (AbstractShape other : scene.getBoxToShapeMap().getOrDefault(box, Set.of())) {
+                if (visited.add(other) && candidate.relation(other, true) == RELATION_COLLIDE) {
+                    collisions.add(other);
                 }
             }
         }
+        return collisions;
+    }
 
-        this.getEntity().getScene().getShapeCollisionSet().put(this,
-                newCollisionSet);
-        for (AbstractShape shape : oldCollisionSet) {
-            Set<AbstractShape> shapes =
-                    this.getEntity().getScene().getShapeCollisionSet().get(shape);
-            if (shapes != null) {
-                shapes.remove(this);
+    private void updateRegistration(AbstractEntityScene scene, Set<ImmutablePair<Integer, Integer>> boxes,
+                                    Set<AbstractShape> collisions) {
+        var spatialIndex = scene.getBoxToShapeMap();
+        for (var box : registeredBoxes) {
+            if (!boxes.contains(box)) {
+                spatialIndex.computeIfPresent(box, (ignored, shapes) -> {
+                    shapes.remove(this);
+                    return shapes.isEmpty() ? null : shapes;
+                });
             }
         }
-
-        Set<ImmutablePair<Integer, Integer>> oldBoxes = this.getBoxes();
-        for (ImmutablePair<Integer, Integer> au : newBoxes) {
-            if (oldBoxes.contains(au)) {
-                oldBoxes.remove(au);
-            } else {
-                Set<AbstractShape> shapes =
-                        this.getEntity().getScene().getBoxToShapeMap().computeIfAbsent(au, k -> new HashSet<>());
-                shapes.add(this);
+        for (var box : boxes) {
+            if (!registeredBoxes.contains(box)) {
+                spatialIndex.computeIfAbsent(box, ignored -> newIdentitySet()).add(this);
             }
         }
+        registeredBoxes = boxes;
 
-        for (ImmutablePair<Integer, Integer> au : oldBoxes) {
-            Set<AbstractShape> shapes =
-                    this.getEntity().getScene().getBoxToShapeMap().get(au);
-            if (shapes != null) {
-                shapes.remove(this);
-                if (shapes.isEmpty()) {
-                    this.getEntity().getScene().getBoxToShapeMap().remove(au);
-                }
+        var collisionIndex = scene.getShapeCollisionSet();
+        Set<AbstractShape> previous = collisionIndex.remove(this);
+        if (previous != null) {
+            for (AbstractShape other : previous) {
+                collisionIndex.computeIfPresent(other, (ignored, overlaps) -> {
+                    overlaps.remove(this);
+                    return overlaps.isEmpty() ? null : overlaps;
+                });
             }
         }
-        return true;
+        if (!collisions.isEmpty()) {
+            collisionIndex.put(this, collisions);
+            for (AbstractShape other : collisions) {
+                collisionIndex.computeIfAbsent(other, ignored -> newIdentitySet()).add(this);
+            }
+        }
+    }
+
+    private static Set<AbstractShape> newIdentitySet() {
+        return Collections.newSetFromMap(new IdentityHashMap<>());
     }
 
     /**
@@ -429,7 +453,16 @@ public abstract class AbstractShape implements AbstractMutableArea {
      * @param movementY a float.
      */
     public void forceMove(float movementX, float movementY) {
-        this.move(movementX, movementY);
+        AbstractEntityScene scene = registeredScene;
+        if (scene == null) {
+            move(movementX, movementY);
+            return;
+        }
+        synchronized (scene) {
+            move(movementX, movementY);
+            Set<ImmutablePair<Integer, Integer>> boxes = getBoxes();
+            updateRegistration(scene, boxes, findCollisions(scene, this, boxes));
+        }
     }
 
     /**
@@ -441,12 +474,7 @@ public abstract class AbstractShape implements AbstractMutableArea {
      */
     @SuppressWarnings("unused")
     public boolean tryMove(float movementX, float movementY) {
-        if (this.canMove(movementX, movementY)) {
-            this.forceMove(movementX, movementY);
-            return true;
-        } else {
-            return false;
-        }
+        return checkMovement(movementX, movementY, true);
     }
 
     /**

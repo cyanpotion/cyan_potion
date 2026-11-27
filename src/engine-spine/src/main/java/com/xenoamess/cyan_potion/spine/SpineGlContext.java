@@ -73,8 +73,10 @@ final class SpineGlContext {
     private static Graphics graphics(GameWindow window) {
         return (Graphics) Proxy.newProxyInstance(Graphics.class.getClassLoader(),
             new Class<?>[]{Graphics.class}, (proxy, method, args) -> switch (method.getName()) {
-                case "getWidth", "getBackBufferWidth" -> window.getRealWindowWidth();
-                case "getHeight", "getBackBufferHeight" -> window.getRealWindowHeight();
+                case "getWidth" -> window.getRealWindowWidth();
+                case "getHeight" -> window.getRealWindowHeight();
+                case "getBackBufferWidth" -> window.getFramebufferWidth();
+                case "getBackBufferHeight" -> window.getFramebufferHeight();
                 case "isGL30Available" -> true;
                 case "supportsExtension" -> glfwExtensionSupported((String) args[0]);
                 default -> throw new UnsupportedOperationException(method.getName());

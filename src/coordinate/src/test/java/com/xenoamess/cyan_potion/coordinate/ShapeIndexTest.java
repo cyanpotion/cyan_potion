@@ -1,0 +1,71 @@
+package com.xenoamess.cyan_potion.coordinate;
+
+import com.xenoamess.cyan_potion.base.GameManager;
+import com.xenoamess.cyan_potion.base.GameWindow;
+import com.xenoamess.cyan_potion.coordinate.entity.StaticEntity;
+import com.xenoamess.cyan_potion.coordinate.physic.shapes.HorizontalRectangle;
+import org.joml.Vector3f;
+import org.junit.jupiter.api.Test;
+
+import java.util.Set;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class ShapeIndexTest {
+    @Test
+    void probeAndRejectedMoveLeaveTheRegisteredBoxesUntouched() {
+        AbstractEntityScene scene = scene();
+        HorizontalRectangle mover = rectangle(scene, 10, 24);
+        HorizontalRectangle barrier = rectangle(scene, 300, 24);
+        assertTrue(mover.register());
+        assertTrue(barrier.register());
+        var originalBoxes = Set.copyOf(scene.getBoxToShapeMap().keySet());
+
+        assertTrue(mover.canMove(130, 0));
+        assertFalse(mover.tryMove(290, 0));
+        assertEquals(10f, mover.getCenterPosX());
+        assertEquals(originalBoxes, scene.getBoxToShapeMap().keySet());
+
+        assertTrue(mover.tryMove(130, 0));
+        assertEquals(140f, mover.getCenterPosX());
+        assertTrue(mover.getBoxes().stream().allMatch(box -> scene.getBoxToShapeMap().get(box).contains(mover)));
+        mover.unregister();
+        assertEquals(barrier.getBoxes(), scene.getBoxToShapeMap().keySet());
+    }
+
+    @Test
+    void identicalShapesRemainSeparateAndExistingOverlapsSpanMultipleBoxes() {
+        AbstractEntityScene scene = scene();
+        HorizontalRectangle first = rectangle(scene, 0, 280);
+        HorizontalRectangle second = rectangle(scene, 0, 280);
+        assertEquals(first.getCenterPos(), second.getCenterPos());
+        assertEquals(first.getSize(), second.getSize());
+        assertTrue(first.register());
+        assertFalse(second.register());
+        assertTrue(scene.getBoxToShapeMap().values().stream().allMatch(shapes -> shapes.size() == 2));
+        assertTrue(scene.getShapeCollisionSet().get(first).contains(second));
+        assertTrue(scene.getShapeCollisionSet().get(second).contains(first));
+
+        assertTrue(first.tryMove(1, 0));
+        first.forceMove(600, 0);
+        assertTrue(scene.getShapeCollisionSet().isEmpty());
+        second.unregister();
+        assertEquals(first.getBoxes(), scene.getBoxToShapeMap().keySet());
+    }
+
+    private static AbstractEntityScene scene() {
+        return new AbstractEntityScene(new GameWindow(new GameManager())) {
+            @Override
+            protected void initProcessors() {
+            }
+        };
+    }
+
+    private static HorizontalRectangle rectangle(AbstractEntityScene scene, float x, float width) {
+        HorizontalRectangle shape = new HorizontalRectangle(null, new Vector3f(x, 0, 0), new Vector3f(width, 24, 0));
+        new StaticEntity(scene, x, 0, width, 24, 0, null, shape);
+        return shape;
+    }
+}

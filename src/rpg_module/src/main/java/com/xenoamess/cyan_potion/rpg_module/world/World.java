@@ -58,7 +58,11 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.TreeMap;
 
 import static com.xenoamess.cyan_potion.rpg_module.render.TextureUtils.STRING_CHARACTER;
@@ -129,6 +133,17 @@ public class World extends AbstractEntityScene {
      * @param gameMap gameMap
      */
     public void loadGameMap(GameMap gameMap) {
+        Objects.requireNonNull(gameMap);
+        if (getGameMap() != null) {
+            Set<AbstractDynamicEntity> previousEvents = Collections.newSetFromMap(new IdentityHashMap<>());
+            previousEvents.addAll(getGameMap().getEventUnits());
+            for (AbstractDynamicEntity entity : previousEvents) {
+                if (entity.getShape() != null) {
+                    entity.getShape().unregister();
+                }
+            }
+            getDynamicEntityList().removeIf(previousEvents::contains);
+        }
         this.setGameMap(gameMap);
         for (AbstractDynamicEntity au : gameMap.getEventUnits()) {
             au.registerShape();

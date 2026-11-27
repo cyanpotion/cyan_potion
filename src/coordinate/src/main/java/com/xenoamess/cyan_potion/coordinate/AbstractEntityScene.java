@@ -35,6 +35,8 @@ import lombok.ToString;
 import org.apache.commons.lang3.tuple.ImmutablePair;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -72,7 +74,8 @@ public abstract class AbstractEntityScene extends AbstractScene {
     @EqualsAndHashCode.Exclude
     @ToString.Exclude
     @Getter
-    private final Map<AbstractShape, Set<AbstractShape>> shapeCollisionSet = new ConcurrentHashMap<>();
+    private final Map<AbstractShape, Set<AbstractShape>> shapeCollisionSet =
+            Collections.synchronizedMap(new IdentityHashMap<>());
 
     /**
      * <p>Constructor for AbstractEntityScene.</p>
