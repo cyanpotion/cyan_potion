@@ -300,13 +300,54 @@ class WorldForDemoMenuTest {
             assertTrue(world.draw());
             assertSame(firstCaption.layout(), manager.lastCaption.layout());
 
+            int beforeResize = manager.avatarAnchorReads;
             manager.getGameWindow().setLogicWindowSize(640, 480);
-            components.update();
             assertTrue(world.draw());
-            assertSame(firstCaption.layout(), manager.lastCaption.layout());
-            assertEquals(540, manager.lastCaption.x());
-            assertEquals(212.5f, manager.lastCaption.y());
-            assertEquals(25, manager.lastCaption.height());
+            assertAll(
+                    () -> assertSame(firstCaption.layout(), manager.lastCaption.layout()),
+                    () -> assertEquals(540, manager.lastCaption.x()),
+                    () -> assertEquals(212.5f, manager.lastCaption.y()),
+                    () -> assertEquals(25, manager.lastCaption.height()),
+                    () -> assertEquals(beforeResize + 1, manager.avatarAnchorReads));
+
+            components.update();
+            assertEquals(beforeResize + 1, manager.avatarAnchorReads);
+        }
+    }
+
+    @Test
+    void routesClicksToTheResizedTextboxBeforeTheNextUpdateOrDraw() throws IOException {
+        writeMap();
+        try (var manager = new HeadlessManager()) {
+            var world = startDemo(manager);
+            manager.getKeymap().put("GLFW_MOUSE_BUTTON_LEFT", "XENOAMESS_MOUSE_BUTTON_LEFT");
+            var components = manager.getGameWindowComponentTree();
+            var input = world.getGameWindowComponentTreeNode().getChildren().stream()
+                    .map(GameWindowComponentTreeNode::getGameWindowComponent)
+                    .filter(InputBox.class::isInstance).map(InputBox.class::cast).findFirst().orElseThrow();
+            input.setContentString("AB");
+            input.setNowInsertPos(0);
+            components.update();
+            int beforeResize = manager.avatarAnchorReads;
+
+            manager.getGameWindow().setLogicWindowSize(640, 480);
+            manager.eventListAdd(new MouseButtonEvent(0, GLFW_MOUSE_BUTTON_LEFT, GLFW_PRESS, 0, 440, 280));
+            manager.eventListAdd(new MouseButtonEvent(0, GLFW_MOUSE_BUTTON_LEFT, GLFW_RELEASE, 0, 440, 280));
+            manager.eventListAdd(new TextEvent(0, "x"));
+            manager.solveEvents();
+            boolean newPositionFocused = input.isWillStillInFocus();
+
+            manager.eventListAdd(new MouseButtonEvent(0, GLFW_MOUSE_BUTTON_LEFT, GLFW_PRESS, 0, 160, 80));
+            manager.eventListAdd(new MouseButtonEvent(0, GLFW_MOUSE_BUTTON_LEFT, GLFW_RELEASE, 0, 160, 80));
+            manager.solveEvents();
+
+            assertAll(
+                    () -> assertEquals("xAB", input.getContentString()),
+                    () -> assertTrue(newPositionFocused),
+                    () -> assertFalse(input.isWillStillInFocus()),
+                    () -> assertEquals(640, input.getRightBottomPosX()),
+                    () -> assertEquals(480, input.getRightBottomPosY()),
+                    () -> assertEquals(beforeResize + 1, manager.avatarAnchorReads));
         }
     }
 

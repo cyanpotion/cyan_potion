@@ -243,10 +243,12 @@ public final class WorldForDemo extends World {
 
     @Override
     public boolean preProcess(Event event) {
-        // Releases still finish gestures that began before the menu opened.
-        if (event instanceof MouseButtonEvent mouseButtonEvent && mouseButtonEvent.getAction() == GLFW.GLFW_PRESS
-                && menu != null && menu.isShow()) {
-            return true;
+        if (event instanceof MouseButtonEvent mouseButtonEvent) {
+            // Releases still finish gestures that began before the menu opened.
+            if (mouseButtonEvent.getAction() == GLFW.GLFW_PRESS && menu != null && menu.isShow()) {
+                return true;
+            }
+            layoutWidgetsIfViewportChanged();
         }
         return super.preProcess(event);
     }
@@ -263,11 +265,15 @@ public final class WorldForDemo extends World {
     @Override
     public boolean update() {
         boolean res = super.update();
+        layoutWidgetsIfViewportChanged();
+        return res;
+    }
+
+    private void layoutWidgetsIfViewportChanged() {
         GameWindow window = getGameWindow();
         if (layoutWidth != window.getLogicWindowWidth() || layoutHeight != window.getLogicWindowHeight()) {
             fix();
         }
-        return res;
     }
 
     /** Positions the fixed demo widgets for the current logical viewport. */
@@ -295,6 +301,7 @@ public final class WorldForDemo extends World {
      */
     @Override
     public boolean draw() {
+        layoutWidgetsIfViewportChanged();
         super.draw();
         SteamManager steamManager = this.getGameManager().getSteamManager();
         String personName;
