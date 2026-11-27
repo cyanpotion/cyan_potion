@@ -189,6 +189,67 @@ class ParticleWorld2DTest {
     }
 
     @Test
+    void sweepsHighSpeedParticlesAgainstThinWallsAndPreservesTangentialVelocity() {
+        Obstacle wall = new Obstacle(1, new ColliderShape.Box(0.05, 10), 0, 0);
+        ParticleWorld2D discrete = new ParticleWorld2D(1.0 / 6, 0, 0);
+        ParticleWorld2D continuous = new ParticleWorld2D(1.0 / 6, 0, 0,
+                ParticleWorld2D.CollisionDetection.CONTINUOUS);
+        discrete.setObstacles(List.of(wall));
+        continuous.setObstacles(List.of(wall));
+        ParticleHandle fast = particle(discrete, -3, 0, 36, 6, 1, 0.25);
+        ParticleHandle sliding = particle(continuous, -3, 0, 36, 6, 1, 0.25);
+
+        discrete.step();
+        continuous.step();
+
+        assertEquals(3, discrete.state(fast).x(), EPSILON);
+        ParticleState contact = continuous.state(sliding);
+        assertEquals(-0.30, contact.x(), EPSILON);
+        assertEquals(1, contact.y(), EPSILON);
+        assertEquals(0, contact.velocityX(), EPSILON);
+        assertEquals(6, contact.velocityY(), EPSILON);
+        continuous.step();
+        assertEquals(-0.30, continuous.state(sliding).x(), EPSILON);
+        assertEquals(2, continuous.state(sliding).y(), EPSILON);
+    }
+
+    @Test
+    void sweepsConstraintProjectionsWithoutMovingThePin() {
+        Obstacle wall = new Obstacle(1, new ColliderShape.Box(0.05, 10), 0, 0);
+        ParticleWorld2D world = new ParticleWorld2D(STEP, 0, 0,
+                ParticleWorld2D.CollisionDetection.CONTINUOUS);
+        world.setObstacles(List.of(wall));
+        ParticleHandle pin = particle(world, 4, 0, 0, 0, 0, 0.25);
+        ParticleHandle moving = particle(world, -3, 0, 0, 0, 1, 0.25);
+        ParticleState fixed = world.state(pin);
+        world.createDistanceConstraint(pin, moving, 1, 0);
+
+        for (int i = 0; i < 3; i++) {
+            world.step();
+            assertEquals(-0.30, world.state(moving).x(), EPSILON);
+            assertEquals(0, world.state(moving).velocityX(), EPSILON);
+            assertEquals(fixed, world.state(pin));
+        }
+    }
+
+    @Test
+    void resolvesExistingOverlapAndSweepsTheNextStep() {
+        ParticleWorld2D world = new ParticleWorld2D(1, 0, 0,
+                ParticleWorld2D.CollisionDetection.CONTINUOUS);
+        world.setObstacles(List.of(
+                new Obstacle(2, new ColliderShape.Circle(0.1), 2, 0),
+                new Obstacle(1, new ColliderShape.Box(0.1, 10), 0, 0)));
+        ParticleHandle moving = particle(world, 0.09, 0, 0, 0, 1, 0.125);
+        world.step();
+        assertEquals(0.225, world.state(moving).x(), EPSILON);
+
+        world.applyForce(moving, 4, 0);
+        world.step();
+        assertEquals(1.775, world.state(moving).x(), EPSILON);
+        assertEquals(0, world.state(moving).velocityX(), EPSILON);
+    }
+
+    @Test
     void validatesWorldOwnershipDefinitionsAndConstraintLifetimes() {
         assertThrows(IllegalArgumentException.class, () -> new ParticleWorld2D(0, 0, 0));
         assertThrows(IllegalArgumentException.class, () -> new ParticleWorld2D(STEP, Double.NaN, 0));

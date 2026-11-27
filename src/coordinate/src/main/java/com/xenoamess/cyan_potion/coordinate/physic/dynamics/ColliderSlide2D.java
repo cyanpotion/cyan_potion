@@ -94,6 +94,12 @@ public final class ColliderSlide2D {
             }
         }
 
+        return moveAndSlideOrdered(shape, x, y, dx, dy, ordered);
+    }
+
+    // Internal callers validate and order the stationary obstacle snapshot when it changes.
+    static Motion moveAndSlideOrdered(ColliderShape shape, double x, double y, double dx, double dy,
+                                      List<Obstacle> ordered) {
         Vector start = new Vector(x, y);
         Vector position = start;
         Vector remaining = new Vector(dx, dy);

@@ -25,6 +25,7 @@
 package com.xenoamess.cyan_potion.coordinate.physic.dynamics;
 
 import com.xenoamess.cyan_potion.coordinate.physic.dynamics.ColliderSlide2D.Obstacle;
+import com.xenoamess.cyan_potion.coordinate.physic.dynamics.ColliderSlide2D.Motion;
 import com.xenoamess.cyan_potion.coordinate.physic.dynamics.CollisionGeometry.Contact;
 import java.math.BigDecimal;
 import java.math.MathContext;
@@ -37,11 +38,19 @@ import java.util.Objects;
 
 /**
  * A fixed-step world of circular particles, pinned points and compliant distance constraints.
- * Collisions are discrete and occur between moving particles and stationary obstacles.
+ * Moving particles collide with stationary obstacles. Continuous detection can be enabled per world.
  * Use an instance from one simulation thread.
  */
 public final class ParticleWorld2D {
     private static final int ITERATIONS = 8;
+
+    /** Selects how moving particles interact with stationary obstacles. */
+    public enum CollisionDetection {
+        /** Corrects overlaps at the end of each distance-constraint iteration. */
+        DISCRETE,
+        /** Sweeps both predicted movement and the displacement from each constraint iteration. */
+        CONTINUOUS
+    }
 
     /**
      * Initial state of a particle.
@@ -117,6 +126,7 @@ public final class ParticleWorld2D {
     private final double stepSeconds;
     private final double gravityX;
     private final double gravityY;
+    private final CollisionDetection collisionDetection;
     private final Map<ParticleHandle, Particle> particles = new LinkedHashMap<>();
     private final Map<DistanceConstraintHandle, DistanceConstraint> constraints = new LinkedHashMap<>();
     private List<Obstacle> obstacles = List.of();
@@ -125,13 +135,26 @@ public final class ParticleWorld2D {
     private long tick;
 
     /**
-     * Creates an empty world with a fixed step.
+     * Creates an empty world with a fixed step and discrete collision detection.
      *
      * @param stepSeconds finite positive step duration
      * @param gravityX horizontal acceleration
      * @param gravityY vertical acceleration
      */
     public ParticleWorld2D(double stepSeconds, double gravityX, double gravityY) {
+        this(stepSeconds, gravityX, gravityY, CollisionDetection.DISCRETE);
+    }
+
+    /**
+     * Creates an empty world with a fixed step and the given stationary obstacle detection mode.
+     *
+     * @param stepSeconds finite positive step duration
+     * @param gravityX horizontal acceleration
+     * @param gravityY vertical acceleration
+     * @param collisionDetection detection mode for moving particles and stationary obstacles
+     */
+    public ParticleWorld2D(double stepSeconds, double gravityX, double gravityY,
+                           CollisionDetection collisionDetection) {
         if (!Double.isFinite(stepSeconds) || stepSeconds <= 0) {
             throw new IllegalArgumentException("Step duration must be finite and positive");
         }
@@ -139,6 +162,7 @@ public final class ParticleWorld2D {
         this.stepSeconds = stepSeconds;
         this.gravityX = gravityX;
         this.gravityY = gravityY;
+        this.collisionDetection = Objects.requireNonNull(collisionDetection, "collisionDetection");
     }
 
     /**
@@ -261,8 +285,14 @@ public final class ParticleWorld2D {
      */
     public void step() {
         long nextTick = Math.incrementExact(tick);
+        boolean sweep = collisionDetection == CollisionDetection.CONTINUOUS && !obstacles.isEmpty();
         for (Particle particle : particles.values()) {
             particle.predict(stepSeconds, gravityX, gravityY);
+            if (sweep) {
+                particle.sweepX = particle.x;
+                particle.sweepY = particle.y;
+                projectObstacles(particle, true);
+            }
         }
         for (DistanceConstraint constraint : constraints.values()) {
             constraint.multiplier = 0;
@@ -272,7 +302,7 @@ public final class ParticleWorld2D {
                 constraint.project();
             }
             for (Particle particle : particles.values()) {
-                projectObstacles(particle);
+                projectObstacles(particle, sweep);
             }
         }
         for (Particle particle : particles.values()) {
@@ -301,15 +331,31 @@ public final class ParticleWorld2D {
         return particle;
     }
 
-    private void projectObstacles(Particle particle) {
+    private void projectObstacles(Particle particle, boolean sweep) {
         if (particle.inverseMass == 0) {
             return;
+        }
+        if (sweep && (particle.nextX != particle.sweepX || particle.nextY != particle.sweepY)) {
+            double dx = particle.nextX - particle.sweepX;
+            double dy = particle.nextY - particle.sweepY;
+            checkFinite(dx, dy, "Particle sweep displacement");
+            Motion motion = ColliderSlide2D.moveAndSlideOrdered(particle.shape,
+                    particle.sweepX, particle.sweepY, dx, dy, obstacles);
+            // A newly added obstacle may overlap a particle. Let the penetration solver handle the exit.
+            if (motion.status() != ColliderSlide2D.Status.INITIAL_OVERLAP) {
+                particle.nextX = motion.x();
+                particle.nextY = motion.y();
+            }
         }
         for (Obstacle obstacle : obstacles) {
             Contact contact = contactBetween(obstacle, particle, particle.shape);
             if (contact != null && contact.depth() > 0) {
                 particle.move(contact.normalX() * contact.depth(), contact.normalY() * contact.depth());
             }
+        }
+        if (sweep) {
+            particle.sweepX = particle.nextX;
+            particle.sweepY = particle.nextY;
         }
     }
 
@@ -383,6 +429,8 @@ public final class ParticleWorld2D {
         private double nextY;
         private double nextVelocityX;
         private double nextVelocityY;
+        private double sweepX;
+        private double sweepY;
 
         private Particle(ParticleHandle handle, ParticleDefinition definition) {
             this.handle = handle;
