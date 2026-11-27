@@ -61,6 +61,9 @@ public class GamepadInputManager extends SubManager {
     @Getter
     @Setter
     private ControllerManager jamepadControllerManager = null;
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    private boolean backendInitialized;
 
     /**
      * <p>Constructor for GamepadInputManager.</p>
@@ -74,10 +77,13 @@ public class GamepadInputManager extends SubManager {
     /**
      * {@inheritDoc}
      *
-     * <p>init.</p>
+     * Initializes the selected backend once until the manager is closed.
      */
     @Override
-    public void init() {
+    public synchronized void init() {
+        if (backendInitialized) {
+            return;
+        }
         if (this.getGameManager().getDataCenter().isUsingJXInput()) {
             try {
                 int jXInputDeviceNum = XInputDevice.getAllDevices().length;
@@ -86,6 +92,7 @@ public class GamepadInputManager extends SubManager {
                             new JXInputGamepadDevice(i);
                     getGamepadDatas().add(new JXInputGamepadData(jXInputGamepadDevice));
                 }
+                backendInitialized = true;
             } catch (XInputNotLoadedException e) {
                 LOGGER.debug("XInputNotLoadedException", e);
             }
@@ -99,6 +106,7 @@ public class GamepadInputManager extends SubManager {
                 var device = new JamepadGamepadDevice(controllerManager, i);
                 getGamepadDatas().add(new JamepadGamepadData(device));
             }
+            backendInitialized = true;
         }
 
         if (this.getGameManager().getSteamManager().isRunWithSteam()) {
@@ -119,11 +127,12 @@ public class GamepadInputManager extends SubManager {
      * {@inheritDoc}
      */
     @Override
-    public void close() {
+    public synchronized void close() {
         var devices = new ArrayList<>(gamepadDatas);
         ControllerManager controllerManager = jamepadControllerManager;
         gamepadDatas.clear();
         jamepadControllerManager = null;
+        backendInitialized = false;
         try {
             if (!devices.isEmpty()) {
                 GameWindow window = getGameManager().getGameWindow();

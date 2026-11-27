@@ -30,12 +30,23 @@ import com.github.strikerx3.jxinput.XInputButtons;
 import com.github.strikerx3.jxinput.XInputComponents;
 import com.github.strikerx3.jxinput.XInputDevice;
 import com.github.strikerx3.jxinput.exceptions.XInputNotLoadedException;
+import com.xenoamess.cyan_potion.base.GameManager;
 import org.apache.commons.lang3.SystemUtils;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * @author XenoAmess
@@ -44,6 +55,59 @@ public class GamepadInputManagerTest {
     @JsonIgnore
     private static final transient Logger LOGGER =
             LoggerFactory.getLogger(GamepadInputManagerTest.class);
+
+    @Test
+    @EnabledOnOs(OS.WINDOWS)
+    void repeatedJamepadInitializationKeepsTheBackendAndSlotsUntilClose() {
+        verifyRepeatedInitialization(false);
+    }
+
+    @Test
+    @EnabledOnOs(OS.WINDOWS)
+    void repeatedXInputInitializationKeepsTheSlotsUntilClose() {
+        verifyRepeatedInitialization(true);
+    }
+
+    private static void verifyRepeatedInitialization(boolean useXInput) {
+        try (var game = new GameManager()) {
+            game.getDataCenter().setUsingJXInput(useXInput);
+            var input = game.getGamepadInputManager();
+            input.init();
+            var originalSlots = List.copyOf(input.getGamepadDatas());
+            var originalBackend = input.getJamepadControllerManager();
+            assertFalse(originalSlots.isEmpty());
+            if (!useXInput) {
+                assertNotNull(originalBackend);
+            }
+
+            try {
+                input.init();
+                assertEquals(originalSlots.size(), input.getGamepadDatas().size());
+                assertSame(originalBackend, input.getJamepadControllerManager());
+                for (int slot = 0; slot < originalSlots.size(); slot++) {
+                    assertSame(originalSlots.get(slot), input.getGamepadDatas().get(slot));
+                }
+            } finally {
+                if (originalBackend != null && originalBackend != input.getJamepadControllerManager()) {
+                    originalBackend.quitSDLGamepad();
+                }
+            }
+
+            input.close();
+            assertTrue(input.getGamepadDatas().isEmpty());
+            assertNull(input.getJamepadControllerManager());
+
+            input.init();
+            assertEquals(originalSlots.size(), input.getGamepadDatas().size());
+            if (!useXInput) {
+                assertNotNull(input.getJamepadControllerManager());
+                assertNotSame(originalBackend, input.getJamepadControllerManager());
+            }
+            for (int slot = 0; slot < originalSlots.size(); slot++) {
+                assertNotSame(originalSlots.get(slot), input.getGamepadDatas().get(slot));
+            }
+        }
+    }
 
     @Test
     public void testXInput() {
