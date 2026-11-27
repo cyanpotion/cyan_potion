@@ -129,6 +129,7 @@ public class Texture extends NormalResource implements Bindable {
      * Constant <code>STRING_SVG="svg"</code>
      */
     public static final String STRING_SVG = "svg";
+    private static final int DEFAULT_SVG_SIZE = 256;
 
     /**
      * !!!NOTICE!!!
@@ -349,22 +350,15 @@ public class Texture extends NormalResource implements Bindable {
         ResourceInfo<Texture> resourceInfo = texture.getResourceInfo();
         assert (resourceInfo.getType().equals(STRING_SVG));
 
-        // Parse optional target dimensions from resource info
         String[] values = resourceInfo.getValues();
-        int targetWidth = 256;
-        int targetHeight = 256;
-        if (values != null && values.length >= 2) {
-            try {
-                targetWidth = Integer.parseInt(values[0]);
-                targetHeight = Integer.parseInt(values[1]);
-            } catch (NumberFormatException e) {
-                LOGGER.warn("Invalid SVG texture dimensions specified, using defaults: {}x{}",
-                        targetWidth, targetHeight);
-            }
+        int targetWidth = svgDimension(values, 0);
+        int targetHeight = svgDimension(values, 1);
+        if ((long) targetWidth * targetHeight > Integer.MAX_VALUE / 4) {
+            LOGGER.error("SVG dimensions exceed the texture buffer range: {}x{}", targetWidth, targetHeight);
+            return false;
         }
 
         try (InputStream inputStream = resourceInfo.getFileObject().getContent().getInputStream()) {
-            // Create a transcoder that outputs a BufferedImage
             BufferedImageTranscoder transcoder = new BufferedImageTranscoder(targetWidth, targetHeight);
             TranscoderInput input = new TranscoderInput(inputStream);
             transcoder.transcode(input, null);
@@ -389,23 +383,35 @@ public class Texture extends NormalResource implements Bindable {
         }
     }
 
+    private static int svgDimension(String[] values, int index) {
+        if (values != null && index < values.length) {
+            try {
+                int dimension = Integer.parseInt(values[index]);
+                if (dimension > 0) {
+                    return dimension;
+                }
+            } catch (NumberFormatException ignored) {
+                // A malformed size uses the same default as a missing one.
+            }
+            LOGGER.warn("Invalid SVG texture dimension: {}", values[index]);
+        }
+        return DEFAULT_SVG_SIZE;
+    }
+
     /**
      * Custom Batik transcoder that outputs a BufferedImage with specified dimensions.
      */
     private static class BufferedImageTranscoder extends ImageTranscoder {
-        private final int targetWidth;
-        private final int targetHeight;
         private BufferedImage bufferedImage;
 
         BufferedImageTranscoder(int targetWidth, int targetHeight) {
-            this.targetWidth = targetWidth;
-            this.targetHeight = targetHeight;
+            addTranscodingHint(KEY_WIDTH, (float) targetWidth);
+            addTranscodingHint(KEY_HEIGHT, (float) targetHeight);
         }
 
         @Override
         public BufferedImage createImage(int width, int height) {
-            // Create image with the target dimensions (not the SVG's native size)
-            return new BufferedImage(targetWidth, targetHeight, BufferedImage.TYPE_INT_ARGB);
+            return new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
         }
 
         @Override
