@@ -1291,6 +1291,69 @@ public class AudioManagerTest {
         }
     }
 
+    @Test
+    @EnabledIfEnvironmentVariable(named = "CYAN_POTION_NATIVE_AUDIO_TESTS", matches = "true")
+    void sourceCloseRejectsTheWrongContextAndCanBeRetried(@TempDir Path directory) {
+        checkSourceCloseContext(directory.resolve("process"), false);
+        checkSourceCloseContext(directory.resolve("thread"), true);
+    }
+
+    private static void checkSourceCloseContext(Path directory, boolean threadLocal) {
+        try (var owner = new GameManager(); var caller = new GameManager(); var stack = MemoryStack.stackPush()) {
+            AudioManager ownerAudio = owner.getAudioManager();
+            AudioManager callerAudio = caller.getAudioManager();
+            openLoopbackAudio(ownerAudio, stack, true);
+            Source own = playLoopingSource(owner, directory.resolve("owner"), stack);
+            Source pooled = playLoopingSource(owner, directory.resolve("bulk"), stack);
+            int ownerName = own.getAlSourceInt();
+            int pooledName = pooled.getAlSourceInt();
+            WaveData ownerWave = own.getCurrentWaveData();
+
+            openLoopbackAudio(callerAudio, stack, threadLocal);
+            Source unrelated = playLoopingSource(caller, directory.resolve("caller"), stack);
+            assertEquals(ownerName, unrelated.getAlSourceInt());
+            long callerContext = callerAudio.getOpenalContext();
+            var callerDeviceCapabilities = ALC.getCapabilities();
+            var callerAudioCapabilities = AL.getCapabilities();
+            int callerBuffer = unrelated.getCurrentWaveData().getAlBufferInt();
+            Runnable checkCaller = () -> assertAll(
+                    () -> assertEquals(callerContext, ALC10.alcGetCurrentContext()),
+                    () -> assertEquals(threadLocal ? callerContext : 0L, EXTThreadLocalContext.alcGetThreadContext()),
+                    () -> assertSame(callerDeviceCapabilities, ALC.getCapabilities()),
+                    () -> assertSame(callerAudioCapabilities, AL.getCapabilities()),
+                    () -> assertTrue(AL10.alIsSource(ownerName)),
+                    () -> assertTrue(unrelated.isPlaying()),
+                    () -> assertEquals(callerBuffer, AL10.alGetSourcei(ownerName, AL10.AL_BUFFER)),
+                    () -> assertEquals(AL10.AL_NO_ERROR, AL10.alGetError()));
+
+            AL10.alGetSourcei(0, AL10.AL_SOURCE_STATE);
+            assertThrows(IllegalStateException.class, own::close);
+            assertEquals(AL10.AL_INVALID_NAME, AL10.alGetError());
+            checkCaller.run();
+            ownerAudio.runWithOpenAlContext(() -> {
+                assertAll(
+                        () -> assertEquals(ownerName, own.getAlSourceInt()),
+                        () -> assertSame(ownerWave, own.getCurrentWaveData()),
+                        () -> assertTrue(own.isPlaying()),
+                        () -> assertEquals(ownerWave.getAlBufferInt(), AL10.alGetSourcei(ownerName, AL10.AL_BUFFER)));
+                own.close();
+                assertTrue(own.isClosed());
+                assertFalse(AL10.alIsSource(ownerName));
+                assertTrue(pooled.isPlaying());
+                assertEquals(AL10.AL_NO_ERROR, AL10.alGetError());
+            });
+            own.close();
+            checkCaller.run();
+
+            ownerAudio.closeSources();
+            checkCaller.run();
+            ownerAudio.runWithOpenAlContext(() -> assertAll(
+                    () -> assertTrue(pooled.isClosed()),
+                    () -> assertFalse(AL10.alIsSource(pooledName)),
+                    () -> assertEquals(AL10.AL_NO_ERROR, AL10.alGetError())));
+        }
+    }
+
     private static void checkForeignAudioContextSurvives(Path directory, boolean threadLocal) {
         try (var retiring = new GameManager(); var active = new GameManager(); var stack = MemoryStack.stackPush()) {
             AudioManager retiringAudio = retiring.getAudioManager();

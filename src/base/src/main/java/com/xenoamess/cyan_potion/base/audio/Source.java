@@ -127,7 +127,7 @@ public class Source implements Closeable {
 
     void requireCurrentContext() {
         if (openAlContext != ALC10.alcGetCurrentContext()) {
-            throw new IllegalStateException("Cannot play a source from another OpenAL context");
+            throw new IllegalStateException("Audio source belongs to another OpenAL context");
         }
     }
 
@@ -397,11 +397,13 @@ public class Source implements Closeable {
 
     /**
      * {@inheritDoc}
+     * @throws IllegalStateException if an open source is closed outside its OpenAL context
      */
     @MainThreadOnly
     @Override
     public void close() {
         if (!isClosed()) {
+            requireCurrentContext();
             this.stop();
             AL10.alDeleteSources(getAlSourceInt());
             this.setAlSourceInt(-1);
