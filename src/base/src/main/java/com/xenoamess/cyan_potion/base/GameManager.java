@@ -132,6 +132,15 @@ public class GameManager implements Closeable {
     @ToString.Exclude
     private boolean startupAttempted;
 
+    // The startup thread marks this before invoking the overridable close method during cleanup.
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    private boolean startupFinishing;
+
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    private boolean closeStarted;
+
     @EqualsAndHashCode.Exclude
     @ToString.Exclude
     private boolean audioInitializationStarted;
@@ -389,15 +398,15 @@ public class GameManager implements Closeable {
             if (gameThread != null || this.isAlive()) {
                 return;
             }
-            if (startupAttempted || this.getScheduledExecutorService().isShutdown()) {
+            if (startupAttempted || closeStarted || this.getScheduledExecutorService().isShutdown()) {
                 throw new IllegalStateException("Use a new GameManager to start another game");
             }
             startupAttempted = true;
             gameThread = Thread.currentThread();
+            alive.set(true);
         }
         try {
             runWithCleanup(() -> {
-                setAlive(true);
                 initialize();
                 this.loop();
             });
@@ -570,10 +579,22 @@ public class GameManager implements Closeable {
     }
 
     /**
-     * {@inheritDoc}
+     * Closes the manager once. While startup owns the game, requests shutdown so the startup
+     * thread can release resources as it exits.
      */
     @Override
     public void close() {
+        synchronized (this) {
+            if (closeStarted) {
+                return;
+            }
+            Thread owner = gameThread;
+            if (owner != null && (owner != Thread.currentThread() || !startupFinishing)) {
+                alive.set(false);
+                return;
+            }
+            closeStarted = true;
+        }
         closeStep("running state", () -> setAlive(false));
         closeStep("worker executor", () -> getScheduledExecutorService().shutdown());
         closeStep("component tree", () -> getGameWindowComponentTree().close());
@@ -756,6 +777,9 @@ public class GameManager implements Closeable {
             throw failure;
         } finally {
             try {
+                if (gameThread == Thread.currentThread()) {
+                    startupFinishing = true;
+                }
                 this.close();
             } catch (RuntimeException | Error cleanupFailure) {
                 if (primary == null) {

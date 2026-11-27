@@ -205,6 +205,70 @@ class GameManagerLifecycleTest {
     }
 
     @Test
+    void startupAndRepeatedCloseReleaseSubManagersOnceEvenDuringReentry() {
+        var resourceCloses = new AtomicInteger();
+        var manager = new LifecycleGame(false) {
+            private final ResourceManager resources = new ResourceManager(this) {
+                @Override
+                public void init() {
+                    stages.add("resources init");
+                }
+
+                @Override
+                public void close() {
+                    if (resourceCloses.incrementAndGet() == 1) {
+                        getGameManager().close();
+                    }
+                    super.close();
+                }
+            };
+
+            @Override
+            public ResourceManager getResourceManager() {
+                return resources;
+            }
+        };
+
+        try (manager) {
+            manager.startup();
+            assertEquals(1, manager.draws);
+        }
+
+        assertAll(
+                () -> assertEquals(1, resourceCloses.get()),
+                () -> assertEquals(1, manager.stages.stream().filter("window close"::equals).count()),
+                () -> assertEquals(1, manager.stages.stream().filter("Steam close"::equals).count()));
+        assertThrows(IllegalStateException.class, manager::startup);
+    }
+
+    @Test
+    void workerCloseRequestsShutdownAndLeavesCleanupToTheStartupThread() {
+        List<Thread> cleanupThreads = new ArrayList<>();
+        var manager = new LifecycleGame(false) {
+            @Override
+            protected void loop() {
+                CompletableFuture.runAsync(this::close).orTimeout(5, TimeUnit.SECONDS).join();
+                assertFalse(isAlive());
+                assertFalse(stages.contains("window close"));
+            }
+
+            @Override
+            public void close() {
+                int stageCount = stages.size();
+                super.close();
+                if (stages.size() != stageCount) {
+                    cleanupThreads.add(Thread.currentThread());
+                }
+            }
+        };
+
+        manager.startup();
+
+        assertEquals(List.of(Thread.currentThread()), cleanupThreads);
+        assertEquals(1, manager.stages.stream().filter("window close"::equals).count());
+    }
+
+    @Test
     void cancelsFutureTimersBeforeResourceCleanupAndLetsActiveWorkersFinish() throws Exception {
         var shutdownAtCleanup = new AtomicBoolean();
         var manager = new GameManager() {
