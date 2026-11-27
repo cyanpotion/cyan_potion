@@ -195,6 +195,72 @@ class NativeShaderFailureTest {
         }
     }
 
+    @Test
+    @EnabledIfEnvironmentVariable(named = "CYAN_POTION_NATIVE_TESTS", matches = "true")
+    void releasesTheCompiledObjectsAfterSelectingAnotherProgram(@TempDir Path folder) throws IOException {
+        writeValidShader(folder);
+        assertTrue(glfwInit());
+        long window = 0;
+        try (GameManager manager = withShaderFolder(folder)) {
+            glfwDefaultWindowHints();
+            glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
+            window = glfwCreateWindow(64, 64, "Shader program ownership", 0, 0);
+            assertNotEquals(0L, window);
+            glfwMakeContextCurrent(window);
+            GL.createCapabilities();
+
+            try (Shader original = new Shader(manager, "valid"); Shader selected = new Shader(manager, "valid")) {
+                int program = original.getProgramObject();
+                int vertex = original.getVertexShaderObject();
+                int fragment = original.getFragmentShaderObject();
+                int selectedProgram = selected.getProgramObject();
+                int selectedVertex = selected.getVertexShaderObject();
+                int selectedFragment = selected.getFragmentShaderObject();
+
+                original.getUniformLocationMap().put("cached", 0);
+                original.setProgramObject(selectedProgram);
+                original.setVertexShaderObject(selectedVertex);
+                original.setFragmentShaderObject(selectedFragment);
+                assertTrue(original.getUniformLocationMap().isEmpty());
+                try {
+                    original.bind();
+                    assertEquals(selectedProgram, glGetInteger(GL_CURRENT_PROGRAM));
+                } finally {
+                    Shader.unbind();
+                }
+
+                original.close();
+                original.close();
+
+                assertAll(
+                        () -> assertFalse(glIsProgram(program), "original program released"),
+                        () -> assertFalse(glIsShader(vertex), "original vertex released"),
+                        () -> assertFalse(glIsShader(fragment), "original fragment released"),
+                        () -> assertTrue(glIsProgram(selectedProgram), "selected program retained"),
+                        () -> assertTrue(glIsShader(selectedVertex), "selected vertex retained"),
+                        () -> assertTrue(glIsShader(selectedFragment), "selected fragment retained"),
+                        () -> assertEquals(0, original.getProgramObject()),
+                        () -> assertThrows(IllegalStateException.class,
+                                () -> original.setProgramObject(selectedProgram)),
+                        () -> assertEquals(GL_NO_ERROR, glGetError()));
+                try {
+                    selected.bind();
+                    assertEquals(selectedProgram, glGetInteger(GL_CURRENT_PROGRAM));
+                } finally {
+                    Shader.unbind();
+                }
+            }
+            assertEquals(GL_NO_ERROR, glGetError());
+        } finally {
+            glfwMakeContextCurrent(0);
+            GL.setCapabilities(null);
+            if (window != 0) {
+                glfwDestroyWindow(window);
+            }
+            glfwTerminate();
+        }
+    }
+
     private static void writeValidShader(Path folder) throws IOException {
         Files.writeString(folder.resolve("valid.vs"), VERTEX_SOURCE);
         Files.writeString(folder.resolve("valid.fs"), FRAGMENT_SOURCE);

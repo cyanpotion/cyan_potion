@@ -106,10 +106,7 @@ public class Shader implements Closeable {
 
     @EqualsAndHashCode.Exclude
     @ToString.Exclude
-    private final long ownerContext;
-    @EqualsAndHashCode.Exclude
-    @ToString.Exclude
-    private final GLCapabilities ownerCapabilities;
+    private final OwnedProgram ownedProgram;
     private boolean closed;
 
     /**
@@ -127,8 +124,7 @@ public class Shader implements Closeable {
         String vertexSource = readShaderSource("vertex", vertexPath);
         String fragmentSource = readShaderSource("fragment", fragmentPath);
         GLCapabilities capabilities = GL.getCapabilities();
-        ownerContext = glfwGetCurrentContext();
-        ownerCapabilities = ownerContext == 0L ? capabilities : null;
+        long context = glfwGetCurrentContext();
 
         int vertexShader = 0;
         int fragmentShader = 0;
@@ -150,6 +146,8 @@ public class Shader implements Closeable {
             checkProgramStatus(program, GL_LINK_STATUS, "link", programFiles);
             glValidateProgram(program);
             checkProgramStatus(program, GL_VALIDATE_STATUS, "validate", programFiles);
+            ownedProgram = new OwnedProgram(context, context == 0L ? capabilities : null,
+                    program, vertexShader, fragmentShader);
             matrixData = MemoryUtil.memAllocFloat(16);
         } catch (RuntimeException | Error failure) {
             if (program != 0) {
@@ -214,26 +212,34 @@ public class Shader implements Closeable {
             return;
         }
         GLCapabilities currentCapabilities = GL.getCapabilities();
-        if (glfwGetCurrentContext() != ownerContext
-                || (ownerContext == 0L && currentCapabilities != ownerCapabilities)) {
+        if (glfwGetCurrentContext() != ownedProgram.context()
+                || (ownedProgram.context() == 0L && currentCapabilities != ownedProgram.capabilities())) {
             throw new IllegalStateException("Shader can only be released in its owning OpenGL context");
         }
         closed = true;
-        glDetachShader(getProgramObject(), getVertexShaderObject());
-        glDetachShader(getProgramObject(), getFragmentShaderObject());
-        glDeleteShader(getVertexShaderObject());
-        glDeleteShader(getFragmentShaderObject());
-        glDeleteProgram(getProgramObject());
+        glDetachShader(ownedProgram.program(), ownedProgram.vertex());
+        glDetachShader(ownedProgram.program(), ownedProgram.fragment());
+        glDeleteShader(ownedProgram.vertex());
+        glDeleteShader(ownedProgram.fragment());
+        glDeleteProgram(ownedProgram.program());
         MemoryUtil.memFree(matrixData);
         setProgramObject(0);
     }
 
+    private record OwnedProgram(long context, GLCapabilities capabilities, int program, int vertex, int fragment) {
+    }
+
     /**
      * Selects a program and invalidates the locations cached for the previous program.
+     * Ownership of the selected program stays with its creator.
      *
      * @param programObject the OpenGL program name
+     * @throws IllegalStateException if a closed shader is assigned a nonzero program
      */
-    public void setProgramObject(int programObject) {
+    public synchronized void setProgramObject(int programObject) {
+        if (closed && programObject != 0) {
+            throw new IllegalStateException("Cannot select a program after the shader is closed");
+        }
         this.programObject = programObject;
         uniformLocationMap.clear();
     }
