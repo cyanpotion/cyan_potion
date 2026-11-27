@@ -80,7 +80,7 @@ public abstract class AbstractEntity implements AbstractMutableArea {
 
     @Getter
     @Setter
-    private AbstractPictureInterface picture = new Picture();
+    private AbstractPictureInterface picture;
 
 
     /**
@@ -103,14 +103,20 @@ public abstract class AbstractEntity implements AbstractMutableArea {
             Bindable bindable,
             AbstractShape shape
     ) {
+        var initialPicture = new Picture();
+        this.picture = initialPicture;
         this.scene = scene;
         this.width = width;
         this.height = height;
         this.setCenterPos(centerPosX, centerPosY);
         this.layer = layer;
         this.setShape(shape);
-        this.setPicture(new Picture(bindable));
-        this.getPicture().cover(this);
+        initialPicture.setBindable(bindable);
+        this.setPicture(initialPicture);
+        AbstractPictureInterface installedPicture = getPicture();
+        if (installedPicture != null) {
+            installedPicture.cover(this);
+        }
     }
 
     /**
