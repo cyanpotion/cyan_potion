@@ -30,6 +30,7 @@ class NativeRenderer3DTest {
     void samplesTheMaterialTextureAndRestoresTheCallersSamplers() {
         withContext(() -> {
             Renderer3DImpl renderer = new Renderer3DImpl();
+            renderer.setDepthTest(false);
             int texture = glGenTextures();
             int mipmapSampler = glGenSamplers();
             int otherSampler = glGenSamplers();
@@ -49,7 +50,8 @@ class NativeRenderer3DTest {
                 material.setDiffuseTextureId(texture);
                 var transform = new Matrix4f();
                 var pixel = stack.malloc(4);
-                glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+                glClearColor(0, 0, 1, 0);
+                glClear(GL_COLOR_BUFFER_BIT);
                 renderer.begin();
                 renderer.renderMesh(mesh, material, transform);
                 renderer.end();
@@ -58,7 +60,7 @@ class NativeRenderer3DTest {
                 assertTrue(green > 100, "the material's level-zero texture must be visible");
 
                 glBindSampler(0, mipmapSampler);
-                glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+                glClear(GL_COLOR_BUFFER_BIT);
                 renderer.begin();
                 renderer.renderMesh(mesh, material, transform);
                 renderer.end();
