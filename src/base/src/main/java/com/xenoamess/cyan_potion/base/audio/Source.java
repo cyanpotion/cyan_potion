@@ -80,12 +80,8 @@ public class Source implements Closeable {
     @Setter
     private float pitch;
 
-    @Getter
-    @Setter
     private Vector3f position;
 
-    @Getter
-    @Setter
     private Vector3f velocity;
 
     @Getter
@@ -267,6 +263,11 @@ public class Source implements Closeable {
                 this.looping ? AL_TRUE : AL10.AL_FALSE);
     }
 
+    /** Returns a copy of the last position submitted to OpenAL. */
+    public Vector3f getPosition() {
+        return copySpatialVector(position);
+    }
+
     /**
      * <p>setPosition.</p>
      *
@@ -274,10 +275,15 @@ public class Source implements Closeable {
      */
     @MainThreadOnly
     public void setPosition(Vector3f position) {
-        requireFiniteVector(position, "Audio position");
-        this.position = position;
-        AL10.alSource3f(this.getAlSourceInt(), AL10.AL_POSITION,
-                this.position.x, this.position.y, this.position.z);
+        Vector3f snapshot = copySpatialVector(position);
+        requireFiniteVector(snapshot, "Audio position");
+        AL10.alSource3f(this.getAlSourceInt(), AL10.AL_POSITION, snapshot.x, snapshot.y, snapshot.z);
+        this.position = snapshot;
+    }
+
+    /** Returns a copy of the last velocity submitted to OpenAL. */
+    public Vector3f getVelocity() {
+        return copySpatialVector(velocity);
     }
 
     /**
@@ -287,10 +293,14 @@ public class Source implements Closeable {
      */
     @MainThreadOnly
     public void setVelocity(Vector3f velocity) {
-        requireFiniteVector(velocity, "Audio velocity");
-        this.velocity = velocity;
-        AL10.alSource3f(this.getAlSourceInt(), AL10.AL_VELOCITY, velocity.x,
-                velocity.y, velocity.z);
+        Vector3f snapshot = copySpatialVector(velocity);
+        requireFiniteVector(snapshot, "Audio velocity");
+        AL10.alSource3f(this.getAlSourceInt(), AL10.AL_VELOCITY, snapshot.x, snapshot.y, snapshot.z);
+        this.velocity = snapshot;
+    }
+
+    private static Vector3f copySpatialVector(Vector3f value) {
+        return value == null ? null : new Vector3f(value);
     }
 
     /**

@@ -762,6 +762,59 @@ public class AudioManagerTest {
         });
     }
 
+    @Test
+    @EnabledIfEnvironmentVariable(named = "CYAN_POTION_NATIVE_AUDIO_TESTS", matches = "true")
+    void sourceReplayUsesTheLastSubmittedSpatialValues(@TempDir Path directory) {
+        try (var game = new GameManager() {
+            private final GameWindow window = new GameWindow(this) {
+                @Override
+                public void pollEvents() {
+                }
+            };
+
+            @Override
+            public GameWindow getGameWindow() {
+                return window;
+            }
+        }; var stack = MemoryStack.stackPush()) {
+            game.getDataCenter().setGameSettings(new GameSettings(null));
+            AudioManager audio = game.getAudioManager();
+            openLoopbackAudio(audio, stack, false);
+            Source source = playLoopingSource(game, directory, stack);
+            var originalPosition = new Vector3f(1, 2, 3);
+            var originalVelocity = new Vector3f(4, 5, 6);
+            var position = new Vector3f(originalPosition);
+            var velocity = new Vector3f(originalVelocity);
+            source.setPosition(position);
+            source.setVelocity(velocity);
+
+            position.set(7, 8, 9);
+            velocity.set(10, 11, 12);
+            source.getPosition().set(13, 14, 15);
+            source.getVelocity().set(16, 17, 18);
+            Runnable checkOriginal = () -> assertAll(
+                    () -> assertEquals(originalPosition, source.getPosition()),
+                    () -> assertEquals(originalVelocity, source.getVelocity()),
+                    () -> assertEquals(originalPosition, readSourceVector(stack, source, AL10.AL_POSITION)),
+                    () -> assertEquals(originalVelocity, readSourceVector(stack, source, AL10.AL_VELOCITY)));
+            checkOriginal.run();
+
+            audio.play(new PlayAudioEvent(audio, source, null));
+            game.solveEvents();
+            checkOriginal.run();
+            assertTrue(source.isPlaying());
+
+            source.setPosition(position);
+            source.setVelocity(velocity);
+            assertAll(
+                    () -> assertEquals(position, source.getPosition()),
+                    () -> assertEquals(velocity, source.getVelocity()),
+                    () -> assertEquals(position, readSourceVector(stack, source, AL10.AL_POSITION)),
+                    () -> assertEquals(velocity, readSourceVector(stack, source, AL10.AL_VELOCITY)),
+                    () -> assertEquals(AL10.AL_NO_ERROR, AL10.alGetError()));
+        }
+    }
+
     private static Vector3f readSourceVector(MemoryStack stack, Source source, int property) {
         var values = stack.mallocFloat(3);
         AL10.alGetSourcefv(source.getAlSourceInt(), property, values);
