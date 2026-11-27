@@ -35,7 +35,7 @@ import org.apache.commons.vfs2.FileObject;
 import org.apache.commons.vfs2.FileSystemException;
 import org.apache.commons.vfs2.impl.StandardFileSystemManager;
 import org.apache.commons.vfs2.provider.UriParser;
-import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -56,7 +56,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
-import static org.lwjgl.opengl.GL11.glGetIntegerv;
+import static org.lwjgl.opengl.GL11.GL_MAX_TEXTURE_SIZE;
+import static org.lwjgl.opengl.GL11.glGetInteger;
 
 /**
  * ResourceManager
@@ -73,7 +74,7 @@ public class ResourceManager extends SubManager {
     private static final transient Logger LOGGER =
             LoggerFactory.getLogger(ResourceManager.class);
 
-    private long maxTextureSize = 0;
+    private volatile long maxTextureSize;
 
     @Getter
     private static final StandardFileSystemManager FILE_SYSTEM_MANAGER = loadFileSystemManager();
@@ -163,22 +164,33 @@ public class ResourceManager extends SubManager {
     }
 
     /**
-     * <p>Getter for the field <code>maxTextureSize</code>.</p>
+     * Returns the known texture limit as the square of the maximum side length.
      *
-     * @return a long.
+     * @return the measured limit, or {@link Long#MAX_VALUE} while the limit is unknown
      */
     public long getMaxTextureSize() {
-        if (maxTextureSize == 0) {
-            if (isGameThread()) {
-                int[] maxTextureSizeArray = new int[1];
-                glGetIntegerv(GL11.GL_MAX_TEXTURE_SIZE, maxTextureSizeArray);
-                maxTextureSize = 1L * maxTextureSizeArray[0] * maxTextureSizeArray[0];
-                return maxTextureSize;
-            } else {
-                return Long.MAX_VALUE;
-            }
+        long knownLimit = maxTextureSize;
+        if (knownLimit != 0) {
+            return knownLimit;
         }
-        return maxTextureSize;
+        if (!isGameThread() || !hasOpenGlCapabilities()) {
+            return Long.MAX_VALUE;
+        }
+        long maxSide = glGetInteger(GL_MAX_TEXTURE_SIZE);
+        if (maxSide <= 0) {
+            return Long.MAX_VALUE;
+        }
+        long measuredLimit = maxSide * maxSide;
+        maxTextureSize = measuredLimit;
+        return measuredLimit;
+    }
+
+    private static boolean hasOpenGlCapabilities() {
+        try {
+            return GL.getCapabilities() != null;
+        } catch (IllegalStateException noCapabilities) {
+            return false;
+        }
     }
 
     /**

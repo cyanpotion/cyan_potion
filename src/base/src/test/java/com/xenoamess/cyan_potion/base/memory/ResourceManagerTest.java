@@ -53,6 +53,18 @@ import static org.junit.jupiter.api.Assertions.*;
 public class ResourceManagerTest {
 
     @Test
+    void textureLimitIsUnknownBeforeTheOwnerHasAnOpenGlContext() {
+        try (var standalone = new ResourceManager(null); var game = new GameManager()) {
+            var gameResources = game.getResourceManager();
+            assertTrue(standalone.isGameThread());
+            assertTrue(gameResources.isGameThread());
+            assertAll(
+                    () -> assertEquals(Long.MAX_VALUE, standalone.getMaxTextureSize()),
+                    () -> assertEquals(Long.MAX_VALUE, gameResources.getMaxTextureSize()));
+        }
+    }
+
+    @Test
     void cachedResourcesAreAvailableWhileAnUnrelatedDescriptorIsBeingConstructed() throws Exception {
         var callers = Executors.newFixedThreadPool(3);
         try (var manager = new ConstructorGate()) {

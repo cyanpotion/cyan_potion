@@ -20,6 +20,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -52,6 +53,7 @@ import static org.lwjgl.glfw.GLFW.glfwTerminate;
 import static org.lwjgl.glfw.GLFW.glfwWaitEventsTimeout;
 import static org.lwjgl.glfw.GLFW.glfwWindowHint;
 import static org.lwjgl.opengl.GL11.GL_COLOR_BUFFER_BIT;
+import static org.lwjgl.opengl.GL11.GL_MAX_TEXTURE_SIZE;
 import static org.lwjgl.opengl.GL11.GL_NO_ERROR;
 import static org.lwjgl.opengl.GL11.GL_RGBA;
 import static org.lwjgl.opengl.GL11.GL_TEXTURE_2D;
@@ -70,6 +72,25 @@ import static org.lwjgl.opengl.GL11.glReadPixels;
 
 @EnabledIfEnvironmentVariable(named = "CYAN_POTION_NATIVE_TESTS", matches = "true")
 class GameWindowLifecycleTest {
+    @Test
+    void queriesTheDriverTextureLimitAfterAnEarlierQueryWithoutAContext() throws Exception {
+        try (GameWindow window = createWindow()) {
+            var resources = window.getResourceManager();
+            assertEquals(Long.MAX_VALUE, resources.getMaxTextureSize());
+
+            window.init();
+            long maxSide = glGetInteger(GL_MAX_TEXTURE_SIZE);
+            assertTrue(maxSide > 0);
+            assertEquals(maxSide * maxSide, resources.getMaxTextureSize());
+            assertDrawsRedPixel(window);
+
+            var workerLimit = CompletableFuture.supplyAsync(resources::getMaxTextureSize);
+            assertEquals(maxSide * maxSide, workerLimit.get(5, TimeUnit.SECONDS));
+            window.close();
+            assertEquals(maxSide * maxSide, resources.getMaxTextureSize());
+        }
+    }
+
     @Test
     void resizesDrawsAndClosesWithARealContext() {
         GameWindow window = createWindow();
