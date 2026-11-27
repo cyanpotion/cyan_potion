@@ -68,6 +68,7 @@ import static com.xenoamess.cyan_potion.coordinate.physic.ShapeRelation.RELATION
 @EqualsAndHashCode
 @ToString
 public abstract class AbstractShape implements AbstractMutableArea {
+    private static final long MAX_ENUMERATED_BOXES = 1L << 20;
     @JsonIgnore
     private static final transient Logger LOGGER =
             LoggerFactory.getLogger(AbstractShape.class);
@@ -291,19 +292,41 @@ public abstract class AbstractShape implements AbstractMutableArea {
      *
      * @return boxes that the shape is in.
      * box size is 128*128.
+     * @throws IllegalArgumentException if the bounds exceed the spatial index's range or cell limit
      */
     public Set<ImmutablePair<Integer, Integer>> getBoxes() {
-        Set<ImmutablePair<Integer, Integer>> res = new HashSet<>();
-        int minBoxX = (int) Math.ceil(this.minX() / AbstractEntityScene.BOX_SIZE);
-        int maxBoxX = (int) Math.ceil(this.maxX() / AbstractEntityScene.BOX_SIZE);
-        int minBoxY = (int) Math.ceil(this.minY() / AbstractEntityScene.BOX_SIZE);
-        int maxBoxY = (int) Math.ceil(this.maxY() / AbstractEntityScene.BOX_SIZE);
-        for (int i = minBoxY; i <= maxBoxY; i++) {
-            for (int j = minBoxX; j <= maxBoxX; j++) {
-                res.add(new ImmutablePair<>(j, i));
+        float left = minX();
+        float right = maxX();
+        float top = minY();
+        float bottom = maxY();
+        if (left > right || top > bottom) {
+            return new HashSet<>();
+        }
+
+        int minBoxX = boxIndex(left);
+        int maxBoxX = boxIndex(right);
+        int minBoxY = boxIndex(top);
+        int maxBoxY = boxIndex(bottom);
+        long columns = (long) maxBoxX - minBoxX + 1;
+        long rows = (long) maxBoxY - minBoxY + 1;
+        if (rows > MAX_ENUMERATED_BOXES / columns) {
+            throw new IllegalArgumentException("Shape covers more than " + MAX_ENUMERATED_BOXES + " spatial index cells");
+        }
+        Set<ImmutablePair<Integer, Integer>> boxes = new HashSet<>();
+        for (long y = minBoxY; y <= maxBoxY; y++) {
+            for (long x = minBoxX; x <= maxBoxX; x++) {
+                boxes.add(new ImmutablePair<>((int) x, (int) y));
             }
         }
-        return res;
+        return boxes;
+    }
+
+    private static int boxIndex(float position) {
+        double cell = Math.ceil(position / AbstractEntityScene.BOX_SIZE);
+        if (!Double.isFinite(cell) || cell < Integer.MIN_VALUE || cell > Integer.MAX_VALUE) {
+            throw new IllegalArgumentException("Shape coordinate is outside the spatial index range: " + position);
+        }
+        return (int) cell;
     }
 
     /**
@@ -344,11 +367,11 @@ public abstract class AbstractShape implements AbstractMutableArea {
     @SuppressWarnings("UnusedReturnValue")
     public boolean register() {
         AbstractEntityScene scene = getEntity().getScene();
+        Set<ImmutablePair<Integer, Integer>> boxes = getBoxes();
         if (registeredScene != null && registeredScene != scene) {
             unregister();
         }
         synchronized (scene) {
-            Set<ImmutablePair<Integer, Integer>> boxes = getBoxes();
             Set<AbstractShape> collisions = findCollisions(scene, this, boxes);
             updateRegistration(scene, boxes, collisions);
             registeredScene = scene;
@@ -467,9 +490,14 @@ public abstract class AbstractShape implements AbstractMutableArea {
             return;
         }
         synchronized (scene) {
+            AbstractShape projected = copy();
+            projected.move(movementX, movementY);
+            Set<ImmutablePair<Integer, Integer>> boxes = projected.getBoxes();
+            Set<AbstractShape> collisions = findCollisions(scene, projected, boxes);
             move(movementX, movementY);
-            Set<ImmutablePair<Integer, Integer>> boxes = getBoxes();
-            updateRegistration(scene, boxes, findCollisions(scene, this, boxes));
+            if (registeredScene == scene) {
+                updateRegistration(scene, boxes, collisions);
+            }
         }
     }
 

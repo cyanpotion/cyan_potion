@@ -11,6 +11,7 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ShapeIndexTest {
@@ -53,6 +54,35 @@ class ShapeIndexTest {
         assertTrue(scene.getShapeCollisionSet().isEmpty());
         second.unregister();
         assertEquals(first.getBoxes(), scene.getBoxToShapeMap().keySet());
+    }
+
+    @Test
+    void rejectsUnrepresentableCellCoordinatesAndUnboundedEnumeration() {
+        AbstractEntityScene scene = scene();
+        HorizontalRectangle distant = rectangle(scene, Float.MAX_VALUE, 24);
+        assertThrows(IllegalArgumentException.class, distant::getBoxes);
+
+        HorizontalRectangle large = rectangle(scene, 0, 4_000_000);
+        large.getSize().y = 4_000_000;
+        assertThrows(IllegalArgumentException.class, large::register);
+        assertTrue(scene.getBoxToShapeMap().isEmpty());
+    }
+
+    @Test
+    void failedForcedMoveKeepsTheCurrentGeometryAndBothCollisionLinks() {
+        AbstractEntityScene scene = scene();
+        HorizontalRectangle mover = rectangle(scene, 10, 24);
+        HorizontalRectangle obstacle = rectangle(scene, 15, 24);
+        assertTrue(mover.register());
+        assertFalse(obstacle.register());
+        var boxes = Set.copyOf(scene.getBoxToShapeMap().keySet());
+
+        assertThrows(IllegalArgumentException.class, () -> mover.forceMove(Float.MAX_VALUE, 0));
+
+        assertEquals(10, mover.getCenterPosX());
+        assertEquals(boxes, scene.getBoxToShapeMap().keySet());
+        assertEquals(Set.of(obstacle), scene.getShapeCollisionSet().get(mover));
+        assertEquals(Set.of(mover), scene.getShapeCollisionSet().get(obstacle));
     }
 
     private static AbstractEntityScene scene() {
