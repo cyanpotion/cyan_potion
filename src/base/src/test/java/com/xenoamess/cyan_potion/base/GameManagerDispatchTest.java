@@ -11,8 +11,10 @@ import com.xenoamess.cyan_potion.base.io.input.key.Key;
 import com.xenoamess.cyan_potion.base.io.input.keyboard.CharEvent;
 import com.xenoamess.cyan_potion.base.io.input.keyboard.KeyboardEvent;
 import com.xenoamess.cyan_potion.base.io.input.keyboard.TextEvent;
+import com.xenoamess.cyan_potion.base.io.input.mouse.MouseButtonEvent;
 import com.xenoamess.cyan_potion.base.setting_file.GameSettings;
 import org.junit.jupiter.api.Test;
+import org.joml.Vector2f;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
 
@@ -36,12 +38,15 @@ import static org.lwjgl.glfw.GLFW.GLFW_KEY_BACKSPACE;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_C;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_D;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_DELETE;
+import static org.lwjgl.glfw.GLFW.GLFW_KEY_DOWN;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_RIGHT;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_UNKNOWN;
+import static org.lwjgl.glfw.GLFW.GLFW_KEY_UP;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_V;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_X;
 import static org.lwjgl.glfw.GLFW.GLFW_MOD_CONTROL;
+import static org.lwjgl.glfw.GLFW.GLFW_MOUSE_BUTTON_LEFT;
 import static org.lwjgl.glfw.GLFW.GLFW_PRESS;
 import static org.lwjgl.glfw.GLFW.GLFW_RELEASE;
 
@@ -192,6 +197,48 @@ class GameManagerDispatchTest {
         manager.solveEvents();
 
         assertEquals("b", inputBox.getContentString());
+    }
+
+    @Test
+    void inputBoxHitTestsUseRealWindowCoordinates() {
+        TestGameManager manager = new TestGameManager();
+        GameWindow window = manager.getGameWindow();
+        window.setLogicWindowSize(200, 140);
+        window.setRealWindowSize(100, 105);
+        List<Vector2f> queries = new ArrayList<>();
+        var input = new InputBox(window) {
+            void pressMouse() {
+                onMouseButtonLeftDown(new MouseButtonEvent(0, GLFW_MOUSE_BUTTON_LEFT, GLFW_PRESS, 0, 100, 80));
+            }
+
+            @Override
+            public int drawTextGivenHeightLeftTopAndGetIndex(float x, float y, boolean draw, Vector2f insertPos) {
+                assertFalse(draw);
+                queries.add(new Vector2f(x, y));
+                if (insertPos != null) {
+                    insertPos.set(25, 35);
+                }
+                return 1;
+            }
+        };
+        input.setSize(200, 140);
+        input.setCharHeight(20);
+        input.setContentString("text");
+        input.setInFocusNow(true);
+        manager.getGameWindowComponentTree().getRoot().newNode(input);
+
+        input.pressMouse();
+        assertEquals(1, queries.size());
+        assertEquals(50, queries.get(0).x, 1e-5);
+        assertEquals(60, queries.get(0).y, 1e-5);
+
+        input.process(new KeyboardEvent(0, GLFW_KEY_DOWN, 0, GLFW_PRESS, 0));
+        assertEquals(25, queries.get(2).x, 1e-5);
+        assertEquals(50, queries.get(2).y, 1e-5);
+
+        input.process(new KeyboardEvent(0, GLFW_KEY_UP, 0, GLFW_PRESS, 0));
+        assertEquals(25, queries.get(4).x, 1e-5);
+        assertEquals(20, queries.get(4).y, 1e-5);
     }
 
     @Test

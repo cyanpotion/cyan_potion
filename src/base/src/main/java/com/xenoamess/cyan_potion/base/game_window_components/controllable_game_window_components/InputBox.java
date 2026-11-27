@@ -173,9 +173,7 @@ public class InputBox extends AbstractControllableGameWindowComponent {
         this.registerOnMouseButtonLeftDownCallback(new MainThreadEventProcessor<MouseButtonEvent>(
                 this,
                 (MouseButtonEvent event) -> {
-                    int clickIndex =
-                            InputBox.this.drawTextGivenHeightLeftTopAndGetIndex(event.getMousePosX(),
-                                    event.getMousePosY(), false, null);
+                    int clickIndex = indexAtMouse(event);
                     setNowSelectStartPos(clickIndex);
                     setNowSelectEndPos(clickIndex);
                     setNowInsertPos(clickIndex);
@@ -197,9 +195,7 @@ public class InputBox extends AbstractControllableGameWindowComponent {
                                 return null;
                             }
                             IllegalArgumentExceptionUtilsx.isAnyNullInParamsThenThrowIllegalArgumentException(event);
-                            int releaseIndex =
-                                    this.drawTextGivenHeightLeftTopAndGetIndex(event.getMousePosX(),
-                                            event.getMousePosY(), false, null);
+                            int releaseIndex = indexAtMouse(event);
                             setNowSelectEndPos(releaseIndex);
                             setNowInsertPos(getNowSelectEndPos());
                             if (getNowSelectStartPos() > getNowSelectEndPos()) {
@@ -226,9 +222,7 @@ public class InputBox extends AbstractControllableGameWindowComponent {
                             if (getNowSelectStartPos() == -1) {
                                 return null;
                             }
-                            int clickIndex =
-                                    this.drawTextGivenHeightLeftTopAndGetIndex(event.getMousePosX(),
-                                            event.getMousePosY(), false, null);
+                            int clickIndex = indexAtMouse(event);
                             setNowSelectEndPos(clickIndex);
                             return null;
                         }
@@ -248,7 +242,6 @@ public class InputBox extends AbstractControllableGameWindowComponent {
                                 if (keyboardEvent.getAction() == GLFW_PRESS || keyboardEvent.getAction() == GLFW_REPEAT) {
                                     limitNowInsertPos();
                                     limitSelection();
-                                    Vector2f insertPos;
                                     switch (keyboardEvent.getKeyRaw().getKey()) {
                                         case GLFW_KEY_ENTER:
                                             if (this.isAllowMultiLine()) {
@@ -290,18 +283,10 @@ public class InputBox extends AbstractControllableGameWindowComponent {
                                             moveInsertPos(1);
                                             return null;
                                         case GLFW_KEY_UP:
-                                            insertPos = new Vector2f();
-                                            drawTextGivenHeightLeftTopAndGetIndex(this.getGameWindow().getMousePosX(),
-                                                    this.getGameWindow().getMousePosY(), false, insertPos);
-                                            this.setNowInsertPos(drawTextGivenHeightLeftTopAndGetIndex(insertPos.x,
-                                                    insertPos.y - this.getCharHeight(), false, insertPos));
+                                            moveInsertVertically(-1);
                                             return null;
                                         case GLFW_KEY_DOWN:
-                                            insertPos = new Vector2f();
-                                            drawTextGivenHeightLeftTopAndGetIndex(this.getGameWindow().getMousePosX(),
-                                                    this.getGameWindow().getMousePosY(), false, insertPos);
-                                            this.setNowInsertPos(drawTextGivenHeightLeftTopAndGetIndex(insertPos.x,
-                                                    insertPos.y + this.getCharHeight(), false, insertPos));
+                                            moveInsertVertically(1);
                                             return null;
                                         case GLFW_KEY_A:
                                             if (keyboardEvent.getAction() == GLFW_PRESS && keyboardEvent.getMods() == GLFW_MOD_CONTROL) {
@@ -357,6 +342,27 @@ public class InputBox extends AbstractControllableGameWindowComponent {
 
     private void limitNowInsertPos() {
         setNowInsertPos(textBoundary(getNowInsertPos()));
+    }
+
+    private int indexAtMouse(MouseButtonEvent event) {
+        return drawTextGivenHeightLeftTopAndGetIndex(toRealX(event.getMousePosX()),
+                toRealY(event.getMousePosY()), false, null);
+    }
+
+    private void moveInsertVertically(int direction) {
+        Vector2f position = new Vector2f();
+        drawTextGivenHeightLeftTopAndGetIndex(Float.NaN, Float.NaN, false, position);
+        int index = drawTextGivenHeightLeftTopAndGetIndex(position.x, position.y + direction * toRealY(getCharHeight()),
+                false, null);
+        setNowInsertPos(textBoundary(index));
+    }
+
+    private float toRealX(float logicalX) {
+        return logicalX / getGameWindow().getLogicWindowWidth() * getGameWindow().getRealWindowWidth();
+    }
+
+    private float toRealY(float logicalY) {
+        return logicalY / getGameWindow().getLogicWindowHeight() * getGameWindow().getRealWindowHeight();
     }
 
     private int textBoundary(int offset) {
@@ -469,28 +475,25 @@ public class InputBox extends AbstractControllableGameWindowComponent {
     /**
      * <p>drawTextGivenHeightLeftTopAndGetIndex.</p>
      *
-     * @param distPosX  a float.
-     * @param distPosY  a float.
+     * @param distPosX  horizontal hit-test position in window coordinates
+     * @param distPosY  vertical hit-test position in window coordinates
      * @param ifDraw    a boolean.
-     * @param insertPos insertPos
+     * @param insertPos optional output for the insertion point in window coordinates
      * @return a int.
      */
     public int drawTextGivenHeightLeftTopAndGetIndex(float distPosX,
                                                      float distPosY,
                                                      boolean ifDraw,
                                                      Vector2f insertPos) {
-        float realLeftTopPosX =
-                this.getLeftTopPosX() / this.getGameWindow().getLogicWindowWidth() * this.getGameWindow().getRealWindowWidth();
-        float realLeftTopPosY =
-                this.getLeftTopPosY() / this.getGameWindow().getLogicWindowHeight() * this.getGameWindow().getRealWindowHeight();
+        float realLeftTopPosX = toRealX(getLeftTopPosX());
+        float realLeftTopPosY = toRealY(getLeftTopPosY());
         //noinspection unused
         float realWidth =
-                this.getWidth() / this.getGameWindow().getLogicWindowWidth() * this.getGameWindow().getRealWindowWidth();
+                toRealX(getWidth());
         //noinspection unused
         float realHeight =
-                this.getHeight() / this.getGameWindow().getLogicWindowHeight() * this.getGameWindow().getRealWindowHeight();
-        float realCharHeight =
-                this.getCharHeight() / this.getGameWindow().getLogicWindowHeight() * this.getGameWindow().getRealWindowHeight();
+                toRealY(getHeight());
+        float realCharHeight = toRealY(getCharHeight());
 
 
         float insPosX0 = 0;
