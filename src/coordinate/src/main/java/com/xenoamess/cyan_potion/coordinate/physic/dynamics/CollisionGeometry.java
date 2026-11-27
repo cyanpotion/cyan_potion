@@ -1,0 +1,176 @@
+/*
+ * MIT License
+ *
+ * Copyright (c) 2020 XenoAmess
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ */
+
+package com.xenoamess.cyan_potion.coordinate.physic.dynamics;
+
+import java.math.BigDecimal;
+import java.math.MathContext;
+
+final class CollisionGeometry {
+    private CollisionGeometry() {
+    }
+
+    /** Unit normal from A to B and a non-negative penetration depth. */
+    record Contact(double normalX, double normalY, double depth) {
+    }
+
+    /** Returns the contact for two shapes at finite positions, or null if separated. */
+    static Contact between(ColliderShape a, double ax, double ay, ColliderShape b, double bx, double by) {
+        Contact contact = detect(a, ax, ay, b, bx, by);
+        if (contact != null && !Double.isFinite(contact.depth())) {
+            throw new ArithmeticException("Collision penetration exceeds the available numeric range");
+        }
+        return contact;
+    }
+
+    /** Tests overlap without requiring the penetration depth to fit in a double. */
+    static boolean intersects(ColliderShape a, double ax, double ay, ColliderShape b, double bx, double by) {
+        return detect(a, ax, ay, b, bx, by) != null;
+    }
+
+    private static Contact detect(ColliderShape a, double ax, double ay, ColliderShape b, double bx, double by) {
+        if (a instanceof ColliderShape.Box boxA) {
+            if (b instanceof ColliderShape.Box boxB) {
+                return boxes(boxA, ax, ay, boxB, bx, by);
+            }
+            return boxAndCircle(boxA, ax, ay, (ColliderShape.Circle) b, bx, by);
+        }
+        ColliderShape.Circle circleA = (ColliderShape.Circle) a;
+        if (b instanceof ColliderShape.Box boxB) {
+            Contact contact = boxAndCircle(boxB, bx, by, circleA, ax, ay);
+            return contact == null ? null : new Contact(
+                    0.0 - contact.normalX(), 0.0 - contact.normalY(), contact.depth());
+        }
+        return circles(circleA, ax, ay, (ColliderShape.Circle) b, bx, by);
+    }
+
+    private static Contact boxes(ColliderShape.Box a, double ax, double ay,
+                                 ColliderShape.Box b, double bx, double by) {
+        double xDepth = axisOverlap(a.halfWidth(), ax, b.halfWidth(), bx);
+        double yDepth = axisOverlap(a.halfHeight(), ay, b.halfHeight(), by);
+        if (xDepth < 0 || yDepth < 0) {
+            return null;
+        }
+        return axisContact(xDepth, yDepth, ax, ay, bx, by, 0);
+    }
+
+    private static Contact circles(ColliderShape.Circle a, double ax, double ay,
+                                   ColliderShape.Circle b, double bx, double by) {
+        double x = bx - ax;
+        double y = by - ay;
+        double radius = a.radius() + b.radius();
+        if (x == 0 && y == 0) {
+            return new Contact(1, 0, radius);
+        }
+        double distance = Math.hypot(x, y);
+        if (Double.isFinite(radius) && Double.isFinite(distance) && distance >= Double.MIN_NORMAL) {
+            return radialContact(x, y, radius - distance);
+        }
+        return exactRadialContact(exactDelta(ax, bx), exactDelta(ay, by),
+                new BigDecimal(a.radius()).add(new BigDecimal(b.radius())));
+    }
+
+    private static Contact boxAndCircle(ColliderShape.Box box, double bx, double by,
+                                        ColliderShape.Circle circle, double cx, double cy) {
+        double xInset = axisOverlap(box.halfWidth(), bx, 0, cx);
+        double yInset = axisOverlap(box.halfHeight(), by, 0, cy);
+        if (xInset >= 0 && yInset >= 0) {
+            return axisContact(xInset, yInset, bx, by, cx, cy, circle.radius());
+        }
+        double x = xInset < 0 ? Math.copySign(-xInset, cx - bx) : 0;
+        double y = yInset < 0 ? Math.copySign(-yInset, cy - by) : 0;
+        double distance = Math.hypot(x, y);
+        if (Double.isFinite(distance) && distance >= Double.MIN_NORMAL) {
+            return radialContact(x, y, circle.radius() - distance);
+        }
+        return exactRadialContact(exactOutsideOffset(box.halfWidth(), bx, cx),
+                exactOutsideOffset(box.halfHeight(), by, cy), new BigDecimal(circle.radius()));
+    }
+
+    private static Contact axisContact(double xDepth, double yDepth, double ax, double ay,
+                                       double bx, double by, double extraDepth) {
+        // Prefer X on ties. At coincident centers choose the positive direction.
+        if (xDepth <= yDepth) {
+            return new Contact(bx < ax ? -1 : 1, 0, xDepth + extraDepth);
+        }
+        return new Contact(0, by < ay ? -1 : 1, yDepth + extraDepth);
+    }
+
+    private static Contact radialContact(double x, double y, double depth) {
+        if (depth < 0) {
+            return null;
+        }
+        // Scaling before normalizing also keeps a subnormal displacement directional.
+        double scale = Math.max(Math.abs(x), Math.abs(y));
+        double scaledX = x / scale;
+        double scaledY = y / scale;
+        double length = Math.hypot(scaledX, scaledY);
+        return new Contact(scaledX / length, scaledY / length, depth);
+    }
+
+    private static double axisOverlap(double halfA, double a, double halfB, double b) {
+        double extent = halfA + halfB;
+        double delta = b - a;
+        double overlap = extent - Math.abs(delta);
+        if (Double.isFinite(overlap) && overlap != 0) {
+            return overlap;
+        }
+        if (overlap == 0) {
+            // Distinguish exactly touching from a small gap lost when the operands rounded.
+            double deltaError = additionError(b, -a, delta);
+            return additionError(halfA, halfB, extent) - (delta < 0 ? -deltaError : deltaError);
+        }
+        // The distances or extents can overflow even when their difference is finite.
+        return new BigDecimal(halfA).add(new BigDecimal(halfB)).subtract(exactDelta(a, b).abs()).doubleValue();
+    }
+
+    private static double additionError(double a, double b, double sum) {
+        double roundedB = sum - a;
+        return (a - (sum - roundedB)) + (b - roundedB);
+    }
+
+    private static BigDecimal exactDelta(double a, double b) {
+        return new BigDecimal(b).subtract(new BigDecimal(a));
+    }
+
+    private static BigDecimal exactOutsideOffset(double halfExtent, double boxCenter, double circleCenter) {
+        BigDecimal delta = exactDelta(boxCenter, circleCenter);
+        BigDecimal outside = delta.abs().subtract(new BigDecimal(halfExtent)).max(BigDecimal.ZERO);
+        return delta.signum() < 0 ? outside.negate() : outside;
+    }
+
+    private static Contact exactRadialContact(BigDecimal x, BigDecimal y, BigDecimal radius) {
+        BigDecimal distanceSquared = x.multiply(x).add(y.multiply(y));
+        BigDecimal difference = radius.multiply(radius).subtract(distanceSquared);
+        if (difference.signum() < 0) {
+            return null;
+        }
+        MathContext precision = MathContext.DECIMAL128;
+        BigDecimal distance = distanceSquared.sqrt(precision);
+        double depth = difference.divide(radius.add(distance), precision).doubleValue();
+        BigDecimal scale = x.abs().max(y.abs());
+        return radialContact(x.divide(scale, precision).doubleValue(),
+                y.divide(scale, precision).doubleValue(), depth);
+    }
+}

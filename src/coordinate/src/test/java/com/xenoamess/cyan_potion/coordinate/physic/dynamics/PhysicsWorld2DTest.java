@@ -1,0 +1,236 @@
+package com.xenoamess.cyan_potion.coordinate.physic.dynamics;
+
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class PhysicsWorld2DTest {
+    private static final double STEP = 1.0 / 64;
+    private static final double EPSILON = 1e-9;
+    private static final ColliderShape.Circle CIRCLE = new ColliderShape.Circle(0.5);
+
+    @Test
+    void integratesGravityAndAccumulatedForceAtTheConfiguredFixedStep() {
+        double gravityY = -16;
+        PhysicsWorld2D world = new PhysicsWorld2D(STEP, 0, gravityY);
+        BodyHandle body = world.createBody(new BodyDefinition(BodyType.DYNAMIC, CIRCLE, 0, 20, 0, 0, 2,
+                PhysicsMaterial.DEFAULT, false));
+
+        world.applyImpulse(body, 4, 0);
+        assertEquals(2, world.state(body).velocityX(), EPSILON);
+        world.applyForce(body, 64, 0);
+        world.applyForce(body, 64, 0);
+        int steps = 8;
+        for (int i = 0; i < steps; i++) {
+            assertTrue(world.step().isEmpty());
+        }
+
+        BodyState result = world.state(body);
+        assertEquals(STEP, world.stepSeconds());
+        assertEquals(steps, world.tick());
+        assertEquals(3, result.velocityX(), EPSILON);
+        assertEquals(3 * steps * STEP, result.x(), EPSILON);
+        assertEquals(gravityY * steps * STEP, result.velocityY(), EPSILON);
+        assertEquals(20 + gravityY * STEP * STEP * steps * (steps + 1) / 2, result.y(), EPSILON);
+    }
+
+    @Test
+    void elasticHeadOnCollisionConservesMomentumAndKineticEnergyAcrossUnequalMasses() {
+        PhysicsWorld2D world = new PhysicsWorld2D(1.0 / 8, 0, 0);
+        PhysicsMaterial elastic = new PhysicsMaterial(0, 1);
+        BodyHandle lightBody = world.createBody(new BodyDefinition(BodyType.DYNAMIC, CIRCLE, -1, 0, 3, 0, 1,
+                elastic, false));
+        BodyHandle heavyBody = world.createBody(new BodyDefinition(BodyType.DYNAMIC, CIRCLE, 1, 0, -1, 0, 3,
+                elastic, false));
+
+        world.step();
+        world.step();
+        world.step();
+
+        double lightVelocity = world.state(lightBody).velocityX();
+        double heavyVelocity = world.state(heavyBody).velocityX();
+        assertEquals(-3, lightVelocity, EPSILON);
+        assertEquals(1, heavyVelocity, EPSILON);
+        assertEquals(0, lightVelocity + 3 * heavyVelocity, EPSILON);
+        assertEquals(6, (lightVelocity * lightVelocity + 3 * heavyVelocity * heavyVelocity) / 2, EPSILON);
+    }
+
+    @Test
+    void circleSettlesOnStaticBoxAndFrictionSlowsSliding() {
+        PhysicsWorld2D slippery = new PhysicsWorld2D(STEP, 0, -16);
+        PhysicsWorld2D rough = new PhysicsWorld2D(STEP, 0, -16);
+        PhysicsMaterial friction = new PhysicsMaterial(0.8, 0);
+        ColliderShape.Box floorShape = new ColliderShape.Box(100, 1);
+        BodyDefinition slipperyFloor = new BodyDefinition(BodyType.STATIC, floorShape, 0, -1, 0, 0, 0,
+                PhysicsMaterial.DEFAULT, false);
+        BodyHandle floor = rough.createBody(new BodyDefinition(BodyType.STATIC, floorShape, 0, -1, 0, 0, 0,
+                friction, false));
+        slippery.createBody(slipperyFloor);
+        BodyHandle sliding = slippery.createBody(new BodyDefinition(BodyType.DYNAMIC, CIRCLE, 0, 3, 4, 0, 1,
+                PhysicsMaterial.DEFAULT, false));
+        BodyHandle slowing = rough.createBody(new BodyDefinition(BodyType.DYNAMIC, CIRCLE, 0, 3, 4, 0, 1,
+                friction, false));
+        BodyState initialFloor = rough.state(floor);
+
+        for (int i = 0; i < 128; i++) {
+            slippery.step();
+            rough.step();
+        }
+
+        assertEquals(0.5, rough.state(slowing).y(), 0.02);
+        assertEquals(0, rough.state(slowing).velocityY(), EPSILON);
+        assertEquals(4, slippery.state(sliding).velocityX(), EPSILON);
+        assertEquals(0, rough.state(slowing).velocityX(), EPSILON);
+        assertTrue(rough.state(slowing).x() < slippery.state(sliding).x());
+        assertEquals(initialFloor, rough.state(floor));
+    }
+
+    @Test
+    void staticFrictionHoldsBodyUnderSustainedSubthresholdForce() {
+        PhysicsWorld2D world = new PhysicsWorld2D(STEP, 0, -10);
+        PhysicsMaterial material = new PhysicsMaterial(0.5, 0);
+        world.createBody(new BodyDefinition(BodyType.STATIC, new ColliderShape.Box(10, 1), 0, -1, 0, 0, 0,
+                material, false));
+        BodyHandle body = world.createBody(new BodyDefinition(BodyType.DYNAMIC, new ColliderShape.Box(0.5, 0.5),
+                0, 0.5, 0, 0, 1, material, false));
+
+        for (int i = 0; i < 64; i++) {
+            world.applyForce(body, 4, 0);
+            world.step();
+            assertEquals(0, world.state(body).x(), EPSILON);
+            assertEquals(0, world.state(body).velocityX(), EPSILON);
+        }
+    }
+
+    @Test
+    void movingKinematicBodyPushesDynamicBodyWithoutChangingItsOwnMotion() {
+        PhysicsWorld2D world = new PhysicsWorld2D(0.25, 0, 0);
+        BodyHandle mover = world.createBody(new BodyDefinition(BodyType.KINEMATIC, CIRCLE, -1.25, 0, 2, 0, 0,
+                PhysicsMaterial.DEFAULT, false));
+        BodyHandle dynamic = world.createBody(dynamicCircle(0, 0, 0));
+
+        world.step();
+
+        assertEquals(-0.75, world.state(mover).x(), EPSILON);
+        assertEquals(2, world.state(mover).velocityX(), EPSILON);
+        assertEquals(2, world.state(dynamic).velocityX(), EPSILON);
+    }
+
+    @Test
+    void sensorEventsStayOrderedByPairWhenSweepOrderChanges() {
+        PhysicsWorld2D world = new PhysicsWorld2D(0.25, 0, 0);
+        ColliderShape.Box sensorShape = new ColliderShape.Box(0.5, 0.5);
+        BodyHandle left = world.createBody(new BodyDefinition(BodyType.STATIC, sensorShape, 0, 0, 0, 0, 0,
+                PhysicsMaterial.DEFAULT, true));
+        BodyHandle right = world.createBody(new BodyDefinition(BodyType.STATIC, sensorShape, 6, 0, 0, 0, 0,
+                PhysicsMaterial.DEFAULT, true));
+        BodyHandle first = world.createBody(dynamicCircle(0, 0, 0));
+        BodyHandle second = world.createBody(dynamicCircle(6, 0, 0));
+
+        assertEquals(List.of(new ContactEvent(1, ContactEvent.Type.BEGIN, left, first, true),
+                new ContactEvent(1, ContactEvent.Type.BEGIN, right, second, true)), world.step());
+        world.setVelocity(first, 24, 0);
+        world.setVelocity(second, -24, 0);
+        assertEquals(List.of(new ContactEvent(2, ContactEvent.Type.END, left, first, true),
+                new ContactEvent(2, ContactEvent.Type.BEGIN, left, second, true),
+                new ContactEvent(2, ContactEvent.Type.BEGIN, right, first, true),
+                new ContactEvent(2, ContactEvent.Type.END, right, second, true)), world.step());
+        assertEquals(6, world.state(first).x(), EPSILON);
+        assertEquals(24, world.state(first).velocityX(), EPSILON);
+        assertEquals(0, world.state(second).x(), EPSILON);
+        assertEquals(-24, world.state(second).velocityX(), EPSILON);
+
+        world.setVelocity(first, 0, 0);
+        world.setVelocity(second, 0, 0);
+        assertTrue(world.step().isEmpty());
+        assertEquals(List.of(new ContactEvent(3, ContactEvent.Type.END, right, first, true)), world.removeBody(first));
+        assertTrue(world.step().isEmpty());
+    }
+
+    @Test
+    void sensorIncludesContactCreatedByPositionCorrectionInThisStep() {
+        PhysicsWorld2D world = new PhysicsWorld2D(STEP, 0, 0);
+        ColliderShape.Box box = new ColliderShape.Box(0.5, 0.5);
+        world.createBody(new BodyDefinition(BodyType.STATIC, box, -0.75, 0, 0, 0, 0,
+                PhysicsMaterial.DEFAULT, false));
+        BodyHandle body = world.createBody(dynamicCircle(0, 0, 0));
+        BodyHandle sensor = world.createBody(new BodyDefinition(BodyType.STATIC, box, 1.015625, 0, 0, 0, 0,
+                PhysicsMaterial.DEFAULT, true));
+
+        List<ContactEvent> sensorEvents = world.step().stream().filter(ContactEvent::sensor).toList();
+
+        assertTrue(world.state(body).x() > 0.015625);
+        assertEquals(List.of(new ContactEvent(1, ContactEvent.Type.BEGIN, body, sensor, true)), sensorEvents);
+    }
+
+    @Test
+    void finiteColliderSpanningBillionsOfLegacyCellsReportsEveryContactOnce() {
+        PhysicsWorld2D world = new PhysicsWorld2D(STEP, 0, 0);
+        BodyHandle sensor = world.createBody(new BodyDefinition(BodyType.STATIC, new ColliderShape.Box(1e15, 1e15),
+                0, 0, 0, 0, 0, PhysicsMaterial.DEFAULT, true));
+        BodyHandle right = world.createBody(dynamicCircle(500, 0, 0));
+        BodyHandle left = world.createBody(dynamicCircle(-500, 0, 0));
+        world.createBody(dynamicCircle(2e15, 0, 0));
+
+        assertEquals(List.of(new ContactEvent(1, ContactEvent.Type.BEGIN, sensor, right, true),
+                new ContactEvent(1, ContactEvent.Type.BEGIN, sensor, left, true)), world.step());
+        assertTrue(world.step().isEmpty());
+    }
+
+    @Test
+    void coincidentStaticSensorCirclesReportContactEvenWhenPenetrationExceedsFiniteRange() {
+        PhysicsWorld2D world = new PhysicsWorld2D(STEP, 0, 0);
+        BodyDefinition definition = new BodyDefinition(BodyType.STATIC, new ColliderShape.Circle(Double.MAX_VALUE),
+                0, 0, 0, 0, 0, PhysicsMaterial.DEFAULT, true);
+        BodyHandle first = world.createBody(definition);
+        BodyHandle second = world.createBody(definition);
+
+        assertEquals(List.of(new ContactEvent(1, ContactEvent.Type.BEGIN, first, second, true)), world.step());
+        assertTrue(world.step().isEmpty());
+    }
+
+    @Test
+    void invalidCommandsLeaveStateAndPreviouslyQueuedForceUntouched() {
+        PhysicsWorld2D world = new PhysicsWorld2D(STEP, 0, 0);
+        BodyHandle body = world.createBody(dynamicCircle(0, 0, 0));
+        BodyState original = world.state(body);
+        world.applyForce(body, 64, 0);
+
+        assertThrows(IllegalArgumentException.class, () -> world.setVelocity(body, 5, Double.NaN));
+        assertThrows(IllegalArgumentException.class, () -> world.applyForce(body, 5, Double.NaN));
+        assertThrows(IllegalArgumentException.class, () -> world.applyImpulse(body, 5, Double.POSITIVE_INFINITY));
+        assertEquals(original, world.state(body));
+        assertEquals(0, world.tick());
+
+        world.step();
+        assertEquals(1, world.state(body).velocityX(), EPSILON);
+        assertEquals(STEP, world.state(body).x(), EPSILON);
+    }
+
+    @Test
+    void overflowingStepDoesNotCommitEarlierBodyUpdatesOrConsumeQueuedForce() {
+        PhysicsWorld2D world = new PhysicsWorld2D(2, 0, 0);
+        BodyHandle first = world.createBody(dynamicCircle(-10, 0, 1));
+        BodyHandle second = world.createBody(dynamicCircle(10, 0, Double.MAX_VALUE));
+        world.applyForce(first, 1, 0);
+        List<BodyState> original = world.bodies();
+
+        assertThrows(ArithmeticException.class, world::step);
+        assertEquals(original, world.bodies());
+        assertEquals(0, world.tick());
+
+        world.setVelocity(second, 0, 0);
+        assertTrue(world.step().isEmpty());
+        assertEquals(1, world.tick());
+        assertEquals(3, world.state(first).velocityX(), EPSILON);
+        assertEquals(-4, world.state(first).x(), EPSILON);
+    }
+
+    private static BodyDefinition dynamicCircle(double x, double y, double velocityX) {
+        return new BodyDefinition(BodyType.DYNAMIC, CIRCLE, x, y, velocityX, 0, 1, PhysicsMaterial.DEFAULT, false);
+    }
+}
