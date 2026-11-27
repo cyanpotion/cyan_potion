@@ -57,6 +57,7 @@ import static org.lwjgl.opengl.GL11.glEnd;
 public class TextBox extends AbstractControllableGameWindowComponent {
 
     private static final int NEXT_LINE = '\u0085';
+    private static final int ZERO_WIDTH_SPACE = '\u200B';
 
     private Boolean wordWrapOverride;
 
@@ -172,7 +173,7 @@ public class TextBox extends AbstractControllableGameWindowComponent {
                     }
                     continue;
                 }
-                if (codePoint < ' ' || Font.isVariationSelector(codePoint)) {
+                if (codePoint < ' ' || codePoint == ZERO_WIDTH_SPACE || Font.isVariationSelector(codePoint)) {
                     offset = runEnd;
                     continue;
                 }
@@ -189,7 +190,7 @@ public class TextBox extends AbstractControllableGameWindowComponent {
                         boolean measureRun = hasTextOnLine;
                         while (runEnd < text.length()) {
                             int next = text.codePointAt(runEnd);
-                            if (Character.isWhitespace(next) || next == NEXT_LINE) {
+                            if (Character.isWhitespace(next) || next == NEXT_LINE || next == ZERO_WIDTH_SPACE) {
                                 break;
                             }
                             if (measureRun && next >= ' ' && !Font.isVariationSelector(next)) {

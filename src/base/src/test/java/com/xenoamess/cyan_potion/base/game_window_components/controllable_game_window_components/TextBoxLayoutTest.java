@@ -20,6 +20,41 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class TextBoxLayoutTest {
     @Test
+    void wrapsAtZeroWidthSpaceWhenTheFollowingWordDoesNotFit() {
+        TextBox box = narrowTextBox();
+        box.setWordWrap(true);
+        try (Font font = fixtureFont(box)) {
+            String first = "Atlas";
+            String second = "\uD842\uDFB7Cache";
+            float scale = font.getScale(20);
+            float realWidth = Math.max(font.measureText(first, 0).width(), font.measureText(second, 0).width())
+                    * scale + 1;
+            assertTrue(font.measureText(first + second, 0).width() * scale > realWidth);
+            box.setWidth(realWidth * 2);
+
+            List<Glyph> expected = layout(box, font, first + "\n" + second);
+            assertEquals(List.of(36f, 56f), expected.stream().map(Glyph::baseline).distinct().toList());
+            assertTrue(expected.get(first.length()).page() >= Font.PIC_NUM);
+            assertEquals(expected, layout(box, font, first + "\u200B" + second));
+        }
+    }
+
+    @Test
+    void zeroWidthSpacesLeaveFittingGlyphPositionsUnchanged() {
+        TextBox box = narrowTextBox();
+        box.setWidth(420);
+        try (Font font = fixtureFont(box)) {
+            for (boolean wordWrap : List.of(false, true)) {
+                box.setWordWrap(wordWrap);
+                List<Glyph> expected = layout(box, font, "Atlas\uD842\uDFB7Cache");
+
+                assertEquals(List.of(36f), expected.stream().map(Glyph::baseline).distinct().toList());
+                assertEquals(expected, layout(box, font, "\u200BAtlas\u200B\u200B\uD842\uDFB7Cache\u200B"));
+            }
+        }
+    }
+
+    @Test
     void variationSelectorsDoNotDrawOrChangeEitherWrappingMode() {
         TextBox box = narrowTextBox();
         box.setWidth(80);
