@@ -125,15 +125,10 @@ public class HorizontalRectangle extends AbstractShape {
             return ShapeRelation.RELATION_NO_COLLIDE;
         }
 
-        double distanceX = Math.abs((double) center.x - targetCenter.x);
-        double distanceY = Math.abs((double) center.y - targetCenter.y);
         double halfWidth = size.x / 2.0;
         double halfHeight = size.y / 2.0;
         double radius = target.radius();
-        double radiusSquared = radius * radius;
-        double nearestX = Math.max(0.0, distanceX - halfWidth);
-        double nearestY = Math.max(0.0, distanceY - halfHeight);
-        if (nearestX * nearestX + nearestY * nearestY > radiusSquared) {
+        if (!Circle.withinRadius(center, targetCenter, -halfWidth, -halfHeight, radius, 0.0)) {
             return ShapeRelation.RELATION_NO_COLLIDE;
         }
         if (rough) {
@@ -142,12 +137,12 @@ public class HorizontalRectangle extends AbstractShape {
         if (halfWidth == 0.0 && halfHeight == 0.0 && radius == 0.0) {
             return ShapeRelation.RELATION_EQUAL;
         }
+        double distanceX = Math.abs((double) center.x - targetCenter.x);
+        double distanceY = Math.abs((double) center.y - targetCenter.y);
         if (distanceX <= halfWidth - radius && distanceY <= halfHeight - radius) {
             return ShapeRelation.RELATION_OUTER;
         }
-        double farthestX = distanceX + halfWidth;
-        double farthestY = distanceY + halfHeight;
-        if (farthestX * farthestX + farthestY * farthestY <= radiusSquared) {
+        if (Circle.withinRadius(center, targetCenter, halfWidth, halfHeight, radius, 0.0)) {
             return ShapeRelation.RELATION_INNER;
         }
         return ShapeRelation.RELATION_COLLIDE;

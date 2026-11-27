@@ -30,6 +30,8 @@ import lombok.EqualsAndHashCode;
 import lombok.ToString;
 import org.joml.Vector3f;
 
+import java.math.BigDecimal;
+
 /**
  * A circle in the XY plane at its center's Z coordinate. The X size gives
  * its diameter on both axes.
@@ -68,9 +70,8 @@ public class Circle extends AbstractShape {
     @Override
     public boolean ifIn(Vector3f point) {
         Vector3f center = getCenterPos();
-        double radius = radius();
         return point.z == center.z && hasValidGeometry()
-                && distanceSquared(center, point) <= radius * radius;
+                && withinRadius(center, point, 0.0, 0.0, radius(), 0.0);
     }
 
     /**
@@ -84,11 +85,9 @@ public class Circle extends AbstractShape {
             return ShapeRelation.RELATION_NO_COLLIDE;
         }
 
-        double distanceSquared = distanceSquared(center, targetCenter);
         double radius = radius();
         double targetRadius = target.radius();
-        double radiusSum = radius + targetRadius;
-        if (distanceSquared > radiusSum * radiusSum) {
+        if (!withinRadius(center, targetCenter, 0.0, 0.0, radius, targetRadius)) {
             return ShapeRelation.RELATION_NO_COLLIDE;
         }
         if (rough) {
@@ -96,7 +95,7 @@ public class Circle extends AbstractShape {
         }
 
         double radiusDifference = radius - targetRadius;
-        if (distanceSquared > radiusDifference * radiusDifference) {
+        if (!withinRadius(center, targetCenter, 0.0, 0.0, radius, -targetRadius)) {
             return ShapeRelation.RELATION_COLLIDE;
         }
         if (radiusDifference < 0) {
@@ -129,9 +128,30 @@ public class Circle extends AbstractShape {
                 && Float.isFinite(diameter) && diameter >= 0f;
     }
 
-    private static double distanceSquared(Vector3f first, Vector3f second) {
-        double dx = (double) first.x - second.x;
-        double dy = (double) first.y - second.y;
-        return dx * dx + dy * dy;
+    static boolean withinRadius(Vector3f first, Vector3f second, double marginX, double marginY,
+                                double radius, double radiusAdjustment) {
+        double x = Math.max(0.0, Math.abs((double) first.x - second.x) + marginX);
+        double y = Math.max(0.0, Math.abs((double) first.y - second.y) + marginY);
+        double limit = Math.abs(radius + radiusAdjustment);
+        double distanceSquared = x * x + y * y;
+        double radiusSquared = limit * limit;
+        if (distanceSquared != radiusSquared) {
+            return distanceSquared < radiusSquared;
+        }
+        if ((x != limit || y == 0.0) && (y != limit || x == 0.0)) {
+            return true;
+        }
+
+        // Rebuild from the source values when rounding may have hidden an off-axis separation.
+        BigDecimal exactX = exactAdjustedDistance(first.x, second.x, marginX);
+        BigDecimal exactY = exactAdjustedDistance(first.y, second.y, marginY);
+        BigDecimal exactRadius = new BigDecimal(radius).add(new BigDecimal(radiusAdjustment));
+        return exactX.multiply(exactX).add(exactY.multiply(exactY))
+                .compareTo(exactRadius.multiply(exactRadius)) <= 0;
+    }
+
+    private static BigDecimal exactAdjustedDistance(float first, float second, double margin) {
+        BigDecimal distance = new BigDecimal((double) first).subtract(new BigDecimal((double) second)).abs();
+        return distance.add(new BigDecimal(margin)).max(BigDecimal.ZERO);
     }
 }
