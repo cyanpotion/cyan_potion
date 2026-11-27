@@ -54,6 +54,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_DOWN;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_RIGHT;
+import static org.lwjgl.glfw.GLFW.GLFW_KEY_UP;
 import static org.lwjgl.glfw.GLFW.GLFW_PRESS;
 import static org.lwjgl.glfw.GLFW.GLFW_RELEASE;
 
@@ -472,6 +473,66 @@ class RpgStartupMapTest {
                     () -> assertEquals(16, cameraY),
                     () -> assertEquals(544, world.getPlayer().getCenterPosX()),
                     () -> assertEquals(416, world.getPlayer().getCenterPosY()));
+        }
+    }
+
+    @Test
+    void keepsTheFiniteAxisBoundedOnSingleAxisLoopMaps() throws IOException {
+        copyBuiltInMapAssets();
+        Path mapFile = root.resolve("www/data/Map001.json");
+        var mapper = DataCenter.getObjectMapper();
+        var mapData = (ObjectNode) mapper.readTree(Files.readString(mapFile));
+        for (int scrollType : new int[]{1, 2, 3}) {
+            Files.writeString(mapFile, mapper.writeValueAsString(mapData.put("scrollType", scrollType)));
+            try (GameManager manager = new GameManager() {
+                private final GameWindow window = new GameWindow(this);
+
+                @Override
+                public GameWindow getGameWindow() {
+                    return window;
+                }
+            }) {
+                configureSettingsAndSaves(manager);
+                GameWindow window = manager.getGameWindow();
+                window.setLogicWindowSize(640, 480);
+                World world = new World(window);
+                var player = world.getPlayer();
+                boolean loopsX = scrollType != 1;
+                boolean loopsY = scrollType != 2;
+                assertTrue(player.tryMove(-player.getCenterPosX(), 0));
+                assertTrue(player.tryMove(0, -player.getCenterPosY()));
+                assertEquals(loopsX, player.canMove(-1, 0));
+                assertEquals(loopsY, player.canMove(0, -1));
+                assertEquals(loopsX, player.tryMove(-1, 0));
+                if (loopsX) {
+                    assertTrue(player.tryMove(1, 0));
+                }
+                assertEquals(loopsY, player.tryMove(0, -1));
+                if (loopsY) {
+                    assertTrue(player.tryMove(0, 1));
+                }
+
+                manager.getGameWindowComponentTree().init();
+                manager.getGameWindowComponentTree().getRoot().newNode(world);
+                manager.getKeymap().put(new Key(Key.TYPE_KEY, GLFW_KEY_LEFT), new Key(Keymap.XENOAMESS_KEY_LEFT));
+                manager.getKeymap().put(new Key(Key.TYPE_KEY, GLFW_KEY_UP), new Key(Keymap.XENOAMESS_KEY_UP));
+                manager.setTimeToLastUpdate(0.02);
+                int key = scrollType == 2 ? GLFW_KEY_UP : GLFW_KEY_LEFT;
+                new KeyboardEvent(0, key, 0, GLFW_PRESS, 0).apply(manager);
+                manager.getGameWindowComponentTree().update();
+                new KeyboardEvent(0, key, 0, GLFW_RELEASE, 0).apply(manager);
+                assertEquals(scrollType == 3 ? -2 : 0, player.getCenterPosX());
+                assertEquals(0, player.getCenterPosY());
+                assertEquals(player.getCenterPosX(), player.getShape().getCenterPosX());
+                assertEquals(player.getCenterPosY(), player.getShape().getCenterPosY());
+
+                float lastX = (world.getGameMap().getWidth() - 1) * RpgModuleDataCenter.TILE_SIZE;
+                float lastY = (world.getGameMap().getHeight() - 1) * RpgModuleDataCenter.TILE_SIZE;
+                assertTrue(player.tryMove(lastX - player.getCenterPosX(), 0));
+                assertTrue(player.tryMove(0, lastY - player.getCenterPosY()));
+                assertEquals(loopsX, player.canMove(1, 0));
+                assertEquals(loopsY, player.canMove(0, 1));
+            }
         }
     }
 

@@ -156,10 +156,14 @@ public class Player extends Unit {
 
     private boolean violatesRpgMovementRules(World world, float movementX, float movementY) {
         var map = world.getGameMap();
-        if (world.getPlayer() == this && map != null && map.getGameMapJson().scrollType == 0
-                && (movesFartherOutsideMap(getCenterPosX(), movementX, map.getWidth())
-                || movesFartherOutsideMap(getCenterPosY(), movementY, map.getHeight()))) {
-            return true;
+        if (world.getPlayer() == this && map != null) {
+            int scrollType = map.getGameMapJson().scrollType;
+            boolean finiteX = scrollType == 0 || scrollType == 1; // No loop or vertical loop.
+            boolean finiteY = scrollType == 0 || scrollType == 2; // No loop or horizontal loop.
+            if ((finiteX && movesFartherOutsideMap(getCenterPosX(), movementX, map.getWidth()))
+                    || (finiteY && movesFartherOutsideMap(getCenterPosY(), movementY, map.getHeight()))) {
+                return true;
+            }
         }
         return entersTouchingEvent(world, movementX, movementY)
                 || crossesBlockingEvent(world, movementX, movementY);
