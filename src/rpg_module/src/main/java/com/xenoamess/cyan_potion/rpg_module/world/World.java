@@ -179,11 +179,8 @@ public class World extends AbstractEntityScene {
         }
         getRpgModuleDataCenter().setGameRuntime(new GameRuntime(dataCenter));
 
-        this.setScale(DataCenter.SCALE);
-
-        if (this.getGameWindow().getGameManager().getDataCenter().getGameSettings().getViews().containsKey(STRING_SCALE)) {
-            this.changeScale(Float.parseFloat(this.getGameWindow().getGameManager().getDataCenter().getGameSettings().getViews().get(STRING_SCALE)));
-        }
+        String configuredScale = dataCenter.getGameSettings().getViews().get(STRING_SCALE);
+        this.changeScale(configuredScale == null ? DataCenter.SCALE : Float.parseFloat(configuredScale));
 
         LOGGER.debug("GameManager: {}", this.getGameWindow().getGameManager());
         LOGGER.debug("GameSystemJson: {}", this.getRpgModuleDataCenter().getGameSystemJson());
