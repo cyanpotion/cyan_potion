@@ -3,9 +3,12 @@ package com.xenoamess.cyan_potion.base.game_window_components;
 import com.xenoamess.cyan_potion.base.GameManager;
 import com.xenoamess.cyan_potion.base.GameWindow;
 import com.xenoamess.cyan_potion.base.events.Event;
+import com.xenoamess.cyan_potion.base.game_window_components.controllable_game_window_components.Button;
+import com.xenoamess.cyan_potion.base.game_window_components.controllable_game_window_components.EventProcessor;
 import com.xenoamess.cyan_potion.base.game_window_components.controllable_game_window_components.Panel;
 import com.xenoamess.cyan_potion.base.game_window_components.controllable_game_window_components.SingleContentPanel;
 import com.xenoamess.cyan_potion.base.game_window_components.zsupport.CoordinateSystemMode;
+import com.xenoamess.cyan_potion.base.io.input.mouse.MouseButtonEvent;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -20,6 +23,8 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.lwjgl.glfw.GLFW.GLFW_MOUSE_BUTTON_LEFT;
+import static org.lwjgl.glfw.GLFW.GLFW_PRESS;
 
 class SceneTreeOrderTest {
     @Test
@@ -471,6 +476,115 @@ class SceneTreeOrderTest {
                 assertEquals(List.of("input child"), calls);
             }
         }
+    }
+
+    @Test
+    void pausingInPreprocessingSkipsTheCurrentPressAndLetsItReachTheParent() {
+        for (var mode : CoordinateSystemMode.values()) {
+            try (var manager = new GameManager()) {
+                var window = mouseWindow(manager);
+                List<String> calls = new ArrayList<>();
+                var underlying = new TestComponent(window);
+                underlying.setCoordinateSystemMode(mode);
+                underlying.registerProcessor(MouseButtonEvent.class, event -> {
+                    calls.add("underlying");
+                    return null;
+                });
+                try (var tree = new GameWindowComponentTree(manager, underlying)) {
+                    var pauseDuringPreprocess = new AtomicBoolean(true);
+                    var page = tree.getRoot().newNode(new TestComponent(window) {
+                        @Override
+                        public boolean preProcess(Event event) {
+                            if (pauseDuringPreprocess.get()) {
+                                getGameWindowComponentTreeNode().setEventDispatchEnabled(false);
+                            }
+                            return false;
+                        }
+                    });
+                    page.newNode(mouseButton(window, 0, event -> {
+                        calls.add("page button");
+                        return null;
+                    }));
+
+                    tree.process(mousePress());
+                    var firstPress = List.copyOf(calls);
+                    calls.clear();
+
+                    pauseDuringPreprocess.set(false);
+                    page.setEventDispatchEnabled(true);
+                    tree.process(mousePress());
+
+                    assertAll(
+                            () -> assertEquals(List.of("underlying"), firstPress),
+                            () -> assertEquals(List.of("page button"), calls));
+                }
+            }
+        }
+    }
+
+    @Test
+    void pausingFromAChildSkipsLaterControlsAndPreservesWhatWasConsumed() {
+        for (var mode : CoordinateSystemMode.values()) {
+            try (var manager = new GameManager()) {
+                var window = mouseWindow(manager);
+                List<String> calls = new ArrayList<>();
+                var underlying = new TestComponent(window);
+                underlying.setCoordinateSystemMode(mode);
+                underlying.registerProcessor(MouseButtonEvent.class, event -> {
+                    calls.add("underlying");
+                    return null;
+                });
+                try (var tree = new GameWindowComponentTree(manager, underlying)) {
+                    var pageComponent = new TestComponent(window);
+                    pageComponent.registerProcessor(MouseButtonEvent.class, event -> {
+                        calls.add("page");
+                        return event;
+                    });
+                    var page = tree.getRoot().newNode(pageComponent);
+                    var consume = new AtomicBoolean(false);
+                    var followUp = new Pulse();
+                    page.newNode(mouseButton(window, 20, event -> {
+                        calls.add("switch");
+                        page.setEventDispatchEnabled(false);
+                        return consume.get() ? followUp : event;
+                    }));
+                    page.newNode(mouseButton(window, 10, event -> {
+                        calls.add("overlapping button");
+                        return event;
+                    }));
+
+                    tree.process(mousePress());
+                    var passedThrough = List.copyOf(calls);
+                    calls.clear();
+
+                    page.setEventDispatchEnabled(true);
+                    consume.set(true);
+                    var produced = tree.process(mousePress());
+
+                    assertAll(
+                            () -> assertEquals(List.of("switch", "underlying"), passedThrough),
+                            () -> assertEquals(List.of("switch"), calls),
+                            () -> assertEquals(Set.of(followUp), produced));
+                }
+            }
+        }
+    }
+
+    private static GameWindow mouseWindow(GameManager manager) {
+        manager.getKeymap().put("GLFW_MOUSE_BUTTON_LEFT", "XENOAMESS_MOUSE_BUTTON_LEFT");
+        return new GameWindow(manager);
+    }
+
+    private static MouseButtonEvent mousePress() {
+        return new MouseButtonEvent(0, GLFW_MOUSE_BUTTON_LEFT, GLFW_PRESS, 0, 30, 40);
+    }
+
+    private static Button mouseButton(GameWindow window, float z, EventProcessor<MouseButtonEvent> callback) {
+        var button = new Button(window);
+        button.init(10, 20, 80, 60);
+        button.setZ(z);
+        button.registerOnMouseButtonLeftDownCallback(callback);
+        return button;
     }
 
     private static class TestComponent extends AbstractGameWindowComponent {

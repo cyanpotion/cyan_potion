@@ -249,24 +249,30 @@ public class GameWindowComponentTreeNode implements Closeable {
      * In {@link CoordinateSystemMode#LEGACY_MODE}, visits all children in insertion order.
      * In {@link CoordinateSystemMode#Z_AXIS_MODE}, visits children from highest to lowest Z
      * and stops at the first child that consumes the event. The component's ordinary processor
-     * runs only if no child consumed it and this node is still alive.
+     * runs only if no child consumed it and this node can still dispatch events.
      *
      * @param res   collects follow-up events produced by the processors
      * @param event the event to dispatch
      * @return whether this subtree consumed the event
      */
     public boolean process(final Set<Event> res, final Event event) {
-        if (!isAlive() || !eventDispatchEnabled) {
+        if (!canDispatchEvents()) {
             return false;
         }
         if (this.preProcess(res, event)) {
             return true;
+        }
+        if (!canDispatchEvents()) {
+            return false;
         }
 
         boolean zOrdered = usesZOrder();
         List<GameWindowComponentTreeNode> childrenToProcess = zOrdered ? getZOrder().input() : getChildren();
         boolean consumed = false;
         for (GameWindowComponentTreeNode child : childrenToProcess) {
+            if (!canDispatchEvents()) {
+                return consumed;
+            }
             if (child.process(res, event)) {
                 if (zOrdered) {
                     return true;
@@ -274,7 +280,7 @@ public class GameWindowComponentTreeNode implements Closeable {
                 consumed = true;
             }
         }
-        if (consumed || !isAlive()) {
+        if (consumed || !canDispatchEvents()) {
             return consumed;
         }
         Event result = getGameWindowComponent().process(event);
@@ -285,6 +291,10 @@ public class GameWindowComponentTreeNode implements Closeable {
             res.add(result);
         }
         return true;
+    }
+
+    private boolean canDispatchEvents() {
+        return isAlive() && eventDispatchEnabled;
     }
 
     private boolean usesZOrder() {
