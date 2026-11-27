@@ -121,6 +121,18 @@ class ColliderSlide2DTest {
     }
 
     @Test
+    void earlierImpactTakesPrecedenceOverALowerObstacleId() {
+        var wall = new ColliderShape.Box(0.25, 10);
+        Obstacle firstInTime = new Obstacle(37, wall, 2.5, 0);
+        Obstacle firstById = new Obstacle(3, wall, 4.5, 0);
+
+        Motion motion = ColliderSlide2D.moveAndSlide(BOX, 0, 0, 5, 1, List.of(firstInTime, firstById));
+
+        assertMotion(motion, 1.75, 1, 1.75, 1, Status.RESOLVED);
+        assertEquals(List.of(new Touch(37, -1, 0)), motion.touches());
+    }
+
+    @Test
     void perpendicularWallsStopBothAxesAndTieOrderIsStable() {
         Obstacle right = new Obstacle(41, new ColliderShape.Box(0.5, 10), 2.5, 0);
         Obstacle top = new Obstacle(3, new ColliderShape.Box(10, 0.5), 0, 2.5);

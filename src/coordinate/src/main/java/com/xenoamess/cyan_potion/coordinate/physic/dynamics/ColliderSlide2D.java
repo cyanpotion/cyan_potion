@@ -112,7 +112,7 @@ public final class ColliderSlide2D {
 
         for (int i = 0; i < MAX_IMPACTS && !remaining.isZero(); i++) {
             List<Impact> impacts = casts(shape, position, remaining, ordered);
-            double fraction = impacts.stream().mapToDouble(impact -> impact.hit().fraction()).min().orElse(1);
+            double fraction = earliestFraction(impacts);
             Advance advance = advanceSafely(shape, position, remaining, fraction, ordered);
             if (advance == null) {
                 return motion(start, position, Status.ITERATION_LIMIT, touches);
@@ -143,6 +143,14 @@ public final class ColliderSlide2D {
             }
         }
         return impacts;
+    }
+
+    private static double earliestFraction(List<Impact> impacts) {
+        double fraction = 1;
+        for (int i = 0; i < impacts.size(); i++) {
+            fraction = Math.min(fraction, impacts.get(i).hit().fraction());
+        }
+        return fraction;
     }
 
     private static ColliderCast2D.Hit cast(ColliderShape shape, Vector start, Vector movement,
