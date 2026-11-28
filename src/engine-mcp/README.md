@@ -52,7 +52,7 @@ chess 的接入、启动和测试方法会记录在其模块 README 中。Codex 
 
 跨区捷径用 `ui_key` 的 E 从可操作的一侧解锁，再按 E 查看路线。`canal.worldMap.shortcuts` 以路线 ID 为键，包含方向 `oneWay`、可启程状态 `available` 和图上的 `start`、`end`、`destination` 坐标。点击可用路线或目的地使用 `ui_mouse` 的左键按下及释放。首次乘坐会公布 `canal.ride.framesRemaining`，实时模式自动推进，手动模式可以用 `step`。空格可结束过场，往返不改复活点。
 
-篝火传送地图缩放或拖动后，`canal.worldMap.destinations` 可能为空。此时按 `ui_key` 的 R 可重置为包含已解锁篝火的视图。普通大地图的 R 仍回到玩家附近。
+篝火传送的 `canal.worldMap.destinations` 报告图上可见的标记。`canal.worldMap.destinationList.rows` 按篝火 ID 提供右侧按钮的矩形，地图缩放和平移后仍能点击这些按钮。`ui_scroll` 在指针位于列表时滚动列表，`ui_key` 的 R 重新框出全部目的地。普通大地图的 R 回到玩家附近。
 
 点击配方槽会打开素材选择子窗口。`canal.alchemy.materialPicker.controls` 提供筛选和翻页坐标，`filters` 报告已启用条件，`entries` 按份列出当前页的形状、`copy` 和点击坐标。`ui_scroll` 可以在该窗口翻页。
 
