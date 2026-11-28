@@ -51,6 +51,8 @@ import java.util.ArrayList;
 @EqualsAndHashCode(callSuper = true)
 @ToString
 public class GamepadInputManager extends SubManager {
+    public enum Readiness { UNAVAILABLE, LOADING, READY, FAILED }
+
     @JsonIgnore
     private static final transient Logger LOGGER =
             LoggerFactory.getLogger(GamepadInputManager.class);
@@ -64,6 +66,15 @@ public class GamepadInputManager extends SubManager {
     @EqualsAndHashCode.Exclude
     @ToString.Exclude
     private boolean backendInitialized;
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    private AsyncJamepad asyncJamepad;
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    private Runnable afterReady;
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    private volatile Readiness readiness = Readiness.UNAVAILABLE;
 
     /**
      * <p>Constructor for GamepadInputManager.</p>
@@ -81,7 +92,7 @@ public class GamepadInputManager extends SubManager {
      */
     @Override
     public synchronized void init() {
-        if (backendInitialized) {
+        if (backendInitialized || asyncJamepad != null) {
             return;
         }
         if (this.getGameManager().getDataCenter().isUsingJXInput()) {
@@ -94,6 +105,7 @@ public class GamepadInputManager extends SubManager {
                 }
                 backendInitialized = true;
             } catch (XInputNotLoadedException e) {
+                readiness = Readiness.FAILED;
                 LOGGER.debug("XInputNotLoadedException", e);
             }
         } else {
@@ -108,7 +120,11 @@ public class GamepadInputManager extends SubManager {
             }
             backendInitialized = true;
         }
+        if (backendInitialized) readiness = Readiness.READY;
+        logSteamControllers();
+    }
 
+    private void logSteamControllers() {
         if (this.getGameManager().getSteamManager().isRunWithSteam()) {
             SteamControllerHandle[] steamControllerHandles =
                     new SteamControllerHandle[SteamController.STEAM_CONTROLLER_MAX_COUNT];
@@ -116,6 +132,37 @@ public class GamepadInputManager extends SubManager {
             int steamControllerNum =
                     steamController.getConnectedControllers(steamControllerHandles);
             LOGGER.debug("steamControllerNum : {}", steamControllerNum);
+        }
+    }
+
+    /** Starts a Windows Jamepad worker. The callback runs on the game thread once input is ready. */
+    public synchronized void startAsyncJamepad(Runnable onReady) {
+        if (backendInitialized || asyncJamepad != null) return;
+        afterReady = onReady;
+        readiness = Readiness.LOADING;
+        asyncJamepad = new AsyncJamepad(JAMEPAD_SLOT_COUNT, this);
+        asyncJamepad.start();
+    }
+
+    public Readiness readiness() { return readiness; }
+
+    private void receiveAsyncReadiness() {
+        if (asyncJamepad == null) return;
+        Readiness latest = asyncJamepad.readiness();
+        if (readiness == latest) return;
+        readiness = latest;
+        if (readiness == Readiness.READY) {
+            for (int slot = 0; slot < JAMEPAD_SLOT_COUNT; slot++) {
+                gamepadDatas.add(new JamepadGamepadData(new JamepadGamepadDevice(asyncJamepad, slot)));
+            }
+            logSteamControllers();
+            var callback = afterReady;
+            afterReady = null;
+            if (callback != null) callback.run();
+        } else {
+            afterReady = null;
+            disconnect(new ArrayList<>(gamepadDatas));
+            gamepadDatas.clear();
         }
     }
 
@@ -133,13 +180,12 @@ public class GamepadInputManager extends SubManager {
         gamepadDatas.clear();
         jamepadControllerManager = null;
         backendInitialized = false;
+        if (asyncJamepad != null) asyncJamepad.close();
+        asyncJamepad = null;
+        afterReady = null;
+        readiness = Readiness.UNAVAILABLE;
         try {
-            if (!devices.isEmpty()) {
-                GameWindow window = getGameManager().getGameWindow();
-                for (AbstractGamepadData device : devices) {
-                    device.disconnect(window);
-                }
-            }
+            disconnect(devices);
         } finally {
             if (controllerManager != null) {
                 controllerManager.quitSDLGamepad();
@@ -147,11 +193,18 @@ public class GamepadInputManager extends SubManager {
         }
     }
 
+    private void disconnect(ArrayList<AbstractGamepadData> devices) {
+        if (devices.isEmpty()) return;
+        GameWindow window = getGameManager().getGameWindow();
+        for (AbstractGamepadData device : devices) device.disconnect(window);
+    }
+
     /**
      * <p>update.</p>
      */
     @Override
     public void update() {
+        receiveAsyncReadiness();
         ControllerManager controllerManager = getJamepadControllerManager();
         if (controllerManager != null) {
             controllerManager.update();

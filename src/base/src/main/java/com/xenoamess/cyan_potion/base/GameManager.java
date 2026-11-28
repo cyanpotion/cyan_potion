@@ -456,8 +456,7 @@ public class GameManager implements Closeable {
                 },
                 () -> codePluginManager.apply(this, rightAfterAudioManagerInit),
                 () -> codePluginManager.apply(this, rightBeforeGamepadInputManagerInit),
-                () -> getGamepadInputManager().init(),
-                () -> codePluginManager.apply(this, rightAfterGamepadInputManagerInit),
+                this::startGamepadInput,
                 () -> getSaveManager().init(),
                 () -> getGameWindowComponentTree().init(),
                 this::setStartingContent,
@@ -468,6 +467,17 @@ public class GameManager implements Closeable {
                 return;
             }
             stage.run();
+        }
+    }
+
+    private void startGamepadInput() {
+        Runnable afterReady = () -> codePluginManager.apply(this, rightAfterGamepadInputManagerInit);
+        if (getDataCenter().isAsyncJamepad() && !getDataCenter().isUsingJXInput()
+                && org.lwjgl.system.Platform.get() == org.lwjgl.system.Platform.WINDOWS) {
+            getGamepadInputManager().startAsyncJamepad(afterReady);
+        } else {
+            getGamepadInputManager().init();
+            if (isAlive()) afterReady.run();
         }
     }
 

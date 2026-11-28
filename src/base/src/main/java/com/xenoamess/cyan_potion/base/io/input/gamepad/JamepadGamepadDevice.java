@@ -56,6 +56,9 @@ public class JamepadGamepadDevice extends AbstractGamepadDevice {
     @Getter
     @Setter
     private ControllerState jamepadControllerState;
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    private final AsyncJamepad async;
 
     /**
      * <p>Constructor for JamepadGamepadDevice.</p>
@@ -66,8 +69,13 @@ public class JamepadGamepadDevice extends AbstractGamepadDevice {
     public JamepadGamepadDevice(ControllerManager jamepadControllerManager, int jamepadGamepadDeviceIndex) {
         this.setJamepadControllerManager(jamepadControllerManager);
         this.setJamepadGamepadDeviceIndex(jamepadGamepadDeviceIndex);
+        async = null;
     }
 
+    JamepadGamepadDevice(AsyncJamepad backend, int slot) {
+        async = backend;
+        this.setJamepadGamepadDeviceIndex(slot);
+    }
 
     /**
      * {@inheritDoc}
@@ -78,7 +86,8 @@ public class JamepadGamepadDevice extends AbstractGamepadDevice {
      */
     @Override
     public void update() {
-        this.setJamepadControllerState(this.getJamepadControllerManager().getState(this.getJamepadGamepadDeviceIndex()));
+        int slot = getJamepadGamepadDeviceIndex();
+        setJamepadControllerState(async == null ? getJamepadControllerManager().getState(slot) : async.state(slot));
     }
 
     /**
@@ -111,12 +120,11 @@ public class JamepadGamepadDevice extends AbstractGamepadDevice {
      * @param duration_ms vibration duration in milliseconds
      */
     public void setVibration(int leftVibration, int rightVibration, int duration_ms) {
-        this.getJamepadControllerManager().doVibration(
-                this.getJamepadGamepadDeviceIndex(),
-                fixVibrationPower(leftVibration) / (float) MAX_VIBRATION_POWER,
-                fixVibrationPower(rightVibration) / (float) MAX_VIBRATION_POWER,
-                duration_ms
-        );
+        int slot = getJamepadGamepadDeviceIndex();
+        float left = fixVibrationPower(leftVibration) / (float) MAX_VIBRATION_POWER;
+        float right = fixVibrationPower(rightVibration) / (float) MAX_VIBRATION_POWER;
+        if (async == null) getJamepadControllerManager().doVibration(slot, left, right, duration_ms);
+        else async.vibrate(slot, left, right, duration_ms);
     }
 
 }

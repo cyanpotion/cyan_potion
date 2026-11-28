@@ -102,6 +102,11 @@ public class DataCenter extends SubManager {
     @Setter
     private boolean usingJXInput = false;
 
+    /** Lets Windows games start before the Jamepad controller scan finishes. */
+    @Getter
+    @Setter
+    private boolean asyncJamepad;
+
     @Getter
     @Setter
     private X8lTree patchSettingsTree;
