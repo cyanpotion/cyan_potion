@@ -66,6 +66,12 @@ class DefaultFontSettingsTest {
         assertEquals(descriptor, settings.getDefaultFontResourceJsonString());
     }
 
+    @Test
+    void readsTheOptionalCatalogName() {
+        GameSettings settings = readCommonSettings("defaultFontName=source-han-serif");
+        assertEquals("source-han-serif", settings.getDefaultFontName());
+    }
+
     private static GameSettings readCommonSettings(String attributes) {
         X8lTree tree = X8lTree.load("<settingFile settingFormatVersion=0.3.0><commonSettings " + attributes + ">>>");
         GameSettings settings = new GameSettings(tree);

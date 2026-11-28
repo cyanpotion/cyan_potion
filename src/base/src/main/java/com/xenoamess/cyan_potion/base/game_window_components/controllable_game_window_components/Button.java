@@ -49,6 +49,13 @@ import org.joml.Vector4fc;
 @ToString
 public class Button extends AbstractControllableGameWindowComponent {
 
+    /** Font override for the button caption. Null follows the current game font. */
+    @Getter
+    @Setter
+    @ToString.Exclude
+    @EqualsAndHashCode.Exclude
+    private Font font;
+
     @Getter
     private final Picture buttonPicture = new Picture();
 
@@ -134,7 +141,7 @@ public class Button extends AbstractControllableGameWindowComponent {
     public boolean ifVisibleThenDraw() {
         syncPictureBounds(getButtonPicture()).draw(getGameWindow());
         if (this.getButtonText() != null) {
-            this.getGameWindow().drawTextFillAreaCenter(Font.getCurrentFont(),
+            this.getGameWindow().drawTextFillAreaCenter(font != null ? font : Font.getCurrentFont(),
                     this.getCenterPosX(),
                     this.getCenterPosY(),
                     this.getWidth() / 3 * 2, this.getHeight() / 3 * 2,

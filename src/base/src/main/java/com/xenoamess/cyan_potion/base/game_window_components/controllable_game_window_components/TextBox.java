@@ -56,6 +56,13 @@ import static org.lwjgl.opengl.GL11.glEnd;
 @ToString
 public class TextBox extends AbstractControllableGameWindowComponent {
 
+    /** Font override for this component. Null follows the current game font. */
+    @Getter
+    @Setter
+    @ToString.Exclude
+    @EqualsAndHashCode.Exclude
+    private Font font;
+
     private static final int NEXT_LINE = '\u0085';
     private static final int ZERO_WIDTH_SPACE = '\u200B';
 
@@ -127,7 +134,7 @@ public class TextBox extends AbstractControllableGameWindowComponent {
         if (text.isEmpty()) {
             return;
         }
-        Font font = Font.getCurrentFont();
+        Font font = this.font != null ? this.font : Font.getCurrentFont();
         if (font == null) {
             return;
         }

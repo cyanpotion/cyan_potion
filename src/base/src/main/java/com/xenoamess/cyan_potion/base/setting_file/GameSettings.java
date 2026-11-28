@@ -127,6 +127,9 @@ public class GameSettings {
      */
     private String defaultFontResourceJsonString;
 
+    /** Optional font catalog name, used in preference to the resource descriptor when provided. */
+    private String defaultFontName;
+
     /**
      * language string loaded from setting file
      */

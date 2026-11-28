@@ -90,6 +90,13 @@ import static org.lwjgl.opengl.GL11.glRectf;
 @ToString
 public class InputBox extends AbstractControllableGameWindowComponent {
 
+    /** Font override for both display and caret layout. Null follows the current game font. */
+    @Getter
+    @Setter
+    @ToString.Exclude
+    @EqualsAndHashCode.Exclude
+    private Font font;
+
     /**
      * Constant <code>NEXT_LINE_STRING="\n"</code>
      */
@@ -654,7 +661,7 @@ public class InputBox extends AbstractControllableGameWindowComponent {
             return 0;
         }
 
-        Font font = Font.getCurrentFont();
+        Font font = this.font != null ? this.font : Font.getCurrentFont();
         if (font == null) {
             return hitLine < 0 ? 0 : textBoundary(getNowInsertPos());
         }

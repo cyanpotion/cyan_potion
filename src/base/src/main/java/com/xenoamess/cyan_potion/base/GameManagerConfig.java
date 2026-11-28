@@ -317,6 +317,9 @@ public class GameManagerConfig {
     public static final String STRING_DEFAULT_FONT_RESOURCE_URI =
             "defaultFontResourceURI";
 
+    /** Optional name from the game's font catalog for the startup font. */
+    public static final String STRING_DEFAULT_FONT_NAME = "defaultFontName";
+
     /**
      * Language.
      */

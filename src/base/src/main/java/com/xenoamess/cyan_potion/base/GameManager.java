@@ -44,9 +44,11 @@ import com.xenoamess.cyan_potion.base.plugins.CodePluginManager;
 import com.xenoamess.cyan_potion.base.plugins.CodePluginPosition;
 import com.xenoamess.cyan_potion.base.runtime.RuntimeManager;
 import com.xenoamess.cyan_potion.base.runtime.SaveManager;
+import com.xenoamess.cyan_potion.base.setting_file.GameSettings;
 import com.xenoamess.cyan_potion.base.setting_file.SettingFileParsers;
 import com.xenoamess.cyan_potion.base.steam.SteamManager;
 import com.xenoamess.cyan_potion.base.visual.Font;
+import com.xenoamess.cyan_potion.base.visual.FontLibrary;
 import com.xenoamess.multi_language.MultiLanguageStructure;
 import com.xenoamess.multi_language.MultiLanguageX8lFileUtil;
 import com.xenoamess.x8l.ContentNode;
@@ -237,6 +239,19 @@ public class GameManager implements Closeable {
     @ToString.Exclude
     @Getter
     private final ResourceManager resourceManager = new ResourceManager(this);
+
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    private FontLibrary fontLibrary;
+
+    /** Opens the font catalog in this game's resource directory on first use. */
+    public synchronized FontLibrary getFontLibrary() {
+        if (fontLibrary == null) {
+            String root = dataCenter.getGameSettings().getDefaultResourcesFolderPath();
+            fontLibrary = new FontLibrary(resourceManager, root + "www/fonts/");
+        }
+        return fontLibrary;
+    }
 
     @EqualsAndHashCode.Exclude
     @ToString.Exclude
@@ -482,14 +497,19 @@ public class GameManager implements Closeable {
     }
 
     private void startDefaultFont() {
-        final String defaultFontResourceJsonString =
-                this.getDataCenter().getGameSettings().getDefaultFontResourceJsonString();
+        GameSettings settings = getDataCenter().getGameSettings();
+        String name = settings.getDefaultFontName();
+        String descriptor = settings.getDefaultFontResourceJsonString();
 
-        if (!StringUtils.isBlank(defaultFontResourceJsonString)) {
-            startupFont = this.getResourceManager().fetchResource(Font.class, defaultFontResourceJsonString);
+        if (!StringUtils.isBlank(name)) {
+            startupFont = getFontLibrary().resolve(name);
+        } else if (!StringUtils.isBlank(descriptor)) {
+            startupFont = resourceManager.fetchResource(Font.class, descriptor);
             if (startupFont == null) {
-                throw new IllegalStateException("Cannot resolve the default font " + defaultFontResourceJsonString);
+                throw new IllegalStateException("Cannot resolve the default font " + descriptor);
             }
+        }
+        if (startupFont != null) {
             Font.setDefaultFont(startupFont);
             startupFont.startLoad();
             Font.setCurrentFont(startupFont);

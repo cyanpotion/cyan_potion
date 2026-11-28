@@ -133,7 +133,7 @@ import static org.lwjgl.stb.STBTruetype.stbtt_PackSetSkipMissingCodepoints;
 @ToString(exclude = {
         "maxCharHeight", "supplementary", "textMeasurements", "recentMeasurementMisses",
         "recentMeasurementLabels", "atlasRevision", "narrowNoBreakSpaceCharacter", "arabicDigitFallbacks",
-        "figureSpaceAdvance"
+        "figureSpaceAdvance", "pageWidths", "pageHeights"
 })
 public class Font extends NormalResource {
 
@@ -253,7 +253,11 @@ public class Font extends NormalResource {
      * this buffer will be freed after init(),
      * so please does never use it after that.
      */
-    private final List<ByteBuffer> bitmaps = new ArrayList<>(PIC_NUM);
+    private final List<AtlasBitmap> bitmaps = new ArrayList<>(PIC_NUM);
+    @EqualsAndHashCode.Exclude
+    private final int[] pageWidths = new int[PIC_NUM];
+    @EqualsAndHashCode.Exclude
+    private final int[] pageHeights = new int[PIC_NUM];
     private static final char NARROW_NO_BREAK_SPACE = '\u202F';
     private static final char THIN_SPACE = '\u2009';
     private static final char FIGURE_SPACE = '\u2007';
@@ -279,15 +283,22 @@ public class Font extends NormalResource {
     private GLCapabilities textureCapabilities;
     private GameWindow textureWindow;
 
-    private record AtlasPage(ByteBuffer bitmap, STBTTPackedchar.Buffer characters) {
+    private record AtlasBitmap(ByteBuffer pixels, int width, int height) {
         void close() {
-            MemoryUtil.memFree(bitmap);
+            MemoryUtil.memFree(pixels);
+        }
+    }
+
+    private record AtlasPage(AtlasBitmap bitmap, STBTTPackedchar.Buffer characters) {
+        void close() {
+            bitmap.close();
             characters.free();
         }
     }
 
     private static final int FONT_READ_BLOCK_SIZE = 8192;
     private static final int MAX_INITIAL_FONT_BUFFER_SIZE = 32 * 1024 * 1024;
+    private static final int MAX_BMP_PAGE_SIZE = 4096;
     private static final int SUPPLEMENTARY_PAGE_GLYPHS = 128;
     private static final int SUPPLEMENTARY_PAGES_PER_PLANE = (Character.MAX_VALUE + 1) / SUPPLEMENTARY_PAGE_GLYPHS;
     private static final int SUPPLEMENTARY_PAGE_SIZE = 512;
@@ -295,7 +306,7 @@ public class Font extends NormalResource {
 
     private static final class SupplementaryPage {
         private final STBTTPackedchar.Buffer characters;
-        private ByteBuffer bitmap;
+        private AtlasBitmap bitmap;
         private int texture;
 
         private SupplementaryPage(AtlasPage page) {
@@ -304,8 +315,10 @@ public class Font extends NormalResource {
         }
 
         private void releaseBitmap() {
-            MemoryUtil.memFree(bitmap);
-            bitmap = null;
+            if (bitmap != null) {
+                bitmap.close();
+                bitmap = null;
+            }
         }
     }
 
@@ -409,8 +422,7 @@ public class Font extends NormalResource {
             SupplementaryPage page = plane[pageNumber % SUPPLEMENTARY_PAGES_PER_PLANE];
             if (page.texture == 0) {
                 requireTextureContext(glfwGetCurrentContext(), GL.getCapabilities());
-                page.texture = uploadTextures(List.of(page.bitmap), SUPPLEMENTARY_PAGE_SIZE,
-                        SUPPLEMENTARY_PAGE_SIZE, textureCapabilities)[0];
+                page.texture = uploadTextures(List.of(page.bitmap), textureCapabilities)[0];
                 page.releaseBitmap();
             }
             return page.texture;
@@ -509,11 +521,17 @@ public class Font extends NormalResource {
                     figureSpaceAdvance = firstPage.get('0').xadvance();
                 }
             }
-            for (AtlasPage page : staged) {
-                bitmaps.add(page.bitmap());
+            long bytes = 0;
+            for (int i = 0; i < staged.length; i++) {
+                AtlasPage page = staged[i];
+                AtlasBitmap bitmap = page.bitmap();
+                bitmaps.add(bitmap);
                 charDatas.add(page.characters());
+                pageWidths[i] = bitmap.width();
+                pageHeights[i] = bitmap.height();
+                bytes += bitmap.pixels().capacity() + (long) EACH_CHAR_NUM * STBTTPackedchar.SIZEOF;
             }
-            setMemorySize((long) PIC_NUM * (BITMAP_W * BITMAP_H + EACH_CHAR_NUM * STBTTPackedchar.SIZEOF));
+            setMemorySize(bytes);
             atlasRevision++;
             published = true;
             return true;
@@ -716,6 +734,17 @@ public class Font extends NormalResource {
     }
 
     private static AtlasPage packPage(ByteBuffer ttf, int page, int glyphCount, int size, boolean skipMissing) {
+        int limit = skipMissing ? size : MAX_BMP_PAGE_SIZE;
+        for (int width = size; width <= limit; width *= 2) {
+            AtlasPage packed = packPageAtSize(ttf, page, glyphCount, width, skipMissing);
+            if (packed != null) {
+                return packed;
+            }
+        }
+        throw new IllegalStateException("Font glyphs exceed the maximum atlas size on page " + page);
+    }
+
+    private static AtlasPage packPageAtSize(ByteBuffer ttf, int page, int glyphCount, int size, boolean skipMissing) {
         ByteBuffer bitmap = null;
         STBTTPackedchar.Buffer characters = null;
         boolean complete = false;
@@ -728,15 +757,29 @@ public class Font extends NormalResource {
             try {
                 stbtt_PackSetOversampling(context, 1, 1);
                 stbtt_PackSetSkipMissingCodepoints(context, skipMissing);
-                // A font can fill the page before fitting every glyph. Unpacked entries retain zero metrics.
-                stbtt_PackFontRange(context, ttf, 0, SCALE, page * glyphCount, characters);
+                boolean packed = stbtt_PackFontRange(context, ttf, 0, SCALE, page * glyphCount, characters);
+                // STB reports false for missing code points when packing a sparse supplementary page.
+                if (!packed && !skipMissing) {
+                    return null;
+                }
             } finally {
                 stbtt_PackEnd(context);
             }
-            if (testPrintFontBmp) {
-                stbi_write_bmp("font_texture" + page + ".bmp", size, size, 1, bitmap);
+            int height = size;
+            if (!skipMissing) {
+                // Keep a blank row for the texture filter and discard the unused tail.
+                height = 1;
+                for (int i = 0; i < glyphCount; i++) {
+                    height = Math.max(height, characters.get(i).y1() + 1);
+                }
+                if (height < size) {
+                    bitmap = MemoryUtil.memRealloc(bitmap, size * height);
+                }
             }
-            AtlasPage result = new AtlasPage(bitmap, characters);
+            if (testPrintFontBmp) {
+                stbi_write_bmp("font_texture" + page + ".bmp", size, height, 1, bitmap);
+            }
+            AtlasPage result = new AtlasPage(new AtlasBitmap(bitmap, size, height), characters);
             complete = true;
             return result;
         } finally {
@@ -768,7 +811,7 @@ public class Font extends NormalResource {
             return;
         }
 
-        int[] textures = uploadTextures(bitmaps, BITMAP_W, BITMAP_H, capabilities);
+        int[] textures = uploadTextures(bitmaps, capabilities);
         for (int texture : textures) {
             fontTextures.addPrimitive(texture);
         }
@@ -779,11 +822,8 @@ public class Font extends NormalResource {
         releaseBitmaps();
     }
 
-    private static int[] uploadTextures(List<ByteBuffer> images, int width, int height, GLCapabilities capabilities) {
+    private static int[] uploadTextures(List<AtlasBitmap> images, GLCapabilities capabilities) {
         int maxTextureSize = glGetInteger(GL_MAX_TEXTURE_SIZE);
-        if (width > maxTextureSize || height > maxTextureSize) {
-            throw new IllegalStateException("Font atlas page exceeds the maximum OpenGL texture dimension");
-        }
         int previousTexture = glGetInteger(GL_TEXTURE_BINDING_2D);
         int unpackBuffer = capabilities.OpenGL21 ? glGetInteger(GL_PIXEL_UNPACK_BUFFER_BINDING) : 0;
         int unpackAlignment = glGetInteger(GL_UNPACK_ALIGNMENT);
@@ -801,6 +841,12 @@ public class Font extends NormalResource {
             glPixelStorei(GL_UNPACK_SKIP_ROWS, 0);
             glPixelStorei(GL_UNPACK_SKIP_PIXELS, 0);
             for (int page = 0; page < images.size(); page++) {
+                AtlasBitmap image = images.get(page);
+                int width = image.width();
+                int height = image.height();
+                if (width > maxTextureSize || height > maxTextureSize) {
+                    throw new IllegalStateException("Font atlas page exceeds the maximum OpenGL texture dimension");
+                }
                 int texture = glGenTextures();
                 if (texture == 0) {
                     throw new IllegalStateException("Cannot create font atlas texture " + page);
@@ -808,7 +854,7 @@ public class Font extends NormalResource {
                 staged[page] = texture;
                 glBindTexture(GL_TEXTURE_2D, texture);
                 glTexImage2D(GL_TEXTURE_2D, 0, GL_ALPHA, width, height, 0,
-                        GL_ALPHA, GL_UNSIGNED_BYTE, images.get(page));
+                        GL_ALPHA, GL_UNSIGNED_BYTE, image.pixels());
                 if (glGetTexLevelParameteri(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH) != width
                         || glGetTexLevelParameteri(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT) != height) {
                     throw new IllegalStateException("Cannot upload font atlas texture " + page);
@@ -1090,7 +1136,8 @@ public class Font extends NormalResource {
     }
 
     private void getPackedQuad(char character, FloatBuffer penX, FloatBuffer penY, STBTTAlignedQuad quad) {
-        stbtt_GetPackedQuad(charDatas.get(character / EACH_CHAR_NUM), BITMAP_W, BITMAP_H,
+        int page = character / EACH_CHAR_NUM;
+        stbtt_GetPackedQuad(charDatas.get(page), pageWidths[page], pageHeights[page],
                 character % EACH_CHAR_NUM, penX, penY, quad, false);
     }
 
@@ -1313,8 +1360,8 @@ public class Font extends NormalResource {
     }
 
     private void releaseBitmaps() {
-        for (ByteBuffer bitmap : bitmaps) {
-            MemoryUtil.memFree(bitmap);
+        for (AtlasBitmap bitmap : bitmaps) {
+            bitmap.close();
         }
         bitmaps.clear();
     }

@@ -43,6 +43,7 @@ import java.awt.GraphicsEnvironment;
 import java.awt.Toolkit;
 
 import static com.xenoamess.cyan_potion.base.GameManagerConfig.STRING_AUTO_SHOW_GAME_WINDOW_AFTER_INIT;
+import static com.xenoamess.cyan_potion.base.GameManagerConfig.STRING_DEFAULT_FONT_NAME;
 import static com.xenoamess.cyan_potion.base.GameManagerConfig.STRING_DEFAULT_FONT_RESOURCE_URI;
 import static com.xenoamess.cyan_potion.base.GameManagerConfig.STRING_DEFAULT_RESOURCES_FOLDER_PATH;
 import static com.xenoamess.cyan_potion.base.GameManagerConfig.STRING_FULL_SCREEN;
@@ -228,6 +229,7 @@ public class SettingFileParser_0_3_0 extends AbstractSettingFileParser {
                     .toString();
         }
         gameSettings.setDefaultFontResourceJsonString(fontResource);
+        gameSettings.setDefaultFontName(getString(gameSettings.getCommonSettings(), STRING_DEFAULT_FONT_NAME));
         gameSettings.setSettingLanguage(
                 getString(
                         gameSettings.getCommonSettings(),

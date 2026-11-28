@@ -42,6 +42,8 @@ Node 命令行将成功的工具结果写到标准输出。工具调用或结果
 
 新增游戏能力时，同步维护命令 schema、界面入口和自动化测试。新增规则应由界面与自动化调用同一实现；不要增加只有测试路径才能成功的旁路。图形截图必须来自实际窗口；无窗口测试画面应明确标注运行模式。扩展协议时补充握手、错误、通知和真实进程测试。
 
+字体样张的 `font_page` 与原生窗口的 Page Up / Page Down 共用翻页逻辑。发现接口公布整数 `page` 的范围。`engine_status.displayed` 按卡片顺序列出所用字体 ID，`engine_events` 记录成功翻页后的状态。`scripts/font-library-smoke.mjs` 逐页读取状态、事件和真实窗口截图，并检测每款字体在两种字号下的字形像素。[字体样张启动方法](../demo/README.md#font-library-gallery)
+
 chess 的接入、启动和测试方法会记录在其模块 README 中。Codex 的项目配置使用 `.codex/config.toml`，参见 [OpenAI 官方 MCP 配置文档](https://developers.openai.com/codex/mcp)。
 
 《英雄道途末》的 `ui_key` 用 Z 开关冲刺并清除惯性，两种模式的 WASD 都提供持续加速度。松开方向键会保留速度，普通移动的起步速度、加速度和最高速度均为冲刺的 50%。菜单、地图和篝火界面暂停角色移动并保留速度，关闭后恢复移动。`player.running` 报告冲刺模式，`player.velocity` 报告两种模式的速度分量，`player.sprintVelocity` 报告冲刺模式下的同一速度，单位均为世界像素每秒。`player.inCombat` 报告战斗状态。

@@ -65,7 +65,7 @@ Compare the rope end across screenshots and check that the pinned node keeps its
 
 ## Session destinations
 
-Both native demos check `SessionFile` before starting the engine. Choose a file path and let the bridge create missing parent directories when it publishes the session. A directory target, a parent path blocked by an existing file, and the reserved lock filename are rejected at startup.
+The native demos with MCP check `SessionFile` before starting the engine. Choose a file path and let the bridge create missing parent directories when it publishes the session. A directory target, a parent path blocked by an existing file, and the reserved lock filename are rejected at startup.
 
 ## Z-axis example
 
@@ -81,3 +81,17 @@ The example publishes `src/demo/target/z-axis-automation-session.json`. Pass `Se
 
 `ui_click` returns an error while the physical left mouse button is held. The physical gesture continues until the user releases the button.
 `engine_events` reports physical left presses that hit a panel as `ui_click` events, with integer logical coordinates and the resulting selection.
+
+## Font library gallery
+
+Open the bundled Chinese font specimens in a native engine window after building the demos.
+
+```powershell
+Invoke-RuntimeJava @windowJvmOptions -cp $demoClasspath com.xenoamess.cyan_potion.demo.FontLibraryDemo
+```
+
+Page Up and Page Down change the selection. Each page compares up to four independently loaded fonts at two text sizes. The demo publishes `src/demo/target/font-library-automation-session.json` by default. The MCP command `font_page` takes an integer `page` starting at 1. Discovery advertises the last page. Status and successful events include the displayed font IDs, and screenshots come from the native framebuffer. [Font catalog](../../resources/www/fonts/catalog.json)
+
+```powershell
+node scripts/font-library-smoke.mjs --artifacts F:/cp-audit-tmp/chinese-font-library
+```
