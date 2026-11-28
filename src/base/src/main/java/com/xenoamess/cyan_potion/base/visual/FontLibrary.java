@@ -15,7 +15,7 @@ import java.util.Objects;
 
 /** A directory of named fonts owned by one game's resource manager. */
 public final class FontLibrary {
-    /** A stable identifier, display name, font filename, alternative names, and optional specimen text. */
+    /** A stable identifier, localized display name, ASCII filename and aliases, and optional specimen text. */
     public record Entry(String id, String name, String file, List<String> aliases, String sample) {
         public Entry {
             if (id == null || !id.matches("[a-z0-9]+(?:-[a-z0-9]+)*")
@@ -30,22 +30,21 @@ public final class FontLibrary {
     private final ResourceManager resources;
     private final String directory;
     private final List<Entry> entries;
-    private final Map<String, Entry> byName;
+    private final Map<String, Entry> byKey;
 
     /** Reads the UTF-8 catalog.json beside the font files. Font data is loaded separately. */
     public FontLibrary(ResourceManager resources, String directory) {
         this.resources = Objects.requireNonNull(resources);
         this.directory = directory.endsWith("/") ? directory : directory + "/";
         entries = readCatalog();
-        Map<String, Entry> names = new LinkedHashMap<>();
+        Map<String, Entry> keys = new LinkedHashMap<>();
         for (Entry entry : entries) {
-            addName(names, entry.id(), entry);
-            addName(names, entry.name(), entry);
+            addKey(keys, entry.id(), entry);
             for (String alias : entry.aliases()) {
-                addName(names, alias, entry);
+                addKey(keys, alias, entry);
             }
         }
-        byName = Map.copyOf(names);
+        byKey = Map.copyOf(keys);
     }
 
     private List<Entry> readCatalog() {
@@ -66,18 +65,19 @@ public final class FontLibrary {
         }
     }
 
-    private static void addName(Map<String, Entry> names, String name, Entry entry) {
-        if (name.isBlank()) {
-            throw new IllegalArgumentException("Blank alias for font " + entry.id());
-        }
-        Entry previous = names.putIfAbsent(normalize(name), entry);
+    private static void addKey(Map<String, Entry> keys, String key, Entry entry) {
+        Entry previous = keys.putIfAbsent(normalizeKey(key), entry);
         if (previous != null && previous != entry) {
-            throw new IllegalArgumentException("Ambiguous font name: " + name);
+            throw new IllegalArgumentException("Ambiguous font key: " + key);
         }
     }
 
-    private static String normalize(String name) {
-        return Objects.requireNonNull(name, "font name").strip().toLowerCase(Locale.ROOT);
+    private static String normalizeKey(String key) {
+        if (Objects.requireNonNull(key, "font key").isBlank()
+                || !key.chars().allMatch(character -> character >= ' ' && character <= '~')) {
+            throw new IllegalArgumentException("Font keys must be nonblank ASCII IDs or aliases");
+        }
+        return key.strip().toLowerCase(Locale.ROOT);
     }
 
     /** Lists the fonts in catalog order without loading their atlases. */
@@ -85,11 +85,11 @@ public final class FontLibrary {
         return entries;
     }
 
-    /** Resolves the stable ID, display name, or an alias without preparing its atlas. */
-    public Font resolve(String name) {
-        Entry entry = byName.get(normalize(name));
+    /** Resolves a stable ASCII ID or explicit ASCII alias without preparing its atlas. */
+    public Font resolve(String key) {
+        Entry entry = byKey.get(normalizeKey(key));
         if (entry == null) {
-            throw new IllegalArgumentException("Unknown font: " + name);
+            throw new IllegalArgumentException("Unknown font key: " + key);
         }
         Font font = resources.fetchResource(Font.class, Font.STRING_TTF_FILE, directory + entry.file());
         if (font == null) {
@@ -99,10 +99,10 @@ public final class FontLibrary {
     }
 
     /** Loads the specified font for layout and rendering. The game's default font is unchanged. */
-    public Font load(String name) {
-        Font font = resolve(name);
+    public Font load(String key) {
+        Font font = resolve(key);
         if (!font.load()) {
-            throw new IllegalStateException("Cannot load font " + name + " in " + directory);
+            throw new IllegalStateException("Cannot load font " + key + " in " + directory);
         }
         return font;
     }
