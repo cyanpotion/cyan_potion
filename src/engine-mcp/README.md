@@ -60,6 +60,8 @@ chess 的接入、启动和测试方法会记录在其模块 README 中。Codex 
 
 `canal.areaTitle` 提供跨入新逻辑小区域时左上角显示的区名，约 1 秒后变为 `null`。计时使用现实时间。
 
+地图巡检使用 `node scripts/heroic-way-smoke.mjs --headless --audit`。主线通行测试通过后，脚本用独立存档及 `menu_action` 读取取景点，通过 `engine_screenshot` 保存各区域、连接道路、接点和捷径站点的画面。
+
 篝火传送的 `canal.worldMap.destinations` 报告图上可见的标记。`canal.worldMap.destinationList.rows` 按篝火 ID 提供右侧按钮的矩形，地图缩放和平移后仍能点击这些按钮。`ui_scroll` 在指针位于列表时滚动列表，`ui_key` 的 R 重新框出全部目的地。普通大地图的 R 回到玩家附近。
 
 点击配方槽会打开素材选择子窗口。`canal.alchemy.materialPicker.controls` 提供筛选和翻页坐标，`filters` 报告已启用条件，`entries` 按份列出当前页的形状、`copy` 和点击坐标。`ui_scroll` 可以在该窗口翻页。
