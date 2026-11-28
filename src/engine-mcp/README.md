@@ -52,6 +52,8 @@ chess 的接入、启动和测试方法会记录在其模块 README 中。Codex 
 
 跨区捷径用 `ui_key` 的 E 从可操作的一侧解锁，再按 E 查看路线。`canal.worldMap.shortcuts` 以路线 ID 为键，包含方向 `oneWay`、可启程状态 `available` 和图上的 `start`、`end`、`destination` 坐标。点击可用路线或目的地使用 `ui_mouse` 的左键按下及释放。首次乘坐会公布 `canal.ride.framesRemaining`，实时模式自动推进，手动模式可以用 `step`。空格可结束过场，往返不改复活点。
 
+篝火传送地图缩放或拖动后，`canal.worldMap.destinations` 可能为空。此时按 `ui_key` 的 R 可重置为包含已解锁篝火的视图。普通大地图的 R 仍回到玩家附近。
+
 点击配方槽会打开素材选择子窗口。`canal.alchemy.materialPicker.controls` 提供筛选和翻页坐标，`filters` 报告已启用条件，`entries` 按份列出当前页的形状、`copy` 和点击坐标。`ui_scroll` 可以在该窗口翻页。
 
 运行任一已接入游戏的构建脚本会生成 `src/engine-mcp/target/runtime-classpath.txt`。PowerShell 与 Node 启动器均读取该清单。升级旧版构建产物、搬移工作区或更新依赖后，重新构建以生成当前环境的清单。
