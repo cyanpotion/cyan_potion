@@ -44,6 +44,8 @@ Node 命令行将成功的工具结果写到标准输出。工具调用或结果
 
 chess 的接入、启动和测试方法会记录在其模块 README 中。Codex 的项目配置使用 `.codex/config.toml`，参见 [OpenAI 官方 MCP 配置文档](https://developers.openai.com/codex/mcp)。
 
+《英雄道途末》的沉砂渠使用 `ui_key` 在地图上交互，使用 `ui_mouse` 或 `alchemy_action` 操作调合盘。该模块的冒烟脚本通过状态、事件和截图核对相同规则在两种运行模式下的表现。 [游戏命令与验证](../the-end-of-the-heroic-way/README.md#mcp-与验证)
+
 运行任一已接入游戏的构建脚本会生成 `src/engine-mcp/target/runtime-classpath.txt`。PowerShell 与 Node 启动器均读取该清单。升级旧版构建产物、搬移工作区或更新依赖后，重新构建以生成当前环境的清单。
 
 Node 启动器把类路径和 Java 启动故障的诊断写入标准错误。缺少构建产物时会列出所需路径。找不到 Java 时可检查 `JAVA_HOME` 或 `PATH`。
