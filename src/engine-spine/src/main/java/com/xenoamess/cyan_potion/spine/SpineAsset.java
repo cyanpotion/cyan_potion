@@ -51,9 +51,20 @@ public final class SpineAsset implements AutoCloseable {
      * @throws IllegalArgumentException if a decoded pixel image exceeds the current OpenGL texture limit
      */
     public TextureRegion loadRegion(Path path) {
+        return loadRegion(new FileHandle(path.toFile()));
+    }
+
+    /**
+     * Loads a replacement attachment from a libGDX file handle, including bundled resources.
+     *
+     * @param file image handle
+     * @return a texture region, released when this asset closes
+     * @throws IllegalArgumentException if a decoded pixel image exceeds the current OpenGL texture limit
+     */
+    public TextureRegion loadRegion(FileHandle file) {
         return owner.uploadForAsset(this, () -> {
-            var image = TextureData.Factory.loadFromFile(new FileHandle(path.toFile()), false);
-            Texture texture = SpineRenderer.createTexture(image, "Spine replacement image " + path);
+            var image = TextureData.Factory.loadFromFile(file, false);
+            Texture texture = SpineRenderer.createTexture(image, "Spine replacement image " + file.path());
             additionalTextures.add(texture);
             texture.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
             return new TextureRegion(texture);
