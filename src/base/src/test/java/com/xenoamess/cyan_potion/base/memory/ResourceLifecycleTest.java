@@ -204,6 +204,7 @@ class ResourceLifecycleTest {
                 assertEquals(List.of(font), manager.getInMemoryResources());
                 long size = manager.getTotalMemorySize();
                 assertTrue(size > 0);
+                assertEquals(new ResourceManager.Usage(size, 1, 1), manager.usage());
                 assertEquals(font.getMemorySize(), size);
                 assertTrue(font.measureText("H", 0).width() > 0);
 
@@ -220,6 +221,7 @@ class ResourceLifecycleTest {
                 assertEquals(0L, font.getMemorySize());
                 assertEquals(0L, manager.getTotalMemorySize());
                 assertTrue(manager.getInMemoryResources().isEmpty());
+                assertEquals(new ResourceManager.Usage(0, 0, 1), manager.usage());
             } finally {
                 if (!font.isInMemory() && font.getMemorySize() != 0) {
                     font.forceClose();

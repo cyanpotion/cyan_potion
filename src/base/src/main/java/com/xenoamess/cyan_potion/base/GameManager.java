@@ -126,6 +126,7 @@ public class GameManager implements Closeable {
     @EqualsAndHashCode.Exclude
     @ToString.Exclude
     private volatile Thread gameThread;
+    private GamePerformanceProbe performanceProbe;
 
     @EqualsAndHashCode.Exclude
     @ToString.Exclude
@@ -406,17 +407,32 @@ public class GameManager implements Closeable {
             gameThread = Thread.currentThread();
             alive.set(true);
         }
+        performanceProbe = GamePerformanceProbe.fromProperty(Thread.currentThread());
         try {
             runWithCleanup(() -> {
-                initialize();
+                if (performanceProbe != null) performanceProbe.begin(GamePerformanceProbe.Phase.STARTUP);
+                try {
+                    initialize();
+                } finally {
+                    if (performanceProbe != null) performanceProbe.end();
+                }
                 if (isAlive()) {
                     this.loop();
                 }
             });
         } finally {
+            if (performanceProbe != null) {
+                performanceProbe.close();
+                performanceProbe = null;
+            }
             alive.set(false);
             gameThread = null;
         }
+    }
+
+    /** Returns the active performance probe when this run has diagnostics enabled. */
+    public GamePerformanceProbe performanceProbe() {
+        return performanceProbe;
     }
 
     private void initialize() {
@@ -856,7 +872,7 @@ public class GameManager implements Closeable {
                     this.setCurrentTimeMillis(System.currentTimeMillis());
                     this.setTimeToLastUpdate(step);
                     setCanRender(true);
-                    this.loopOnce();
+                    updateWithProbe();
                 }
             } else {
                 this.setCurrentTimeMillis(System.currentTimeMillis());
@@ -864,7 +880,7 @@ public class GameManager implements Closeable {
                 this.setTimeToLastUpdate(passed + carriedTime);
                 frameCredit = 0;
                 setCanRender(true);
-                this.loopOnce();
+                updateWithProbe();
             }
             previousFps = maxFps;
 
@@ -874,7 +890,12 @@ public class GameManager implements Closeable {
             if (isCanRender()) {
                 setCanRender(false);
                 this.setCurrentTimeMillis(System.currentTimeMillis());
-                draw();
+                if (performanceProbe != null) performanceProbe.begin(GamePerformanceProbe.Phase.DRAW);
+                try {
+                    draw();
+                } finally {
+                    if (performanceProbe != null) performanceProbe.end();
+                }
                 if (timeForFPS >= 10) {
                     long frames = presentedFrames;
                     LOGGER.info("FPS : {}", (frames - framesAtLastReport) / timeForFPS);
@@ -888,6 +909,15 @@ public class GameManager implements Closeable {
                     waitForFrame.accept(wait);
                 }
             }
+        }
+    }
+
+    private void updateWithProbe() {
+        if (performanceProbe != null) performanceProbe.begin(GamePerformanceProbe.Phase.UPDATE);
+        try {
+            loopOnce();
+        } finally {
+            if (performanceProbe != null) performanceProbe.end();
         }
     }
 
@@ -1058,6 +1088,11 @@ public class GameManager implements Closeable {
 
     void recordPresentedFrame() {
         presentedFrames++;
+        var probe = performanceProbe;
+        if (probe != null) {
+            probe.frame(System.nanoTime());
+            if (probe.countersDue()) probe.resources(getResourceManager().usage());
+        }
     }
 
 

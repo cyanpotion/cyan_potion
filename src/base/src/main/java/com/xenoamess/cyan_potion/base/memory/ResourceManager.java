@@ -717,6 +717,14 @@ public class ResourceManager extends SubManager {
         return new ArrayList<>(residentSizes.keySet());
     }
 
+    /** Counts registered resource keys separately from the loaded data managed by eviction. */
+    public record Usage(long residentBytes, int residentResources, long registeredResourceKeys) { }
+
+    public synchronized Usage usage() {
+        long keys = defaultResourcesURIMap.values().stream().mapToLong(ConcurrentHashMap::mappingCount).sum();
+        return new Usage(totalMemorySize, residentSizes.size(), keys);
+    }
+
     /**
      * <p>suggestGc.</p>
      */
