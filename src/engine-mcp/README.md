@@ -44,7 +44,7 @@ Node 命令行将成功的工具结果写到标准输出。工具调用或结果
 
 chess 的接入、启动和测试方法会记录在其模块 README 中。Codex 的项目配置使用 `.codex/config.toml`，参见 [OpenAI 官方 MCP 配置文档](https://developers.openai.com/codex/mcp)。
 
-《英雄道途末》的沉砂渠使用 `ui_key` 行走和交互，使用 `campfire_action` 操作篝火选项，使用 `ui_mouse`、`ui_pointer` 或 `alchemy_action` 操作调合盘。该模块的冒烟脚本跨越地图边界并读取 `canal.stream`，核对两种运行模式下的状态、事件、截图和重启读档。 [游戏命令与验证](../the-end-of-the-heroic-way/README.md#mcp-与验证)
+《英雄道途末》的沉砂渠使用 `ui_key` 行走和交互，按 M 展开或收起大地图，定位点见 `canal.worldMap`。使用 `campfire_action` 操作篝火选项，使用 `ui_mouse`、`ui_pointer` 或 `alchemy_action` 操作调合盘。该模块的冒烟脚本跨越地图边界并读取 `canal.stream`，核对两种运行模式下的状态、事件、截图和重启读档。 [游戏命令与验证](../the-end-of-the-heroic-way/README.md#mcp-与验证)
 
 运行任一已接入游戏的构建脚本会生成 `src/engine-mcp/target/runtime-classpath.txt`。PowerShell 与 Node 启动器均读取该清单。升级旧版构建产物、搬移工作区或更新依赖后，重新构建以生成当前环境的清单。
 
