@@ -6,11 +6,14 @@ import com.xenoamess.cyan_potion.base.setting_file.GameSettings;
 import com.xenoamess.multi_language.MultiLanguageStructure;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.junit.jupiter.api.io.TempDir;
 import org.lwjgl.opengl.GL;
 
+import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.concurrent.TimeUnit;
 
 import static com.xenoamess.multi_language.MultiLanguageStructure.ENGLISH;
 import static org.junit.jupiter.api.Assertions.assertAll;
@@ -81,6 +84,44 @@ class NativeFramebufferCaptureTest {
     void rejectsAWindowWithoutADrawableFramebuffer() {
         GameWindow window = new GameWindow(new GameManager());
         assertThrows(IllegalStateException.class, () -> FramebufferCapture.readBackBuffer(window, true));
+    }
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "CYAN_POTION_VIDEO_TESTS", matches = "true")
+    void recordsTheOpenGlFrameInTheCorrectOrientation(@TempDir Path directory) throws Exception {
+        Path output = directory.resolve("colored-window.mp4");
+        String encoder = System.getProperty(VideoRecorder.ENCODER_PROPERTY, "ffmpeg");
+        String previous = System.getProperty(VideoRecorder.OUTPUT_PROPERTY);
+        VideoRecorder recorder;
+        try {
+            System.setProperty(VideoRecorder.OUTPUT_PROPERTY, output.toString());
+            recorder = VideoRecorder.fromSystemProperties();
+        } finally {
+            if (previous == null) System.clearProperty(VideoRecorder.OUTPUT_PROPERTY);
+            else System.setProperty(VideoRecorder.OUTPUT_PROPERTY, previous);
+        }
+        try (GameWindow window = createWindow(); recorder) {
+            window.init();
+            window.showWindow();
+            paintBackBuffer(window.getFramebufferWidth(), window.getFramebufferHeight());
+            recorder.capture(window);
+        }
+        assertTrue(Files.size(output) > 0);
+        Path decoded = directory.resolve("decoded.png");
+        Process decoder = new ProcessBuilder(encoder, "-nostdin", "-loglevel", "error", "-i", output.toString(),
+            "-frames:v", "1", decoded.toString()).redirectError(ProcessBuilder.Redirect.INHERIT).start();
+        try {
+            assertTrue(decoder.waitFor(10, TimeUnit.SECONDS));
+            assertEquals(0, decoder.exitValue());
+        } finally {
+            if (decoder.isAlive()) decoder.destroyForcibly();
+        }
+        BufferedImage image = ImageIO.read(decoded.toFile());
+        int x = image.getWidth() / 2;
+        int top = image.getRGB(x, image.getHeight() / 4);
+        int bottom = image.getRGB(x, image.getHeight() * 3 / 4);
+        assertTrue((top & 255) > 220 && ((top >>> 16) & 255) < 35, "The top of the video should be blue");
+        assertTrue(((bottom >>> 16) & 255) > 220 && (bottom & 255) < 35, "The bottom of the video should be red");
     }
 
     @Test

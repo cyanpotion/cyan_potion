@@ -1,0 +1,250 @@
+package com.xenoamess.cyan_potion.base.render;
+
+import com.xenoamess.cyan_potion.base.GameWindow;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.Locale;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.TimeUnit;
+
+/** Records a window's presented OpenGL frames to an H.264 MP4 through an FFmpeg child process. */
+public final class VideoRecorder implements AutoCloseable {
+    public static final String OUTPUT_PROPERTY = "cyanPotion.video.output";
+    public static final String FPS_PROPERTY = "cyanPotion.video.fps";
+    public static final String ENCODER_PROPERTY = "cyanPotion.video.encoder";
+    private static final Logger LOGGER = LoggerFactory.getLogger(VideoRecorder.class);
+    private static final long SECOND = TimeUnit.SECONDS.toNanos(1);
+    private static final int BUFFER_COUNT = 3;
+    private static final int MAX_PIXELS = 3840 * 2160;
+
+    private static final class Frame {
+        private ByteBuffer pixels;
+        private int width;
+        private int height;
+        private long number;
+
+        void prepare(int width, int height, long number) {
+            int bytes = width * height * Integer.BYTES;
+            if (pixels == null || pixels.capacity() < bytes) {
+                pixels = ByteBuffer.allocateDirect(bytes).order(ByteOrder.nativeOrder());
+            }
+            pixels.clear().limit(bytes);
+            this.width = width;
+            this.height = height;
+            this.number = number;
+        }
+    }
+
+    private final Path output;
+    private final int fps;
+    private final String encoder;
+    private final ArrayBlockingQueue<Frame> free = new ArrayBlockingQueue<>(BUFFER_COUNT);
+    private final ArrayBlockingQueue<Frame> ready = new ArrayBlockingQueue<>(BUFFER_COUNT);
+    private volatile boolean stopping;
+    private volatile Process process;
+    private Thread worker;
+    private long origin;
+    private long captured = -1;
+
+    private VideoRecorder(Path output, int fps, String encoder) {
+        this.output = output;
+        this.fps = fps;
+        this.encoder = encoder;
+        for (int i = 0; i < BUFFER_COUNT; i++) free.add(new Frame());
+    }
+
+    /**
+     * Reads the optional window recording settings. Invalid settings are logged and disable capture.
+     *
+     * @return the configured recorder, or null if recording is disabled
+     */
+    public static VideoRecorder fromSystemProperties() {
+        String output = System.getProperty(OUTPUT_PROPERTY);
+        if (output == null) return null;
+        try {
+            return new VideoRecorder(destination(output), fps(System.getProperty(FPS_PROPERTY, "30")),
+                System.getProperty(ENCODER_PROPERTY, "ffmpeg"));
+        } catch (IllegalArgumentException invalid) {
+            LOGGER.warn("Video recording disabled: {}", invalid.getMessage());
+            return null;
+        }
+    }
+
+    static Path destination(String value) {
+        if (value.isBlank()) throw new IllegalArgumentException("The video output path is empty");
+        Path path = Path.of(value).toAbsolutePath().normalize();
+        if (path.getFileName() == null || !path.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".mp4")) {
+            throw new IllegalArgumentException("The video output must use the .mp4 extension");
+        }
+        return path;
+    }
+
+    static int fps(String value) {
+        int parsed = Integer.parseInt(value);
+        if (parsed < 1 || parsed > 60) throw new IllegalArgumentException("Video FPS must be between 1 and 60");
+        return parsed;
+    }
+
+    /**
+     * Samples the rendered back buffer before the swap. Call from the window's game thread.
+     * Capture skips a frame if the encoder has no free buffer.
+     *
+     * @param window the window whose OpenGL context is current
+     */
+    public void capture(GameWindow window) {
+        if (stopping) return;
+        int width = window.getFramebufferWidth();
+        int height = window.getFramebufferHeight();
+        if ((long) width * height > MAX_PIXELS) {
+            LOGGER.warn("Video recording stopped: framebuffer exceeds {} pixels", MAX_PIXELS);
+            stop();
+            return;
+        }
+        long now = System.nanoTime();
+        if (worker == null) origin = now;
+        long number = Math.max(0, (now - origin) * fps / SECOND);
+        if (number <= captured) return;
+        Frame frame = free.poll();
+        if (frame == null) return;
+        if (captured >= 0 && number - captured > fps) {
+            // A minimized window or a stalled encoder should not create an unbounded backlog.
+            number = captured + 1;
+            origin = now - number * SECOND / fps;
+        }
+        try {
+            frame.prepare(width, height, number);
+            FramebufferCapture.readPackedBackBuffer(window, frame.pixels.asIntBuffer());
+        } catch (RuntimeException failure) {
+            free.add(frame);
+            LOGGER.warn("Video capture stopped while reading the framebuffer", failure);
+            stop();
+            return;
+        }
+        synchronized (ready) {
+            if (stopping) return;
+            captured = number;
+            ready.add(frame);
+            if (worker == null) {
+                worker = new Thread(() -> encode(width, height), "cyan-potion-video");
+                worker.setDaemon(true);
+                worker.start();
+            }
+        }
+    }
+
+    /**
+     * Ends capture. The encoder drains the pending frames and publishes the MP4 independently.
+     * Call from the window's game thread.
+     */
+    public void stop() {
+        stopping = true;
+    }
+
+    private void encode(int width, int height) {
+        Path partial = null;
+        try {
+            Files.createDirectories(output.getParent());
+            if (Files.exists(output)) throw new IOException("Video output already exists: " + output);
+            partial = Files.createTempFile(output.getParent(), ".cyan-video-", ".mp4");
+            Path log = output.resolveSibling(output.getFileName() + ".ffmpeg.log");
+            var format = ByteOrder.nativeOrder() == ByteOrder.LITTLE_ENDIAN ? "bgra" : "argb";
+            process = new ProcessBuilder(encoder, "-hide_banner", "-loglevel", "warning", "-nostdin", "-y",
+                "-f", "rawvideo", "-pixel_format", format, "-video_size", width + "x" + height,
+                "-framerate", Integer.toString(fps), "-i", "pipe:0", "-an", "-c:v", "libx264",
+                "-preset", "veryfast", "-crf", "21", "-threads", "3",
+                "-vf", "vflip,pad=ceil(iw/2)*2:ceil(ih/2)*2", "-pix_fmt", "yuv420p",
+                "-movflags", "+faststart", partial.toString())
+                .redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(log.toFile()).start();
+            writeFrames(width, height);
+            if (!process.waitFor(30, TimeUnit.SECONDS)) throw new IOException("Video encoder did not finish");
+            if (process.exitValue() != 0) throw new IOException("Video encoder failed, see " + log);
+            Files.move(partial, output);
+            LOGGER.info("Game video saved to {}", output);
+        } catch (IOException | InterruptedException failure) {
+            LOGGER.warn("Video recording failed for {}", output, failure);
+            if (failure instanceof InterruptedException) Thread.currentThread().interrupt();
+        } finally {
+            synchronized (ready) {
+                stopping = true;
+                free.clear();
+                ready.clear();
+            }
+            if (process != null && process.isAlive()) process.destroyForcibly();
+            if (partial != null) {
+                try {
+                    Files.deleteIfExists(partial);
+                } catch (IOException failure) {
+                    LOGGER.warn("Cannot remove temporary game video {}", partial, failure);
+                }
+            }
+        }
+    }
+
+    private void writeFrames(int width, int height) throws IOException, InterruptedException {
+        byte[] raw = new byte[width * height * Integer.BYTES];
+        ByteBuffer scaled = ByteBuffer.wrap(raw).order(ByteOrder.nativeOrder());
+        long next = 0;
+        try (var stream = process.getOutputStream()) {
+            while (!stopping || !ready.isEmpty()) {
+                Frame frame = ready.poll(50, TimeUnit.MILLISECONDS);
+                if (frame == null) continue;
+                try {
+                    while (next < frame.number) {
+                        stream.write(raw);
+                        next++;
+                    }
+                    if (frame.width == width && frame.height == height) frame.pixels.get(raw);
+                    else fit(frame, scaled, width, height);
+                    stream.write(raw);
+                    next++;
+                } finally {
+                    free.add(frame);
+                }
+            }
+        }
+    }
+
+    private static void fit(Frame frame, ByteBuffer target, int width, int height) {
+        Arrays.fill(target.array(), (byte) 0);
+        double ratio = Math.min((double) width / frame.width, (double) height / frame.height);
+        int fittedWidth = Math.max(1, (int) (frame.width * ratio));
+        int fittedHeight = Math.max(1, (int) (frame.height * ratio));
+        int left = (width - fittedWidth) / 2;
+        int top = (height - fittedHeight) / 2;
+        for (int y = 0; y < fittedHeight; y++) {
+            int sourceRow = (int) ((long) y * frame.height / fittedHeight) * frame.width;
+            int targetRow = (top + y) * width + left;
+            for (int x = 0; x < fittedWidth; x++) {
+                int sourceColumn = (int) ((long) x * frame.width / fittedWidth);
+                target.putInt((targetRow + x) * Integer.BYTES,
+                    frame.pixels.getInt((sourceRow + sourceColumn) * Integer.BYTES));
+            }
+        }
+    }
+
+    /** Stops capture and waits for normal completion on window shutdown. */
+    @Override
+    public void close() {
+        stop();
+        if (worker == null) return;
+        try {
+            worker.join(TimeUnit.SECONDS.toMillis(35));
+            if (worker.isAlive()) abort();
+        } catch (InterruptedException interrupted) {
+            abort();
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    private void abort() {
+        if (process != null) process.destroyForcibly();
+        worker.interrupt();
+    }
+}

@@ -36,6 +36,7 @@ import com.xenoamess.cyan_potion.base.modified_sources.code_pieces.ArtemisHD.Ima
 import com.xenoamess.cyan_potion.base.render.Bindable;
 import com.xenoamess.cyan_potion.base.render.Model;
 import com.xenoamess.cyan_potion.base.render.Shader;
+import com.xenoamess.cyan_potion.base.render.VideoRecorder;
 import com.xenoamess.cyan_potion.base.visual.Colors;
 import com.xenoamess.cyan_potion.base.visual.DrawTextStruct;
 import com.xenoamess.cyan_potion.base.visual.Font;
@@ -190,6 +191,10 @@ public class GameWindow extends SubManager implements AbstractMutableArea {
     @Getter
     private int framebufferHeight;
 
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    private final VideoRecorder videoRecorder = VideoRecorder.fromSystemProperties();
+
     @Getter
     @Setter
     private boolean fullScreen;
@@ -338,7 +343,11 @@ public class GameWindow extends SubManager implements AbstractMutableArea {
      */
     @Override
     public void close() {
-        releaseWindowResources();
+        try {
+            releaseWindowResources();
+        } finally {
+            if (videoRecorder != null) videoRecorder.close();
+        }
     }
 
     private void releaseWindowResources() {
@@ -816,8 +825,23 @@ public class GameWindow extends SubManager implements AbstractMutableArea {
         this.bindGlViewportToFullWindow();
         GameManager manager = getGameManager();
         manager.getGameWindowComponentTree().draw();
+        if (videoRecorder != null) videoRecorder.capture(this);
         glfwSwapBuffers(getWindow());
         manager.recordPresentedFrame();
+    }
+
+    /**
+     * Reports whether the engine was launched with window recording enabled.
+     *
+     * @return whether a recorder was configured for this window
+     */
+    public boolean isVideoRecordingConfigured() {
+        return videoRecorder != null;
+    }
+
+    /** Stops capturing frames and lets the worker finish the MP4 without blocking the game thread. */
+    public void stopVideoRecording() {
+        if (videoRecorder != null) videoRecorder.stop();
     }
 
     //---drawBindableRelative start---

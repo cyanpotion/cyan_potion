@@ -71,7 +71,7 @@ public final class FramebufferCapture {
         int height = window.getFramebufferHeight();
         IntBuffer pixels = MemoryUtil.memCallocInt(Math.multiplyExact(width, height));
         try {
-            readDefaultFramebuffer(width, height, pixels);
+            readPackedBackBuffer(window, pixels);
             BufferedImage image = new BufferedImage(width, height,
                     preserveAlpha ? BufferedImage.TYPE_INT_ARGB : BufferedImage.TYPE_INT_RGB);
             int[] imagePixels = ((DataBufferInt) image.getRaster().getDataBuffer()).getData();
@@ -82,6 +82,18 @@ public final class FramebufferCapture {
         } finally {
             MemoryUtil.memFree(pixels);
         }
+    }
+
+    static void readPackedBackBuffer(GameWindow window, IntBuffer pixels) {
+        if (!window.isFramebufferDrawable()) {
+            throw new IllegalStateException("The game window has no drawable framebuffer");
+        }
+        int width = window.getFramebufferWidth();
+        int height = window.getFramebufferHeight();
+        if (pixels.remaining() < Math.multiplyExact(width, height)) {
+            throw new IllegalArgumentException("Pixel buffer is too small for the framebuffer");
+        }
+        readDefaultFramebuffer(width, height, pixels);
     }
 
     private static void readDefaultFramebuffer(int width, int height, IntBuffer pixels) {
