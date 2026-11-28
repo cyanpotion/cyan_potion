@@ -48,6 +48,8 @@ chess 的接入、启动和测试方法会记录在其模块 README 中。Codex 
 
 《英雄道途末》在 Windows 原生运行中可于手柄初始化期间执行命令。`engine_status.gamepad` 显示就绪状态，完成后 `engine_events` 可读取一次 `gamepad_ready` 事件。
 
+点击配方槽会打开素材选择子窗口。`canal.alchemy.materialPicker.controls` 提供筛选和翻页坐标，`filters` 报告已启用条件，`entries` 按份列出当前页的形状、`copy` 和点击坐标。`ui_scroll` 可以在该窗口翻页。
+
 运行任一已接入游戏的构建脚本会生成 `src/engine-mcp/target/runtime-classpath.txt`。PowerShell 与 Node 启动器均读取该清单。升级旧版构建产物、搬移工作区或更新依赖后，重新构建以生成当前环境的清单。
 
 Node 启动器把类路径和 Java 启动故障的诊断写入标准错误。缺少构建产物时会列出所需路径。找不到 Java 时可检查 `JAVA_HOME` 或 `PATH`。
