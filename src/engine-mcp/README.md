@@ -92,7 +92,7 @@ chess 的接入、启动和测试方法会记录在其模块 README 中。Codex 
 
 野外回归在仪式外厅通路采样同一边缘地块的两种材质，读取该处新巡逻敌人的屏幕坐标，并留存场景和地图截图。
 
-图鉴使用 `menu_action` 打开 `TAB BESTIARY`，通过 `BESTIARY_PAGE PREVIOUS/NEXT` 翻页，使用 `SELECT_ENEMY` 和 `canal.enemies[].species` 中的敌种标识定位详情。`menu.bestiary.detail.portraitBounds` 给出所选敌人图像在截图中的区域。`menu.bestiary.detail.traits` 只在揭露后返回对应的 `value`，揭露至少一半后才返回 `origin`。熟悉程度和双方实际伤害倍率以百分比呈现。持有梦灯时，已获胜的精英及首领可在 `canal.targets` 中出现带 `memory: true` 的交互，仍用 E 触发。`INVENTORY_PAGE PREVIOUS/NEXT` 翻动物品栏，`menu.itemsOnPage` 带对应的点击坐标，所选道具的来历通过 `menu.detail.origin` 返回。
+图鉴使用 `menu_action` 打开 `TAB CODEX`。用 `CODEX_SECTION` 切换 `ENEMIES`、`ITEMS`、`ALCHEMY`、`TRAITS`，`CODEX_PAGE PREVIOUS/NEXT` 翻页，`SELECT_CODEX_ENTRY` 接受当前图鉴的条目标识。坐标来自 `menu.tabs` 以及 `menu.codex.sections`、`entries` 和翻页范围。处于敌人图鉴时，原有 `TAB BESTIARY`、`BESTIARY_PAGE`、`SELECT_ENEMY` 与 `menu.bestiary` 兼容。`menu.bestiary.detail.portraitBounds` 给出所选敌人图像在截图中的区域。`menu.bestiary.detail.traits` 只在揭露后返回对应的 `value`，揭露至少一半后才返回 `origin`。熟悉程度和双方实际伤害倍率以百分比呈现。道具详情在炼金解锁后返回 `fixedComponents`。配方详情返回解锁条件，解锁后返回实际 `slots[].accepted` 与按判定优先级排列的 `outcomes`。特质详情返回实际效果、通用标记，以及固有特质的 `sources`。持有梦灯时，已获胜的精英及首领可在 `canal.targets` 中出现带 `memory: true` 的交互，仍用 E 触发。`INVENTORY_PAGE PREVIOUS/NEXT` 翻动物品栏，`menu.itemsOnPage` 带对应的点击坐标，所选道具的来历通过 `menu.detail.origin` 返回。
 
 堵塞泵口的 E 交互打开 `canal.pumpPour`。`options` 每条对应单件药剂，包含 `item`、`copy` 和 `bounds`。点击选定后，再点击 `confirmBounds` 扣除这一件。可用滚轮或 `previousBounds`、`nextBounds` 翻页。预警使用现有的 `windup` 剩余帧数，25 帧亮边，12 帧开始单次闪边，0 帧结算。野外敌人的 `form` 是所用的骨架外形，`strikeAge` 在触发伤害判定时为 0，随后随收招帧递增，非出手阶段为 −1。
 
