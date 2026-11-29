@@ -104,6 +104,8 @@ chess 的接入、启动和测试方法会记录在其模块 README 中。Codex 
 
 普通地图的 `canal.worldMap.gates` 给出当前视野内已探索的实体门坐标、开启状态和机关条件。通过 E 读到值班册等观察记录时，对应图鉴条目的字段可直接在 `menu.bestiary.detail.traits` 中读取。
 
+`canal.pumpPour.options[].effect` 显示这份药剂会清理哪条通路。泵正常运转时，仍可用同一交互选择未投过的渗透剂或挂壁剂。
+
 篝火传送的 `canal.worldMap.destinations` 报告图上可见的标记。`canal.worldMap.destinationList.rows` 按篝火 ID 提供右侧按钮的矩形，地图缩放和平移后仍能点击这些按钮。`ui_scroll` 在指针位于列表时滚动列表，`ui_key` 的 R 重新框出全部目的地。普通大地图的 R 回到玩家附近。
 
 点击配方槽会打开素材选择子窗口。`canal.alchemy.materialPicker.controls` 提供筛选和翻页坐标，`filters` 报告已启用条件，`entries` 按份列出当前页的形状、特性标识、`source`、`copy` 和点击坐标。`SELECT_MATERIAL` 可传 `source: "WAREHOUSE"` 使用仓库副本，省略时用背包，`copy` 按来源分别编号。下拉选项和点击坐标见 `dropdown.options`，`ui_scroll` 翻动物品或已打开的下拉栏。`traits` 在详情中提供显示名和效果说明。
