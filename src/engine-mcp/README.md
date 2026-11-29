@@ -44,6 +44,8 @@ Node 命令行将成功的工具结果写到标准输出。工具调用或结果
 
 字体样张的 `font_page` 与原生窗口的 Page Up / Page Down 共用翻页逻辑。发现接口公布整数 `page` 的范围。`engine_status.displayed` 按卡片顺序列出所用字体 ID，`engine_events` 记录成功翻页后的状态。`scripts/font-library-smoke.mjs` 逐页读取状态、事件和真实窗口截图，并检测每款字体在两种字号下的字形像素。[字体样张启动方法](../demo/README.md#font-library-gallery)
 
+模型示例的 `baiqi_pose` 切换白绮 611 的 GLB 形态、动作时间和相机。`delta_pose` 采样 Delta 的闭眼、换装表情和右手动作，加载 Cubism Core 时由发现接口公布。原生窗口的快捷键和两条 MCP 命令复用同一入口。`scripts/model-rendering-smoke.mjs` 在原生窗口检查命令、状态、事件和实际帧缓冲的 PNG。 [模型示例启动方法](../demo/README.md#model-rendering-demo)
+
 chess 的接入、启动和测试方法会记录在其模块 README 中。Codex 的项目配置使用 `.codex/config.toml`，参见 [OpenAI 官方 MCP 配置文档](https://developers.openai.com/codex/mcp)。
 
 《英雄道途末》的 `ui_key` 用 Z 切换冲刺，切换瞬间保留速度。回到普通模式后，超出普通上限的速度随游戏帧衰减。两种模式的 WASD 都提供持续加速度，松开方向键会保留速度。菜单、地图和篝火界面暂停角色移动并保留速度，关闭后恢复移动。`player.running` 报告冲刺模式，`player.velocity` 报告两种模式的速度分量，`player.sprintVelocity` 报告冲刺模式下的同一速度，单位均为世界像素每秒。`player.inCombat` 报告战斗状态。手动时钟下的无参数命令 `ui_focus_lost` 走原生窗口失焦的输入清理规则，供路线回归在取景点停稳。

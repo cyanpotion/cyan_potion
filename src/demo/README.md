@@ -14,7 +14,7 @@ From the repository root in PowerShell, use the project Maven Wrapper to build t
 $wrapper = if ($IsMacOS -or $IsLinux) { './mvnw' } else { '.\mvnw.cmd' }
 & $wrapper -B -pl src/demo -am package org.apache.maven.plugins:maven-dependency-plugin:3.8.1:build-classpath '-Dmaven.javadoc.skip=true' '-Dmaven.source.skip=true' '-DincludeScope=runtime' '-Dmdep.outputFile=target/runtime-classpath.txt'
 . ./scripts/runtime-classpath.ps1
-$demoClasspath = Get-RuntimeClassPath -Module demo -LocalModules @('base', 'coordinate', 'rpg_module', 'engine-mcp')
+$demoClasspath = Get-RuntimeClassPath -Module demo -LocalModules @('base', 'coordinate', 'rpg_module', 'engine-mcp', 'engine-3d', 'engine-live2d')
 $windowJvmOptions = @(Get-RuntimeWindowJvmOptions)
 ```
 
@@ -95,3 +95,31 @@ Page Up and Page Down change the selection. Each page compares up to four indepe
 ```powershell
 node scripts/font-library-smoke.mjs --artifacts F:/cp-audit-tmp/chinese-font-library
 ```
+
+## Model rendering demo
+
+从仓库根目录运行。模型会在 cyan_potion 的 GLFW / OpenGL 原生窗口显示。白绮支持单独启动。要同时显示 Delta，从 Cubism SDK for Native 5-r.5 提取与系统及 JVM 架构匹配的 Core 动态库，再把路径传给 `CUBISM_CORE_LIBRARY` 或启动参数 `CubismCore=路径`。Delta 图集为 8192 × 8192，两个模型渲染模块要求 OpenGL 3.3。 [Cubism Native SDK](https://www.live2d.com/en/sdk/download/native/)
+
+```powershell
+$env:CUBISM_CORE_LIBRARY = 'F:/SDK/CubismSdkForNative-5-r.5/Core/dll/windows/x86_64/Live2DCubismCore.dll'
+Invoke-RuntimeJava @windowJvmOptions -cp $demoClasspath com.xenoamess.cyan_potion.demo.ModelRenderingDemo
+```
+
+右侧白绮用 C 换装、V 切换正面／斜面／背面相机，空格在静置与 1 秒屈臂姿态之间切换。左侧 Delta 用 1 恢复默认态、2 闭眼、3 切换外套表情、4 跳到右手动作的 1 秒姿态。
+
+MCP 默认会话文件为 `src/demo/target/model-rendering-automation-session.json`。可传入 `SessionFile=路径`。键盘和 MCP 共用同一姿态入口。
+
+| 命令 | 参数 |
+| --- | --- |
+| `baiqi_pose` | `form` 为 `coat_on` 或 `coat_off`，`view` 为 `front`、`oblique` 或 `back`，`seconds` 为 0 到 2 |
+| `delta_pose` | `pose` 为 `default`、`blink`、`coat` 或 `motion`，`seconds` 为 0 到右手动作的长度 2.967，仅 `motion` 采样动作时间 |
+
+配置 Core 时，`engine_commands` 会公布 `delta_pose`。状态和成功事件可读回当前形态、相机、采样时间、模型统计和 Delta 参数。截图来自原生窗口的帧缓冲。冒烟测试检查命令 schema、状态、事件和两侧模型的像素变化。
+
+```powershell
+$env:TEMP = $env:TMP = 'F:/cp-audit-tmp/model-rendering'
+New-Item -ItemType Directory -Force $env:TEMP | Out-Null
+node scripts/model-rendering-smoke.mjs --artifacts-dir $env:TEMP
+```
+
+引擎侧的加载、绘制和生命周期说明见 [Live2D 模块](../engine-live2d/README.md) 和 [3D 模块](../engine-3d/README.md)。模型文件和校验值见[示例资源](../../resources/model-demo/README.md)。
