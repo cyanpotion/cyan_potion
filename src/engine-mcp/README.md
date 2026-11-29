@@ -94,6 +94,8 @@ chess 的接入、启动和测试方法会记录在其模块 README 中。Codex 
 
 `alchemy_action CRAFT` 在有可继承特性时打开 `canal.alchemy.traitPicker`，此时用料仍未消耗。候选项的标识、来源、是否可选和点击矩形在 `entries`，`selected` 和 `limit` 给出已选特性和上限，`traits` 是当次可获得的成品特性。鼠标点击或 `TOGGLE_TRAIT` 传入 `trait` 可勾选或取消。 `CONFIRM_TRAITS` 完成调合，`CANCEL_TRAITS` 或 ESC 返回原盘面。`ui_scroll` 可翻页。
 
+物品详情和选料副本带 `quality`，仓库排序可用 `QUALITY`，选料排序可用 `HIGH_QUALITY` 或 `LOW_QUALITY`。就绪成品的品质为 `canal.alchemy.productQuality`，继承窗口也带 `quality`。`menu.detail.restoreAmount` 是所选药剂的实际恢复量，使用时受剩余可恢复资源限制。
+
 运行任一已接入游戏的构建脚本会生成 `src/engine-mcp/target/runtime-classpath.txt`。PowerShell 与 Node 启动器均读取该清单。升级旧版构建产物、搬移工作区或更新依赖后，重新构建以生成当前环境的清单。
 
 Node 启动器把类路径和 Java 启动故障的诊断写入标准错误。缺少构建产物时会列出所需路径。找不到 Java 时可检查 `JAVA_HOME` 或 `PATH`。
