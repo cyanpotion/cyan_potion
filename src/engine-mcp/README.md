@@ -58,6 +58,8 @@ chess 的接入、启动和测试方法会记录在其模块 README 中。Codex 
 
 `canal.enemies[].mobileAttack` 表示该招可以边移动边出手。起手和命中时，`attackOrigin` 显示实际危险区的世界坐标和朝向。移动招式的攻击原点随敌人移动，指定地点脉冲的原点在起手时确定。
 
+用 `campfire_action` 的 `STORAGE` 打开共用仓库。`canal.storage` 按 `BACKPACK` 和 `WAREHOUSE` 返回页数、物品副本和点击范围。`storage_action` 的 `side` 是转移来源，操作有 `SELECT`、`PREVIOUS`、`NEXT`、`MOVE_ONE`、`MOVE_STACK` 和 `MOVE_MATERIALS`。选择使用 `item` 和从零起算的 `copy`，单件或整组转移也可直接提供这两个参数。
+
 沉砂渠用 `ui_key` 的 E 交互。`canal.minimap` 报告右下角 3 倍视野的小地图。按 M 开关大地图，默认居中玩家并覆盖宽高各 6 倍视野，可用 WASD 和鼠标拖动平移，`ui_scroll` 缩放，按 R 恢复默认视图。通过 `campfire_action` 的 `TRAVEL` 打开传送地图，然后点击 `canal.worldMap.destinations` 中已解锁的篝火。调合盘通过 `ui_mouse` 选择配方槽素材、切换坩埚、拖放素材或右键取回，`ui_pointer` 移动和悬停，`ui_scroll` 双向旋转。`alchemy_action` 提供选料、换坩埚和确认制作。形状格子的 `plane` 对应界面中显示的位面色板。冒烟脚本核对两种运行模式下的状态、事件、截图和重启读档。 [游戏命令与验证](../the-end-of-the-heroic-way/README.md#mcp-与验证)
 
 《英雄道途末》在 Windows 原生运行中可于手柄初始化期间执行命令。`engine_status.gamepad` 显示就绪状态，完成后 `engine_events` 可读取一次 `gamepad_ready` 事件。
