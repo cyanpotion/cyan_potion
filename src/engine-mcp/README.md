@@ -64,6 +64,8 @@ chess 的接入、启动和测试方法会记录在其模块 README 中。Codex 
 
 野外遭遇使用 `canal.enemies` 读取可见敌人的血量、起手模式和屏幕坐标。与 `canal.targets` 中的战利品或首领挑战交互时使用 `ui_key` 的 E。用 `menu_action` 的 `EQUIP`、`UNEQUIP` 操作 `player.equipment` 中的部位，`EQUIP_TITLE`、`UNEQUIP_TITLE` 操作称号。调合面板另支持 `alchemy_action` 的 `SELECT_RECIPE`。运行 `node scripts/heroic-way-smoke.mjs --field` 验证真实窗口的拾取、胜利、装备、称号和调合，加 `--headless` 则验证无窗口逻辑。
 
+堵塞泵口的 E 交互打开 `canal.pumpPour`。用 `ui_mouse` 点击 `options` 中物品的 `bounds` 选中，再点击 `confirmBounds` 扣除一份。多份同种药剂可用 `previousCopyBounds` 和 `nextCopyBounds` 选择副本。预警使用现有的 `windup` 剩余帧数，25 帧亮边，12 帧开始单次闪边，0 帧结算。
+
 篝火传送的 `canal.worldMap.destinations` 报告图上可见的标记。`canal.worldMap.destinationList.rows` 按篝火 ID 提供右侧按钮的矩形，地图缩放和平移后仍能点击这些按钮。`ui_scroll` 在指针位于列表时滚动列表，`ui_key` 的 R 重新框出全部目的地。普通大地图的 R 回到玩家附近。
 
 点击配方槽会打开素材选择子窗口。`canal.alchemy.materialPicker.controls` 提供筛选和翻页坐标，`filters` 报告已启用条件，`entries` 按份列出当前页的形状、`copy` 和点击坐标。`ui_scroll` 可以在该窗口翻页。
