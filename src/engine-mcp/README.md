@@ -110,6 +110,8 @@ chess 的接入、启动和测试方法会记录在其模块 README 中。Codex 
 
 取得炉心扳手后，调合的 `REFINE_ORE` 配方加入 `canal.alchemy.recipes`。物品栏手持装备详情的 `role` 和 `compare` 提供打法标签以及相对左右手现用装备的距离和格挡角变化。
 
+`canal.observation` 发布当前持有的【彩】、祝福数量、累计回流和彩玉的下次祝福费用。具备条件时可以点击篝火里的「交付彩玉」，也可用 `campfire_action BLESS`。
+
 篝火传送的 `canal.worldMap.destinations` 报告图上可见的标记。`canal.worldMap.destinationList.rows` 按篝火 ID 提供右侧按钮的矩形，地图缩放和平移后仍能点击这些按钮。`ui_scroll` 在指针位于列表时滚动列表，`ui_key` 的 R 重新框出全部目的地。普通大地图的 R 回到玩家附近。
 
 点击配方槽会打开素材选择子窗口。`canal.alchemy.materialPicker.controls` 提供筛选和翻页坐标，`filters` 报告已启用条件，`entries` 按份列出当前页的形状、特性标识、`source`、`copy` 和点击坐标。`SELECT_MATERIAL` 可传 `source: "WAREHOUSE"` 使用仓库副本，省略时用背包，`copy` 按来源分别编号。下拉选项和点击坐标见 `dropdown.options`，`ui_scroll` 翻动物品或已打开的下拉栏。`traits` 在详情中提供显示名和效果说明。
