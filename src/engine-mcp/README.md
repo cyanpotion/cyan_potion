@@ -64,7 +64,7 @@ chess 的接入、启动和测试方法会记录在其模块 README 中。Codex 
 
 坐篝火后使用 `campfire_action SAVE` 打开手动备份，`menu.saves.mode` 为 `BACKUP`，以 `SAVE_SLOT` 选择编号 1 到 5。ESC 菜单的 `SAVES` 页为 `LOAD`，以 `LOAD_SLOT` 选择编号 0 到 5。可执行的槽位带 `action` 和 `bounds`。两处使用 `CONFIRM` 确认。
 
-用 `campfire_action` 的 `STORAGE` 打开共用仓库。`canal.storage` 按 `BACKPACK` 和 `WAREHOUSE` 返回页数、物品副本和点击范围。`storage_action` 的 `side` 是转移来源，操作有 `SELECT`、`PREVIOUS`、`NEXT`、`MOVE_ONE`、`MOVE_STACK` 和 `MOVE_MATERIALS`。选择使用 `item` 和从零起算的 `copy`，单件或整组转移也可直接提供这两个参数。
+用 `campfire_action STORAGE` 打开共用仓库。`canal.storage` 按 `BACKPACK` 和 `WAREHOUSE` 返回各栏页数、物品副本、`sortBounds` 和 `dropBounds`。悬停副本时 `detail` 返回形状、特性、可用的装备数据和来历。左键拖到同栏会整理顺序，拖到另一栏会存取。可通过 `ui_scroll` 翻动指针所在栏。`storage_action` 提供 `SELECT`、`PREVIOUS`、`NEXT`、`MOVE_ONE`、`MOVE_STACK` 和 `MOVE_MATERIALS`。使用 `SORT` 时传入 `sort`，可选 `NAME`、`KIND`、`CELLS`、`TRAITS`。使用 `REORDER` 时传入 `item`、`copy` 和可选的目标 `target`，目标形如 `{"item":"CANAL_ORE","copy":0}`。单件跨栏也可指定另一栏的目标。剧情道具留在背包。
 
 沉砂渠用 `ui_key` 的 E 交互。`canal.minimap` 报告右下角 3 倍视野的小地图。按 M 开关大地图，默认居中玩家并覆盖宽高各 6 倍视野，可用 WASD 和鼠标拖动平移，`ui_scroll` 缩放，按 R 恢复默认视图。通过 `campfire_action` 的 `TRAVEL` 打开传送地图，然后点击 `canal.worldMap.destinations` 中已解锁的篝火。调合盘通过 `ui_mouse` 选择配方槽素材、切换坩埚、拖放素材或右键取回，`ui_pointer` 移动和悬停，`ui_scroll` 双向旋转。`alchemy_action` 提供选料、换坩埚和确认制作。形状格子的 `plane` 对应界面中显示的位面色板。冒烟脚本核对两种运行模式下的状态、事件、截图和重启读档。 [游戏命令与验证](../the-end-of-the-heroic-way/README.md#mcp-与验证)
 
@@ -86,11 +86,11 @@ chess 的接入、启动和测试方法会记录在其模块 README 中。Codex 
 
 图鉴使用 `menu_action` 打开 `TAB BESTIARY`，通过 `BESTIARY_PAGE PREVIOUS/NEXT` 翻页，使用 `SELECT_ENEMY` 和 `canal.enemies[].species` 中的敌种标识定位详情。`menu.bestiary.detail.portraitBounds` 给出所选敌人图像在截图中的区域。`menu.bestiary.detail.traits` 只在揭露后返回对应的 `value`，揭露至少一半后才返回 `origin`。熟悉程度和双方实际伤害倍率以百分比呈现。持有梦灯时，已获胜的精英及首领可在 `canal.targets` 中出现带 `memory: true` 的交互，仍用 E 触发。`INVENTORY_PAGE PREVIOUS/NEXT` 翻动物品栏，`menu.itemsOnPage` 带对应的点击坐标，所选道具的来历通过 `menu.detail.origin` 返回。
 
-堵塞泵口的 E 交互打开 `canal.pumpPour`。用 `ui_mouse` 点击 `options` 中物品的 `bounds` 选中，再点击 `confirmBounds` 扣除一份。多份同种药剂可用 `previousCopyBounds` 和 `nextCopyBounds` 选择副本。预警使用现有的 `windup` 剩余帧数，25 帧亮边，12 帧开始单次闪边，0 帧结算。野外敌人的 `form` 是所用的骨架外形，`strikeAge` 在触发伤害判定时为 0，随后随收招帧递增，非出手阶段为 −1。
+堵塞泵口的 E 交互打开 `canal.pumpPour`。`options` 每条对应单件药剂，包含 `item`、`copy` 和 `bounds`。点击选定后，再点击 `confirmBounds` 扣除这一件。可用滚轮或 `previousBounds`、`nextBounds` 翻页。预警使用现有的 `windup` 剩余帧数，25 帧亮边，12 帧开始单次闪边，0 帧结算。野外敌人的 `form` 是所用的骨架外形，`strikeAge` 在触发伤害判定时为 0，随后随收招帧递增，非出手阶段为 −1。
 
 篝火传送的 `canal.worldMap.destinations` 报告图上可见的标记。`canal.worldMap.destinationList.rows` 按篝火 ID 提供右侧按钮的矩形，地图缩放和平移后仍能点击这些按钮。`ui_scroll` 在指针位于列表时滚动列表，`ui_key` 的 R 重新框出全部目的地。普通大地图的 R 回到玩家附近。
 
-点击配方槽会打开素材选择子窗口。`canal.alchemy.materialPicker.controls` 提供筛选和翻页坐标，`filters` 报告已启用条件，`entries` 按份列出当前页的形状、特性标识、`copy` 和点击坐标。素材、格数、排序、特性的下拉选项和点击坐标见 `dropdown.options`，`ui_scroll` 翻动物品或已打开的下拉栏。`traits` 在详情中提供显示名和效果说明。
+点击配方槽会打开素材选择子窗口。`canal.alchemy.materialPicker.controls` 提供筛选和翻页坐标，`filters` 报告已启用条件，`entries` 按份列出当前页的形状、特性标识、`source`、`copy` 和点击坐标。`SELECT_MATERIAL` 可传 `source: "WAREHOUSE"` 使用仓库副本，省略时用背包，`copy` 按来源分别编号。下拉选项和点击坐标见 `dropdown.options`，`ui_scroll` 翻动物品或已打开的下拉栏。`traits` 在详情中提供显示名和效果说明。
 
 运行任一已接入游戏的构建脚本会生成 `src/engine-mcp/target/runtime-classpath.txt`。PowerShell 与 Node 启动器均读取该清单。升级旧版构建产物、搬移工作区或更新依赖后，重新构建以生成当前环境的清单。
 
