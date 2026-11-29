@@ -62,7 +62,7 @@ chess 的接入、启动和测试方法会记录在其模块 README 中。Codex 
 
 地图巡检使用 `node scripts/heroic-way-smoke.mjs --headless --audit`。主线通行测试通过后，脚本用独立存档及 `menu_action` 读取取景点，通过 `engine_screenshot` 保存各区域、连接道路、接点和捷径站点的画面。
 
-野外遭遇使用 `canal.enemies` 读取可见敌人的血量、起手模式和屏幕坐标。与 `canal.targets` 中的战利品或首领挑战交互时使用 `ui_key` 的 E。用 `menu_action` 的 `EQUIP`、`UNEQUIP` 操作 `player.equipment` 中的部位，`EQUIP_TITLE`、`UNEQUIP_TITLE` 操作称号。调合面板另支持 `alchemy_action` 的 `SELECT_RECIPE`。运行 `node scripts/heroic-way-smoke.mjs --field` 验证真实窗口的拾取、胜利、装备、称号和调合，加 `--headless` 则验证无窗口逻辑。
+野外遭遇使用 `canal.enemies` 读取可见敌人的血量、起手模式、屏幕坐标、`level` 和 `grade`。`canal.difficulty` 是当前逻辑区域的首次抵达难度，范围为 0–99。`player.hands.*.attack` 与 `canal.enemies[].attack` 报告攻击形状 `kind`、最大距离 `reach`，以及适用的 `halfAngle`、`width` 或 `innerRadius`。与 `canal.targets` 中的战利品或首领挑战交互时使用 `ui_key` 的 E。用 `menu_action` 的 `EQUIP`、`UNEQUIP` 操作 `player.equipment` 中的部位，`EQUIP_TITLE`、`UNEQUIP_TITLE` 操作称号。运行 `node scripts/heroic-way-smoke.mjs --field` 验证真实窗口的野外战斗和装备，加 `--headless` 验证无窗口逻辑。
 
 堵塞泵口的 E 交互打开 `canal.pumpPour`。用 `ui_mouse` 点击 `options` 中物品的 `bounds` 选中，再点击 `confirmBounds` 扣除一份。多份同种药剂可用 `previousCopyBounds` 和 `nextCopyBounds` 选择副本。预警使用现有的 `windup` 剩余帧数，25 帧亮边，12 帧开始单次闪边，0 帧结算。野外敌人的 `form` 是所用的骨架外形，`strikeAge` 在触发伤害判定时为 0，随后随收招帧递增，非出手阶段为 −1。
 
