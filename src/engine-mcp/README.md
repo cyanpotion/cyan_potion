@@ -70,6 +70,8 @@ chess 的接入、启动和测试方法会记录在其模块 README 中。Codex 
 
 野外遭遇使用 `canal.enemies` 读取可见敌人的血量、起手模式、屏幕坐标、`level` 和 `grade`。`canal.difficulty` 是当前逻辑区域的首次抵达难度，范围为 0–99。`player.hands.*.attack` 与 `canal.enemies[].attack` 报告攻击形状 `kind`、最大距离 `reach`，以及适用的 `halfAngle`、`width` 或 `innerRadius`。与 `canal.targets` 中的战利品或首领挑战交互时使用 `ui_key` 的 E。用 `menu_action` 的 `EQUIP`、`UNEQUIP` 操作 `player.equipment` 中的部位，`EQUIP_TITLE`、`UNEQUIP_TITLE` 操作称号。运行 `node scripts/heroic-way-smoke.mjs --field` 验证真实窗口的野外战斗和装备，加 `--headless` 验证无窗口逻辑。
 
+野外回归在仪式外厅通路采样同一边缘地块的两种材质，读取该处新巡逻敌人的屏幕坐标，并留存场景和地图截图。
+
 图鉴使用 `menu_action` 打开 `TAB BESTIARY`，通过 `BESTIARY_PAGE PREVIOUS/NEXT` 翻页，使用 `SELECT_ENEMY` 和 `canal.enemies[].species` 中的敌种标识定位详情。`menu.bestiary.detail.traits` 只在揭露后返回对应的 `value`，揭露至少一半后才返回 `origin`。熟悉程度和双方实际伤害倍率以百分比呈现。持有梦灯时，已获胜的精英及首领可在 `canal.targets` 中出现带 `memory: true` 的交互，仍用 E 触发。`INVENTORY_PAGE PREVIOUS/NEXT` 翻动物品栏，`menu.itemsOnPage` 带对应的点击坐标，所选道具的来历通过 `menu.detail.origin` 返回。
 
 堵塞泵口的 E 交互打开 `canal.pumpPour`。用 `ui_mouse` 点击 `options` 中物品的 `bounds` 选中，再点击 `confirmBounds` 扣除一份。多份同种药剂可用 `previousCopyBounds` 和 `nextCopyBounds` 选择副本。预警使用现有的 `windup` 剩余帧数，25 帧亮边，12 帧开始单次闪边，0 帧结算。野外敌人的 `form` 是所用的骨架外形，`strikeAge` 在触发伤害判定时为 0，随后随收招帧递增，非出手阶段为 −1。
