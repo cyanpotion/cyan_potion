@@ -84,6 +84,8 @@ chess 的接入、启动和测试方法会记录在其模块 README 中。Codex 
 
 新档开场的彩玉回响可从 `canal.ritualAwakening` 观察。靠近铜铭时通过 `ui_key E` 阅读，`canal.inscription` 返回标题和正文。阅读期间世界暂停，按 E 或 ESC 收起。
 
+物品栏用 `ui_pointer` 指向物品图标。`menu.tooltips` 按顺序发布可见提示框，包括 `kind`、`sourceBounds`、`bounds`、`locked` 和 `lockPercent`。物品框锁定后，`triggers` 提供特质悬停区域，移入后可依同一方式打开和锁定子框。锁定使用真实经过时间，暂停中可用 `engine_status` 等待进度。`ui_focus_lost` 会收起浮层。
+
 调合选料窗中，指向一份可替换的候选会在 `canal.alchemy.materialPicker.comparison` 报告当前副本、品质和格数差，以及增减的特性。使用 `ui_pointer` 指向卡片，点击卡片才会更换选定副本。
 
 地图巡检使用 `node scripts/heroic-way-smoke.mjs --headless --audit`。沉砂渠开路检查通过后，脚本用独立存档及 `menu_action` 读取取景点，通过 `engine_screenshot` 保存各区域、连接道路、接点和捷径站点的画面。加 `--world` 可在取景前运行连续主线通行检查。
