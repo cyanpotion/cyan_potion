@@ -88,7 +88,7 @@ chess 的接入、启动和测试方法会记录在其模块 README 中。Codex 
 
 地图巡检使用 `node scripts/heroic-way-smoke.mjs --headless --audit`。沉砂渠开路检查通过后，脚本用独立存档及 `menu_action` 读取取景点，通过 `engine_screenshot` 保存各区域、连接道路、接点和捷径站点的画面。加 `--world` 可在取景前运行连续主线通行检查。
 
-野外遭遇使用 `canal.enemies` 读取可见敌人的血量、起手模式、屏幕坐标、`level` 和 `grade`。`canal.difficulty` 是当前逻辑区域的首次抵达难度，范围为 0–99。`player.hands.*.attack` 与 `canal.enemies[].attack` 报告攻击形状 `kind`、最大距离 `reach`，以及适用的 `halfAngle`、`width` 或 `innerRadius`。与 `canal.targets` 中的战利品或首领挑战交互时使用 `ui_key` 的 E。用 `menu_action` 的 `EQUIP`、`UNEQUIP` 操作 `player.equipment` 中的部位，`EQUIP_TITLE`、`UNEQUIP_TITLE` 操作称号。运行 `node scripts/heroic-way-smoke.mjs --field` 验证真实窗口的野外战斗和装备，加 `--headless` 验证无窗口逻辑。
+野外遭遇使用 `canal.enemies` 读取可见敌人的血量、起手模式、屏幕坐标、`level` 和 `grade`。`canal.difficulty` 是当前逻辑区域的首次抵达难度，范围为 0–99。`player.hands.*.attack` 与 `canal.enemies[].attack` 报告攻击形状 `kind`、最大距离 `reach`，以及适用的 `halfAngle`、`width` 或 `innerRadius`。与 `canal.targets` 中的战利品或首领挑战交互时使用 `ui_key` 的 E。用 `menu_action` 的 `EQUIP`、`UNEQUIP` 操作 `player.equipment` 中的部位，`EQUIP_TITLE`、`UNEQUIP_TITLE` 操作称号。装备栏用 `EQUIPMENT_SLOT` 选择部位，`EQUIPMENT_PAGE PREVIOUS/NEXT` 翻页，`EQUIPMENT_CANDIDATE` 使用 `menu.equipment.candidates` 给出的当前页 `value` 预览对应副本，`EQUIPMENT_CONFIRM` 确认换装，`EQUIPMENT_CANCEL` 取消预览。`menu.equipment.ranges` 提供双手共享比例、原点及战斗范围，`comparison` 报告换装前后的战斗属性和词条加成。运行 `node scripts/heroic-way-smoke.mjs --field` 验证真实窗口的野外战斗和装备，加 `--headless` 验证无窗口逻辑。
 
 野外回归在仪式外厅通路采样同一边缘地块的两种材质，读取该处新巡逻敌人的屏幕坐标，并留存场景和地图截图。
 
