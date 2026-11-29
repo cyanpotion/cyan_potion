@@ -92,6 +92,8 @@ chess 的接入、启动和测试方法会记录在其模块 README 中。Codex 
 
 点击配方槽会打开素材选择子窗口。`canal.alchemy.materialPicker.controls` 提供筛选和翻页坐标，`filters` 报告已启用条件，`entries` 按份列出当前页的形状、特性标识、`source`、`copy` 和点击坐标。`SELECT_MATERIAL` 可传 `source: "WAREHOUSE"` 使用仓库副本，省略时用背包，`copy` 按来源分别编号。下拉选项和点击坐标见 `dropdown.options`，`ui_scroll` 翻动物品或已打开的下拉栏。`traits` 在详情中提供显示名和效果说明。
 
+`alchemy_action CRAFT` 在有可继承特性时打开 `canal.alchemy.traitPicker`，此时用料仍未消耗。候选项的标识、来源、是否可选和点击矩形在 `entries`，`selected` 和 `limit` 给出已选特性和上限，`traits` 是当次可获得的成品特性。鼠标点击或 `TOGGLE_TRAIT` 传入 `trait` 可勾选或取消。 `CONFIRM_TRAITS` 完成调合，`CANCEL_TRAITS` 或 ESC 返回原盘面。`ui_scroll` 可翻页。
+
 运行任一已接入游戏的构建脚本会生成 `src/engine-mcp/target/runtime-classpath.txt`。PowerShell 与 Node 启动器均读取该清单。升级旧版构建产物、搬移工作区或更新依赖后，重新构建以生成当前环境的清单。
 
 Node 启动器把类路径和 Java 启动故障的诊断写入标准错误。缺少构建产物时会列出所需路径。找不到 Java 时可检查 `JAVA_HOME` 或 `PATH`。
