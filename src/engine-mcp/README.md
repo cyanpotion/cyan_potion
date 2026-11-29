@@ -50,7 +50,9 @@ chess 的接入、启动和测试方法会记录在其模块 README 中。Codex 
 
 《英雄道途末》的 `engine_status.worldSpeedLimit` 报告世界速度上限。主角及可见敌人的 `movementSpeed` 为当前帧实际移动速率，`attackPower` 为角色攻击力。`player.hands`、武器详情及可见敌人的 `attackStats` 包含基础攻击力、基础攻击速度、速度追加攻击力及伤害类型。`--field` 回归通过 MCP 操作，在扑击命中当帧验证双方的速度、伤害和攻击动作。
 
-疾驰的技力消耗随有效方向输入结算，放开方向键时可免费滑行。`player.running` 也对应人物栏上方的「疾驰」标记。`ui_pointer` 在主世界和练武场都能更新待命武器朝向，`player.weaponPointer` 返回同一组屏幕坐标。`canal.interactionPrompt` 返回当前可见的 E 键动作及对象。
+疾驰的技力消耗随有效方向输入结算，放开方向键时可免费滑行。两种移动模式下，按下某轴速度的反方向键会以两倍加速度制动。`player.running` 也对应人物栏上方的疾驰靴图标。`ui_pointer` 在主世界和练武场都能更新待命武器朝向，`player.weaponPointer` 返回同一组屏幕坐标。`canal.interactionPrompt` 返回当前可见的 E 键动作及对象。
+
+`player.actionAge` 是出招后的帧数，`player.hitArea` 仅在命中生效的帧发布随人物移动的世界坐标、朝向和形状。敌人的 `pursuitSpeed` 是其目标追击速率，`movementSpeed` 是碰撞后的实际速率。脱离追击后重新靠近时，可通过 `canal.enemies` 验证血量和仇恨。
 
 沉砂渠用 `ui_key` 的 E 交互。`canal.minimap` 报告右下角 3 倍视野的小地图。按 M 开关大地图，默认居中玩家并覆盖宽高各 6 倍视野，可用 WASD 和鼠标拖动平移，`ui_scroll` 缩放，按 R 恢复默认视图。通过 `campfire_action` 的 `TRAVEL` 打开传送地图，然后点击 `canal.worldMap.destinations` 中已解锁的篝火。调合盘通过 `ui_mouse` 选择配方槽素材、切换坩埚、拖放素材或右键取回，`ui_pointer` 移动和悬停，`ui_scroll` 双向旋转。`alchemy_action` 提供选料、换坩埚和确认制作。形状格子的 `plane` 对应界面中显示的位面色板。冒烟脚本核对两种运行模式下的状态、事件、截图和重启读档。 [游戏命令与验证](../the-end-of-the-heroic-way/README.md#mcp-与验证)
 
