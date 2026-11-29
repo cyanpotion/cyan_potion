@@ -92,6 +92,8 @@ chess 的接入、启动和测试方法会记录在其模块 README 中。Codex 
 
 泵轮启动后，`canal.drainFall` 在 90 帧内从 0 增到 1，对应现场水尺与近处退水演出。`canal.drained` 表示路线已经开放。实体后闸的 E 交互可从 `canal.targets` 的 `openingSide` 和 `open` 确认，开启后仍在原世界层步行往返。
 
+守闸者半血后，`canal.enemies[].gateFlood` 显示泄洪阶段 `phase`、本轮帧数 `age`、玩家是否位于泄洪带 `inChannel`、是否位于移动洪峰内 `atCrest` 及本轮是否已经结算接触 `contact`。
+
 篝火传送的 `canal.worldMap.destinations` 报告图上可见的标记。`canal.worldMap.destinationList.rows` 按篝火 ID 提供右侧按钮的矩形，地图缩放和平移后仍能点击这些按钮。`ui_scroll` 在指针位于列表时滚动列表，`ui_key` 的 R 重新框出全部目的地。普通大地图的 R 回到玩家附近。
 
 点击配方槽会打开素材选择子窗口。`canal.alchemy.materialPicker.controls` 提供筛选和翻页坐标，`filters` 报告已启用条件，`entries` 按份列出当前页的形状、特性标识、`source`、`copy` 和点击坐标。`SELECT_MATERIAL` 可传 `source: "WAREHOUSE"` 使用仓库副本，省略时用背包，`copy` 按来源分别编号。下拉选项和点击坐标见 `dropdown.options`，`ui_scroll` 翻动物品或已打开的下拉栏。`traits` 在详情中提供显示名和效果说明。
