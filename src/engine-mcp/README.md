@@ -88,7 +88,7 @@ chess 的接入、启动和测试方法会记录在其模块 README 中。Codex 
 
 篝火传送的 `canal.worldMap.destinations` 报告图上可见的标记。`canal.worldMap.destinationList.rows` 按篝火 ID 提供右侧按钮的矩形，地图缩放和平移后仍能点击这些按钮。`ui_scroll` 在指针位于列表时滚动列表，`ui_key` 的 R 重新框出全部目的地。普通大地图的 R 回到玩家附近。
 
-点击配方槽会打开素材选择子窗口。`canal.alchemy.materialPicker.controls` 提供筛选和翻页坐标，`filters` 报告已启用条件，`entries` 按份列出当前页的形状、`copy` 和点击坐标。`ui_scroll` 可以在该窗口翻页。
+点击配方槽会打开素材选择子窗口。`canal.alchemy.materialPicker.controls` 提供筛选和翻页坐标，`filters` 报告已启用条件，`entries` 按份列出当前页的形状、特性标识、`copy` 和点击坐标。素材、格数、排序、特性的下拉选项和点击坐标见 `dropdown.options`，`ui_scroll` 翻动物品或已打开的下拉栏。`traits` 在详情中提供显示名和效果说明。
 
 运行任一已接入游戏的构建脚本会生成 `src/engine-mcp/target/runtime-classpath.txt`。PowerShell 与 Node 启动器均读取该清单。升级旧版构建产物、搬移工作区或更新依赖后，重新构建以生成当前环境的清单。
 
