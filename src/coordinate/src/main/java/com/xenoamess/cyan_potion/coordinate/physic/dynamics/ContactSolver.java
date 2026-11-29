@@ -167,7 +167,7 @@ final class ContactSolver {
     private static void correctPosition(Body a, Body b, Contact contact, PhysicsSolverSettings settings) {
         double correction = POSITION_CORRECTION_RATE * Math.min(
                 contact.depth() - settings.positionTolerance(), settings.positionCorrectionLimit());
-        MassShares shares = MassShares.of(a, b);
+        ContactMass shares = ContactMass.ofInverseMasses(a.inverseMass, b.inverseMass);
         double offsetX = correction * contact.normalX();
         double offsetY = correction * contact.normalY();
         if (shares.a() > 0) {
@@ -280,21 +280,10 @@ final class ContactSolver {
     private record BodyPair(BodyHandle a, BodyHandle b) {
     }
 
-    record MassShares(double a, double b) {
-        static MassShares of(Body a, Body b) {
-            // Divide by the larger inverse mass before adding to avoid overflow.
-            double scale = Math.max(a.inverseMass, b.inverseMass);
-            double scaledA = a.inverseMass / scale;
-            double scaledB = b.inverseMass / scale;
-            double sum = scaledA + scaledB;
-            return new MassShares(scaledA / sum, scaledB / sum);
-        }
-    }
-
     private static final class VelocityConstraint {
         private final Body a;
         private final Body b;
-        private final MassShares shares;
+        private final ContactMass shares;
         private final double normalX;
         private final double normalY;
         private final double friction;
@@ -307,7 +296,7 @@ final class ContactSolver {
         private VelocityConstraint(Body a, Body b, Contact contact, boolean canBounce, double restitutionSpeedThreshold) {
             this.a = a;
             this.b = b;
-            this.shares = MassShares.of(a, b);
+            this.shares = ContactMass.ofInverseMasses(a.inverseMass, b.inverseMass);
             this.normalX = contact.normalX();
             this.normalY = contact.normalY();
             PhysicsMaterial materialA = a.definition.material();
@@ -315,7 +304,7 @@ final class ContactSolver {
             this.friction = Math.sqrt(materialA.friction()) * Math.sqrt(materialB.friction());
             this.initialNormalSpeed = relativeSpeed(normalX, normalY);
             this.targetNormalSpeed = canBounce && initialNormalSpeed < -restitutionSpeedThreshold
-                    ? -initialNormalSpeed * Math.max(materialA.restitution(), materialB.restitution()) : 0;
+                    ? ContactMass.bounceSpeed(initialNormalSpeed, Math.max(materialA.restitution(), materialB.restitution())) : 0;
         }
 
         private boolean hasSimilarNormal(Contact contact) {

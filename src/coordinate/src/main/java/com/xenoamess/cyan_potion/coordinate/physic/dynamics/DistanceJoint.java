@@ -24,7 +24,6 @@
 
 package com.xenoamess.cyan_potion.coordinate.physic.dynamics;
 
-import com.xenoamess.cyan_potion.coordinate.physic.dynamics.ContactSolver.MassShares;
 import com.xenoamess.cyan_potion.coordinate.physic.dynamics.PhysicsWorld2D.Body;
 
 /** The fixed center distance of a pair of bodies. Working impulses belong to a single step. */
@@ -35,14 +34,14 @@ final class DistanceJoint {
     private final Body a;
     private final Body b;
     private final double restLength;
-    private final MassShares shares;
+    private final ContactMass shares;
 
     DistanceJoint(DistanceJointHandle handle, Body a, Body b, double restLength) {
         this.handle = handle;
         this.a = a;
         this.b = b;
         this.restLength = restLength;
-        this.shares = MassShares.of(a, b);
+        this.shares = ContactMass.ofInverseMasses(a.inverseMass, b.inverseMass);
     }
 
     boolean references(Body body) {
