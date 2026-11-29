@@ -46,7 +46,7 @@ Node 命令行将成功的工具结果写到标准输出。工具调用或结果
 
 chess 的接入、启动和测试方法会记录在其模块 README 中。Codex 的项目配置使用 `.codex/config.toml`，参见 [OpenAI 官方 MCP 配置文档](https://developers.openai.com/codex/mcp)。
 
-《英雄道途末》的 `ui_key` 用 Z 开关冲刺并清除惯性，两种模式的 WASD 都提供持续加速度。松开方向键会保留速度，普通移动的起步速度、加速度和最高速度均为冲刺的 50%。菜单、地图和篝火界面暂停角色移动并保留速度，关闭后恢复移动。`player.running` 报告冲刺模式，`player.velocity` 报告两种模式的速度分量，`player.sprintVelocity` 报告冲刺模式下的同一速度，单位均为世界像素每秒。`player.inCombat` 报告战斗状态。
+《英雄道途末》的 `ui_key` 用 Z 切换冲刺，切换瞬间保留速度。回到普通模式后，超出普通上限的速度随游戏帧衰减。两种模式的 WASD 都提供持续加速度，松开方向键会保留速度。菜单、地图和篝火界面暂停角色移动并保留速度，关闭后恢复移动。`player.running` 报告冲刺模式，`player.velocity` 报告两种模式的速度分量，`player.sprintVelocity` 报告冲刺模式下的同一速度，单位均为世界像素每秒。`player.inCombat` 报告战斗状态。手动时钟下的无参数命令 `ui_focus_lost` 走原生窗口失焦的输入清理规则，供路线回归在取景点停稳。
 
 沉砂渠用 `ui_key` 的 E 交互。`canal.minimap` 报告右下角 3 倍视野的小地图。按 M 开关大地图，默认居中玩家并覆盖宽高各 6 倍视野，可用 WASD 和鼠标拖动平移，`ui_scroll` 缩放，按 R 恢复默认视图。通过 `campfire_action` 的 `TRAVEL` 打开传送地图，然后点击 `canal.worldMap.destinations` 中已解锁的篝火。调合盘通过 `ui_mouse` 选择配方槽素材、切换坩埚、拖放素材或右键取回，`ui_pointer` 移动和悬停，`ui_scroll` 双向旋转。`alchemy_action` 提供选料、换坩埚和确认制作。形状格子的 `plane` 对应界面中显示的位面色板。冒烟脚本核对两种运行模式下的状态、事件、截图和重启读档。 [游戏命令与验证](../the-end-of-the-heroic-way/README.md#mcp-与验证)
 
