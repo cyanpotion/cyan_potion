@@ -50,6 +50,8 @@ chess 的接入、启动和测试方法会记录在其模块 README 中。Codex 
 
 《余烬堤》的建造、炼晶、波次与工坊由同一战斗规则处理。发现接口公布地图、建筑、晶石、洪压和逻辑坐标的取值范围。 `engine_status.battle` 提供当前通路 `routes`、波次预告 `nextWave`、晶位、敌人与收支，`ui.buttons` 提供点击区域。手动时钟的 `step` 可让回归在某一战斗时刻停住。 `scripts/ember-weir-smoke.mjs` 分别验证原生窗口和无窗口实例。 [《余烬堤》启动与命令](../ember-weir/README.md)
 
+《余烬堤》的 `engine_status.gamepad` 报告 `UNAVAILABLE`、`LOADING`、`READY` 或 `FAILED`。Windows 的 SDL 手柄在后台进入就绪状态，窗口在 `LOADING` 时就能接收键鼠和 MCP 操作。无窗口实例报告 `UNAVAILABLE`。
+
 《英雄道途末》的 `ui_key` 用 Z 切换冲刺，切换瞬间保留速度。回到普通模式后，超出普通上限的速度随游戏帧衰减。两种模式的 WASD 都提供持续加速度，松开方向键会保留速度。菜单、地图和篝火界面暂停角色移动并保留速度，关闭后恢复移动。`player.running` 报告冲刺模式，`player.velocity` 报告两种模式的速度分量，`player.sprintVelocity` 报告冲刺模式下的同一速度，单位均为世界像素每秒。`player.inCombat` 报告战斗状态。手动时钟下的无参数命令 `ui_focus_lost` 走原生窗口失焦的输入清理规则，供路线回归在取景点停稳。
 
 《英雄道途末》的 `engine_status.worldSpeedLimit` 报告世界速度上限。主角及可见敌人的 `movementSpeed` 为当前帧实际移动速率，`attackPower` 为角色攻击力。`player.hands`、武器详情及可见敌人的 `attackStats` 包含基础攻击力、基础攻击速度、速度追加攻击力及伤害类型。`--field` 回归通过 MCP 操作，在扑击命中当帧验证双方的速度、伤害和攻击动作。
