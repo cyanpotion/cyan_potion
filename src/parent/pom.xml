@@ -823,10 +823,18 @@
                                         <present targetdir="${main.resources}" present="srconly"/>
                                     </fileset>
                                 </delete>
-                                <!-- Track inputs before copying them so an interrupted build is safe to retry. -->
-                                <sync todir="${previous.resources}" includeemptydirs="false">
-                                    <fileset dir="${main.resources}" erroronmissingdir="false" followsymlinks="false"/>
-                                </sync>
+                                <delete>
+                                    <fileset dir="${previous.resources}" erroronmissingdir="false" followsymlinks="false">
+                                        <present targetdir="${main.resources}" present="srconly"/>
+                                    </fileset>
+                                </delete>
+                                <!-- Track paths before copying resources so an interrupted build is safe to retry. -->
+                                <touch mkdirs="true" verbose="false">
+                                    <fileset dir="${main.resources}" erroronmissingdir="false" followsymlinks="false">
+                                        <type type="file"/>
+                                    </fileset>
+                                    <mapper type="glob" from="*" to="${previous.resources}/*"/>
+                                </touch>
                             </target>
                         </configuration>
                     </execution>
