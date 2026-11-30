@@ -1262,7 +1262,9 @@ class McpServerTest {
         var owner = Executors.newSingleThreadScheduledExecutor();
         var callers = Executors.newFixedThreadPool(2);
         try (AutomationBridge bridge = new AutomationBridge(target, session, 0)) {
-            owner.scheduleAtFixedRate(bridge::drain, 0, 5, TimeUnit.MILLISECONDS);
+            owner.scheduleAtFixedRate(() -> {
+                if (bridge.drainBeforeDraw()) bridge.drainAfterDraw(42, 7);
+            }, 0, 5, TimeUnit.MILLISECONDS);
             var screenshotClient = new McpServer(session);
             var commandClient = new McpServer(session);
             initialize(screenshotClient);
@@ -1281,7 +1283,11 @@ class McpServerTest {
             } finally {
                 allowEncoding.countDown();
             }
-            JsonNode image = screenshot.get(5, TimeUnit.SECONDS).path("result").path("content").get(0);
+            JsonNode result = screenshot.get(5, TimeUnit.SECONDS).path("result");
+            JsonNode frame = result.path("_meta").path("com.xenoamess.cyan-potion/frame");
+            assertEquals(42, frame.path("presentationFrame").asLong());
+            assertEquals(7, frame.path("gameStep").asLong());
+            JsonNode image = result.path("content").get(0);
             assertEquals("image", image.path("type").asText());
             assertEquals("image/png", image.path("mimeType").asText());
             byte[] bytes = Base64.getDecoder().decode(image.path("data").asText());

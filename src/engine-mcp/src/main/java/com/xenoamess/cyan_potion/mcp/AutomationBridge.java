@@ -28,7 +28,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
-/** Loopback-only bridge. The host must call drain() on its game/render thread. */
+/** Loopback-only bridge. The host drains requests on its game/render thread. */
 public final class AutomationBridge implements AutoCloseable {
     public static final ObjectMapper JSON = new ObjectMapper();
     static final String EVENT_STREAM_HEADER = "Cyan-Potion-Event-Stream";
@@ -51,6 +51,8 @@ public final class AutomationBridge implements AutoCloseable {
     // Guarded by the events monitor together with the history it numbers.
     private long sequence;
     private boolean closed;
+
+    private enum DrainMode { ALL, BEFORE_DRAW, AFTER_DRAW }
 
     private static final class Job {
         private final JsonNode request;
@@ -170,11 +172,16 @@ public final class AutomationBridge implements AutoCloseable {
         return !closed && jobs.offer(job);
     }
 
-    private synchronized Job takeJob() {
-        Job job = closed ? null : jobs.poll();
-        if (job != null) {
-            job.started = true;
-        }
+    private static boolean isScreenshot(Job job) {
+        return job != null && "screenshot".equals(job.request.path("operation").asText());
+    }
+
+    private synchronized Job takeJob(DrainMode mode) {
+        Job job = closed ? null : jobs.peek();
+        if (job == null || (mode == DrainMode.BEFORE_DRAW && isScreenshot(job))
+                || (mode == DrainMode.AFTER_DRAW && !isScreenshot(job))) return null;
+        jobs.remove();
+        job.started = true;
         return job;
     }
 
@@ -189,20 +196,35 @@ public final class AutomationBridge implements AutoCloseable {
 
     /** Call once per frame, on the thread which owns game state and the GL context. */
     public void drain() {
+        drain(DrainMode.ALL, null);
+    }
+
+    /** Runs queued requests up to the first screenshot, which must observe the upcoming draw. */
+    public boolean drainBeforeDraw() {
+        drain(DrainMode.BEFORE_DRAW, null);
+        return isScreenshot(jobs.peek());
+    }
+
+    /** Captures consecutive screenshot requests after all layers have drawn, before any later game command. */
+    public void drainAfterDraw(long presentationFrame, long gameStep) {
+        drain(DrainMode.AFTER_DRAW, Map.of("presentationFrame", presentationFrame, "gameStep", gameStep));
+    }
+
+    private void drain(DrainMode mode, Map<String, Long> frame) {
         for (int count = 0; count < 128; count++) {
-            Job job = takeJob();
+            Job job = takeJob(mode);
             if (job == null) return;
-            try { job.result.complete(dispatch(job.request)); }
+            try { job.result.complete(dispatch(job.request, frame)); }
             catch (Exception failure) { job.result.completeExceptionally(failure); }
         }
     }
 
-    private PreparedResponse dispatch(JsonNode request) throws Exception {
+    private PreparedResponse dispatch(JsonNode request, Map<String, Long> frame) throws Exception {
         String operation = request.path("operation").asText();
         if ("screenshot".equals(operation)) {
-            AutomationTarget.PreparedScreenshot frame = target.prepareScreenshot();
+            AutomationTarget.PreparedScreenshot screenshot = target.prepareScreenshot();
             return () -> {
-                byte[] png = frame.encodePng();
+                byte[] png = screenshot.encodePng();
                 if (png == null || png.length < PNG_HEADER_BYTES + PNG_IEND_CHUNK.length
                         || Arrays.mismatch(png, 0, PNG_HEADER_PREFIX.length,
                                 PNG_HEADER_PREFIX, 0, PNG_HEADER_PREFIX.length) != -1
@@ -210,7 +232,8 @@ public final class AutomationBridge implements AutoCloseable {
                                 PNG_IEND_CHUNK, 0, PNG_IEND_CHUNK.length) != -1) {
                     throw new IOException("Screenshot encoder did not produce a PNG image");
                 }
-                return Map.of("mimeType", "image/png", "data", png);
+                return frame == null ? Map.of("mimeType", "image/png", "data", png)
+                        : Map.of("mimeType", "image/png", "data", png, "frame", frame);
             };
         }
 

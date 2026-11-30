@@ -63,7 +63,9 @@ import org.lwjgl.system.MemoryUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.ArrayList;
 import java.util.Objects;
+import java.util.function.LongConsumer;
 
 import static org.lwjgl.glfw.GLFW.GLFW_CONTEXT_VERSION_MAJOR;
 import static org.lwjgl.glfw.GLFW.GLFW_CONTEXT_VERSION_MINOR;
@@ -194,6 +196,11 @@ public class GameWindow extends SubManager implements AbstractMutableArea {
     @EqualsAndHashCode.Exclude
     @ToString.Exclude
     private final VideoRecorder videoRecorder = VideoRecorder.fromSystemProperties();
+
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    private final ArrayList<LongConsumer> afterSceneDraw = new ArrayList<>(2);
+    private boolean drawingSceneTree;
 
     @Getter
     @Setter
@@ -818,6 +825,15 @@ public class GameWindow extends SubManager implements AbstractMutableArea {
     }
 
     /**
+     * Registers a callback from a scene draw. The callback receives the current presentation number
+     * after all scene layers are drawn, while the frame is still in the back buffer.
+     */
+    public void afterSceneDraw(LongConsumer callback) {
+        if (!drawingSceneTree) throw new IllegalStateException("Register capture while the scene is drawing");
+        afterSceneDraw.add(Objects.requireNonNull(callback));
+    }
+
+    /**
      * <p>draw.</p>
      */
     public void draw() {
@@ -828,7 +844,15 @@ public class GameWindow extends SubManager implements AbstractMutableArea {
         glClear(GL_COLOR_BUFFER_BIT);
         this.bindGlViewportToFullWindow();
         GameManager manager = getGameManager();
-        manager.getGameWindowComponentTree().draw();
+        drawingSceneTree = true;
+        try {
+            manager.getGameWindowComponentTree().draw();
+            drawingSceneTree = false;
+            for (LongConsumer callback : afterSceneDraw) callback.accept(manager.nextPresentationFrame());
+        } finally {
+            drawingSceneTree = false;
+            afterSceneDraw.clear();
+        }
         if (videoRecorder != null) videoRecorder.capture(this);
         glfwSwapBuffers(getWindow());
         manager.recordPresentedFrame();

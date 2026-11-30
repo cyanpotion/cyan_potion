@@ -16,6 +16,8 @@
 
 游戏线程按队列顺序执行游戏命令和截图取帧。游戏可以通过 `AutomationTarget.prepareScreenshot()` 读回当前帧并交出独立的像素快照。HTTP 工作线程调用 `PreparedScreenshot.encodePng()` 并生成 Base64 响应，编码期间游戏线程可以处理后续命令。原生快照在拥有图形上下文的线程读回，无窗口快照来自离屏画面。只实现 `screenshot()` 的游戏继续在游戏线程生成 PNG，桥接复制该结果后在 HTTP 工作线程转换为 Base64。
 
+《英雄道途末》和《余烬堤》的原生场景使用 `drainBeforeDraw()` 处理截图之前的请求，在所有组件绘制完成后调用 `drainAfterDraw()` 读取当前帧。截图后的命令仍在队列中。截图结果的 `_meta["com.xenoamess.cyan-potion/frame"]` 提供 `presentationFrame` 和 `gameStep`。最小化时仍能读取状态和执行操作，截图会报告帧缓冲区不可用。
+
 桥接在发送截图前检查 PNG 签名、首个 `IHDR` 块头和末尾的 `IEND` 块。边界缺失或不匹配时，`engine_screenshot` 返回工具错误。
 
 状态和命令结果的 JSON 树在游戏线程生成快照，HTTP 工作者据此编码。命令的直接响应与事件记录使用同一份结果快照。Java stdio 保留状态、命令和事件中十进制数值的精度。MCP 命令事件保留客户端提交的参数。
@@ -30,7 +32,7 @@ Node 客户端等待命令响应超过 20 秒，或等待期间连接失败时�
 
 程序化调用可以用 `EngineMcpClient.toolJson(name, argumentsJson)` 传入完整的工具参数 JSON，保留大整数和精确小数。例如 `client.toolJson('engine_events', '{"after":9223372036854775807}')`。调用返回普通 MCP 工具结果。读取精确数值时可使用结果的文本内容。
 
-Node 的 `EngineMcpClient.screenshot(path)` 使用调用时的工作目录来解析相对路径，保存成功后返回传入的路径字符串。
+Node 的 `EngineMcpClient.screenshot(path)` 使用调用时的工作目录来解析相对路径，完整写入后再从同目录发布，成功时返回传入的路径字符串。Windows 读者临时占用文件时会短暂重试。若文件持续被占用，调用返回文件系统错误，原 PNG 仍可读。持续持有截图的消费者可使用 `client.screenshotToDirectory(directory)`。该方法每次返回一个新 PNG 的绝对路径。
 
 Node 命令行将成功的工具结果写到标准输出。工具调用或结果写入失败时，将诊断写到标准错误并返回退出码 `1`。若游戏命令已经成功执行而结果写入失败，诊断会说明命令已完成。
 

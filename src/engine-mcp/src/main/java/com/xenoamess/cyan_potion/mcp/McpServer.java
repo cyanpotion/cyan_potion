@@ -238,8 +238,13 @@ public final class McpServer {
                 default -> AutomationBridge.JSON.readTree(response.body());
             };
             if ("engine_screenshot".equals(tool)) {
-                var image = Map.of("type", "image", "mimeType", "image/png", "data", body.path("data").asText());
-                return result(id, Map.of("content", List.of(image)));
+                var toolResult = AutomationBridge.JSON.createObjectNode();
+                toolResult.putArray("content").addObject()
+                        .put("type", "image").put("mimeType", "image/png").put("data", body.path("data").asText());
+                if (body.path("frame").isObject()) {
+                    toolResult.putObject("_meta").set("com.xenoamess.cyan-potion/frame", body.get("frame"));
+                }
+                return result(id, toolResult);
             }
             ObjectNode toolResult = AutomationBridge.JSON.createObjectNode();
             toolResult.putArray("content").addObject().put("type", "text")

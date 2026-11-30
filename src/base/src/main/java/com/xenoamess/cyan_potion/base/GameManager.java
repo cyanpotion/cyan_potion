@@ -1144,6 +1144,10 @@ public class GameManager implements Closeable {
         getGameWindow().draw();
     }
 
+    long nextPresentationFrame() {
+        return presentedFrames + 1;
+    }
+
     void recordPresentedFrame() {
         presentedFrames++;
         var probe = performanceProbe;
