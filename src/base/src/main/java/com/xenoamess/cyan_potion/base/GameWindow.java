@@ -196,7 +196,7 @@ public class GameWindow extends SubManager implements AbstractMutableArea {
 
     @EqualsAndHashCode.Exclude
     @ToString.Exclude
-    private final VideoRecorder videoRecorder = VideoRecorder.fromSystemProperties();
+    private VideoRecorder videoRecorder = VideoRecorder.fromSystemProperties();
 
     @EqualsAndHashCode.Exclude
     @ToString.Exclude
@@ -888,13 +888,21 @@ public class GameWindow extends SubManager implements AbstractMutableArea {
         if (videoRecorder != null) probe.recordingCounters(videoRecorder.statistics());
     }
 
-    /**
-     * Reports whether the engine was launched with window recording enabled.
-     *
-     * @return whether a recorder was configured for this window
-     */
-    public boolean isVideoRecordingConfigured() {
-        return videoRecorder != null;
+    /** Returns the status of this window's most recent recording. */
+    public VideoRecorder.Status videoRecordingStatus() {
+        return videoRecorder == null ? new VideoRecorder.Status(VideoRecorder.State.IDLE, null) : videoRecorder.status();
+    }
+
+    /** Returns whether a recorder has been configured for the window. */
+    public boolean isVideoRecordingConfigured() { return videoRecorder != null; }
+
+    /** Toggles capture on the game thread. A file that is still being saved keeps its recorder. */
+    public void toggleVideoRecording(java.nio.file.Path output) {
+        switch (videoRecordingStatus().state()) {
+            case RECORDING -> stopVideoRecording();
+            case SAVING -> { }
+            default -> videoRecorder = VideoRecorder.to(output);
+        }
     }
 
     /** Stops capturing frames and lets the worker finish the MP4 without blocking the game thread. */

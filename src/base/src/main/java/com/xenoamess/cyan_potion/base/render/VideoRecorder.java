@@ -18,6 +18,10 @@ import java.util.concurrent.TimeUnit;
 
 /** Records a window's presented OpenGL frames to an H.264 MP4 through an FFmpeg child process. */
 public final class VideoRecorder implements AutoCloseable {
+    public enum State { IDLE, RECORDING, SAVING, SAVED, EMPTY, FAILED }
+
+    public record Status(State state, String path) { }
+
     public static final String OUTPUT_PROPERTY = "cyanPotion.video.output";
     public static final String FPS_PROPERTY = "cyanPotion.video.fps";
     public static final String ENCODER_PROPERTY = "cyanPotion.video.encoder";
@@ -59,6 +63,7 @@ public final class VideoRecorder implements AutoCloseable {
     private int peakQueuedFrames;
     private volatile long stopRequestedAt;
     private volatile long publishedAt;
+    private volatile boolean failed;
 
     private VideoRecorder(Path output, int fps, String encoder) {
         this.output = output;
@@ -76,12 +81,28 @@ public final class VideoRecorder implements AutoCloseable {
         String output = System.getProperty(OUTPUT_PROPERTY);
         if (output == null) return null;
         try {
-            return new VideoRecorder(destination(output), fps(System.getProperty(FPS_PROPERTY, "30")),
-                System.getProperty(ENCODER_PROPERTY, "ffmpeg"));
+            return to(Path.of(output));
         } catch (IllegalArgumentException invalid) {
             LOGGER.warn("Video recording disabled: {}", invalid.getMessage());
             return null;
         }
+    }
+
+    /** Configures a fresh recording with the window encoder and FPS settings. */
+    public static VideoRecorder to(Path output) {
+        return new VideoRecorder(destination(output.toString()), fps(System.getProperty(FPS_PROPERTY, "30")),
+            System.getProperty(ENCODER_PROPERTY, "ffmpeg"));
+    }
+
+    /** Describes capture or asynchronous publication of the current file. */
+    public Status status() {
+        State state;
+        if (!stopping) state = State.RECORDING;
+        else if (worker != null && worker.isAlive()) state = State.SAVING;
+        else if (publishedAt != 0) state = State.SAVED;
+        else if (failed) state = State.FAILED;
+        else state = State.EMPTY;
+        return new Status(state, output.toString());
     }
 
     static Path destination(String value) {
@@ -111,6 +132,7 @@ public final class VideoRecorder implements AutoCloseable {
         int height = window.getFramebufferHeight();
         if ((long) width * height > MAX_PIXELS) {
             LOGGER.warn("Video recording stopped: framebuffer exceeds {} pixels", MAX_PIXELS);
+            failed = true;
             stop();
             return;
         }
@@ -135,6 +157,7 @@ public final class VideoRecorder implements AutoCloseable {
         } catch (RuntimeException failure) {
             free.add(frame);
             LOGGER.warn("Video capture stopped while reading the framebuffer", failure);
+            failed = true;
             stop();
             return;
         } finally {
@@ -194,6 +217,7 @@ public final class VideoRecorder implements AutoCloseable {
             publishedAt = System.nanoTime();
             LOGGER.info("Game video saved to {}", output);
         } catch (IOException | InterruptedException failure) {
+            failed = true;
             LOGGER.warn("Video recording failed for {}", output, failure);
             if (failure instanceof InterruptedException) Thread.currentThread().interrupt();
         } finally {
