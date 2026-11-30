@@ -144,6 +144,15 @@ public class GameSettings {
 
     private int maxFPS;
 
+    /** Fixed logic updates per second. Zero uses the legacy cadence implied by maxFPS. */
+    private int logicFPS;
+
+    /** Lets native presentation synchronize with the display. */
+    private boolean vSync = true;
+
+    /** Whether gameplay simulation pauses while the native framebuffer is unavailable. */
+    private boolean pauseWhenHidden;
+
     //specialSettings----------
 
     /**

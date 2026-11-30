@@ -170,6 +170,9 @@ public class SettingFileParser_0_3_0 extends AbstractSettingFileParser {
                 STRING_ICON_FILE_PATH, gameSettings.getDefaultResourcesFolderPath() + "www/icon/icon.png"));
         gameSettings.setMaxFPS(getInteger(gameSettings.getCommonSettings(),
                 STRING_MAX_FPS, -1));
+        gameSettings.setLogicFPS(getInteger(gameSettings.getCommonSettings(), "logicFPS", 0));
+        gameSettings.setVSync(getBoolean(gameSettings.getCommonSettings(), "vSync", true));
+        gameSettings.setPauseWhenHidden(getBoolean(gameSettings.getCommonSettings(), "pauseWhenHidden"));
     }
 
 

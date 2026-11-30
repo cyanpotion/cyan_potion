@@ -1813,6 +1813,42 @@ class GameManagerDispatchTest {
     }
 
     @Test
+    void fixedLogicRateIsIndependentOfThePresentationLimit() {
+        for (int drawRate : List.of(30, 60, 144)) {
+            AtomicLong time = new AtomicLong();
+            AtomicInteger updates = new AtomicInteger();
+            AtomicInteger draws = new AtomicInteger();
+            try (var manager = new TestGameManager() {
+                @Override
+                protected void loopOnce() {
+                    assertEquals(1.0 / 60, getTimeToLastUpdate());
+                    updates.incrementAndGet();
+                }
+
+                @Override
+                protected void draw() {
+                    draws.incrementAndGet();
+                }
+            }) {
+                var settings = manager.getDataCenter().getGameSettings();
+                settings.setLogicFPS(60);
+                settings.setMaxFPS(drawRate);
+                manager.setAlive(true);
+                manager.runLoop(time::get, nanos -> {
+                    if (time.get() == 1_000_000_000) {
+                        manager.shutdown();
+                    } else {
+                        time.updateAndGet(now -> Math.min(1_000_000_000, now + nanos));
+                    }
+                });
+
+                assertEquals(60, updates.get(), "simulation steps at " + drawRate + " FPS");
+                assertEquals(drawRate, draws.get(), "presentation attempts");
+            }
+        }
+    }
+
+    @Test
     void reportsPresentedFramesWithinEachSample() {
         AtomicLong time = new AtomicLong();
         List<String> messages = new ArrayList<>();

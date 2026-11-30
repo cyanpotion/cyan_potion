@@ -569,8 +569,7 @@ public class GameWindow extends SubManager implements AbstractMutableArea {
         if (glfwGetCurrentContext() != getWindow()) {
             throw glfwFailure("Cannot make the game's OpenGL context current");
         }
-        // Enable v-sync
-        glfwSwapInterval(1);
+        glfwSwapInterval(getGameManager().getDataCenter().getGameSettings().isVSync() ? 1 : 0);
 
         String iconFilePath = null;
         FileObject iconFileObject = ResourceManager.resolveFile(
@@ -811,6 +810,11 @@ public class GameWindow extends SubManager implements AbstractMutableArea {
         return windowHandle != NULL && isShowing()
                 && framebufferWidth > 0 && framebufferHeight > 0
                 && glfwGetCurrentContext() == windowHandle && !isIconified();
+    }
+
+    /** Returns whether a scene should advance gameplay on this logic update. */
+    public boolean shouldSimulate() {
+        return !getGameManager().getDataCenter().getGameSettings().isPauseWhenHidden() || isFramebufferDrawable();
     }
 
     /**
