@@ -202,7 +202,7 @@ public class GameManager implements Closeable {
     private final Runnable[] logicUpdateStages = {
             () -> codePluginManager.apply(this, rightBeforeLogicFrame),
             () -> codePluginManager.apply(this, rightBeforeSolveEvents),
-            this::solveEvents,
+            this::solveEventsWithProbe,
             () -> codePluginManager.apply(this, rightAfterSolveEvents),
             () -> codePluginManager.apply(this, rightBeforeUpdate),
             this::update
@@ -423,6 +423,7 @@ public class GameManager implements Closeable {
             alive.set(true);
         }
         performanceProbe = GamePerformanceProbe.fromProperty(Thread.currentThread());
+        var previousProbe = GamePerformanceProbe.useOnCurrentThread(performanceProbe);
         try {
             runWithCleanup(() -> {
                 if (performanceProbe != null) performanceProbe.begin(GamePerformanceProbe.Phase.STARTUP);
@@ -436,6 +437,7 @@ public class GameManager implements Closeable {
                 }
             });
         } finally {
+            GamePerformanceProbe.useOnCurrentThread(previousProbe);
             if (performanceProbe != null) {
                 performanceProbe.close();
                 performanceProbe = null;
@@ -462,7 +464,10 @@ public class GameManager implements Closeable {
                 () -> getResourceManager().init(),
                 () -> codePluginManager.apply(this, rightAfterResourceManagerCreate),
                 () -> codePluginManager.apply(this, rightBeforeGameWindowInit),
-                this::initGameWindow,
+                () -> {
+                    initGameWindow();
+                    GamePerformanceProbe.mark(GamePerformanceProbe.Milestone.WINDOW_READY);
+                },
                 () -> codePluginManager.apply(this, rightAfterGameWindowInit),
                 () -> codePluginManager.apply(this, rightBeforeAudioManagerInit),
                 () -> {
@@ -486,7 +491,12 @@ public class GameManager implements Closeable {
     }
 
     private void startGamepadInput() {
-        Runnable afterReady = () -> codePluginManager.apply(this, rightAfterGamepadInputManagerInit);
+        Runnable afterReady = () -> {
+            if (getGamepadInputManager().readiness() == GamepadInputManager.Readiness.READY) {
+                GamePerformanceProbe.mark(GamePerformanceProbe.Milestone.GAMEPAD_READY);
+            }
+            codePluginManager.apply(this, rightAfterGamepadInputManagerInit);
+        };
         if (getDataCenter().isAsyncJamepad() && !getDataCenter().isUsingJXInput()
                 && org.lwjgl.system.Platform.get() == org.lwjgl.system.Platform.WINDOWS) {
             getGamepadInputManager().startAsyncJamepad(afterReady);
@@ -974,6 +984,7 @@ public class GameManager implements Closeable {
         if (performanceProbe != null) performanceProbe.begin(GamePerformanceProbe.Phase.UPDATE);
         try {
             loopOnce();
+            GamePerformanceProbe.mark(GamePerformanceProbe.Milestone.FIRST_UPDATE);
         } finally {
             if (performanceProbe != null) performanceProbe.end();
         }
@@ -1097,6 +1108,15 @@ public class GameManager implements Closeable {
         }
     }
 
+    private void solveEventsWithProbe() {
+        long started = GamePerformanceProbe.beginWork();
+        try {
+            solveEvents();
+        } finally {
+            GamePerformanceProbe.endWork(GamePerformanceProbe.Work.INPUT, started);
+        }
+    }
+
     private void applyEvent(Event event) {
         if (closeStarted) {
             return;
@@ -1152,8 +1172,12 @@ public class GameManager implements Closeable {
         presentedFrames++;
         var probe = performanceProbe;
         if (probe != null) {
+            GamePerformanceProbe.mark(GamePerformanceProbe.Milestone.FIRST_PRESENT);
             probe.frame(System.nanoTime());
-            if (probe.countersDue()) probe.resources(getResourceManager().usage());
+            if (probe.countersDue()) {
+                probe.resources(getResourceManager().usage());
+                getGameWindow().samplePerformanceCounters(probe);
+            }
         }
     }
 

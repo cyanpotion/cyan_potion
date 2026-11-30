@@ -10,12 +10,15 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.lang.management.BufferPoolMXBean;
 import java.lang.management.ManagementFactory;
+import java.lang.management.MemoryType;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicLongArray;
@@ -32,8 +35,17 @@ public final class GamePerformanceProbe implements AutoCloseable {
     private static final long POLL_INTERVAL = TimeUnit.MILLISECONDS.toNanos(100);
     private static final long STALL_THRESHOLD = TimeUnit.MILLISECONDS.toNanos(250);
     private static final long STALL_REPEAT = TimeUnit.SECONDS.toNanos(5);
+    private static final long LONG_FRAME = TimeUnit.MILLISECONDS.toNanos(50);
+    private static final ThreadLocal<GamePerformanceProbe> CURRENT = new ThreadLocal<>();
 
     enum Phase { IDLE, STARTUP, UPDATE, DRAW }
+    public enum Milestone { WINDOW_READY, FIRST_UPDATE, FIRST_PRESENT, FIRST_INPUT, GAMEPAD_READY }
+    public enum Work {
+        INPUT, SCENE_DRAW, CANVAS_RENDER, TEXTURE_UPLOAD, SCREENSHOT_READBACK, VIDEO_READBACK,
+        PRESENT, SAVE_WRITE, CHUNK_DEMAND, CHUNK_PREFETCH, CHUNK_CANCEL
+    }
+    private static final Milestone[] MILESTONES = Milestone.values();
+    private static final Work[] WORK = Work.values();
 
     private final Thread gameThread;
     private final Path directory;
@@ -41,12 +53,21 @@ public final class GamePerformanceProbe implements AutoCloseable {
     private final AtomicLongArray frameTimes = new AtomicLongArray(FRAME_WINDOW);
     private final AtomicLong worstUpdate = new AtomicLong();
     private final AtomicLong worstDraw = new AtomicLong();
+    private final long startedAt = System.nanoTime();
+    private final AtomicLongArray milestones = new AtomicLongArray(MILESTONES.length);
+    private final long[] frameWork = new long[WORK.length];
+    // Guarded by the timing array monitor. Each row contains count, total and maximum nanoseconds.
+    private final long[][] timing = new long[WORK.length][3];
+    private final ArrayBlockingQueue<Map<String, Object>> longFrames = new ArrayBlockingQueue<>(64);
+    private final AtomicLong omittedLongFrames = new AtomicLong();
     private volatile boolean running = true;
     private volatile long publishedFrames;
     private volatile Phase phase = Phase.IDLE;
     private volatile long phaseStarted;
     private volatile Usage resources = new Usage(0, 0, 0);
-    private volatile Map<String, Long> gameCounters = Map.of();
+    private volatile Map<String, ?> gameCounters = Map.of();
+    private volatile Map<String, Number> windowCounters = Map.of();
+    private volatile Map<String, Number> recordingCounters = Map.of();
     private long previousFrame;
     private long nextCounters;
 
@@ -69,6 +90,54 @@ public final class GamePerformanceProbe implements AutoCloseable {
         }
     }
 
+    static GamePerformanceProbe useOnCurrentThread(GamePerformanceProbe probe) {
+        var previous = CURRENT.get();
+        if (probe == null) CURRENT.remove();
+        else CURRENT.set(probe);
+        return previous;
+    }
+
+    /** Returns the opt-in probe for the active engine on the calling thread. */
+    public static GamePerformanceProbe current() {
+        return CURRENT.get();
+    }
+
+    /** Starts a timed operation without consulting the clock when profiling is disabled. */
+    public static long beginWork() {
+        return current() == null ? 0 : System.nanoTime();
+    }
+
+    /** Records an operation started by {@link #beginWork()} on the same thread. */
+    public static void endWork(Work work, long started) {
+        if (started != 0) {
+            var probe = current();
+            if (probe != null) probe.recordWork(work, started);
+        }
+    }
+
+    /** Records work timed on either the game thread or a worker owned by this run. */
+    public void recordWork(Work work, long started) {
+        int index = work.ordinal();
+        long elapsed = System.nanoTime() - started;
+        synchronized (timing) {
+            long[] sample = timing[index];
+            sample[0]++;
+            sample[1] += elapsed;
+            sample[2] = Math.max(sample[2], elapsed);
+        }
+        if (Thread.currentThread() == gameThread) frameWork[index] += elapsed;
+    }
+
+    public static void mark(Milestone milestone) {
+        var probe = current();
+        if (probe != null) {
+            int index = milestone.ordinal();
+            if (probe.milestones.get(index) == 0) {
+                probe.milestones.compareAndSet(index, 0, Math.max(1, System.nanoTime() - probe.startedAt));
+            }
+        }
+    }
+
     void begin(Phase next) {
         phaseStarted = System.nanoTime();
         phase = next;
@@ -86,9 +155,24 @@ public final class GamePerformanceProbe implements AutoCloseable {
     void frame(long presentedAt) {
         if (previousFrame != 0) {
             long count = publishedFrames;
-            frameTimes.set((int) (count % FRAME_WINDOW), presentedAt - previousFrame);
+            long elapsed = presentedAt - previousFrame;
+            frameTimes.set((int) (count % FRAME_WINDOW), elapsed);
             publishedFrames = count + 1;
+            if (elapsed >= LONG_FRAME) {
+                var record = event("longFrame");
+                var work = new LinkedHashMap<String, Double>();
+                for (var stage : WORK) {
+                    long nanos = frameWork[stage.ordinal()];
+                    if (nanos > 0) work.put(stage.name(), nanos / 1e6);
+                }
+                record.put("frame", count + 2);
+                record.put("durationMs", elapsed / 1e6);
+                record.put("workMs", work);
+                record.put("game", gameCounters);
+                if (!longFrames.offer(record)) omittedLongFrames.incrementAndGet();
+            }
         }
+        Arrays.fill(frameWork, 0);
         previousFrame = presentedAt;
     }
 
@@ -102,19 +186,24 @@ public final class GamePerformanceProbe implements AutoCloseable {
 
     void resources(Usage usage) { resources = usage; }
 
+    void windowCounters(Map<String, Number> counters) { windowCounters = Map.copyOf(counters); }
+    void recordingCounters(Map<String, Number> counters) { recordingCounters = Map.copyOf(counters); }
+
     /** Publishes scene counters without making the watcher acquire any game locks. */
-    public void gameCounters(Map<String, Long> counters) { gameCounters = Map.copyOf(counters); }
+    public void gameCounters(Map<String, ?> counters) { gameCounters = Map.copyOf(counters); }
 
     private void run() {
         var mapper = new ObjectMapper();
         try (var log = new RollingLog()) {
             log.write(mapper, event("start"));
+            var reportedMilestones = new boolean[MILESTONES.length];
             long sampleAt = System.nanoTime() + SAMPLE_INTERVAL;
             long sampledFrames = 0;
             long stalledStart = 0;
             long lastStall = 0;
             while (running) {
                 long now = System.nanoTime();
+                writePending(log, mapper, reportedMilestones);
                 Phase observed = phase;
                 long started = phaseStarted;
                 if (stalledStart != 0 && (started != stalledStart || observed == Phase.IDLE)) {
@@ -144,9 +233,29 @@ public final class GamePerformanceProbe implements AutoCloseable {
                 }
                 LockSupport.parkNanos(POLL_INTERVAL);
             }
+            writePending(log, mapper, reportedMilestones);
+            log.write(mapper, sample(sampledFrames, publishedFrames));
             log.write(mapper, event("stop"));
         } catch (IOException | RuntimeException failure) {
             LOGGER.warn("Performance probe stopped writing to {}", directory, failure);
+        }
+    }
+
+    private void writePending(RollingLog log, ObjectMapper mapper, boolean[] reported) throws IOException {
+        for (var milestone : MILESTONES) {
+            int index = milestone.ordinal();
+            long elapsed = milestones.get(index);
+            if (elapsed == 0 || reported[index]) continue;
+            var value = event("milestone");
+            value.put("name", milestone.name());
+            value.put("elapsedMs", elapsed / 1e6);
+            log.write(mapper, value);
+            reported[index] = true;
+        }
+        for (int count = 0; count < 64; count++) {
+            var frame = longFrames.poll();
+            if (frame == null) break;
+            log.write(mapper, frame);
         }
     }
 
@@ -155,6 +264,17 @@ public final class GamePerformanceProbe implements AutoCloseable {
         result.put("frames", count - previous);
         result.put("updateMaxMs", worstUpdate.getAndSet(0) / 1e6);
         result.put("drawMaxMs", worstDraw.getAndSet(0) / 1e6);
+        result.put("omittedLongFrames", omittedLongFrames.getAndSet(0));
+        var work = new LinkedHashMap<String, Object>();
+        synchronized (timing) {
+            for (var stage : WORK) {
+                long[] sample = timing[stage.ordinal()];
+                if (sample[0] == 0) continue;
+                work.put(stage.name(), Map.of("count", sample[0], "totalMs", sample[1] / 1e6, "maxMs", sample[2] / 1e6));
+                Arrays.fill(sample, 0);
+            }
+        }
+        result.put("work", work);
         long first = Math.max(previous, count - FRAME_WINDOW);
         if (count > first) {
             var times = new long[(int) (count - first)];
@@ -181,6 +301,16 @@ public final class GamePerformanceProbe implements AutoCloseable {
         var collectors = ManagementFactory.getGarbageCollectorMXBeans();
         result.put("gcCount", collectors.stream().mapToLong(gc -> Math.max(0, gc.getCollectionCount())).sum());
         result.put("gcTimeMs", collectors.stream().mapToLong(gc -> Math.max(0, gc.getCollectionTime())).sum());
+        collectors.stream().filter(com.sun.management.GarbageCollectorMXBean.class::isInstance)
+                .map(com.sun.management.GarbageCollectorMXBean.class::cast)
+                .map(com.sun.management.GarbageCollectorMXBean::getLastGcInfo)
+                .filter(java.util.Objects::nonNull)
+                .max(Comparator.comparingLong(com.sun.management.GcInfo::getEndTime))
+                .ifPresent(gc -> result.put("heapAfterLastGcBytes", ManagementFactory.getMemoryPoolMXBeans().stream()
+                        .filter(pool -> pool.getType() == MemoryType.HEAP)
+                        .map(pool -> gc.getMemoryUsageAfterGc().get(pool.getName()))
+                        .filter(java.util.Objects::nonNull)
+                        .mapToLong(java.lang.management.MemoryUsage::getUsed).sum()));
         result.put("jvmThreads", ManagementFactory.getThreadMXBean().getThreadCount());
         if (ManagementFactory.getOperatingSystemMXBean() instanceof com.sun.management.OperatingSystemMXBean os) {
             result.put("processVirtualCommittedBytes", os.getCommittedVirtualMemorySize());
@@ -191,6 +321,8 @@ public final class GamePerformanceProbe implements AutoCloseable {
         result.put("engineResidentResources", usage.residentResources());
         result.put("engineRegisteredResourceKeys", usage.registeredResourceKeys());
         result.put("game", gameCounters);
+        result.put("window", windowCounters);
+        result.put("recording", recordingCounters);
         return result;
     }
 

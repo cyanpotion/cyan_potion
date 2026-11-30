@@ -1,6 +1,7 @@
 package com.xenoamess.cyan_potion.base.render;
 
 import com.xenoamess.cyan_potion.base.GameWindow;
+import com.xenoamess.cyan_potion.base.GamePerformanceProbe;
 import org.lwjgl.opengl.GL;
 import org.lwjgl.opengl.GLCapabilities;
 import org.lwjgl.system.MemoryUtil;
@@ -69,6 +70,7 @@ public final class FramebufferCapture {
         }
         int width = window.getFramebufferWidth();
         int height = window.getFramebufferHeight();
+        long started = GamePerformanceProbe.beginWork();
         IntBuffer pixels = MemoryUtil.memCallocInt(Math.multiplyExact(width, height));
         try {
             readPackedBackBuffer(window, pixels);
@@ -81,6 +83,7 @@ public final class FramebufferCapture {
             return image;
         } finally {
             MemoryUtil.memFree(pixels);
+            GamePerformanceProbe.endWork(GamePerformanceProbe.Work.SCREENSHOT_READBACK, started);
         }
     }
 

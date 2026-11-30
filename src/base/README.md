@@ -14,6 +14,18 @@ the display refresh rate. Scenes can use `GameWindow.shouldSimulate()` to honor 
 continuing input and automation servicing when minimized. Gameplay clocks with an elapsed-time accumulator
 should reset that accumulator on an intentional suspension.
 
+## Performance probe
+
+Set `-DcyanPotion.performanceProbe=path/to/log-directory` to collect startup milestones, frame percentiles,
+window and framebuffer sizes, content scale, JVM memory, and resource counts. The probe logs a stage breakdown
+for frames of 50 ms or more. Stage totals can overlap. For example, a canvas upload can also be part of scene
+drawing. The watcher writes the logs off the game thread and retains a bounded history.
+
+The Heroic and Ember Weir scenes report canvas rendering and texture uploads. The probe also reports
+framebuffer readback, presentation, and game save writes when they occur. Heroic records terrain demand loads,
+background prefetch and cancellation. Window recording adds captured frames, drops, peak queue depth and
+the time from a stop request to publication.
+
 ## Window video recording
 
 Native games can opt in by setting `-DcyanPotion.video.output=path/to/gameplay.mp4` before the Java main class.

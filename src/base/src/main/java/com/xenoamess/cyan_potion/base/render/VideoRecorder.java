@@ -1,6 +1,7 @@
 package com.xenoamess.cyan_potion.base.render;
 
 import com.xenoamess.cyan_potion.base.GameWindow;
+import com.xenoamess.cyan_potion.base.GamePerformanceProbe;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -11,6 +12,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.Locale;
+import java.util.Map;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.TimeUnit;
 
@@ -52,6 +54,11 @@ public final class VideoRecorder implements AutoCloseable {
     private Thread worker;
     private long origin;
     private long captured = -1;
+    private long capturedFrames;
+    private long droppedFrames;
+    private int peakQueuedFrames;
+    private volatile long stopRequestedAt;
+    private volatile long publishedAt;
 
     private VideoRecorder(Path output, int fps, String encoder) {
         this.output = output;
@@ -112,12 +119,16 @@ public final class VideoRecorder implements AutoCloseable {
         long number = Math.max(0, (now - origin) * fps / SECOND);
         if (number <= captured) return;
         Frame frame = free.poll();
-        if (frame == null) return;
+        if (frame == null) {
+            droppedFrames++;
+            return;
+        }
         if (captured >= 0 && number - captured > fps) {
             // A minimized window or a stalled encoder should not create an unbounded backlog.
             number = captured + 1;
             origin = now - number * SECOND / fps;
         }
+        long started = GamePerformanceProbe.beginWork();
         try {
             frame.prepare(width, height, number);
             FramebufferCapture.readPackedBackBuffer(window, frame.pixels.asIntBuffer());
@@ -126,11 +137,15 @@ public final class VideoRecorder implements AutoCloseable {
             LOGGER.warn("Video capture stopped while reading the framebuffer", failure);
             stop();
             return;
+        } finally {
+            GamePerformanceProbe.endWork(GamePerformanceProbe.Work.VIDEO_READBACK, started);
         }
         synchronized (ready) {
             if (stopping) return;
             captured = number;
             ready.add(frame);
+            capturedFrames++;
+            peakQueuedFrames = Math.max(peakQueuedFrames, ready.size());
             if (worker == null) {
                 worker = new Thread(() -> encode(width, height), "cyan-potion-video");
                 worker.setDaemon(true);
@@ -144,7 +159,17 @@ public final class VideoRecorder implements AutoCloseable {
      * Call from the window's game thread.
      */
     public void stop() {
+        if (!stopping) stopRequestedAt = System.nanoTime();
         stopping = true;
+    }
+
+    /** Returns the game thread's counters and the worker's final publication time when available. */
+    public Map<String, Number> statistics() {
+        long completed = publishedAt;
+        long requested = stopRequestedAt;
+        return Map.of("capturedFrames", capturedFrames, "droppedFrames", droppedFrames, "queuedFrames", ready.size(),
+                "peakQueuedFrames", peakQueuedFrames, "stopToPublishMs",
+                completed != 0 && requested != 0 ? (completed - requested) / 1e6 : -1);
     }
 
     private void encode(int width, int height) {
@@ -166,6 +191,7 @@ public final class VideoRecorder implements AutoCloseable {
             if (!process.waitFor(30, TimeUnit.SECONDS)) throw new IOException("Video encoder did not finish");
             if (process.exitValue() != 0) throw new IOException("Video encoder failed, see " + log);
             Files.move(partial, output);
+            publishedAt = System.nanoTime();
             LOGGER.info("Game video saved to {}", output);
         } catch (IOException | InterruptedException failure) {
             LOGGER.warn("Video recording failed for {}", output, failure);

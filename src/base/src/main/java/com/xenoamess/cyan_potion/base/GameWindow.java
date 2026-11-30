@@ -64,6 +64,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
+import java.util.Map;
 import java.util.Objects;
 import java.util.function.LongConsumer;
 
@@ -353,7 +354,11 @@ public class GameWindow extends SubManager implements AbstractMutableArea {
         try {
             releaseWindowResources();
         } finally {
-            if (videoRecorder != null) videoRecorder.close();
+            if (videoRecorder != null) {
+                videoRecorder.close();
+                var probe = GamePerformanceProbe.current();
+                if (probe != null) probe.recordingCounters(videoRecorder.statistics());
+            }
         }
     }
 
@@ -846,7 +851,12 @@ public class GameWindow extends SubManager implements AbstractMutableArea {
         GameManager manager = getGameManager();
         drawingSceneTree = true;
         try {
-            manager.getGameWindowComponentTree().draw();
+            long started = GamePerformanceProbe.beginWork();
+            try {
+                manager.getGameWindowComponentTree().draw();
+            } finally {
+                GamePerformanceProbe.endWork(GamePerformanceProbe.Work.SCENE_DRAW, started);
+            }
             drawingSceneTree = false;
             for (LongConsumer callback : afterSceneDraw) callback.accept(manager.nextPresentationFrame());
         } finally {
@@ -854,8 +864,28 @@ public class GameWindow extends SubManager implements AbstractMutableArea {
             afterSceneDraw.clear();
         }
         if (videoRecorder != null) videoRecorder.capture(this);
-        glfwSwapBuffers(getWindow());
+        long started = GamePerformanceProbe.beginWork();
+        try {
+            glfwSwapBuffers(getWindow());
+        } finally {
+            GamePerformanceProbe.endWork(GamePerformanceProbe.Work.PRESENT, started);
+        }
         manager.recordPresentedFrame();
+    }
+
+    void samplePerformanceCounters(GamePerformanceProbe probe) {
+        if (getWindow() != NULL) {
+            try (var stack = MemoryStack.stackPush()) {
+                var scaleX = stack.mallocFloat(1);
+                var scaleY = stack.mallocFloat(1);
+                GLFW.glfwGetWindowContentScale(getWindow(), scaleX, scaleY);
+                probe.windowCounters(Map.of("logicalWidth", logicWindowWidth, "logicalHeight", logicWindowHeight,
+                        "clientWidth", realWindowWidth, "clientHeight", realWindowHeight,
+                        "framebufferWidth", framebufferWidth, "framebufferHeight", framebufferHeight,
+                        "contentScaleX", scaleX.get(0), "contentScaleY", scaleY.get(0)));
+            }
+        }
+        if (videoRecorder != null) probe.recordingCounters(videoRecorder.statistics());
     }
 
     /**
