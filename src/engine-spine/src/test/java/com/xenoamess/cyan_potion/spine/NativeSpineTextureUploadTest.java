@@ -270,7 +270,7 @@ class NativeSpineTextureUploadTest {
                     writeReplacementImage(replacement, dimensions[0], dimensions[1]);
                     var failure = assertThrows(IllegalArgumentException.class, () -> asset.loadRegion(replacement),
                         () -> "An oversized texture was published, OpenGL error " + glGetError());
-                    assertTrue(failure.getMessage().contains(replacement.toString()), failure::getMessage);
+                    assertTrue(failure.getMessage().contains(new FileHandle(replacement.toFile()).path()), failure::getMessage);
                     assertTrue(failure.getMessage().contains(dimensions[0] + "x" + dimensions[1]), failure::getMessage);
                     assertTrue(failure.getMessage().contains("limit of " + limit), failure::getMessage);
                     assertEquals(GL_NO_ERROR, glGetError());
