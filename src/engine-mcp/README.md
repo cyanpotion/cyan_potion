@@ -80,7 +80,7 @@ chess 的接入、启动和测试方法会记录在其模块 README 中。Codex 
 
 用 `campfire_action STORAGE` 打开共用仓库。`canal.storage` 按 `BACKPACK` 和 `WAREHOUSE` 返回各栏页数、物品副本、`sortBounds` 和 `dropBounds`。悬停副本时 `detail` 返回形状、特性、可用的装备数据和来历。左键拖到同栏会整理顺序，拖到另一栏会存取。可通过 `ui_scroll` 翻动指针所在栏。`storage_action` 提供 `SELECT`、`PREVIOUS`、`NEXT`、`MOVE_ONE`、`MOVE_STACK` 和 `MOVE_MATERIALS`。使用 `SORT` 时传入 `sort`，可选 `NAME`、`KIND`、`CELLS`、`TRAITS`。使用 `REORDER` 时传入 `item`、`copy` 和可选的目标 `target`，目标形如 `{"item":"CANAL_ORE","copy":0}`。单件跨栏也可指定另一栏的目标。剧情道具留在背包。
 
-沉砂渠用 `ui_key` 的 E 交互。`canal.minimap` 报告右下角 3 倍视野的小地图。按 M 开关大地图，默认居中玩家并覆盖宽高各 6 倍视野，可用 WASD 和鼠标拖动平移，`ui_scroll` 缩放，按 R 恢复默认视图。通过 `campfire_action` 的 `TRAVEL` 打开传送地图，然后点击 `canal.worldMap.destinations` 中已解锁的篝火。调合盘通过 `ui_mouse` 选择配方槽素材、切换坩埚、拖放素材或右键取回，`ui_pointer` 移动和悬停，`ui_scroll` 双向旋转。`alchemy_action` 提供选料、换坩埚和确认制作。形状格子的 `plane` 对应界面中显示的位面色板。冒烟脚本核对两种运行模式下的状态、事件、截图和重启读档。 [游戏命令与验证](../the-end-of-the-heroic-way/README.md#mcp-与验证)
+沉砂渠用 `ui_key` 的 E 交互。`canal.minimap` 报告右下角 3 倍视野的小地图。按 M 开关大地图，默认居中玩家并覆盖宽高各 6 倍视野，可用 WASD 和鼠标拖动平移，`ui_scroll` 缩放，按 R 恢复默认视图。通过 `campfire_action` 的 `TRAVEL` 打开传送地图，然后点击 `canal.worldMap.destinations` 中已解锁的篝火。调合盘通过 `ui_mouse` 选择配方槽素材、切换坩埚、拖放素材或右键取回，`ui_pointer` 移动和悬停，`ui_scroll` 双向旋转。`alchemy_action` 提供选料、换坩埚和确认制作。`canal.alchemy.gridBounds` 和 `tileSize` 给出调合盘的位置和格距。开放调合台时可读取 `confirmBounds`，产物出现后有 `productBounds`。形状格子的 `plane` 对应界面中显示的位面色板。冒烟脚本核对两种运行模式下的状态、事件、截图和重启读档。 [游戏命令与验证](../the-end-of-the-heroic-way/README.md#mcp-与验证)
 
 《英雄道途末》在 Windows 原生运行中可于手柄初始化期间执行命令。`engine_status.gamepad` 显示就绪状态，完成后 `engine_events` 可读取一次 `gamepad_ready` 事件。
 
