@@ -39,7 +39,11 @@ public final class McpServer {
             tool("engine_status", "Read the running engine and game state", Map.of(), List.of(), true),
             tool("engine_commands", "Discover game commands and their JSON schemas", Map.of(), List.of(), true),
             tool("engine_command", "Execute a discovered command on the game thread",
-                    Map.of("name", Map.of("type", "string"), "arguments", Map.of("type", "object")),
+                    Map.of("name", Map.of("type", "string"), "arguments", Map.of("type", "object"),
+                            "requestId", Map.of("type", "object", "properties",
+                                    Map.of("streamId", Map.of("type", "string"),
+                                            "sequence", Map.of("type", "integer", "minimum", 1, "maximum", Long.MAX_VALUE - 1)),
+                                    "required", List.of("streamId", "sequence"), "additionalProperties", false)),
                     List.of("name", "arguments"), false),
             tool("engine_screenshot", "Capture the current rendered game frame as PNG", Map.of(), List.of(), true),
             tool("engine_events", "Read recent executed commands after a sequence number within the current event stream",
@@ -224,6 +228,7 @@ public final class McpServer {
                 case "engine_command" -> {
                     if (!arguments.path("name").isTextual() || !arguments.path("arguments").isObject()) throw new IllegalArgumentException("name and object arguments are required");
                     operation.put("operation", "command").put("name", arguments.path("name").asText()).set("arguments", arguments.get("arguments"));
+                    if (arguments.has("requestId")) operation.set("requestId", arguments.get("requestId"));
                 }
                 default -> throw new IllegalArgumentException("Unknown tool");
             }
@@ -252,8 +257,13 @@ public final class McpServer {
             toolResult.putObject("structuredContent").set("data", body);
             toolResult.put("isError", false);
             if (events) {
-                response.headers().firstValue(AutomationBridge.EVENT_STREAM_HEADER)
+                var headers = response.headers();
+                headers.firstValue(AutomationBridge.EVENT_STREAM_HEADER)
                         .ifPresent(streamId -> toolResult.withObject("/_meta").put(EVENT_STREAM_METADATA, streamId));
+                headers.firstValueAsLong(AutomationBridge.NEXT_REQUEST_HEADER).ifPresent(sequence ->
+                        toolResult.withObject("/_meta").put("com.xenoamess.cyan-potion/nextRequestSequence", sequence));
+                headers.firstValueAsLong(AutomationBridge.EVENT_GAP_HEADER).ifPresent(sequence ->
+                        toolResult.withObject("/_meta").put("com.xenoamess.cyan-potion/firstRetainedEvent", sequence));
             }
             return result(id, toolResult);
         } catch (Exception failure) {

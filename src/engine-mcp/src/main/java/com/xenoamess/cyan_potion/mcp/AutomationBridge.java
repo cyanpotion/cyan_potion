@@ -19,12 +19,14 @@ import java.util.ArrayDeque;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
-import java.util.concurrent.Executors;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
@@ -32,6 +34,9 @@ import java.util.concurrent.TimeoutException;
 public final class AutomationBridge implements AutoCloseable {
     public static final ObjectMapper JSON = new ObjectMapper();
     static final String EVENT_STREAM_HEADER = "Cyan-Potion-Event-Stream";
+    static final String EVENT_GAP_HEADER = "Cyan-Potion-First-Retained-Event";
+    static final String NEXT_REQUEST_HEADER = "Cyan-Potion-Next-Request";
+    private static final int HISTORY_LIMIT = 256;
     // PNG signature followed by the length and type of the first IHDR chunk.
     private static final byte[] PNG_HEADER_PREFIX = HexFormat.of().parseHex("89504e470d0a1a0a0000000d49484452");
     private static final int PNG_HEADER_BYTES = PNG_HEADER_PREFIX.length + 13 + Integer.BYTES;
@@ -44,19 +49,28 @@ public final class AutomationBridge implements AutoCloseable {
     private final java.util.concurrent.ExecutorService workers;
     private final Thread shutdownHook;
     private final ArrayBlockingQueue<Job> jobs = new ArrayBlockingQueue<>(128);
+    private final Semaphore screenshotSlots = new Semaphore(2);
     private final ArrayDeque<ObjectNode> events = new ArrayDeque<>();
     private final String eventStreamId = UUID.randomUUID().toString();
     private final String token;
     private final SessionDescriptor session;
     // Guarded by the events monitor together with the history it numbers.
     private long sequence;
+    // Receipts are game-thread owned. HTTP workers can report the next request number.
+    private final Map<Long, CommandReceipt> receipts = new LinkedHashMap<>();
+    private volatile long lastRequestSequence;
     private boolean closed;
 
     private enum DrainMode { ALL, BEFORE_DRAW, AFTER_DRAW }
 
+    private record CommandReceipt(String name, JsonNode arguments, JsonNode result, RuntimeException failure) { }
+
     private static final class Job {
         private final JsonNode request;
         private final CompletableFuture<PreparedResponse> result = new CompletableFuture<>();
+        private final long queuedAt = System.nanoTime();
+        private long startedAt;
+        private long executionNanos;
         // Guarded by the bridge monitor shared by dequeue and cancellation.
         private boolean started;
 
@@ -87,7 +101,7 @@ public final class AutomationBridge implements AutoCloseable {
         new SecureRandom().nextBytes(random);
         token = Base64.getUrlEncoder().withoutPadding().encodeToString(random);
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", port), 0);
-        workers = Executors.newFixedThreadPool(4, runnable -> {
+        workers = new ThreadPoolExecutor(4, 4, 0, TimeUnit.SECONDS, new ArrayBlockingQueue<>(32), runnable -> {
             Thread thread = new Thread(runnable, "engine-automation-http");
             thread.setDaemon(true);
             return thread;
@@ -114,6 +128,7 @@ public final class AutomationBridge implements AutoCloseable {
     }
 
     private void handle(HttpExchange exchange) throws IOException {
+        boolean screenshot = false;
         try {
             if (!"POST".equals(exchange.getRequestMethod())) { reply(exchange, 405, Map.of("error", "POST required")); return; }
             if (exchange.getRequestHeaders().getFirst("Origin") != null) { reply(exchange, 403, Map.of("error", "Browser origins are not accepted")); return; }
@@ -127,6 +142,10 @@ public final class AutomationBridge implements AutoCloseable {
                 reply(exchange, 400, Map.of("error", "An operation is required")); return;
             }
             Job job = new Job(request);
+            if (isScreenshot(job)) {
+                screenshot = screenshotSlots.tryAcquire();
+                if (!screenshot) { reply(exchange, 503, Map.of("error", "Screenshot capacity reached")); return; }
+            }
             if (!enqueue(job)) { reply(exchange, 503, Map.of("error", "Automation queue unavailable")); return; }
             PreparedResponse prepared;
             try {
@@ -153,12 +172,26 @@ public final class AutomationBridge implements AutoCloseable {
                 return;
             }
             if ("events".equals(request.path("operation").asText())) {
-                exchange.getResponseHeaders().set(EVENT_STREAM_HEADER, eventStreamId);
+                var headers = exchange.getResponseHeaders();
+                headers.set(EVENT_STREAM_HEADER, eventStreamId);
+                headers.set(NEXT_REQUEST_HEADER, Long.toString(lastRequestSequence + 1));
+                var history = (ArrayNode) response;
+                if (!history.isEmpty()) {
+                    long first = history.get(0).path("sequence").asLong();
+                    if (first - eventCursor(request.get("after")) > 1) {
+                        headers.set(EVENT_GAP_HEADER, Long.toString(first));
+                    }
+                }
             }
+            exchange.getResponseHeaders().set("Cyan-Potion-Queue-Nanos", Long.toString(job.startedAt - job.queuedAt));
+            exchange.getResponseHeaders().set("Cyan-Potion-Execution-Nanos", Long.toString(job.executionNanos));
             reply(exchange, 200, response);
         } catch (com.fasterxml.jackson.core.JsonProcessingException invalid) {
             reply(exchange, 400, Map.of("error", "Invalid JSON"));
-        } finally { exchange.close(); }
+        } finally {
+            if (screenshot) screenshotSlots.release();
+            exchange.close();
+        }
     }
 
     private static void reply(HttpExchange exchange, int status, Object value) throws IOException {
@@ -182,6 +215,7 @@ public final class AutomationBridge implements AutoCloseable {
                 || (mode == DrainMode.AFTER_DRAW && !isScreenshot(job))) return null;
         jobs.remove();
         job.started = true;
+        job.startedAt = System.nanoTime();
         return job;
     }
 
@@ -214,7 +248,11 @@ public final class AutomationBridge implements AutoCloseable {
         for (int count = 0; count < 128; count++) {
             Job job = takeJob(mode);
             if (job == null) return;
-            try { job.result.complete(dispatch(job.request, frame)); }
+            try {
+                var response = dispatch(job.request, frame);
+                job.executionNanos = System.nanoTime() - job.startedAt;
+                job.result.complete(response);
+            }
             catch (Exception failure) { job.result.completeExceptionally(failure); }
         }
     }
@@ -243,22 +281,61 @@ public final class AutomationBridge implements AutoCloseable {
                 yield state == null ? null : state.deepCopy();
             }
             case "commands" -> JSON.valueToTree(target.commands());
-            case "command" -> {
-                String name = request.path("name").asText();
-                if (!target.supportsCommand(name)) {
-                    throw new IllegalArgumentException("Unknown game command: " + name);
-                }
-                JsonNode arguments = request.path("arguments");
-                if (!arguments.isObject()) throw new IllegalArgumentException("arguments must be an object");
-                JsonNode argumentsSnapshot = arguments.deepCopy();
-                JsonNode resultSnapshot = copyResult(target.execute(name, arguments));
-                appendEvent(name, argumentsSnapshot, resultSnapshot);
-                yield resultSnapshot;
-            }
+            case "command" -> executeCommand(request);
             case "events" -> eventsAfter(eventCursor(request.get("after")));
             default -> throw new IllegalArgumentException("Unknown automation operation");
         };
         return () -> response;
+    }
+
+    private JsonNode executeCommand(JsonNode request) {
+        String name = request.path("name").asText();
+        JsonNode arguments = request.path("arguments");
+        if (!arguments.isObject()) throw new IllegalArgumentException("arguments must be an object");
+        JsonNode requestId = request.get("requestId");
+        if (requestId == null) return executeAndRecord(name, arguments, arguments.deepCopy(), null);
+
+        JsonNode number = requestId.path("sequence");
+        if (!requestId.isObject() || requestId.size() != 2 || !number.canConvertToLong()
+                || !number.canConvertToExactIntegral() || number.asLong() <= 0 || number.asLong() == Long.MAX_VALUE) {
+            throw new IllegalArgumentException("requestId must contain a streamId and a positive sequence");
+        }
+        if (!eventStreamId.equals(requestId.path("streamId").asText())) {
+            throw new IllegalArgumentException("Command request belongs to a different engine session");
+        }
+        long requestSequence = number.asLong();
+        if (requestSequence <= lastRequestSequence) {
+            var receipt = receipts.get(requestSequence);
+            if (receipt == null) throw new IllegalArgumentException("The command receipt has expired");
+            if (!receipt.name().equals(name) || !receipt.arguments().equals(arguments)) {
+                throw new IllegalArgumentException("Command request sequence is already used by a different operation");
+            }
+            if (receipt.failure() != null) throw receipt.failure();
+            return receipt.result();
+        }
+        if (requestSequence != lastRequestSequence + 1) {
+            throw new IllegalArgumentException("Expected command request sequence " + (lastRequestSequence + 1));
+        }
+
+        JsonNode snapshot = arguments.deepCopy();
+        try {
+            JsonNode result = executeAndRecord(name, arguments, snapshot, requestId);
+            receipts.put(requestSequence, new CommandReceipt(name, snapshot, result, null));
+            return result;
+        } catch (RuntimeException failure) {
+            receipts.put(requestSequence, new CommandReceipt(name, snapshot, null, failure));
+            throw failure;
+        } finally {
+            lastRequestSequence = requestSequence;
+            if (receipts.size() > HISTORY_LIMIT) receipts.remove(receipts.keySet().iterator().next());
+        }
+    }
+
+    private JsonNode executeAndRecord(String name, JsonNode arguments, JsonNode snapshot, JsonNode requestId) {
+        if (!target.supportsCommand(name)) throw new IllegalArgumentException("Unknown game command: " + name);
+        JsonNode result = copyResult(target.execute(name, arguments));
+        appendEvent(name, snapshot, result, requestId);
+        return result;
     }
 
     static long eventCursor(JsonNode after) {
@@ -295,21 +372,22 @@ public final class AutomationBridge implements AutoCloseable {
      * A {@code null} result is stored as JSON null.
      */
     public void record(String name, JsonNode arguments, JsonNode result) {
-        appendEvent(name, arguments.deepCopy(), copyResult(result));
+        appendEvent(name, arguments.deepCopy(), copyResult(result), null);
     }
 
     private static JsonNode copyResult(JsonNode result) {
         return result == null ? NullNode.getInstance() : result.deepCopy();
     }
 
-    private void appendEvent(String name, JsonNode argumentsSnapshot, JsonNode resultSnapshot) {
+    private void appendEvent(String name, JsonNode argumentsSnapshot, JsonNode resultSnapshot, JsonNode requestId) {
         synchronized (events) {
             ObjectNode event = JSON.createObjectNode().put("sequence", ++sequence)
                     .put("time", Instant.now().toString()).put("command", name);
             event.set("arguments", argumentsSnapshot);
             event.set("result", resultSnapshot);
+            if (requestId != null) event.set("requestId", requestId);
             events.addLast(event);
-            while (events.size() > 256) events.removeFirst();
+            while (events.size() > HISTORY_LIMIT) events.removeFirst();
         }
     }
 

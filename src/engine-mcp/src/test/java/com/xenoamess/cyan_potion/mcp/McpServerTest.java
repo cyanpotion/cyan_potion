@@ -1216,7 +1216,7 @@ class McpServerTest {
 
     @Test void commandRunsWhileAnEarlierScreenshotIsEncoding(@TempDir Path directory) throws Exception {
         Path session = directory.resolve("session.json");
-        var encodingStarted = new CountDownLatch(1);
+        var encodingStarted = new CountDownLatch(2);
         var allowEncoding = new CountDownLatch(1);
         var captureThread = new AtomicReference<Thread>();
         var encodeThread = new AtomicReference<Thread>();
@@ -1260,18 +1260,23 @@ class McpServerTest {
         };
 
         var owner = Executors.newSingleThreadScheduledExecutor();
-        var callers = Executors.newFixedThreadPool(2);
+        var callers = Executors.newFixedThreadPool(3);
         try (AutomationBridge bridge = new AutomationBridge(target, session, 0)) {
             owner.scheduleAtFixedRate(() -> {
                 if (bridge.drainBeforeDraw()) bridge.drainAfterDraw(42, 7);
             }, 0, 5, TimeUnit.MILLISECONDS);
             var screenshotClient = new McpServer(session);
+            var secondScreenshotClient = new McpServer(session);
             var commandClient = new McpServer(session);
             initialize(screenshotClient);
+            initialize(secondScreenshotClient);
             initialize(commandClient);
-            var screenshot = callers.submit(() -> screenshotClient.process(rpc(2, "tools/call", Map.of("name", "engine_screenshot"))));
+            String capture = rpc(2, "tools/call", Map.of("name", "engine_screenshot"));
+            var screenshot = callers.submit(() -> screenshotClient.process(capture));
+            var secondScreenshot = callers.submit(() -> secondScreenshotClient.process(capture));
             try {
                 assertTrue(encodingStarted.await(5, TimeUnit.SECONDS));
+                assertToolError(commandClient.process(capture).path("result"), "Screenshot capacity reached");
                 var command = callers.submit(() -> commandClient.process(rpc(2, "tools/call", Map.of("name", "engine_command",
                         "arguments", Map.of("name", "recolor", "arguments", Map.of())))));
                 JsonNode commandResult = command.get(5, TimeUnit.SECONDS).path("result");
@@ -1284,6 +1289,7 @@ class McpServerTest {
                 allowEncoding.countDown();
             }
             JsonNode result = screenshot.get(5, TimeUnit.SECONDS).path("result");
+            assertEquals(result, secondScreenshot.get(5, TimeUnit.SECONDS).path("result"));
             JsonNode frame = result.path("_meta").path("com.xenoamess.cyan-potion/frame");
             assertEquals(42, frame.path("presentationFrame").asLong());
             assertEquals(7, frame.path("gameStep").asLong());
@@ -1340,8 +1346,13 @@ class McpServerTest {
             var queuedClient = new McpServer(session);
             initialize(startedClient);
             initialize(queuedClient);
+            String prefix = "com.xenoamess.cyan-potion/";
+            JsonNode metadata = readEvents(startedClient, 0).path("_meta");
+            String stream = metadata.path(prefix + "eventStreamId").asText();
+            assertEquals(1, metadata.path(prefix + "nextRequestSequence").asLong());
+            var requestId = Map.of("streamId", stream, "sequence", 1);
             String increment = rpc(2, "tools/call", Map.of("name", "engine_command", "arguments",
-                    Map.of("name", "increment", "arguments", Map.of())));
+                    Map.of("name", "increment", "arguments", Map.of(), "requestId", requestId)));
             var started = callers.submit(() -> startedClient.process(increment).path("result"));
             try {
                 assertTrue(enteredCommand.await(5, TimeUnit.SECONDS));
@@ -1354,10 +1365,28 @@ class McpServerTest {
             JsonNode status = queuedClient.process(rpc(3, "tools/call", Map.of("name", "engine_status")))
                     .path("result").path("structuredContent").path("data");
             assertEquals(1, status.path("value").asInt());
+            JsonNode retry = queuedClient.process(increment).path("result");
+            assertFalse(retry.path("isError").asBoolean());
+            assertEquals(1, retry.at("/structuredContent/data/value").asInt());
+            String conflicting = rpc(2, "tools/call", Map.of("name", "engine_command", "arguments",
+                    Map.of("name", "increment", "arguments", Map.of("other", true), "requestId", requestId)));
+            assertToolError(queuedClient.process(conflicting).path("result"), "different operation");
+            String stale = rpc(2, "tools/call", Map.of("name", "engine_command", "arguments",
+                    Map.of("name", "increment", "arguments", Map.of(),
+                            "requestId", Map.of("streamId", "old-session", "sequence", 2))));
+            assertToolError(queuedClient.process(stale).path("result"), "different engine session");
             JsonNode history = readEvents(queuedClient, 0).path("structuredContent").path("data");
             assertEquals(1, history.size());
             assertEquals("increment", history.get(0).path("command").asText());
             assertEquals(1, history.get(0).path("result").path("value").asInt());
+            assertEquals(1, history.get(0).path("requestId").path("sequence").asLong());
+            for (int index = 0; index < 256; index++) {
+                bridge.record("local", AutomationBridge.JSON.createObjectNode(), null);
+            }
+            JsonNode truncated = readEvents(queuedClient, 0).path("_meta");
+            assertEquals(2, truncated.path(prefix + "firstRetainedEvent").asLong());
+            assertEquals(2, truncated.path(prefix + "nextRequestSequence").asLong());
+            assertEquals(1, queuedClient.process(increment).at("/result/structuredContent/data/value").asInt());
         } finally {
             owner.shutdownNow();
             callers.shutdownNow();

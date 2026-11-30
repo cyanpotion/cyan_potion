@@ -24,9 +24,15 @@
 
 `engine_events` 的序号在每个游戏会话内递增。轮询时将游标与工具结果的 `_meta["com.xenoamess.cyan-potion/eventStreamId"]` 一起保存。标记变化后省略 `after` 或传入 `0`，从当前会话重新读取。空数组也会携带当前标记。连接早期版本的游戏桥时，该标记可能缺失。
 
+客户端游标落后于事件历史时，`_meta["com.xenoamess.cyan-potion/firstRetainedEvent"]` 给出最早仍可读取的事件。在发送需要安全重试的命令前，从 `engine_events` 取得会话标记和 `_meta["com.xenoamess.cyan-potion/nextRequestSequence"]`，将它们作为 `engine_command.requestId` 的 `streamId` 和 `sequence`。Node 用 `client.command(name, args, requestId)` 传递同一对象。收到超时或断连时，使用原请求号及参数重试。完成过的命令会返回已存的结果，已过期的回执和旧会话请求会被拒绝。成功事件附带该请求号。
+
+使用请求号的调用方按会话顺序发送。多个写入方共享同一序列，发现冲突时先读状态和事件，再领取下一号。桥保留最近 256 条命令回执。事件序号和命令请求号分别递增。
+
 游戏可以从其他线程通过 `AutomationBridge.record()` 登记已经完成的本地命令。提交的参数和结果在调用期间须保持稳定，桥接会复制它们。记录与游戏线程登记的 MCP 命令共用同一个事件序列。
 
 本地桥只监听 `127.0.0.1`，每次启动生成随机令牌，写入目标游戏的 `target/automation-session.json`。会话文件不应进入 Git。请求须使用该令牌；不接收浏览器 Origin。队列有数量上限。请求超时时取消尚未交给引擎线程的任务。已交接的任务继续执行，重试前可通过 `engine_status` 和 `engine_events` 查询结果。
+
+桥同时接受最多两个截图作业，超额请求会收到容量错误。回环 HTTP 成功响应的 `Cyan-Potion-Queue-Nanos` 和 `Cyan-Potion-Execution-Nanos` 分别记录排队与游戏线程执行耗时，PNG 编码与 HTTP 响应写入在游戏线程之外运行。
 
 Node 客户端等待命令响应超过 20 秒，或等待期间连接失败时，会提示结果未知。通过可用连接查询状态或事件，确认命令结果后再决定是否重试。
 
