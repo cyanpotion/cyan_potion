@@ -4,6 +4,8 @@
 
 独立 `McpServer` 进程通过 stdio 提供 MCP，游戏日志不会写入该进程的协议输出。当前明确支持 MCP `2025-11-25` 握手协议；不宣称实现后续协议版本。传输遵循 [MCP stdio 规范](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)。
 
+命令行适配器直接生成 UTF-8 JSON，每次运行复用一份 64 KiB 输出缓冲，在每条响应的换行处刷新。管道写入失败后结束请求循环。
+
 ## 工具
 
 | 工具 | 用途 |

@@ -7,9 +7,11 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectReader;
 import com.fasterxml.jackson.databind.ObjectWriter;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.io.BufferedOutputStream;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
+import java.io.PrintStream;
 import java.io.PrintWriter;
 import java.net.ConnectException;
 import java.net.URI;
@@ -39,6 +41,8 @@ public final class McpServer {
     private static final ObjectWriter STDIO_RESPONSES = AutomationBridge.JSON.writer()
             .without(JsonGenerator.Feature.AUTO_CLOSE_TARGET)
             .without(JsonGenerator.Feature.FLUSH_PASSED_TO_STREAM);
+    private static final byte[] STDIO_NEWLINE = System.lineSeparator().getBytes(StandardCharsets.UTF_8);
+    private static final int STDIO_BUFFER_BYTES = 64 * 1024;
     private static final List<ToolSpec> TOOL_SPECS = List.of(
             tool("engine_status", "Read the running engine and game state", Map.of(), List.of(), true),
             tool("engine_commands", "Discover game commands and their JSON schemas", Map.of(), List.of(), true),
@@ -72,21 +76,40 @@ public final class McpServer {
 
     public static void main(String[] args) throws Exception {
         Path session = Path.of(args.length == 0 ? "src/xenoamess_chess/target/automation-session.json" : args[0]);
-        new McpServer(session).run(new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8)),
-                new PrintWriter(System.out, true, StandardCharsets.UTF_8));
+        new McpServer(session).runUtf8(new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8)),
+                System.out);
     }
 
     public void run(BufferedReader input, PrintWriter output) throws Exception {
+        serve(input, response -> {
+            STDIO_RESPONSES.writeValue(output, response);
+            output.println();
+            return !output.checkError();
+        });
+    }
+
+    void runUtf8(BufferedReader input, PrintStream output) throws IOException {
+        var buffered = new BufferedOutputStream(output, STDIO_BUFFER_BYTES);
+        serve(input, response -> {
+            STDIO_RESPONSES.writeValue(buffered, response);
+            buffered.write(STDIO_NEWLINE);
+            buffered.flush();
+            return !output.checkError();
+        });
+    }
+
+    @FunctionalInterface
+    private interface StdioSink {
+        boolean write(JsonNode response) throws IOException;
+    }
+
+    private void serve(BufferedReader input, StdioSink output) throws IOException {
         String line;
         while ((line = input.readLine()) != null) {
             if (line.isBlank()) continue;
             JsonNode response = process(line, true);
-            if (response != null) {
-                STDIO_RESPONSES.writeValue(output, response);
-                output.println();
-                if (output.checkError()) {
-                    return;
-                }
+            if (response != null && !output.write(response)) {
+                return;
             }
         }
     }

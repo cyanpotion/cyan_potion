@@ -285,6 +285,18 @@ class McpServerTest {
         JsonNode afterNotification = AutomationBridge.JSON.readTree(lines.get(5));
         assertEquals(toolsId, afterNotification.path("id").asText());
         assertEquals(5, afterNotification.path("result").path("tools").size());
+
+        var bytes = new ByteArrayOutputStream();
+        var direct = new McpServer(Path.of("missing-session"));
+        try (var stream = new PrintStream(bytes, true, StandardCharsets.US_ASCII)) {
+            direct.runUtf8(new BufferedReader(new StringReader(input)), stream);
+        }
+        List<String> directLines = bytes.toString(StandardCharsets.UTF_8).lines().toList();
+        assertEquals(lines.size(), directLines.size());
+        for (int index = 0; index < lines.size(); index++) {
+            assertEquals(AutomationBridge.JSON.readTree(lines.get(index)),
+                    AutomationBridge.JSON.readTree(directLines.get(index)));
+        }
     }
 
     @Test void invalidRequestEnvelopeRetainsAnIdentifiableId() throws Exception {
@@ -862,6 +874,13 @@ class McpServerTest {
             try (var stream = new PrintStream(brokenPipe, true, StandardCharsets.UTF_8);
                  var output = new PrintWriter(stream, true, StandardCharsets.UTF_8)) {
                 disconnected.run(new BufferedReader(new StringReader(status + "\n" + command)), output);
+                assertTrue(output.checkError());
+            }
+
+            var direct = new McpServer(session);
+            initialize(direct);
+            try (var output = new PrintStream(brokenPipe, true, StandardCharsets.UTF_8)) {
+                direct.runUtf8(new BufferedReader(new StringReader(status + "\n" + command)), output);
                 assertTrue(output.checkError());
             }
 
