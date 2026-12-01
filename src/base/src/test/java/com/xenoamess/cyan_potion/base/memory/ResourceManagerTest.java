@@ -43,6 +43,7 @@ import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
@@ -71,7 +72,7 @@ public class ResourceManagerTest {
     }
 
     @Test
-    void cachedResourcesAreAvailableWhileAnUnrelatedDescriptorIsBeingConstructed() throws Exception {
+    void unrelatedFetchesAndUsageProceedWhileAConstructorIsBusy() throws Exception {
         var callers = Executors.newFixedThreadPool(3);
         try (var manager = new ConstructorGate()) {
             try {
@@ -83,13 +84,21 @@ public class ResourceManagerTest {
                 assertTrue(manager.constructing.await(5, TimeUnit.SECONDS));
                 var fetchingSecond = new CountDownLatch(1);
                 var second = callers.submit(() -> {
+                    Thread.currentThread().interrupt();
                     fetchingSecond.countDown();
-                    return manager.fetchResource(missing);
+                    var resource = manager.fetchResource(missing);
+                    assertTrue(Thread.interrupted(), "A waiting fetch preserves the caller's interrupt status");
+                    return resource;
                 });
                 assertTrue(fetchingSecond.await(5, TimeUnit.SECONDS));
 
                 var hit = callers.submit(() -> manager.fetchResource(cached));
                 assertSame(font, hit.get(2, TimeUnit.SECONDS));
+                var cold = ResourceInfo.of(Font.class, Font.STRING_TTF_FILE, "uncached-font.ttc");
+                var miss = callers.submit(() -> manager.fetchResource(cold));
+                assertNotNull(miss.get(2, TimeUnit.SECONDS));
+                var usage = callers.submit(manager::usage);
+                assertEquals(new ResourceManager.Usage(0, 0, 2), usage.get(2, TimeUnit.SECONDS));
                 assertFalse(second.isDone());
                 manager.release.countDown();
 
@@ -105,10 +114,138 @@ public class ResourceManagerTest {
         }
     }
 
+    @Test
+    void explicitReplacementWaitsForTheConstructorOfTheSameDescriptor() throws Exception {
+        var callers = Executors.newFixedThreadPool(2);
+        try (var manager = new ConstructorGate()) {
+            var descriptor = ResourceInfo.of(GatedResource.class, "test", "replaced-resource");
+            var replacement = new GatedResource(descriptor, manager);
+            var constructing = callers.submit(() -> manager.fetchResource(descriptor));
+            try {
+                assertTrue(manager.constructing.await(5, TimeUnit.SECONDS));
+                var registering = new CountDownLatch(1);
+                var registration = callers.submit(() -> {
+                    registering.countDown();
+                    manager.putResource(descriptor, replacement);
+                });
+                assertTrue(registering.await(5, TimeUnit.SECONDS));
+                assertThrows(TimeoutException.class, () -> registration.get(100, TimeUnit.MILLISECONDS));
+                manager.release.countDown();
+
+                var resource = constructing.get(5, TimeUnit.SECONDS);
+                assertNotNull(resource);
+                assertNotSame(replacement, resource);
+                registration.get(5, TimeUnit.SECONDS);
+                assertSame(replacement, manager.fetchResource(descriptor));
+                assertEquals(1, manager.constructions.get());
+            } finally {
+                manager.release.countDown();
+            }
+        } finally {
+            callers.shutdownNow();
+        }
+    }
+
+    @Test
+    void closeIncludesAResourceWhoseConstructionWasAlreadyInProgress() throws Exception {
+        var callers = Executors.newFixedThreadPool(2);
+        var manager = new ConstructorGate();
+        var descriptor = ResourceInfo.of(GatedResource.class, "test", "closed-resource");
+        try {
+            var constructing = callers.submit(() -> manager.fetchResource(descriptor));
+            assertTrue(manager.constructing.await(5, TimeUnit.SECONDS));
+            var closing = new CountDownLatch(1);
+            var shutdown = callers.submit(() -> {
+                closing.countDown();
+                manager.close();
+            });
+            assertTrue(closing.await(5, TimeUnit.SECONDS));
+            assertThrows(TimeoutException.class, () -> shutdown.get(100, TimeUnit.MILLISECONDS));
+            manager.release.countDown();
+
+            var resource = constructing.get(5, TimeUnit.SECONDS);
+            shutdown.get(5, TimeUnit.SECONDS);
+            assertEquals(1, resource.closeCalls);
+            assertSame(resource, manager.fetchResource(descriptor));
+        } finally {
+            manager.release.countDown();
+            callers.shutdownNow();
+        }
+    }
+
+    @Test
+    void failedConstructionCanBeRetriedWithANestedResourceDependency() {
+        try (var manager = new ConstructorGate()) {
+            manager.failFirst = true;
+            manager.release.countDown();
+            var descriptor = ResourceInfo.of(GatedResource.class, "test", "retry-resource");
+            assertNull(manager.fetchResource(descriptor));
+            assertNull(manager.getResource(descriptor));
+            var resource = manager.fetchResource(descriptor);
+            assertNotNull(resource);
+            assertSame(resource, manager.fetchResource(descriptor));
+            assertEquals(2, manager.constructions.get());
+        }
+    }
+
+    @Test
+    void cyclicConstructionAcrossThreadsFailsTheDependencyInsteadOfDeadlocking() throws Exception {
+        var callers = Executors.newFixedThreadPool(2, task -> {
+            Thread thread = new Thread(task, "cyclic-resource-construction");
+            thread.setDaemon(true);
+            return thread;
+        });
+        var manager = new CycleGate();
+        try {
+            var first = callers.submit(() -> manager.fetchResource(manager.first));
+            var second = callers.submit(() -> manager.fetchResource(manager.second));
+            assertNotNull(first.get(5, TimeUnit.SECONDS));
+            assertNotNull(second.get(5, TimeUnit.SECONDS));
+            assertEquals(1, manager.cycles.get());
+            assertEquals(2, manager.usage().registeredResourceKeys());
+            manager.close();
+        } finally {
+            callers.shutdownNow();
+        }
+    }
+
+    private static final class CycleGate extends ResourceManager {
+        private final ResourceInfo<CyclicResource> first = ResourceInfo.of(CyclicResource.class, "test", "first");
+        private final ResourceInfo<CyclicResource> second = ResourceInfo.of(CyclicResource.class, "test", "second");
+        private final CountDownLatch constructing = new CountDownLatch(2);
+        private final AtomicInteger cycles = new AtomicInteger();
+
+        private CycleGate() {
+            super(null);
+        }
+    }
+
+    public static final class CyclicResource extends NormalResource {
+        public CyclicResource(ResourceManager manager, ResourceInfo<CyclicResource> descriptor)
+                throws InterruptedException {
+            super(manager, descriptor);
+            var gate = (CycleGate) manager;
+            gate.constructing.countDown();
+            assertTrue(gate.constructing.await(5, TimeUnit.SECONDS));
+            var dependency = descriptor.equals(gate.first) ? gate.second : gate.first;
+            try {
+                assertNotNull(manager.fetchResource(dependency));
+            } catch (IllegalStateException cycle) {
+                assertEquals("Cyclic resource construction dependency", cycle.getMessage());
+                gate.cycles.incrementAndGet();
+            }
+        }
+
+        @Override
+        protected void forceClose() {
+        }
+    }
+
     private static final class ConstructorGate extends ResourceManager {
         private final CountDownLatch constructing = new CountDownLatch(1);
         private final CountDownLatch release = new CountDownLatch(1);
         private final AtomicInteger constructions = new AtomicInteger();
+        private boolean failFirst;
 
         private ConstructorGate() {
             super(null);
@@ -116,15 +253,32 @@ public class ResourceManagerTest {
     }
 
     public static final class GatedResource extends NormalResource {
+        private int closeCalls;
+
+        private GatedResource(ResourceInfo<GatedResource> descriptor, ResourceManager manager) {
+            super(manager, descriptor);
+        }
+
         public GatedResource(ResourceManager manager, ResourceInfo<GatedResource> descriptor)
                 throws InterruptedException {
-            super(manager, descriptor);
+            this(descriptor, manager);
             ConstructorGate gate = (ConstructorGate) manager;
-            gate.constructions.incrementAndGet();
+            int attempt = gate.constructions.incrementAndGet();
             gate.constructing.countDown();
             if (!gate.release.await(10, TimeUnit.SECONDS)) {
                 throw new IllegalStateException("Resource construction was not released");
             }
+            if (gate.failFirst && attempt == 1) {
+                throw new IllegalStateException("First construction failed");
+            }
+            var font = ResourceInfo.of(Font.class, Font.STRING_TTF_FILE, "nested-font.ttc");
+            assertNotNull(manager.fetchResource(font));
+        }
+
+        @Override
+        public synchronized void close() {
+            super.close();
+            closeCalls++;
         }
 
         @Override

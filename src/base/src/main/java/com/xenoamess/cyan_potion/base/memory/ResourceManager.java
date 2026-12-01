@@ -49,6 +49,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -244,6 +245,20 @@ public class ResourceManager extends SubManager {
     @ToString.Exclude
     private final Map<Runnable, NormalResource> resourcesWithPreloads = new IdentityHashMap<>();
 
+    // Guarded by this manager's monitor, along with the state of each ResourceCreation.
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    private final Map<ResourceInfo<?>, ResourceCreation> creations = new HashMap<>();
+
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    private final Map<Thread, ResourceCreation> creationWaits = new IdentityHashMap<>();
+
+    private static final class ResourceCreation {
+        private final Thread owner = Thread.currentThread();
+        private boolean finished;
+    }
+
     @Getter
     private final ConcurrentHashMap<Class<? extends AbstractResource>, ConcurrentHashMap<ResourceInfo<?
             extends AbstractResource>, ? extends AbstractResource>> defaultResourcesURIMap = new ConcurrentHashMap<>();
@@ -374,6 +389,7 @@ public class ResourceManager extends SubManager {
         Class<T> resourceClass = resourceInfo.getResourceClass();
         T resource = resourceClass.cast(t);
         requireOwnedResource(resource);
+        awaitOtherCreation(resourceInfo);
         ConcurrentHashMap<ResourceInfo<T>, T> resourceURIMap = defaultResourcesURIMapGet(resourceClass);
         if (resourceURIMap == null) {
             resourceURIMap = new ConcurrentHashMap<>(100);
@@ -395,6 +411,7 @@ public class ResourceManager extends SubManager {
      */
     public synchronized <T extends NormalResource> boolean unregisterIfUnused(ResourceInfo<T> descriptor, T expected) {
         requireOwnedResource(expected);
+        awaitOtherCreation(descriptor);
         var cache = defaultResourcesURIMapGet(descriptor.getResourceClass());
         if (cache == null || cache.get(descriptor) != expected || expected.isInMemory()
                 || residentSizes.containsKey(expected) || resourcesWithPreloads.containsValue(expected)) {
@@ -523,34 +540,96 @@ public class ResourceManager extends SubManager {
 
 
     /**
-     * Gets a cached resource or creates it on first use.
+     * Gets a cached resource or creates it on the calling thread on first use.
+     * Concurrent construction for the same descriptor is serialized.
      *
      * @param <T>          resource class
      * @param tClass       resource class
      * @param resourceInfo resourceInfo
      * @return resource
      * @throws IllegalArgumentException if the requested class differs from the descriptor class
+     * @throws IllegalStateException if waiting would create a cyclic construction dependency
      */
     public <T extends AbstractResource> T fetchResource(Class<T> tClass, ResourceInfo<T> resourceInfo) {
         T resource = getResource(tClass, resourceInfo);
         if (resource != null) {
             return resource;
         }
+        ResourceCreation creation;
         synchronized (this) {
-            resource = getResource(tClass, resourceInfo);
-            if (resource != null) {
-                return resource;
-            }
+            while (true) {
+                resource = getResource(tClass, resourceInfo);
+                if (resource != null) {
+                    return resource;
+                }
 
-            try {
-                resource = tClass.getDeclaredConstructor(ResourceManager.class, resourceInfo.getClass())
-                        .newInstance(this, resourceInfo);
-                putResource(resourceInfo, resource);
-            } catch (NoSuchMethodException | IllegalAccessException | InstantiationException | InvocationTargetException e) {
-                LOGGER.debug("ResourceManager.fetchResource(Class<T> tClass, ResourceInfo resourceInfo)" +
-                        " fails:{},{}", tClass, resourceInfo, e);
+                ResourceCreation pending = creations.get(resourceInfo);
+                if (pending == null) {
+                    creation = new ResourceCreation();
+                    creations.put(resourceInfo, creation);
+                    break;
+                }
+                awaitCreation(pending);
             }
-            return resource;
+        }
+
+        try {
+            resource = tClass.getDeclaredConstructor(ResourceManager.class, resourceInfo.getClass())
+                    .newInstance(this, resourceInfo);
+        } catch (NoSuchMethodException | IllegalAccessException | InstantiationException | InvocationTargetException e) {
+            LOGGER.debug("ResourceManager.fetchResource(Class<T> tClass, ResourceInfo resourceInfo)" +
+                    " fails:{},{}", tClass, resourceInfo, e);
+        } finally {
+            synchronized (this) {
+                try {
+                    if (resource != null) {
+                        putResource(resourceInfo, resource);
+                    }
+                } finally {
+                    creations.remove(resourceInfo);
+                    creation.finished = true;
+                    if (!creationWaits.isEmpty()) {
+                        notifyAll();
+                    }
+                }
+            }
+        }
+        return resource;
+    }
+
+    private void awaitOtherCreation(ResourceInfo<?> descriptor) {
+        ResourceCreation pending;
+        while ((pending = creations.get(descriptor)) != null && pending.owner != Thread.currentThread()) {
+            awaitCreation(pending);
+        }
+    }
+
+    /** Called with the manager monitor held. Waiting releases it until progress is possible. */
+    private void awaitCreation(ResourceCreation creation) {
+        if (creation.finished) {
+            return;
+        }
+        Thread caller = Thread.currentThread();
+        for (ResourceCreation next = creation; next != null && !next.finished; next = creationWaits.get(next.owner)) {
+            if (next.owner == caller) {
+                throw new IllegalStateException("Cyclic resource construction dependency");
+            }
+        }
+        creationWaits.put(caller, creation);
+        boolean interrupted = false;
+        try {
+            while (!creation.finished) {
+                try {
+                    wait();
+                } catch (InterruptedException e) {
+                    interrupted = true;
+                }
+            }
+        } finally {
+            creationWaits.remove(caller);
+            if (interrupted) {
+                caller.interrupt();
+            }
         }
     }
 
@@ -621,6 +700,13 @@ public class ResourceManager extends SubManager {
     }
 
     private synchronized List<AbstractResource> snapshotResourcesForClose() {
+        // A constructor can close resources already registered, without waiting on its own dependency chain.
+        Thread caller = Thread.currentThread();
+        if (creations.values().stream().noneMatch(creation -> creation.owner == caller)) {
+            for (ResourceCreation creation : new ArrayList<>(creations.values())) {
+                awaitCreation(creation);
+            }
+        }
         Set<AbstractResource> seen = Collections.newSetFromMap(new IdentityHashMap<>());
         List<AbstractResource> snapshot = new ArrayList<>();
         for (var cache : defaultResourcesURIMap.values()) {
