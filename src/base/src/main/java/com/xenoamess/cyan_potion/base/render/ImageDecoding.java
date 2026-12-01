@@ -14,6 +14,7 @@ import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.JarURLConnection;
 import java.net.URISyntaxException;
 import java.net.URL;
 import java.util.Objects;
@@ -28,7 +29,8 @@ public final class ImageDecoding {
     /**
      * Decodes an image using the anchor's resource lookup rules. Resources up to 4 MiB of
      * known encoded length use a per-image memory cache. With disk caching enabled, larger
-     * local files can serve as the seekable input directly. Other resources use the configured ImageIO cache.
+     * local files serve as the seekable input and larger JAR entries use a disk cache with 64 KiB blocks.
+     * Other resources use the configured ImageIO cache.
      *
      * @param anchor the class used to resolve the resource
      * @param resourceName the resource name, absolute or relative to the anchor
@@ -46,8 +48,21 @@ public final class ImageDecoding {
             if (size > MAX_MEMORY_CACHE_BYTES && ImageIO.getUseCache()) {
                 File file = localResourceFile(resource);
                 if (file != null) return ImageIO.read(file);
+                if (connection instanceof JarURLConnection) return readArchive(input);
             }
             return read(input, size);
+        }
+    }
+
+    private static BufferedImage readArchive(InputStream input) throws IOException {
+        BufferedDiskImageInput cache;
+        try {
+            cache = new BufferedDiskImageInput(input, ImageIO.getCacheDirectory());
+        } catch (IOException | SecurityException unavailable) {
+            return ImageIO.read(input);
+        }
+        try (cache) {
+            return ImageIO.read(cache);
         }
     }
 
