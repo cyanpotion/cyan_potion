@@ -225,7 +225,14 @@ public final class SpineRenderer implements AutoCloseable {
      * @throws IllegalArgumentException if any playback belongs to a different asset
      */
     public int drawAll(SpineAsset asset, List<SpinePlayback> playbacks) {
-        if (playbacks.size() == 1) {
+        int count = playbacks.size();
+        if (count == 0) {
+            requireOpen();
+            context.requireCurrentContext();
+            requireOwnedAsset(asset);
+            return 0;
+        }
+        if (count == 1) {
             return draw(asset, playbacks.get(0));
         }
         return drawPoses(asset, null, playbacks);
@@ -236,9 +243,6 @@ public final class SpineRenderer implements AutoCloseable {
             if (playbacks == null) {
                 requirePlaybackAsset(asset, playback);
             } else {
-                if (playbacks.isEmpty()) {
-                    return 0;
-                }
                 // Validate the entire list before submitting any of its vertices.
                 for (SpinePlayback pose : playbacks) {
                     requirePlaybackAsset(asset, pose);
@@ -293,10 +297,14 @@ public final class SpineRenderer implements AutoCloseable {
         }
     }
 
-    private <T> T use(Supplier<T> operation) {
+    private void requireOpen() {
         if (closed) {
             throw new IllegalStateException("The Spine renderer is closed");
         }
+    }
+
+    private <T> T use(Supplier<T> operation) {
+        requireOpen();
         return context.use(operation);
     }
 
@@ -306,11 +314,15 @@ public final class SpineRenderer implements AutoCloseable {
 
     private <T> T withAsset(SpineAsset asset, Supplier<T> operation) {
         return use(() -> {
-            if (!assets.contains(asset)) {
-                throw new IllegalStateException("The Spine asset is closed or belongs to a different renderer");
-            }
+            requireOwnedAsset(asset);
             return operation.get();
         });
+    }
+
+    private void requireOwnedAsset(SpineAsset asset) {
+        if (!assets.contains(asset)) {
+            throw new IllegalStateException("The Spine asset is closed or belongs to a different renderer");
+        }
     }
 
     void release(SpineAsset asset) {

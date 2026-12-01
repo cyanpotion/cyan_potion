@@ -235,6 +235,29 @@ class NativeSpineTextureUploadTest {
     }
 
     @Test
+    void emptyBatchRequiresACurrentContextAndALiveAsset() throws IOException {
+        AssetFiles files = createAssetFiles();
+        withRenderer(renderer -> {
+            var asset = renderer.load(files.skeleton(), files.atlas(), 1, false);
+            List<SpinePlayback> empty = List.of();
+            try (asset) {
+                assertEquals(0, renderer.drawAll(asset, empty));
+                long context = glfwGetCurrentContext();
+                glfwMakeContextCurrent(0);
+                try {
+                    assertThrows(IllegalStateException.class, () -> renderer.drawAll(asset, empty));
+                } finally {
+                    glfwMakeContextCurrent(context);
+                }
+                assertEquals(0, renderer.drawAll(asset, empty));
+            }
+            assertThrows(IllegalStateException.class, () -> renderer.drawAll(asset, empty));
+            renderer.close();
+            assertThrows(IllegalStateException.class, () -> renderer.drawAll(asset, empty));
+        });
+    }
+
+    @Test
     void drawsBothWindingOrdersAndRestoresCallerFaceCulling() throws IOException {
         AssetFiles files = createAssetFiles();
         withRenderer(renderer -> {

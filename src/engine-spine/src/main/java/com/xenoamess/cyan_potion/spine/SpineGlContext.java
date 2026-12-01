@@ -49,10 +49,14 @@ final class SpineGlContext {
         }, true);
     }
 
-    private <T> T use(Supplier<T> operation, boolean mayDeleteTextures) {
+    void requireCurrentContext() {
         if (Thread.currentThread() != owner || glfwGetCurrentContext() != context) {
             throw new IllegalStateException("Use Spine on the owning game thread with its OpenGL context current");
         }
+    }
+
+    private <T> T use(Supplier<T> operation, boolean mayDeleteTextures) {
+        requireCurrentContext();
         synchronized (Gdx.class) {
             GdxBindings previous = GdxBindings.current();
             GlState state = GlState.capture();
