@@ -1194,6 +1194,14 @@ class McpServerTest {
             assertEquals("image/png", image.path("mimeType").asText());
             assertEquals(Base64.getEncoder().encodeToString(png), image.path("data").asText());
 
+            var http = HttpClient.newHttpClient();
+            var timing = postLoopback(http, loopbackRequest(session), "{\"operation\":\"screenshot\"}");
+            assertEquals(200, timing.statusCode());
+            assertArrayEquals(png, AutomationBridge.JSON.readTree(timing.body()).path("data").binaryValue());
+            assertTrue(timing.headers().firstValueAsLong(AutomationBridge.PNG_ENCODING_HEADER).orElseThrow() >= 0);
+            var status = postLoopback(http, loopbackRequest(session), "{\"operation\":\"status\"}");
+            assertTrue(status.headers().firstValue(AutomationBridge.PNG_ENCODING_HEADER).isEmpty());
+
             var detailed = new BufferedImage(640, 640, BufferedImage.TYPE_INT_RGB);
             int[] pixels = ((DataBufferInt) detailed.getRaster().getDataBuffer()).getData();
             var random = new Random(42);

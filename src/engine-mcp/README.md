@@ -38,6 +38,8 @@
 
 桥同时接受最多两个截图作业，超额请求会收到容量错误。回环 HTTP 成功响应的 `Cyan-Potion-Queue-Nanos` 和 `Cyan-Potion-Execution-Nanos` 分别记录排队与游戏线程执行耗时，PNG 编码与 HTTP 响应写入在游戏线程之外运行。
 
+成功的截图响应还会带上 `Cyan-Potion-PNG-Encoding-Nanos`，记录工作线程编码 PNG 及检查格式的耗时。取帧开始后触及超时会先写入引擎日志，包括排队时长、准备时长及仍在准备时的线程栈，再发送超时响应。
+
 原生 MCP 验收可用 `-DcyanPotion.window.disableDesktopInput=true` 隔离桌面键鼠，在真实窗口中通过 MCP 发送输入、读取状态和截图。《英雄道途末》的原生冒烟使用此选项。 [原生窗口输入](../base/README.md#desktop-input-in-native-automation)
 
 Node 客户端等待命令响应超过 20 秒，或等待期间连接失败时，会提示结果未知。通过可用连接查询状态或事件，确认命令结果后再决定是否重试。

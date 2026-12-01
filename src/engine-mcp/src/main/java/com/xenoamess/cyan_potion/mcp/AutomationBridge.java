@@ -40,6 +40,7 @@ public final class AutomationBridge implements AutoCloseable {
     static final String EVENT_STREAM_HEADER = "Cyan-Potion-Event-Stream";
     static final String EVENT_GAP_HEADER = "Cyan-Potion-First-Retained-Event";
     static final String NEXT_REQUEST_HEADER = "Cyan-Potion-Next-Request";
+    static final String PNG_ENCODING_HEADER = "Cyan-Potion-PNG-Encoding-Nanos";
     private static final int HISTORY_LIMIT = 256;
     // PNG signature followed by the length and type of the first IHDR chunk.
     private static final byte[] PNG_HEADER_PREFIX = HexFormat.of().parseHex("89504e470d0a1a0a0000000d49484452");
@@ -165,10 +166,10 @@ public final class AutomationBridge implements AutoCloseable {
                     message = removed ? "Request timed out before execution and was removed from the queue"
                             : "The game thread already started the request; check engine state or events before retrying";
                 }
-                reply(exchange, 504, Map.of("error", message));
                 if (screenshot && !removed) {
                     logScreenshotTimeout(job);
                 }
+                reply(exchange, 504, Map.of("error", message));
                 return;
             } catch (InterruptedException interrupted) {
                 cancelBeforeStart(job);
@@ -180,7 +181,12 @@ public final class AutomationBridge implements AutoCloseable {
             }
             Object response;
             try {
+                long encodingStarted = screenshot ? System.nanoTime() : 0;
                 response = prepared.body();
+                if (screenshot) {
+                    exchange.getResponseHeaders().set(PNG_ENCODING_HEADER,
+                            Long.toString(System.nanoTime() - encodingStarted));
+                }
             } catch (Exception failure) {
                 reply(exchange, 400, Map.of("error", failure.toString()));
                 return;
@@ -258,15 +264,18 @@ public final class AutomationBridge implements AutoCloseable {
     }
 
     private static void logScreenshotTimeout(Job job) {
-        if (job.result.isDone()) return;
-        StackTraceElement[] stack = job.owner.getStackTrace();
-        if (job.result.isDone()) return;
         long queuedMillis = TimeUnit.NANOSECONDS.toMillis(job.startedAt - job.queuedAt);
         long captureMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - job.startedAt);
+        String message = "Screenshot timed out on " + job.owner.getName()
+                + " after queued " + queuedMillis + " ms, preparing " + captureMillis + " ms";
+        StackTraceElement[] stack = job.result.isDone() ? null : job.owner.getStackTrace();
+        if (stack == null || job.result.isDone()) {
+            LOGGER.log(System.Logger.Level.WARNING, message + " (preparation ended during timeout handling)");
+            return;
+        }
         var diagnostic = new Throwable("Game thread stack at screenshot timeout");
         diagnostic.setStackTrace(stack);
-        LOGGER.log(System.Logger.Level.WARNING, "Screenshot timed out on " + job.owner.getName()
-                + " after queued " + queuedMillis + " ms, preparing " + captureMillis + " ms", diagnostic);
+        LOGGER.log(System.Logger.Level.WARNING, message, diagnostic);
     }
 
     /** Call once per frame, on the thread which owns game state and the GL context. */
