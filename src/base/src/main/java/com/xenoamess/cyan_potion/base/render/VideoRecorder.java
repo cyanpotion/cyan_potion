@@ -2,6 +2,7 @@ package com.xenoamess.cyan_potion.base.render;
 
 import com.xenoamess.cyan_potion.base.GameWindow;
 import com.xenoamess.cyan_potion.base.GamePerformanceProbe;
+import org.lwjgl.opengl.GL;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -16,6 +17,8 @@ import java.util.Map;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.TimeUnit;
 
+import static org.lwjgl.glfw.GLFW.glfwGetCurrentContext;
+
 /** Records a window's presented OpenGL frames to an H.264 MP4 through an FFmpeg child process. */
 public final class VideoRecorder implements AutoCloseable {
     public enum State { IDLE, RECORDING, SAVING, SAVED, EMPTY, FAILED }
@@ -29,6 +32,7 @@ public final class VideoRecorder implements AutoCloseable {
     private static final long SECOND = TimeUnit.SECONDS.toNanos(1);
     private static final int BUFFER_COUNT = 3;
     private static final int MAX_PIXELS = 3840 * 2160;
+    private static final int MIN_ASYNC_PIXELS = 1920 * 1080;
 
     private static final class Frame {
         private ByteBuffer pixels;
@@ -64,6 +68,9 @@ public final class VideoRecorder implements AutoCloseable {
     private volatile long stopRequestedAt;
     private volatile long publishedAt;
     private volatile boolean failed;
+    private VideoFrameReadback readback;
+    private long readbackContext;
+    private Frame pendingReadback;
 
     private VideoRecorder(Path output, int fps, String encoder) {
         this.output = output;
@@ -127,7 +134,22 @@ public final class VideoRecorder implements AutoCloseable {
      * @param window the window whose OpenGL context is current
      */
     public void capture(GameWindow window) {
-        if (stopping) return;
+        if (stopping) {
+            releaseReadback(false);
+            return;
+        }
+        if (pendingReadback != null) {
+            if (window.getWindow() != readbackContext || !window.isFramebufferDrawable()) return;
+            long started = GamePerformanceProbe.beginWork();
+            try {
+                if (!publishReadback()) return;
+            } catch (RuntimeException failure) {
+                failCapture(failure);
+                return;
+            } finally {
+                GamePerformanceProbe.endWork(GamePerformanceProbe.Work.VIDEO_READBACK, started);
+            }
+        }
         int width = window.getFramebufferWidth();
         int height = window.getFramebufferHeight();
         if ((long) width * height > MAX_PIXELS) {
@@ -153,27 +175,73 @@ public final class VideoRecorder implements AutoCloseable {
         long started = GamePerformanceProbe.beginWork();
         try {
             frame.prepare(width, height, number);
+            // Keep the last free encoder buffer available immediately when the worker is behind.
+            if (worker != null && !free.isEmpty() && width * height >= MIN_ASYNC_PIXELS
+                    && GL.getCapabilities().OpenGL32 && (readback == null || readbackContext == window.getWindow())) {
+                if (readback == null) {
+                    readback = new VideoFrameReadback();
+                    readbackContext = window.getWindow();
+                }
+                readback.queue(window, frame.pixels.remaining());
+                pendingReadback = frame;
+                return;
+            }
             FramebufferCapture.readPackedBackBuffer(window, frame.pixels.asIntBuffer());
         } catch (RuntimeException failure) {
             free.add(frame);
-            LOGGER.warn("Video capture stopped while reading the framebuffer", failure);
-            failed = true;
-            stop();
+            failCapture(failure);
             return;
         } finally {
             GamePerformanceProbe.endWork(GamePerformanceProbe.Work.VIDEO_READBACK, started);
         }
+        publish(frame);
+    }
+
+    private boolean publishReadback() {
+        Frame frame = pendingReadback;
+        if (!readback.copyWhenReady(frame.pixels)) return false;
+        pendingReadback = null;
+        publish(frame);
+        return true;
+    }
+
+    private void publish(Frame frame) {
         synchronized (ready) {
             if (stopping) return;
-            captured = number;
+            captured = frame.number;
             ready.add(frame);
             capturedFrames++;
             peakQueuedFrames = Math.max(peakQueuedFrames, ready.size());
             if (worker == null) {
+                int width = frame.width;
+                int height = frame.height;
                 worker = new Thread(() -> encode(width, height), "cyan-potion-video");
                 worker.setDaemon(true);
                 worker.start();
             }
+        }
+    }
+
+    private void failCapture(RuntimeException failure) {
+        LOGGER.warn("Video capture stopped while reading the framebuffer", failure);
+        failed = true;
+        releaseReadback(false);
+        stop();
+    }
+
+    private void releaseReadback(boolean publishReady) {
+        if (readback == null || glfwGetCurrentContext() != readbackContext) return;
+        try {
+            if (publishReady && pendingReadback != null) publishReadback();
+        } catch (RuntimeException failure) {
+            LOGGER.warn("Could not finish copying the last video frame", failure);
+        } finally {
+            if (pendingReadback != null) {
+                free.add(pendingReadback);
+                pendingReadback = null;
+            }
+            readback.close();
+            readback = null;
         }
     }
 
@@ -183,6 +251,7 @@ public final class VideoRecorder implements AutoCloseable {
      */
     public void stop() {
         if (!stopping) stopRequestedAt = System.nanoTime();
+        releaseReadback(!stopping);
         stopping = true;
     }
 

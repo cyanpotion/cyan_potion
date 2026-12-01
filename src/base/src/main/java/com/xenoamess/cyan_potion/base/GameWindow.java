@@ -443,6 +443,7 @@ public class GameWindow extends SubManager implements AbstractMutableArea {
         try {
             activateGraphicsContextForCleanup();
             try {
+                if (videoRecorder != null) videoRecorder.stop();
                 Shader shader = getShader();
                 setShader(null);
                 if (shader != null) {
@@ -916,7 +917,10 @@ public class GameWindow extends SubManager implements AbstractMutableArea {
         switch (videoRecordingStatus().state()) {
             case RECORDING -> stopVideoRecording();
             case SAVING -> { }
-            default -> videoRecorder = VideoRecorder.to(output);
+            default -> {
+                stopVideoRecording();
+                videoRecorder = VideoRecorder.to(output);
+            }
         }
     }
 

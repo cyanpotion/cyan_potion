@@ -85,6 +85,8 @@ on PATH, or set `-DcyanPotion.video.encoder` to its executable path.
 
 `GameWindow.stopVideoRecording()` ends capture without closing the game. Closing the window also finalizes the file.
 The encoder runs off the game thread and accepts frames through a bounded pool. The initial framebuffer sets the
-recording size. Resized frames fit inside that canvas with their aspect ratio preserved. Long gaps while minimized
-or stalled are omitted. Existing MP4 files are preserved. Encoding errors appear in the game log and the
+recording size. On OpenGL 3.2 or later, captures of at least 2,073,600 pixels can use one asynchronous pixel buffer
+while the encoder has spare buffers. A stop request includes an in-flight capture if its GPU transfer has completed.
+Resized frames fit inside the initial canvas with their aspect ratio preserved. Long gaps while minimized or stalled
+are omitted. Existing MP4 files are preserved. Encoding errors appear in the game log and the
 `<video-name>.ffmpeg.log` file next to the destination.

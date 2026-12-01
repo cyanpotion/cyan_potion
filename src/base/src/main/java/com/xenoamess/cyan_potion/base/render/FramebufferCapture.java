@@ -113,7 +113,7 @@ public final class FramebufferCapture implements AutoCloseable {
             IntBuffer pixels;
             try {
                 pixels = prepareScratch(Math.multiplyExact(width, height));
-                readDefaultFramebuffer(width, height, pixels);
+                readDefaultFramebuffer(width, height, pixels, 0);
             } finally {
                 GamePerformanceProbe.endWork(GamePerformanceProbe.Work.SCREENSHOT_PIXELS, started);
             }
@@ -165,10 +165,17 @@ public final class FramebufferCapture implements AutoCloseable {
         if (pixels.remaining() < Math.multiplyExact(width, height)) {
             throw new IllegalArgumentException("Pixel buffer is too small for the framebuffer");
         }
-        readDefaultFramebuffer(width, height, pixels);
+        readDefaultFramebuffer(width, height, pixels, 0);
     }
 
-    private static void readDefaultFramebuffer(int width, int height, IntBuffer pixels) {
+    static void queuePackedBackBuffer(GameWindow window, int packBuffer) {
+        if (!window.isFramebufferDrawable()) {
+            throw new IllegalStateException("The game window has no drawable framebuffer");
+        }
+        readDefaultFramebuffer(window.getFramebufferWidth(), window.getFramebufferHeight(), null, packBuffer);
+    }
+
+    private static void readDefaultFramebuffer(int width, int height, IntBuffer pixels, int destinationBuffer) {
         GLCapabilities capabilities = GL.getCapabilities();
         ReadFramebufferTarget target = ReadFramebufferTarget.forCapabilities(capabilities);
         int readFramebuffer = target.getBinding();
@@ -176,7 +183,7 @@ public final class FramebufferCapture implements AutoCloseable {
             target.bind(0);
         }
         try {
-            readPackedPixels(width, height, pixels, capabilities);
+            readPackedPixels(width, height, pixels, destinationBuffer, capabilities);
         } finally {
             if (readFramebuffer != 0) {
                 target.bind(readFramebuffer);
@@ -184,7 +191,8 @@ public final class FramebufferCapture implements AutoCloseable {
         }
     }
 
-    private static void readPackedPixels(int width, int height, IntBuffer pixels, GLCapabilities capabilities) {
+    private static void readPackedPixels(int width, int height, IntBuffer pixels, int destinationBuffer,
+                                         GLCapabilities capabilities) {
         // The read buffer selection belongs to the bound framebuffer, so save the default's selection here.
         int readBuffer = glGetInteger(GL_READ_BUFFER);
         int alignment = glGetInteger(GL_PACK_ALIGNMENT);
@@ -199,8 +207,8 @@ public final class FramebufferCapture implements AutoCloseable {
         int packBuffer = supportsPackBuffer ? glGetInteger(GL_PIXEL_PACK_BUFFER_BINDING) : 0;
         LegacyColorTransfer colorTransfer = LegacyColorTransfer.capture(capabilities);
         try {
-            if (packBuffer != 0) {
-                glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+            if (packBuffer != destinationBuffer) {
+                glBindBuffer(GL_PIXEL_PACK_BUFFER, destinationBuffer);
             }
             if (readBuffer != GL_BACK) {
                 glReadBuffer(GL_BACK);
@@ -213,7 +221,11 @@ public final class FramebufferCapture implements AutoCloseable {
             if (colorTransfer != null) {
                 colorTransfer.useIdentity();
             }
-            glReadPixels(0, 0, width, height, GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, pixels);
+            if (destinationBuffer == 0) {
+                glReadPixels(0, 0, width, height, GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, pixels);
+            } else {
+                glReadPixels(0, 0, width, height, GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, 0L);
+            }
         } finally {
             if (colorTransfer != null) {
                 colorTransfer.restore();
@@ -226,7 +238,7 @@ public final class FramebufferCapture implements AutoCloseable {
             setPixelStoreIfDifferent(GL_PACK_SKIP_ROWS, 0, skipRows);
             setPixelStoreIfDifferent(GL_PACK_SKIP_PIXELS, 0, skipPixels);
             setPixelStoreIfDifferent(GL_PACK_SWAP_BYTES, GL_FALSE, swapBytes);
-            if (packBuffer != 0) {
+            if (packBuffer != destinationBuffer) {
                 glBindBuffer(GL_PIXEL_PACK_BUFFER, packBuffer);
             }
         }

@@ -14,6 +14,7 @@ import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.nio.ByteOrder;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
@@ -56,6 +57,7 @@ import static org.lwjgl.opengl.GL11.glClearColor;
 import static org.lwjgl.opengl.GL11.glDisable;
 import static org.lwjgl.opengl.GL11.glDrawBuffer;
 import static org.lwjgl.opengl.GL11.glEnable;
+import static org.lwjgl.opengl.GL11.glFinish;
 import static org.lwjgl.opengl.GL11.glGetBoolean;
 import static org.lwjgl.opengl.GL11.glGetError;
 import static org.lwjgl.opengl.GL11.glGetFloat;
@@ -339,6 +341,9 @@ class NativeFramebufferCaptureTest {
             assertPixels(alpha, width, height, BufferedImage.TYPE_INT_ARGB, 0xC00000FF, 0x40FF0000);
             assertPixels(opaque, width, height, BufferedImage.TYPE_INT_RGB, 0xFF0000FF, 0xFFFF0000);
             assertNotSame(alpha.getRaster().getDataBuffer(), opaque.getRaster().getDataBuffer());
+            if (GL.getCapabilities().OpenGL32) {
+                verifyVideoReadbackWithStateSentinels(window, width, height, packBuffer);
+            }
 
             assertEquals(readFramebuffer, glGetInteger(GL_READ_FRAMEBUFFER_BINDING));
             assertEquals(drawFramebuffer, glGetInteger(GL_DRAW_FRAMEBUFFER_BINDING));
@@ -359,6 +364,23 @@ class NativeFramebufferCaptureTest {
             glDeleteFramebuffers(drawFramebuffer);
             glDeleteRenderbuffers(readColor);
             glDeleteBuffers(packBuffer);
+        }
+    }
+
+    private static void verifyVideoReadbackWithStateSentinels(GameWindow window, int width, int height,
+                                                              int callerBuffer) {
+        var pixels = MemoryUtil.memAlloc(width * height * Integer.BYTES).order(ByteOrder.nativeOrder());
+        try (var readback = new VideoFrameReadback()) {
+            readback.queue(window, pixels.remaining());
+            assertEquals(callerBuffer, glGetInteger(GL_PIXEL_PACK_BUFFER_BINDING));
+            glFinish();
+            assertTrue(readback.copyWhenReady(pixels));
+            assertEquals(callerBuffer, glGetInteger(GL_PIXEL_PACK_BUFFER_BINDING));
+            var image = FramebufferCapture.copyTopDown(width, height, pixels.asIntBuffer(), true);
+            assertPixels(image, width, height, BufferedImage.TYPE_INT_ARGB, 0xC00000FF, 0x40FF0000);
+            readback.queue(window, pixels.remaining());
+        } finally {
+            MemoryUtil.memFree(pixels);
         }
     }
 
