@@ -3,6 +3,7 @@ package com.xenoamess.cyan_potion.base.runtime;
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.core.JsonGenerator;
+import com.fasterxml.jackson.core.io.SegmentedStringWriter;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.JsonSerializer;
 import com.fasterxml.jackson.databind.SerializerProvider;
@@ -1080,6 +1081,42 @@ class SavePublicationTest {
         assertThrows(IllegalStateException.class, () -> slot.save(List.of(new DuplicatePayload())));
         assertEquals(published, Files.readString(status));
         assertEquals(7, loadValue(slot));
+        assertTrue(Files.notExists(directory.resolve("1")));
+    }
+
+    @Test
+    void largeGenerationPreservesWriterOutputAndRejectsInvalidLaterDocuments() throws Exception {
+        Path directory = temp.resolve("large generation");
+        SaveFileObject slot = open(directory);
+        TextPayload first = new TextPayload();
+        first.text = "01234567".repeat(4096);
+        TextPayload second = new TextPayload();
+        second.text = "\u6c34\uD83D\uDD25\n\\\"".repeat(4096);
+        var custom = new WriterAwarePayload();
+        custom.value = 41;
+        TextPayload larger = new TextPayload();
+        larger.text = "b".repeat(300_000);
+        var documents = List.<RuntimeVariableStruct>of(first, second, custom, larger, new Payload(42));
+
+        slot.save(documents);
+        var writer = SaveFileContent.runtimeDocumentWriter();
+        var saved = DataCenter.getObjectMapper().readTree(Files.readString(directory.resolve("0")))
+                .path(SaveFileContent.STRING_RUNTIME_VARIABLE_STRUCT_LIST);
+        assertEquals(documents.size(), saved.size());
+        for (int index = 0; index < documents.size(); index++) {
+            assertEquals(writer.writeValueAsString(documents.get(index)),
+                    saved.get(index).path(SaveFileContent.STRING_RUNTIME_VARIABLE_STRUCT).textValue());
+        }
+        var loaded = slot.load();
+        assertEquals(second.text, ((TextPayload) loaded.get(1)).text);
+        assertEquals(41, ((WriterAwarePayload) loaded.get(2)).value);
+        assertEquals(larger.text, ((TextPayload) loaded.get(3)).text);
+        assertEquals(42, ((Payload) loaded.get(4)).value);
+
+        Path status = directory.resolve("status");
+        String published = Files.readString(status);
+        assertThrows(IllegalStateException.class, () -> slot.save(List.of(first, second, new RawPayload("null"))));
+        assertEquals(published, Files.readString(status));
         assertTrue(Files.notExists(directory.resolve("1")));
     }
 
@@ -2260,6 +2297,25 @@ class SavePublicationTest {
             generator.writeStartObject();
             generator.writeNumberField("value", value.value);
             generator.writeNumberField("value", 8);
+            generator.writeEndObject();
+        }
+    }
+
+    @JsonSerialize(using = WriterAwarePayloadSerializer.class)
+    public static final class WriterAwarePayload extends Payload {
+    }
+
+    public static final class WriterAwarePayloadSerializer extends JsonSerializer<WriterAwarePayload> {
+        @Override
+        public void serialize(WriterAwarePayload value, JsonGenerator generator, SerializerProvider serializers)
+                throws IOException {
+            if (generator.getOutputTarget().getClass() != SegmentedStringWriter.class
+                    || generator.getCodec() != DataCenter.getObjectMapper()
+                    || !generator.isEnabled(JsonGenerator.Feature.STRICT_DUPLICATE_DETECTION)) {
+                throw new IOException("Unexpected runtime document generator configuration");
+            }
+            generator.writeStartObject();
+            generator.writeNumberField("value", value.value);
             generator.writeEndObject();
         }
     }

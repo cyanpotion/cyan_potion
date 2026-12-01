@@ -27,8 +27,12 @@ package com.xenoamess.cyan_potion.base.runtime;
 import com.fasterxml.jackson.core.JsonFactory;
 import com.fasterxml.jackson.core.JsonGenerator;
 import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.JsonToken;
+import com.fasterxml.jackson.core.io.SegmentedStringWriter;
+import com.fasterxml.jackson.core.util.BufferRecycler;
 import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.JsonMappingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.JsonSerializer;
 import com.fasterxml.jackson.databind.ObjectWriter;
@@ -44,6 +48,10 @@ import java.util.List;
 
 
 class SaveFileContentSerializer extends JsonSerializer<SaveFileContent> {
+    private static final int MIN_REUSABLE_CHARS = 16 * 1024;
+    private static final int MAX_REUSABLE_CHARS = 240 * 1024;
+    private static final int BUFFER_GROWTH_INCREMENT = 8 * 1024;
+
     /**
      * {@inheritDoc}
      */
@@ -51,15 +59,34 @@ class SaveFileContentSerializer extends JsonSerializer<SaveFileContent> {
     public void serialize(SaveFileContent value, JsonGenerator jsonGenerator, SerializerProvider provider)
             throws IOException {
         var runtimeWriter = SaveFileContent.runtimeDocumentWriter();
+        var factory = runtimeWriter.getFactory();
+        BufferRecycler recycler = null;
+        char[] reusableChars = null;
+        int preferredCapacity = 0;
+        boolean previousDocumentFits = false;
         jsonGenerator.writeStartObject();
         jsonGenerator.writeNumberField(SaveFileContent.STRING_SAVE_TIME, value.getSaveTime());
         jsonGenerator.writeArrayFieldStart(SaveFileContent.STRING_RUNTIME_VARIABLE_STRUCT_LIST);
         for (RuntimeVariableStruct runtimeVariableStruct : value.getRuntimeVariableStructList()) {
             String className = runtimeVariableStruct.getClass().getName();
-            String contents = runtimeWriter.writeValueAsString(runtimeVariableStruct);
-            var factory = DataCenter.getObjectMapper().getFactory();
-            factory.streamReadConstraints().validateStringLength(contents.length());
+            if (preferredCapacity > 0 && (reusableChars == null || reusableChars.length < preferredCapacity)) {
+                reusableChars = new char[preferredCapacity];
+                if (recycler == null) {
+                    recycler = new BufferRecycler();
+                }
+            }
+            String contents = reusableChars == null ? runtimeWriter.writeValueAsString(runtimeVariableStruct)
+                    : writeRuntimeDocument(runtimeWriter, runtimeVariableStruct, recycler, reusableChars);
+            int length = contents.length();
+            factory.streamReadConstraints().validateStringLength(length);
             SaveFileContent.validateRuntimeDocument(factory, className, contents);
+            // Size the buffer for later documents after observing two sizeable entries in a row.
+            boolean fits = length >= MIN_REUSABLE_CHARS && length <= MAX_REUSABLE_CHARS;
+            if (fits && previousDocumentFits && length > preferredCapacity) {
+                preferredCapacity = (length + BUFFER_GROWTH_INCREMENT - 1)
+                        / BUFFER_GROWTH_INCREMENT * BUFFER_GROWTH_INCREMENT;
+            }
+            previousDocumentFits = fits;
             jsonGenerator.writeStartObject();
             jsonGenerator.writeStringField(SaveFileContent.STRING_CLASS_NAME, className);
             jsonGenerator.writeStringField(SaveFileContent.STRING_RUNTIME_VARIABLE_STRUCT, contents);
@@ -67,6 +94,20 @@ class SaveFileContentSerializer extends JsonSerializer<SaveFileContent> {
         }
         jsonGenerator.writeEndArray();
         jsonGenerator.writeEndObject();
+    }
+
+    private static String writeRuntimeDocument(ObjectWriter writer, RuntimeVariableStruct value,
+            BufferRecycler recycler, char[] reusableChars) throws JsonProcessingException {
+        // Use the same writer class and generator configuration as ObjectWriter.writeValueAsString.
+        recycler.releaseCharBuffer(BufferRecycler.CHAR_TEXT_BUFFER, reusableChars);
+        try (var output = new SegmentedStringWriter(recycler)) {
+            writer.writeValue(output, value);
+            return output.getAndClear();
+        } catch (JsonProcessingException failure) {
+            throw failure;
+        } catch (IOException failure) {
+            throw JsonMappingException.fromUnexpectedIOE(failure);
+        }
     }
 }
 
