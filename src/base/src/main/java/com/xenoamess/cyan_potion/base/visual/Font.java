@@ -1163,8 +1163,11 @@ public class Font extends NormalResource {
     public record TextMetrics(float width, float height) {
     }
 
-    private static final int TEXT_MEASUREMENT_BUCKETS = 64;
-    private static final int MAX_CACHED_TEXT_LENGTH = 256;
+    private static final int SHORT_TEXT_MEASUREMENT_BUCKETS = 64;
+    private static final int LONG_TEXT_MEASUREMENT_BUCKETS = 4;
+    private static final int TEXT_MEASUREMENT_BUCKETS = SHORT_TEXT_MEASUREMENT_BUCKETS + LONG_TEXT_MEASUREMENT_BUCKETS;
+    private static final int MAX_SHORT_TEXT_LENGTH = 256;
+    private static final int MAX_CACHED_TEXT_LENGTH = 4096;
 
     private record TextMeasurement(String text, int spacingBits, TextMetrics metrics) {
         boolean matches(String label, int spacing) {
@@ -1179,12 +1182,17 @@ public class Font extends NormalResource {
         }
         requireAtlas();
         retrySupplementaryIfDue();
-        if (text.length() > MAX_CACHED_TEXT_LENGTH) {
+        int length = text.length();
+        if (length > MAX_CACHED_TEXT_LENGTH) {
             return measureLine(text, characterSpace);
         }
         int spacingBits = Float.floatToIntBits(characterSpace);
         int hash = 31 * text.hashCode() + spacingBits;
-        int bucket = (hash ^ (hash >>> 16)) & (TEXT_MEASUREMENT_BUCKETS - 1);
+        int mixedHash = hash ^ (hash >>> 16);
+        boolean shortText = length <= MAX_SHORT_TEXT_LENGTH;
+        int bucket = shortText
+                ? mixedHash & (SHORT_TEXT_MEASUREMENT_BUCKETS - 1)
+                : SHORT_TEXT_MEASUREMENT_BUCKETS + (mixedHash & (LONG_TEXT_MEASUREMENT_BUCKETS - 1));
         int first = bucket * 2;
         TextMeasurement newest = textMeasurements[first];
         if (newest != null && newest.matches(text, spacingBits)) {
@@ -1194,9 +1202,11 @@ public class Font extends NormalResource {
         TextMeasurement other = textMeasurements[first + 1];
         if (other == null || !other.matches(text, spacingBits)) {
             TextMetrics measured = measureLine(text, characterSpace);
-            // A one-off label stays a candidate. Equal labels with the same fingerprint also share spacing bits.
+            // Long lines can fill empty slots immediately. Replacing an entry requires a repeat.
             long fingerprint = Integer.toUnsignedLong(hash) + 1;
-            if (recentMeasurementMisses[bucket] != fingerprint || !text.equals(recentMeasurementLabels[bucket])) {
+            boolean needsRepeat = shortText || (newest != null && other != null);
+            if (needsRepeat && (recentMeasurementMisses[bucket] != fingerprint
+                    || !text.equals(recentMeasurementLabels[bucket]))) {
                 recentMeasurementMisses[bucket] = fingerprint;
                 recentMeasurementLabels[bucket] = text;
                 return measured;

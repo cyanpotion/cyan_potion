@@ -403,7 +403,7 @@ class DrawTextStructTest {
     }
 
     @Test
-    void retainsRecentlyUsedLabelsAndDoesNotCacheLongText() {
+    void retainsRecentlyUsedLabelsAndDoesNotCacheOversizedText() {
         // These labels collide, so they compete for the same two cache slots.
         String coldText = "AaAa";
         String hotText = "BBBB";
@@ -428,11 +428,40 @@ class DrawTextStructTest {
         }
         assertSame(hot, font.measureText(hotText, 0));
 
-        String longText = "possible long notice ".repeat(35);
+        String longText = "possible long notice ".repeat(210);
         Font.TextMetrics measured = font.measureText(longText, 0);
         Font.TextMetrics measuredAgain = font.measureText(longText, 0);
         assertEquals(measured, measuredAgain);
         assertNotSame(measured, measuredAgain);
+    }
+
+    @Test
+    void reusesLongMeasurementsInBucketsSeparateFromShortLabels() {
+        font.close();
+        String shortText = "Font AaAa";
+        String prefix = "\0".repeat(1024);
+        String firstLong = prefix + shortText;
+        String secondLong = prefix + "Font BBBB";
+        assertEquals(shortText.hashCode(), firstLong.hashCode());
+        assertEquals(shortText.hashCode(), secondLong.hashCode());
+
+        font.measureText(shortText, 0);
+        var shortMetrics = font.measureText(shortText, 0);
+        var firstMetrics = font.measureText(firstLong, 0);
+        var secondMetrics = font.measureText(secondLong, 0);
+        assertSame(firstMetrics, font.measureText(new String(firstLong), 0));
+        assertSame(secondMetrics, font.measureText(secondLong, 0));
+        font.measureText(prefix + "Font AaBB", 0);
+        font.measureText(prefix + "Font BBAa", 0);
+        assertSame(firstMetrics, font.measureText(firstLong, 0));
+        assertSame(secondMetrics, font.measureText(secondLong, 0));
+        assertSame(shortMetrics, font.measureText(shortText, 0));
+        assertNotEquals(firstMetrics, font.measureText(firstLong, -3));
+
+        font.close();
+        var reloaded = font.measureText(firstLong, 0);
+        assertEquals(firstMetrics, reloaded);
+        assertNotSame(firstMetrics, reloaded);
     }
 
     @Test
@@ -829,6 +858,10 @@ class DrawTextStructTest {
         Font.TextMetrics actual = font.measureText(text, 0);
         Font.TextMetrics replacement = font.measureText("H\uFFFDH", 0);
         assertNotEquals(actual, replacement);
+        String longText = text.repeat(120);
+        Font.TextMetrics actualLong = font.measureText(longText, 0);
+        Font.TextMetrics replacementLong = font.measureText("H\uFFFDH".repeat(120), 0);
+        assertNotEquals(actualLong, replacementLong);
 
         try (Font atlas = new Font(manager.getResourceManager(), resource) {
             @Override
@@ -847,6 +880,9 @@ class DrawTextStructTest {
             assertEquals(replacement.width() * 24 / replacement.height(), layout.getWidth(), TOLERANCE);
             Font.TextMetrics cachedReplacement = atlas.measureText(text, 0);
             assertEquals(replacement, cachedReplacement);
+            assertEquals(replacementLong, atlas.measureText(longText, 0));
+            Font.TextMetrics cachedLongReplacement = atlas.measureText(longText, 0);
+            assertSame(cachedLongReplacement, atlas.measureText(longText, 0));
             assertEquals(bmpMemory, atlas.getMemorySize());
 
             Files.copy(offlineSource, activeSource);
@@ -870,6 +906,7 @@ class DrawTextStructTest {
 
             assertEquals(actual.width() * 24 / actual.height(), layout.getWidth(), TOLERANCE);
             assertEquals(actual, atlas.measureText(text, 0));
+            assertEquals(actualLong, atlas.measureText(longText, 0));
             assertTrue(atlas.getMemorySize() > bmpMemory);
         }
     }
