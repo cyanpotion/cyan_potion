@@ -482,6 +482,23 @@ class PhysicsWorld2DTest {
     }
 
     @Test
+    void aBalancedJointDoesNotSkipAnExistingPenetration() {
+        var settings = new PhysicsSolverSettings(1, 1, 0, 4, 0, 0);
+        var world = new PhysicsWorld2D(1, 0, 0, settings);
+        var floor = world.createBody(new BodyDefinition(BodyType.STATIC, new ColliderShape.Box(4, 0.5),
+                0, -0.5, 0, 0, 0, PhysicsMaterial.DEFAULT, false));
+        var responder = world.createBody(dynamicCircle(0, 0.25, 0));
+        var first = world.createBody(dynamicCircle(20, 0, 0));
+        var second = world.createBody(dynamicCircle(24, 0, 0));
+        world.createDistanceJoint(first, second, 4);
+
+        assertEquals(List.of(new ContactEvent(1, ContactEvent.Type.BEGIN, floor, responder, false)), world.step());
+        assertTrue(world.state(responder).y() > 0.25);
+        assertEquals(20, world.state(first).x());
+        assertEquals(24, world.state(second).x());
+    }
+
+    @Test
     void finiteColliderSpanningBillionsOfLegacyCellsReportsEveryContactOnce() {
         PhysicsWorld2D world = new PhysicsWorld2D(STEP, 0, 0);
         BodyHandle sensor = world.createBody(new BodyDefinition(BodyType.STATIC, new ColliderShape.Box(1e15, 1e15),

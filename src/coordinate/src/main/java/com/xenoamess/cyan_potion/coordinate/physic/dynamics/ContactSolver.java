@@ -108,7 +108,13 @@ final class ContactSolver {
         }
     }
 
-    private static void correctPositions(List<Body> solidBodies, List<VelocityRow> joints, PhysicsSolverSettings settings) {
+    private static void correctPositions(List<Body> solidBodies, List<VelocityRow> joints,
+                                         PhysicsSolverSettings settings, boolean contactNeedsCorrection) {
+        boolean correctedJoint = correctJointPositions(joints, settings.positionCorrectionLimit());
+        // The contact probe used these positions. A joint displacement can invalidate it.
+        if (!contactNeedsCorrection && !correctedJoint) {
+            return;
+        }
         List<Body> movableBodies = new ArrayList<>();
         for (Body body : solidBodies) {
             if (body.inverseMass > 0) {
@@ -116,9 +122,8 @@ final class ContactSolver {
             }
         }
         for (int iteration = 0; iteration < settings.positionIterations(); iteration++) {
-            boolean correctedJoint = false;
-            for (VelocityRow joint : joints) {
-                correctedJoint |= joint.correctPosition(settings.positionCorrectionLimit());
+            if (iteration > 0) {
+                correctedJoint = correctJointPositions(joints, settings.positionCorrectionLimit());
             }
             if (!correctContacts(solidBodies, movableBodies, settings) && !correctedJoint) {
                 return;
@@ -132,6 +137,14 @@ final class ContactSolver {
                 }
             }
         }
+    }
+
+    private static boolean correctJointPositions(List<VelocityRow> joints, double limit) {
+        boolean corrected = false;
+        for (VelocityRow joint : joints) {
+            corrected |= joint.correctPosition(limit);
+        }
+        return corrected;
     }
 
     private static boolean correctContacts(List<Body> solidBodies, List<Body> movableBodies, PhysicsSolverSettings settings) {
@@ -225,9 +238,9 @@ final class ContactSolver {
                 joint.updateAfterMove();
             }
             solveVelocities(afterMove.values(), joints, settings.velocityIterations());
-            // Without a joint or penetration above tolerance, no correction can move the first body.
-            if (!joints.isEmpty() || (positions != null && positions.needsCorrection)) {
-                correctPositions(solidBodies, joints, settings);
+            boolean contactNeedsCorrection = positions != null && positions.needsCorrection;
+            if (!joints.isEmpty() || contactNeedsCorrection) {
+                correctPositions(solidBodies, joints, settings, contactNeedsCorrection);
             }
             Map<BodyPair, CachedImpulse> impulses = new HashMap<>();
             for (var entry : afterMove.entrySet()) {
