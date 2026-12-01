@@ -42,7 +42,7 @@ public final class GamePerformanceProbe implements AutoCloseable {
     public enum Milestone { WINDOW_READY, FIRST_UPDATE, FIRST_PRESENT, FIRST_INPUT, GAMEPAD_READY }
     public enum Work {
         INPUT, SCENE_DRAW, CANVAS_RENDER, TEXTURE_UPLOAD, SCREENSHOT_READBACK, VIDEO_READBACK,
-        PRESENT, SAVE_WRITE, CHUNK_DEMAND, CHUNK_PREFETCH, CHUNK_CANCEL
+        PRESENT, SAVE_WRITE, CHUNK_DEMAND, CHUNK_PREFETCH, CHUNK_CANCEL, SCREENSHOT_PIXELS, SCREENSHOT_IMAGE_COPY
     }
     private static final Milestone[] MILESTONES = Milestone.values();
     private static final Work[] WORK = Work.values();

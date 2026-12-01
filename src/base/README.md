@@ -26,6 +26,11 @@ framebuffer readback, presentation, and game save writes when they occur. Heroic
 background prefetch and cancellation. Window recording adds captured frames, drops, peak queue depth and
 the time from a stop request to publication.
 
+Screenshot capture reuses one direct readback buffer per window. A framebuffer resize or window close
+releases the buffer. The returned image owns separate pixels and can be encoded on a worker after later captures.
+The probe reports total capture (`SCREENSHOT_READBACK`), pixel readback (`SCREENSHOT_PIXELS`) and the
+top-down image copy (`SCREENSHOT_IMAGE_COPY`).
+
 ## Window coordinates
 
 `GameWindow.viewport()` reports the logical canvas, GLFW client area and physical framebuffer extents on

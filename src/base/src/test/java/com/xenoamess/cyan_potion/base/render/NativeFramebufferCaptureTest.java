@@ -8,11 +8,18 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.junit.jupiter.api.io.TempDir;
 import org.lwjgl.opengl.GL;
+import org.lwjgl.system.MemoryUtil;
 
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.Locale;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
 import static com.xenoamess.multi_language.MultiLanguageStructure.ENGLISH;
@@ -22,6 +29,11 @@ import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
+import static org.lwjgl.glfw.GLFW.GLFW_DECORATED;
+import static org.lwjgl.glfw.GLFW.GLFW_FALSE;
+import static org.lwjgl.glfw.GLFW.glfwSetWindowAttrib;
+import static org.lwjgl.glfw.GLFW.glfwSetWindowSize;
+import static org.lwjgl.glfw.GLFW.glfwWaitEventsTimeout;
 import static org.lwjgl.opengl.GL11.GL_ALPHA_SCALE;
 import static org.lwjgl.opengl.GL11.GL_BACK;
 import static org.lwjgl.opengl.GL11.GL_BLUE_BIAS;
@@ -173,6 +185,99 @@ class NativeFramebufferCaptureTest {
             assertEquals(GL_NO_ERROR, glGetError());
         } finally {
             window.close();
+        }
+    }
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "CYAN_POTION_NATIVE_TESTS", matches = "true")
+    void benchmarksRepeatedNativeReadbackAndKeepsEncodedFramesIndependentAfterResize() throws Exception {
+        try (GameWindow window = createWindow()) {
+            window.setRealWindowSize(1280, 800);
+            window.init();
+            window.showWindow();
+            measureReadback(window);
+            int width = window.getFramebufferWidth();
+            int height = window.getFramebufferHeight();
+            var held = FramebufferCapture.readBackBuffer(window, true);
+            var releaseEncoder = new CompletableFuture<Void>();
+            var png = releaseEncoder.thenApplyAsync(ignored -> encodePng(held));
+            try {
+                glfwSetWindowAttrib(window.getWindow(), GLFW_DECORATED, GLFW_FALSE);
+                glfwSetWindowSize(window.getWindow(), 3840, 2160);
+                for (int i = 0; i < 50 && window.getFramebufferWidth() == width; i++) {
+                    glfwWaitEventsTimeout(0.02);
+                }
+                assertTrue(window.isFramebufferDrawable());
+                assertTrue(width != window.getFramebufferWidth() || height != window.getFramebufferHeight());
+                glClearColor(0f, 1f, 0f, 1f);
+                glClear(GL_COLOR_BUFFER_BIT);
+                releaseEncoder.complete(null);
+                var current = FramebufferCapture.readBackBuffer(window, false);
+                assertEquals(0xFF00FF00, current.getRGB(0, 0));
+                var encoded = ImageIO.read(new ByteArrayInputStream(png.get(20, TimeUnit.SECONDS)));
+                assertPixels(encoded, width, height, encoded.getType(), 0xC00000FF, 0x40FF0000);
+                measureReadback(window);
+            } finally {
+                releaseEncoder.cancel(false);
+            }
+        }
+    }
+
+    private static void measureReadback(GameWindow window) {
+        int width = window.getFramebufferWidth();
+        int height = window.getFramebufferHeight();
+        paintBackBuffer(width, height);
+        int count = width * height;
+        long[] fresh = new long[12];
+        long[] reused = new long[12];
+        long[] read = new long[12];
+        long[] copy = new long[12];
+        for (int i = -4; i < fresh.length; i++) {
+            long start = System.nanoTime();
+            var pixels = MemoryUtil.memCallocInt(count);
+            BufferedImage reference;
+            long readEnd;
+            long copyEnd;
+            try {
+                FramebufferCapture.readPackedBackBuffer(window, pixels);
+                readEnd = System.nanoTime();
+                reference = FramebufferCapture.copyTopDown(width, height, pixels, true);
+                copyEnd = System.nanoTime();
+            } finally {
+                MemoryUtil.memFree(pixels);
+            }
+            long transferred = System.nanoTime();
+            var actual = FramebufferCapture.readBackBuffer(window, true);
+            long captured = System.nanoTime();
+            assertPixels(actual, width, height, BufferedImage.TYPE_INT_ARGB, 0xC00000FF, 0x40FF0000);
+            assertEquals(reference.getRGB(width / 2, 0), actual.getRGB(width / 2, 0));
+            if (i >= 0) {
+                fresh[i] = transferred - start;
+                reused[i] = captured - transferred;
+                read[i] = readEnd - start;
+                copy[i] = copyEnd - readEnd;
+            }
+        }
+        var frame = FramebufferCapture.readBackBuffer(window, true);
+        long start = System.nanoTime();
+        byte[] png = encodePng(frame);
+        double encode = (System.nanoTime() - start) / 1e6;
+        System.out.printf(Locale.ROOT,
+                "readback %dx%d native scratch=%d B, P95 ms fresh=%.3f reused=%.3f read=%.3f copy=%.3f PNG=%.3f (%d B)%n",
+                width, height, (long) count * Integer.BYTES, p95(fresh), p95(reused), p95(read), p95(copy), encode, png.length);
+    }
+
+    private static double p95(long[] samples) {
+        Arrays.sort(samples);
+        return samples[(int) Math.ceil(samples.length * .95) - 1] / 1e6;
+    }
+
+    private static byte[] encodePng(BufferedImage frame) {
+        try (var stream = new ByteArrayOutputStream()) {
+            assertTrue(ImageIO.write(frame, "png", stream));
+            return stream.toByteArray();
+        } catch (IOException failure) {
+            throw new java.io.UncheckedIOException(failure);
         }
     }
 

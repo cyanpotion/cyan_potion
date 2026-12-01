@@ -50,10 +50,9 @@ import static org.lwjgl.opengl.GL30.GL_READ_FRAMEBUFFER;
 import static org.lwjgl.opengl.GL30.GL_READ_FRAMEBUFFER_BINDING;
 import static org.lwjgl.opengl.GL30.glBindFramebuffer;
 
-/** Reads the default back buffer of an engine window. */
-public final class FramebufferCapture {
-    private FramebufferCapture() {
-    }
+/** Reads the default back buffer, with a scratch buffer owned by the window's game thread. */
+public final class FramebufferCapture implements AutoCloseable {
+    private IntBuffer scratch;
 
     /**
      * Reads the rendered back buffer before presentation and returns a detached, top-down image.
@@ -65,26 +64,62 @@ public final class FramebufferCapture {
      * @throws IllegalStateException if the window has no drawable framebuffer
      */
     public static BufferedImage readBackBuffer(GameWindow window, boolean preserveAlpha) {
+        return window.captureBackBuffer(preserveAlpha);
+    }
+
+    /** Reads a detached image using this window's reusable scratch storage. */
+    public BufferedImage capture(GameWindow window, boolean preserveAlpha) {
         if (!window.isFramebufferDrawable()) {
             throw new IllegalStateException("The game window has no drawable framebuffer");
         }
         int width = window.getFramebufferWidth();
         int height = window.getFramebufferHeight();
         long started = GamePerformanceProbe.beginWork();
-        IntBuffer pixels = MemoryUtil.memCallocInt(Math.multiplyExact(width, height));
         try {
-            readPackedBackBuffer(window, pixels);
-            BufferedImage image = new BufferedImage(width, height,
-                    preserveAlpha ? BufferedImage.TYPE_INT_ARGB : BufferedImage.TYPE_INT_RGB);
-            int[] imagePixels = ((DataBufferInt) image.getRaster().getDataBuffer()).getData();
-            for (int y = 0; y < height; y++) {
-                pixels.get((height - 1 - y) * width, imagePixels, y * width, width);
+            IntBuffer pixels;
+            try {
+                pixels = prepareScratch(Math.multiplyExact(width, height));
+                readDefaultFramebuffer(width, height, pixels);
+            } finally {
+                GamePerformanceProbe.endWork(GamePerformanceProbe.Work.SCREENSHOT_PIXELS, started);
             }
-            return image;
+            long copyStarted = GamePerformanceProbe.beginWork();
+            try {
+                return copyTopDown(width, height, pixels, preserveAlpha);
+            } finally {
+                GamePerformanceProbe.endWork(GamePerformanceProbe.Work.SCREENSHOT_IMAGE_COPY, copyStarted);
+            }
         } finally {
-            MemoryUtil.memFree(pixels);
             GamePerformanceProbe.endWork(GamePerformanceProbe.Work.SCREENSHOT_READBACK, started);
         }
+    }
+
+    private IntBuffer prepareScratch(int size) {
+        if (scratch == null || scratch.capacity() != size) {
+            IntBuffer replacement = MemoryUtil.memAllocInt(size);
+            MemoryUtil.memFree(scratch);
+            scratch = replacement;
+        }
+        // Preserve the previous zero-filled behavior if OpenGL declines to write into the buffer.
+        MemoryUtil.memSet(scratch, 0);
+        return scratch;
+    }
+
+    static BufferedImage copyTopDown(int width, int height, IntBuffer pixels, boolean preserveAlpha) {
+        BufferedImage image = new BufferedImage(width, height,
+                preserveAlpha ? BufferedImage.TYPE_INT_ARGB : BufferedImage.TYPE_INT_RGB);
+        int[] imagePixels = ((DataBufferInt) image.getRaster().getDataBuffer()).getData();
+        for (int y = 0; y < height; y++) {
+            pixels.get((height - 1 - y) * width, imagePixels, y * width, width);
+        }
+        return image;
+    }
+
+    /** Releases scratch storage. A later capture starts with a fresh buffer. */
+    @Override
+    public void close() {
+        MemoryUtil.memFree(scratch);
+        scratch = null;
     }
 
     static void readPackedBackBuffer(GameWindow window, IntBuffer pixels) {

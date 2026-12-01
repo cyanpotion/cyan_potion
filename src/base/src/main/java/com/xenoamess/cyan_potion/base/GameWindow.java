@@ -34,6 +34,7 @@ import com.xenoamess.cyan_potion.base.io.input.mouse.MouseScrollEvent;
 import com.xenoamess.cyan_potion.base.memory.ResourceManager;
 import com.xenoamess.cyan_potion.base.modified_sources.code_pieces.ArtemisHD.ImageParser;
 import com.xenoamess.cyan_potion.base.render.Bindable;
+import com.xenoamess.cyan_potion.base.render.FramebufferCapture;
 import com.xenoamess.cyan_potion.base.render.Model;
 import com.xenoamess.cyan_potion.base.render.Shader;
 import com.xenoamess.cyan_potion.base.render.VideoRecorder;
@@ -63,6 +64,7 @@ import org.lwjgl.system.MemoryUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.awt.image.BufferedImage;
 import java.util.ArrayList;
 import java.util.Map;
 import java.util.Objects;
@@ -196,6 +198,7 @@ public class GameWindow extends SubManager implements AbstractMutableArea {
 
     @EqualsAndHashCode.Exclude
     @ToString.Exclude
+    private final FramebufferCapture framebufferCapture = new FramebufferCapture();
     private VideoRecorder videoRecorder = VideoRecorder.fromSystemProperties();
 
     @EqualsAndHashCode.Exclude
@@ -354,6 +357,7 @@ public class GameWindow extends SubManager implements AbstractMutableArea {
         try {
             releaseWindowResources();
         } finally {
+            framebufferCapture.close();
             if (videoRecorder != null) {
                 videoRecorder.close();
                 var probe = GamePerformanceProbe.current();
@@ -561,6 +565,9 @@ public class GameWindow extends SubManager implements AbstractMutableArea {
         framebufferWidth = width[0];
         framebufferHeight = height[0];
         GLFW.glfwSetFramebufferSizeCallback(getWindow(), (handle, pixelWidth, pixelHeight) -> {
+            if (framebufferWidth != pixelWidth || framebufferHeight != pixelHeight) {
+                framebufferCapture.close();
+            }
             framebufferWidth = pixelWidth;
             framebufferHeight = pixelHeight;
         });
@@ -824,6 +831,11 @@ public class GameWindow extends SubManager implements AbstractMutableArea {
         return windowHandle != NULL && isShowing()
                 && framebufferWidth > 0 && framebufferHeight > 0
                 && glfwGetCurrentContext() == windowHandle && !isIconified();
+    }
+
+    /** Captures this window's back buffer on its game thread as a detached top-down image. */
+    public BufferedImage captureBackBuffer(boolean preserveAlpha) {
+        return framebufferCapture.capture(this, preserveAlpha);
     }
 
     /** Returns whether a scene should advance gameplay on this logic update. */
