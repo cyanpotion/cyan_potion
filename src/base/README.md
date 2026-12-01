@@ -26,6 +26,22 @@ framebuffer readback, presentation, and game save writes when they occur. Heroic
 background prefetch and cancellation. Window recording adds captured frames, drops, peak queue depth and
 the time from a stop request to publication.
 
+## Retained ARGB canvases
+
+`ArgbCanvas` keeps a Java2D image across frames. Use `draw(painter)` for a full redraw or
+`draw(rectangle, painter)` for a change with known bounds. The painter uses canvas coordinates and the
+backing raster clips drawing to the rectangle. For a moving object, include its previous and current
+footprints so the painter can erase the old pixels.
+
+On the render thread, `uploadTo(texture)` combines pending changes into a single upload and returns the
+submitted byte count. An unchanged canvas returns zero. First use, replacement storage, or a separate engine
+texture upload triggers a full refresh. Use a dedicated destination texture and use the ordinary texture draw
+path to present it. The performance probe splits Java2D painting from staging and texture upload.
+
+Callers that already own an ARGB buffer can use `Texture.updateArgbPixels(x, y, width, height, pixels)`
+with tightly packed rows. The engine restores the caller's unpack and texture binding state.
+[Native framebuffer comparison](../demo/README.md#windows-原生发布验证)
+
 ## Window video recording
 
 Native games can opt in by setting `-DcyanPotion.video.output=path/to/gameplay.mp4` before the Java main class.

@@ -126,6 +126,11 @@ public class Texture extends NormalResource implements Bindable {
     @ToString.Exclude
     private TextureContext textureContext;
 
+    @JsonIgnore
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    private long pixelRevision;
+
     /**
      * the width of the raw texture pic.
      * notice that this value is irrelevant to the display height.
@@ -206,6 +211,7 @@ public class Texture extends NormalResource implements Bindable {
     public synchronized void setGlTexture2DInt(int glTexture2DInt) {
         if (this.glTexture2DInt != glTexture2DInt) {
             textureContext = null;
+            pixelRevision++;
         }
         this.glTexture2DInt = glTexture2DInt;
     }
@@ -262,7 +268,7 @@ public class Texture extends NormalResource implements Bindable {
     @MainThreadOnly
     public synchronized void updateRgbaPixels(ByteBuffer pixels) {
         validateDirectPixels(Objects.requireNonNull(pixels), getWidth(), getHeight(), 4);
-        updatePixels(false, () -> glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, getWidth(), getHeight(),
+        updatePixels(getWidth(), false, () -> glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, getWidth(), getHeight(),
                 GL_RGBA, GL_UNSIGNED_BYTE, pixels));
     }
 
@@ -276,22 +282,58 @@ public class Texture extends NormalResource implements Bindable {
     @MainThreadOnly
     public synchronized void updateArgbPixels(IntBuffer pixels) {
         validateDirectPixels(Objects.requireNonNull(pixels), getWidth(), getHeight(), 1);
+        uploadArgbPixels(0, 0, getWidth(), getHeight(), pixels);
+    }
+
+    /**
+     * Replaces a region of the allocated texture. Row zero has the same meaning as in the whole-texture upload.
+     * Pixels are packed without padding and start at the buffer's current position.
+     *
+     * @param x horizontal destination offset
+     * @param y vertical destination offset
+     * @param width number of pixels per row
+     * @param height number of rows
+     * @param pixels direct buffer of ARGB integers in its declared byte order
+     * @throws IllegalArgumentException if the region is invalid or the buffer has invalid storage or length
+     * @throws IllegalStateException if the texture has no storage or its OpenGL context is not current
+     */
+    @MainThreadOnly
+    public synchronized void updateArgbPixels(int x, int y, int width, int height, IntBuffer pixels) {
+        if (width <= 0 || height <= 0 || x < 0 || y < 0) {
+            throw new IllegalArgumentException("Texture region must have positive dimensions and nonnegative offsets");
+        }
+        validateDirectPixels(Objects.requireNonNull(pixels), width, height, 1);
+        if (glTexture2DInt == -1 || !isInMemory()) {
+            throw new IllegalStateException("Texture storage must be allocated before updating pixels");
+        }
+        if (x > getWidth() - width || y > getHeight() - height) {
+            throw new IllegalArgumentException("Texture region must fit inside the allocated texture");
+        }
+        uploadArgbPixels(x, y, width, height, pixels);
+    }
+
+    synchronized long pixelRevision() {
+        return pixelRevision;
+    }
+
+    private void uploadArgbPixels(int x, int y, int width, int height, IntBuffer pixels) {
         boolean swapBytes = pixels.order() != ByteOrder.nativeOrder();
-        updatePixels(swapBytes, () -> glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, getWidth(), getHeight(),
+        updatePixels(width, swapBytes, () -> glTexSubImage2D(GL_TEXTURE_2D, 0, x, y, width, height,
                 GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, pixels));
     }
 
-    private void updatePixels(boolean swapBytes, Runnable upload) {
+    private void updatePixels(int uploadWidth, boolean swapBytes, Runnable upload) {
         int texture = getGlTexture2DInt();
         if (texture == -1 || !isInMemory()) {
             throw new IllegalStateException("Texture storage must be allocated before updating pixels");
         }
         GLCapabilities capabilities = requireTextureContext();
         int previousBinding = glGetInteger(GL_TEXTURE_BINDING_2D);
-        try (PixelUnpackState unpack = PixelUnpackState.capture(capabilities, getWidth(), swapBytes)) {
+        try (PixelUnpackState unpack = PixelUnpackState.capture(capabilities, uploadWidth, swapBytes)) {
             unpack.usePackedPixels();
             glBindTexture(GL_TEXTURE_2D, texture);
             upload.run();
+            pixelRevision++;
         } finally {
             glBindTexture(GL_TEXTURE_2D, previousBinding);
         }

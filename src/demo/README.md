@@ -129,3 +129,5 @@ node scripts/model-rendering-smoke.mjs --artifacts-dir $env:TEMP
 在交互桌面使用 JDK 21、Node.js 20+ 和支持 OpenGL 3.3 的驱动运行 `./scripts/verify-native-engine.ps1 -ArtifactsDir F:/cp-audit-tmp/native-validation`。脚本运行原生窗口、帧缓冲、模型和 OpenAL Soft 回环测试，再通过 MCP 操作 Z 轴示例、模型示例和《余烬堤》。原生截图和日志写入指定目录。设置 `CUBISM_CORE_LIBRARY` 可同时验证 Live2D。
 
 GitHub Actions 的 `Windows native engine validation` 在主分支手动运行同一脚本，需要带 `cyan-potion-native` 标签、以交互桌面账号运行的 Windows x64 自托管 runner。
+
+`NativeCanvasUpdateTest` 在实际 GLFW 窗口运行 1280×800 画布的静止、97×63 局部变化和全屏变化负载。每种负载在预热后采样 120 帧，报告上传次数、字节数以及重绘、传输和呈现的 P50/P95。用整帧实现做像素对照，持续测试包含半透明像素、透明清除、窗口缩放和 GL 裁剪。

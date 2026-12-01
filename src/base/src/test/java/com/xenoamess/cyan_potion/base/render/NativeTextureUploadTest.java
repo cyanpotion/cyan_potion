@@ -11,6 +11,9 @@ import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
 
 import javax.imageio.ImageIO;
+import java.awt.AlphaComposite;
+import java.awt.Color;
+import java.awt.Rectangle;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -208,6 +211,91 @@ class NativeTextureUploadTest {
                         assertTexturePixels(width, 2, rgba, stack);
                     }
                 }
+            }
+        });
+    }
+
+    @Test
+    void updatesOddWidthRegionsFromAnOffsetAndRestoresUnpackState() {
+        withContext(() -> {
+            int callerTexture = glGenTextures();
+            int unpackBuffer = glGenBuffers();
+            try (Texture texture = texture(); MemoryStack stack = MemoryStack.stackPush()) {
+                texture.bake(6, 4, stack.calloc(6 * 4 * Integer.BYTES));
+                glBindTexture(GL_TEXTURE_2D, callerTexture);
+                setUnpackState(unpackBuffer);
+                ByteOrder foreignOrder = ByteOrder.nativeOrder() == ByteOrder.BIG_ENDIAN
+                        ? ByteOrder.LITTLE_ENDIAN : ByteOrder.BIG_ENDIAN;
+                IntBuffer source = stack.malloc(7 * Integer.BYTES).order(foreignOrder).asIntBuffer();
+                source.put(0xFFFFFFFF);
+                ByteBuffer expected = stack.calloc(6 * 4 * Integer.BYTES);
+                for (int y = 0; y < 2; y++) {
+                    for (int x = 0; x < 3; x++) {
+                        int index = y * 3 + x;
+                        source.put(0x70302010 | index);
+                        int offset = ((y + 1) * 6 + x + 2) * Integer.BYTES;
+                        expected.put(offset, (byte) 0x30).put(offset + 1, (byte) 0x20)
+                                .put(offset + 2, (byte) (0x10 | index)).put(offset + 3, (byte) 0x70);
+                    }
+                }
+                source.flip().position(1);
+
+                assertThrows(IllegalArgumentException.class, () -> texture.updateArgbPixels(4, 1, 3, 2, source));
+                assertThrows(IllegalArgumentException.class, () -> texture.updateArgbPixels(0, 0, 3, 3, source));
+                texture.updateArgbPixels(2, 1, 3, 2, source);
+                assertUnpackState(unpackBuffer);
+                assertEquals(callerTexture, glGetInteger(GL_TEXTURE_BINDING_2D));
+                assertEquals(1, source.position());
+                assertEquals(7, source.limit());
+                assertEquals(96, texture.getResourceManager().getTotalMemorySize());
+                texture.bind();
+                assertTexturePixels(6, 4, expected, stack);
+            } finally {
+                glDeleteBuffers(unpackBuffer);
+                glDeleteTextures(callerTexture);
+            }
+        });
+    }
+
+    @Test
+    void retainedCanvasClipsAndBatchesChangesThenRepublishesAfterTextureReplacement() {
+        withContext(() -> {
+            try (Texture texture = texture(); MemoryStack stack = MemoryStack.stackPush()) {
+                var canvas = new ArgbCanvas(4, 4);
+                assertEquals(64, canvas.uploadTo(texture));
+                assertEquals(0, canvas.uploadTo(texture));
+                canvas.draw(new Rectangle(4, 0, 1, 1), g -> fail("Outside a clipped canvas"));
+                assertEquals(0, canvas.uploadTo(texture));
+                canvas.draw(new Rectangle(-1, 1, 3, 1), g -> {
+                    g.setClip(null);
+                    g.setComposite(AlphaComposite.Src);
+                    g.setColor(new Color(0x73443322, true));
+                    g.fillRect(0, 0, 4, 4);
+                });
+                canvas.draw(new Rectangle(1, 2, 1, 1), g -> {
+                    g.setColor(Color.RED);
+                    g.fillRect(1, 2, 1, 1);
+                });
+                assertEquals(16, canvas.uploadTo(texture));
+                assertEquals(0, canvas.uploadTo(texture));
+                ByteBuffer expected = stack.calloc(64);
+                for (int x = 0; x < 2; x++) {
+                    int offset = 16 + x * Integer.BYTES;
+                    expected.put(offset, (byte) 0x44).put(offset + 1, (byte) 0x33)
+                            .put(offset + 2, (byte) 0x22).put(offset + 3, (byte) 0x73);
+                }
+                expected.put(36, (byte) 255).put(39, (byte) 255);
+                texture.bind();
+                assertTexturePixels(4, 4, expected, stack);
+
+                texture.bake(4, 4, null);
+                assertEquals(64, canvas.uploadTo(texture));
+                texture.bind();
+                assertTexturePixels(4, 4, expected, stack);
+                texture.updateArgbPixels(1, 2, 1, 1, stack.ints(0x80112233));
+                assertEquals(64, canvas.uploadTo(texture));
+                assertTexturePixels(4, 4, expected, stack);
+                assertEquals(0, canvas.uploadTo(texture));
             }
         });
     }
