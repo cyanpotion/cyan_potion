@@ -1,14 +1,19 @@
 package com.xenoamess.cyan_potion.base.render;
 
+import org.apache.commons.vfs2.Capability;
 import org.apache.commons.vfs2.FileContent;
 import org.apache.commons.vfs2.FileSystemException;
+import org.apache.commons.vfs2.RandomAccessContent;
+import org.apache.commons.vfs2.util.RandomAccessMode;
 
 import javax.imageio.ImageIO;
+import javax.imageio.stream.ImageInputStreamImpl;
 import javax.imageio.stream.MemoryCacheImageInputStream;
 import java.awt.image.BufferedImage;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.Objects;
 
 /** Decodes image assets using the installed ImageIO readers. */
 public final class ImageDecoding {
@@ -38,6 +43,23 @@ public final class ImageDecoding {
     }
 
     static BufferedImage read(FileContent content) throws IOException {
+        var file = content.getFile();
+        if ("file".equals(file.getName().getScheme())
+                && file.getFileSystem().hasCapability(Capability.RANDOM_ACCESS_READ)) {
+            RandomAccessContent access;
+            try {
+                access = content.getRandomAccessContent(RandomAccessMode.READ);
+            } catch (FileSystemException unavailable) {
+                return readStream(content);
+            }
+            try (access; var input = new LocalImageInput(access)) {
+                return ImageIO.read(input);
+            }
+        }
+        return readStream(content);
+    }
+
+    private static BufferedImage readStream(FileContent content) throws IOException {
         long size = -1;
         if ("file".equals(content.getFile().getName().getScheme())) {
             try {
@@ -66,6 +88,74 @@ public final class ImageDecoding {
 
         ImageInput(InputStream input) {
             super(input);
+        }
+
+        @Override
+        public void close() throws IOException {
+            if (!closed) {
+                closed = true;
+                super.close();
+            }
+        }
+    }
+
+    /** A seekable view with one read buffer. The caller owns the VFS handle. */
+    private static final class LocalImageInput extends ImageInputStreamImpl {
+        private static final int MAX_BUFFER_BYTES = 32 * 1024;
+
+        private final RandomAccessContent access;
+        private final InputStream source;
+        private final byte[] buffer;
+        private long bufferStart;
+        private int bufferedLength;
+        private boolean closed;
+
+        LocalImageInput(RandomAccessContent access) throws IOException {
+            this.access = access;
+            source = access.getInputStream();
+            long length = length();
+            buffer = new byte[length < 0 ? MAX_BUFFER_BYTES : (int) Math.min(MAX_BUFFER_BYTES, Math.max(1, length))];
+        }
+
+        private int bufferedBytes() throws IOException {
+            if (streamPos < bufferStart || streamPos - bufferStart >= bufferedLength) {
+                access.seek(streamPos);
+                bufferStart = streamPos;
+                bufferedLength = 0;
+                bufferedLength = source.read(buffer);
+            }
+            return Math.max(0, bufferedLength - (int) (streamPos - bufferStart));
+        }
+
+        @Override
+        public int read() throws IOException {
+            checkClosed();
+            bitOffset = 0;
+            if (bufferedBytes() == 0) return -1;
+            return buffer[(int) (streamPos++ - bufferStart)] & 0xff;
+        }
+
+        @Override
+        public int read(byte[] bytes, int offset, int length) throws IOException {
+            checkClosed();
+            Objects.checkFromIndexSize(offset, length, bytes.length);
+            bitOffset = 0;
+            if (length == 0) return 0;
+            int count = Math.min(length, bufferedBytes());
+            if (count == 0) return -1;
+            System.arraycopy(buffer, (int) (streamPos - bufferStart), bytes, offset, count);
+            streamPos += count;
+            return count;
+        }
+
+        @Override
+        public long length() {
+            try {
+                checkClosed();
+                return access.length();
+            } catch (IOException unavailable) {
+                return -1;
+            }
         }
 
         @Override

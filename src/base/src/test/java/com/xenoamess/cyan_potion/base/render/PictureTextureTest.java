@@ -2,6 +2,7 @@ package com.xenoamess.cyan_potion.base.render;
 
 import com.xenoamess.cyan_potion.base.memory.ResourceInfo;
 import com.xenoamess.cyan_potion.base.memory.ResourceManager;
+import org.apache.commons.vfs2.VFS;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -12,6 +13,7 @@ import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Random;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -84,6 +86,34 @@ class PictureTextureTest {
             assertTrue(texture.load());
             assertTrue(texture.isInMemory());
             assertArrayEquals(argb, texture.argb);
+        }
+    }
+
+    @Test
+    void localPicturesDecodeAcrossBufferBoundariesAndReleaseTheFile(@TempDir Path directory) throws IOException {
+        int width = 384;
+        int height = 384;
+        var random = new Random(42);
+        int[] pixels = random.ints(width * height).toArray();
+        for (String format : List.of("png", "jpeg")) {
+            var source = new BufferedImage(width, height, format.equals("png")
+                    ? BufferedImage.TYPE_4BYTE_ABGR : BufferedImage.TYPE_3BYTE_BGR);
+            source.setRGB(0, 0, width, height, pixels, 0, width);
+            Path file = directory.resolve("many pages." + format);
+            assertTrue(ImageIO.write(source, format, file.toFile()));
+            assertTrue(Files.size(file) > 2 * 32 * 1024);
+            var expected = ImageIO.read(file.toFile());
+
+            try (var resource = VFS.getManager().resolveFile(file.toUri().toString())) {
+                var content = resource.getContent();
+                var actual = ImageDecoding.read(content);
+                assertEquals(width, actual.getWidth());
+                assertEquals(height, actual.getHeight());
+                assertArrayEquals(expected.getRGB(0, 0, width, height, null, 0, width),
+                        actual.getRGB(0, 0, width, height, null, 0, width));
+                assertFalse(content.isOpen());
+                Files.move(file, directory.resolve("released." + format));
+            }
         }
     }
 

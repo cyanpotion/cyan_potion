@@ -73,8 +73,9 @@ descriptors from the interner in small batches. File-based loaders resolve the V
 VFS shares file handles that callers still hold and allows the garbage collector to reclaim idle file handles.
 
 `ImageDecoding.readResource(Anchor.class, resourceName)` decodes bundled images using the installed ImageIO readers.
-Bundled images and local picture textures with a known encoded length of up to 4 MiB use a memory cache per image.
-Other resources use the configured ImageIO cache.
+Seekable local picture textures use a read buffer of up to 32 KiB. Bundled images of up to 4 MiB use a memory
+cache per image. The stream fallback for local pictures uses the same size limit. Other resources use the
+configured ImageIO cache.
 
 `ResourceManager.usage()` reports registered keys, resident instances and tracked resident bytes
 separately. The native release suite checks repeated OpenGL texture and OpenAL buffer release.
