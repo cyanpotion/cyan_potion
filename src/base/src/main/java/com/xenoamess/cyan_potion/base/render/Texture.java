@@ -51,7 +51,6 @@ import org.apache.batik.transcoder.TranscoderInput;
 import org.apache.batik.transcoder.TranscoderOutput;
 import org.apache.batik.transcoder.image.ImageTranscoder;
 
-import javax.imageio.ImageIO;
 import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.Rectangle;
@@ -564,8 +563,8 @@ public class Texture extends NormalResource implements Bindable {
         assert (resourceInfo.getType().equals(STRING_PICTURE));
 
         BufferedImage bufferedImage;
-        try (InputStream inputStream = resourceInfo.getFileObject().getContent().getInputStream()) {
-            bufferedImage = ImageIO.read(inputStream);
+        try {
+            bufferedImage = ImageDecoding.read(resourceInfo.getFileObject().getContent());
         } catch (IOException e) {
             LOGGER.error("Cannot read picture texture: {}", resourceInfo, e);
             return false;
