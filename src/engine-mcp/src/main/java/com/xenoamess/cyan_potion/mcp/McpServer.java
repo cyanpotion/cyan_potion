@@ -17,6 +17,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpConnectTimeoutException;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
@@ -30,6 +31,8 @@ import java.util.Set;
 public final class McpServer {
     private static final String EVENT_STREAM_METADATA = "com.xenoamess.cyan-potion/eventStreamId";
     private static final String SESSION_RECOVERY = ". Start the game or select its current session file.";
+    private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(12);
+    private static final Duration SCREENSHOT_TIMEOUT = Duration.ofSeconds(30);
     private static final ObjectReader GAME_RESPONSES = AutomationBridge.JSON.reader()
             .with(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS);
     private static final ObjectWriter STDIO_RESPONSES = AutomationBridge.JSON.writer()
@@ -289,19 +292,23 @@ public final class McpServer {
         }
         URI uri = URI.create(session.path("url").asText());
         if (!"http".equals(uri.getScheme()) || !"127.0.0.1".equals(uri.getHost()) || !"/automation".equals(uri.getPath())) throw new IllegalArgumentException("Session endpoint must be the local engine bridge");
+        String operationName = operation.path("operation").asText();
+        boolean screenshot = "screenshot".equals(operationName);
         HttpRequest request = HttpRequest.newBuilder(uri)
-                .timeout(Duration.ofSeconds(12))
+                .timeout(screenshot ? SCREENSHOT_TIMEOUT : REQUEST_TIMEOUT)
                 .header("Content-Type", "application/json")
                 .header("Authorization", "Bearer " + session.path("token").asText())
                 .POST(HttpRequest.BodyPublishers.ofByteArray(AutomationBridge.JSON.writeValueAsBytes(operation)))
                 .build();
-        String operationName = operation.path("operation").asText();
         try {
             return client.send(request, HttpResponse.BodyHandlers.ofByteArray());
         } catch (ConnectException | HttpConnectTimeoutException failure) {
             throw new IOException("Cannot connect to the local engine using session file " + sessionFile
                     + SESSION_RECOVERY + " " + failure, failure);
         } catch (IOException failure) {
+            if (screenshot && failure instanceof HttpTimeoutException) {
+                throw new IOException("Timed out waiting for the engine screenshot response", failure);
+            }
             if ("command".equals(operationName)) {
                 throw new IOException("Command outcome is unknown. Check engine_status or engine_events before retrying. "
                         + failure, failure);
