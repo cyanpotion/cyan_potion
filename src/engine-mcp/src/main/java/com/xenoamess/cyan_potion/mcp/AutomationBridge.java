@@ -302,8 +302,13 @@ public final class AutomationBridge implements AutoCloseable {
                 var response = dispatch(job.request, frame);
                 job.executionNanos = System.nanoTime() - job.startedAt;
                 job.result.complete(response);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                job.result.completeExceptionally(interrupted);
+                return;
+            } catch (Exception failure) {
+                job.result.completeExceptionally(failure);
             }
-            catch (Exception failure) { job.result.completeExceptionally(failure); }
         }
     }
 

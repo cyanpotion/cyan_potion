@@ -43,6 +43,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.LockSupport;
 import javax.imageio.ImageIO;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledOnOs;
@@ -1328,6 +1329,52 @@ class McpServerTest {
         } finally {
             owner.shutdownNow();
             callers.shutdownNow();
+        }
+    }
+
+    @Test void captureInterruptionRemainsVisibleToTheFrameOwner(@TempDir Path directory) throws Exception {
+        Path session = directory.resolve("session.json");
+        var entered = new CountDownLatch(1);
+        var pending = new CountDownLatch(1);
+        AutomationTarget target = new AutomationTarget() {
+            public JsonNode state() { return null; }
+            public List<Command> commands() { return List.of(); }
+            public JsonNode execute(String name, JsonNode arguments) { return null; }
+            public byte[] screenshot() { throw new UnsupportedOperationException(); }
+
+            @Override public PreparedScreenshot prepareScreenshot() throws InterruptedException {
+                entered.countDown();
+                pending.await();
+                throw new AssertionError("The capture must be interrupted");
+            }
+        };
+        var caller = Executors.newSingleThreadExecutor();
+        try (var bridge = new AutomationBridge(target, session, 0)) {
+            var stopped = new FutureTask<>(() -> {
+                while (entered.getCount() != 0 && !Thread.currentThread().isInterrupted()) {
+                    bridge.drain();
+                    LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(5));
+                }
+                return Thread.currentThread().isInterrupted();
+            });
+            var owner = new Thread(stopped, "interrupted-frame-owner");
+            owner.setDaemon(true);
+            var client = new McpServer(session);
+            initialize(client);
+            owner.start();
+            try {
+                var capture = caller.submit(() -> client.process(rpc(2, "tools/call",
+                        Map.of("name", "engine_screenshot"))).path("result"));
+                assertTrue(entered.await(5, TimeUnit.SECONDS));
+                owner.interrupt();
+                assertToolError(capture.get(5, TimeUnit.SECONDS), "InterruptedException");
+                assertTrue(stopped.get(5, TimeUnit.SECONDS), "The bridge must preserve the owner's interrupt");
+            } finally {
+                owner.interrupt();
+                owner.join(5_000);
+            }
+        } finally {
+            caller.shutdownNow();
         }
     }
 
