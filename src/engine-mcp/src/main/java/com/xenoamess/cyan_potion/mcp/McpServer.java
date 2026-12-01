@@ -241,17 +241,17 @@ public final class McpServer {
                 default -> throw new IllegalArgumentException("Unknown tool");
             }
             boolean events = "engine_events".equals(tool);
-            HttpResponse<byte[]> response = request(operation);
+            HttpResponse<BridgeBody> response = request(operation, streamBinaryImages);
             if (response.statusCode() != 200) {
-                JsonNode failure = AutomationBridge.JSON.readTree(response.body());
+                JsonNode failure = AutomationBridge.JSON.readTree(response.body().bytes());
                 throw new IllegalStateException(failure.path("error").asText("Engine request failed"));
             }
             if ("engine_screenshot".equals(tool)) {
                 return result(id, screenshotResult(response, streamBinaryImages));
             }
             JsonNode body = switch (tool) {
-                case "engine_status", "engine_command", "engine_events" -> GAME_RESPONSES.readTree(response.body());
-                default -> AutomationBridge.JSON.readTree(response.body());
+                case "engine_status", "engine_command", "engine_events" -> GAME_RESPONSES.readTree(response.body().bytes());
+                default -> AutomationBridge.JSON.readTree(response.body().bytes());
             };
             ObjectNode toolResult = AutomationBridge.JSON.createObjectNode();
             toolResult.putArray("content").addObject().put("type", "text")
@@ -276,7 +276,7 @@ public final class McpServer {
         }
     }
 
-    private static ObjectNode screenshotResult(HttpResponse<byte[]> response, boolean streamBinaryImages)
+    private static ObjectNode screenshotResult(HttpResponse<BridgeBody> response, boolean streamBinaryImages)
             throws IOException {
         var headers = response.headers();
         var result = AutomationBridge.JSON.createObjectNode();
@@ -284,11 +284,14 @@ public final class McpServer {
                 .put("type", "image").put("mimeType", AutomationBridge.PNG_TYPE);
         JsonNode frame;
         if (AutomationBridge.PNG_TYPE.equalsIgnoreCase(headers.firstValue("Content-Type").orElse(""))) {
-            byte[] png = response.body();
-            if (!AutomationBridge.hasPngBoundaries(png)) {
+            PngBuffers buffers = response.body().png();
+            byte[] png = response.body().bytes();
+            if (!(buffers == null ? AutomationBridge.hasPngBoundaries(png) : buffers.hasPngBoundaries())) {
                 throw new IOException("Engine response did not contain a complete PNG image");
             }
-            if (streamBinaryImages) {
+            if (buffers != null) {
+                image.putPOJO("data", buffers);
+            } else if (streamBinaryImages) {
                 image.put("data", png);
             } else {
                 image.put("data", Base64.getEncoder().encodeToString(png));
@@ -302,7 +305,7 @@ public final class McpServer {
                     .put("presentationFrame", presentation.getAsLong()).put("gameStep", step.getAsLong()) : null;
         } else {
             // Older engines reply with Base64 JSON even when the client requests PNG.
-            JsonNode body = AutomationBridge.JSON.readTree(response.body());
+            JsonNode body = AutomationBridge.JSON.readTree(response.body().bytes());
             image.put("data", body.path("data").asText());
             frame = body.path("frame");
         }
@@ -312,7 +315,21 @@ public final class McpServer {
         return result;
     }
 
-    private HttpResponse<byte[]> request(JsonNode operation) throws Exception {
+    private record BridgeBody(byte[] bytes, PngBuffers png) { }
+
+    private static HttpResponse.BodySubscriber<BridgeBody> readBody(HttpResponse.ResponseInfo info, boolean bufferPng) {
+        if (bufferPng && info.statusCode() == 200
+                && AutomationBridge.PNG_TYPE.equalsIgnoreCase(info.headers().firstValue("Content-Type").orElse(""))) {
+            long length = info.headers().firstValueAsLong("Content-Length").orElse(0);
+            if (length > 0 && length <= Integer.MAX_VALUE) {
+                return HttpResponse.BodySubscribers.mapping(PngBuffers.subscriber(), png -> new BridgeBody(null, png));
+            }
+        }
+        return HttpResponse.BodySubscribers.mapping(HttpResponse.BodySubscribers.ofByteArray(),
+                bytes -> new BridgeBody(bytes, null));
+    }
+
+    private HttpResponse<BridgeBody> request(JsonNode operation, boolean streamBinaryImages) throws Exception {
         JsonNode session;
         try (var input = Files.newInputStream(sessionFile)) {
             session = AutomationBridge.REQUEST_DOCUMENTS.readTree(input);
@@ -338,7 +355,7 @@ public final class McpServer {
             request.header("Accept", AutomationBridge.PNG_TYPE);
         }
         try {
-            return client.send(request.build(), HttpResponse.BodyHandlers.ofByteArray());
+            return client.send(request.build(), info -> readBody(info, screenshot && streamBinaryImages));
         } catch (ConnectException | HttpConnectTimeoutException failure) {
             throw new IOException("Cannot connect to the local engine using session file " + sessionFile
                     + SESSION_RECOVERY + " " + failure, failure);

@@ -11,6 +11,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
@@ -263,6 +264,15 @@ public final class AutomationBridge implements AutoCloseable {
                 && Arrays.mismatch(png, 0, PNG_HEADER_PREFIX.length, PNG_HEADER_PREFIX, 0, PNG_HEADER_PREFIX.length) == -1
                 && Arrays.mismatch(png, png.length - PNG_IEND_CHUNK.length, png.length,
                         PNG_IEND_CHUNK, 0, PNG_IEND_CHUNK.length) == -1;
+    }
+
+    static boolean hasPngBoundaries(InputStream png, int length) throws IOException {
+        if (length < PNG_HEADER_BYTES + PNG_IEND_CHUNK.length
+                || !Arrays.equals(png.readNBytes(PNG_HEADER_PREFIX.length), PNG_HEADER_PREFIX)) {
+            return false;
+        }
+        png.skipNBytes(length - PNG_HEADER_PREFIX.length - PNG_IEND_CHUNK.length);
+        return Arrays.equals(png.readNBytes(PNG_IEND_CHUNK.length), PNG_IEND_CHUNK);
     }
 
     private synchronized boolean enqueue(Job job) {
