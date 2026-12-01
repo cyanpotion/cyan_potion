@@ -33,6 +33,7 @@ import lombok.ToString;
 import org.apache.commons.io.IOUtils;
 import org.apache.commons.vfs2.FileObject;
 import org.apache.commons.vfs2.FileSystemException;
+import org.apache.commons.vfs2.cache.WeakRefFilesCache;
 import org.apache.commons.vfs2.impl.StandardFileSystemManager;
 import org.apache.commons.vfs2.provider.UriParser;
 import org.lwjgl.opengl.GL;
@@ -80,9 +81,10 @@ public class ResourceManager extends SubManager {
     private static final StandardFileSystemManager FILE_SYSTEM_MANAGER = loadFileSystemManager();
 
     private static StandardFileSystemManager loadFileSystemManager() {
-        StandardFileSystemManager fileSystemManager = new org.apache.commons.vfs2.impl.StandardFileSystemManager();
+        StandardFileSystemManager fileSystemManager = new StandardFileSystemManager();
         fileSystemManager.setLogger(null);
         try {
+            fileSystemManager.setFilesCache(new WeakRefFilesCache());
             fileSystemManager.init();
             fileSystemManager.setBaseFile(new File(System.getProperty("user.dir")));
         } catch (FileSystemException e) {

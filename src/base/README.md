@@ -68,6 +68,7 @@ A replacement for the same descriptor and a resource that failed to close remain
 `ResourceInfo.of` shares reachable descriptors within each resource class. Later lookups clear collected
 descriptors from the interner in small batches. File-based loaders resolve the VFS object on the first
 `getFileObject()` call, so generated resources and descriptors used only as keys skip file resolution.
+VFS shares file handles that callers still hold and allows the garbage collector to reclaim idle file handles.
 
 `ResourceManager.usage()` reports registered keys, resident instances and tracked resident bytes
 separately. The native release suite checks repeated OpenGL texture and OpenAL buffer release.

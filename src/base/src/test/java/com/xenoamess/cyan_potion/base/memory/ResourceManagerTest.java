@@ -31,9 +31,12 @@ import com.xenoamess.cyan_potion.base.visual.Font;
 import org.apache.commons.vfs2.FileObject;
 import org.apache.commons.vfs2.FileSystemException;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.lang.ref.ReferenceQueue;
+import java.lang.ref.WeakReference;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -41,7 +44,10 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
@@ -234,6 +240,48 @@ public class ResourceManagerTest {
     @Test
     public void testGetFileSystemManager() {
         assertNotNull(ResourceManager.getFILE_SYSTEM_MANAGER());
+    }
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "RUN_LONG_TESTS", matches = "true")
+    void vfsReleasesUnusedHandlesWhileSharingAFileThatIsStillOpen(@TempDir Path directory) throws Exception {
+        Path activePath = Files.writeString(directory.resolve("active.txt"), "still readable");
+        Path idlePath = Files.writeString(directory.resolve("idle.txt"), "transient");
+        var collected = new ReferenceQueue<FileObject>();
+        var retired = new WeakReference<>(ResourceManager.resolveFile(idlePath.toUri().toString()), collected);
+
+        try (FileObject active = ResourceManager.resolveFile(activePath.toUri().toString());
+             var input = active.getContent().getInputStream()) {
+            for (int attempt = 0; attempt < 20 && !retired.refersTo(null); attempt++) {
+                System.gc();
+                collected.remove(100);
+            }
+            assertTrue(retired.refersTo(null), "unused file should be reclaimed without memory exhaustion");
+            assertSame(active, ResourceManager.resolveFile(activePath.toString()));
+            assertEquals("still readable", new String(input.readAllBytes(), UTF_8));
+            assertEquals("transient", ResourceManager.loadString(idlePath.toString()));
+        }
+    }
+
+    @Test
+    void readsAnArchiveMemberAndItsRelativeSibling(@TempDir Path directory) throws Exception {
+        Path archive = directory.resolve("assets.zip");
+        try (var output = new ZipOutputStream(Files.newOutputStream(archive))) {
+            for (String name : List.of("map.txt", "tiles.txt")) {
+                output.putNextEntry(new ZipEntry("data/" + name));
+                output.write(name.getBytes(UTF_8));
+                output.closeEntry();
+            }
+        }
+
+        FileObject file = ResourceManager.resolveFile("zip:" + archive.toUri() + "!/data/map.txt");
+        assertNotNull(file);
+        try (file; FileObject sibling = file.getParent().resolveFile("tiles.txt")) {
+            assertEquals("map.txt", ResourceManager.loadString(file));
+            assertEquals("tiles.txt", ResourceManager.loadString(sibling));
+        } finally {
+            ResourceManager.getFILE_SYSTEM_MANAGER().closeFileSystem(file.getFileSystem());
+        }
     }
 
     @Test
