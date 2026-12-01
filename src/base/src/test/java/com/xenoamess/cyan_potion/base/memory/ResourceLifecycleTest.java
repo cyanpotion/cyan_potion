@@ -9,6 +9,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
@@ -533,6 +534,8 @@ class ResourceLifecycleTest {
 
     @Test
     void aCachedHandleCanLoadAgainAfterConcurrentCloseAndReplacement() throws Exception {
+        // The lookup must run while closing is blocked, even on a two-core CI runner.
+        var operations = Executors.newFixedThreadPool(2);
         try (var game = new GameManager()) {
             var manager = game.getResourceManager();
             var descriptor = ResourceInfo.of(TestResource.class, "test", "replace-during-close");
@@ -551,10 +554,10 @@ class ResourceLifecycleTest {
                     throw new AssertionError(interrupted);
                 }
             };
-            var close = CompletableFuture.runAsync(manager::close);
+            var close = CompletableFuture.runAsync(manager::close, operations);
             try {
                 assertTrue(closing.await(5, TimeUnit.SECONDS));
-                var hit = CompletableFuture.supplyAsync(() -> manager.fetchResource(descriptor));
+                var hit = CompletableFuture.supplyAsync(() -> manager.fetchResource(descriptor), operations);
                 TestResource fetched = hit.get(5, TimeUnit.SECONDS);
                 assertSame(original, fetched);
 
@@ -577,6 +580,8 @@ class ResourceLifecycleTest {
                 release.countDown();
                 close.get(5, TimeUnit.SECONDS);
             }
+        } finally {
+            operations.shutdownNow();
         }
     }
 
