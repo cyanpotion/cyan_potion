@@ -68,15 +68,23 @@ class ResourceLifecycleTest {
             });
             var closed = new TestResource(game, 32, () -> true);
             var loaded = new TestResource(game, 64, () -> true);
+            var manager = game.getResourceManager();
+            var closedKey = ResourceInfo.of(TestResource.class, "test", "transient-close");
+            var loadedKey = ResourceInfo.of(TestResource.class, "test", "transient-load");
+            manager.putResource(closedKey, closed);
+            manager.putResource(loadedKey, loaded);
             try {
                 assertTrue(started.await(5, TimeUnit.SECONDS));
                 assertTrue(closed.startLoad());
                 assertTrue(loaded.startLoad());
                 assertEquals(2, workers.getQueue().size());
+                assertFalse(manager.unregisterIfUnused(closedKey, closed));
 
                 closed.close();
+                assertTrue(manager.unregisterIfUnused(closedKey, closed));
                 int queuedAfterClose = workers.getQueue().size();
                 assertTrue(loaded.load());
+                assertFalse(manager.unregisterIfUnused(loadedKey, loaded));
                 int queuedAfterLoad = workers.getQueue().size();
                 release.countDown();
                 assertTrue(occupied.get(5, TimeUnit.SECONDS));
@@ -91,6 +99,26 @@ class ResourceLifecycleTest {
             } finally {
                 release.countDown();
             }
+        }
+    }
+
+    @Test
+    void retiringARegistrationDoesNotRemoveAnotherInstanceOrManager() {
+        try (var game = new GameManager(); var other = new GameManager()) {
+            var manager = game.getResourceManager();
+            var key = ResourceInfo.of(TestResource.class, "test", "transient");
+            var old = new TestResource(game, 32, () -> true);
+            var replacement = new TestResource(game, 64, () -> true);
+            var foreign = new TestResource(other, 32, () -> true);
+            manager.putResource(key, old);
+            manager.putResource(key, replacement);
+
+            assertFalse(manager.unregisterIfUnused(key, old));
+            assertThrows(IllegalArgumentException.class, () -> manager.unregisterIfUnused(key, foreign));
+            assertSame(replacement, manager.getResource(key));
+            assertTrue(manager.unregisterIfUnused(key, replacement));
+            assertFalse(manager.unregisterIfUnused(key, replacement));
+            assertEquals(new ResourceManager.Usage(0, 0, 0), manager.usage());
         }
     }
 

@@ -68,6 +68,28 @@ class NativeSpineTextureUploadTest {
     }
 
     @Test
+    void repeatedlyReleasesAtlasAndReplacementTexturesBeforeTheRendererCloses() throws IOException {
+        var files = createAssetFiles();
+        withRenderer(renderer -> {
+            for (int i = 0; i < 32; i++) {
+                int atlasTexture;
+                int replacementTexture;
+                try (SpineAsset asset = renderer.load(files.skeleton(), files.atlas(), 1, false)) {
+                    var region = (RegionAttachment) asset.newPlayback().skeleton().findSlot("image").getAttachment();
+                    atlasTexture = region.getRegion().getTexture().getTextureObjectHandle();
+                    replacementTexture = asset.loadRegion(files.image()).getTexture().getTextureObjectHandle();
+                    assertNotEquals(atlasTexture, replacementTexture);
+                    assertTrue(glIsTexture(atlasTexture));
+                    assertTrue(glIsTexture(replacementTexture));
+                }
+                assertFalse(glIsTexture(atlasTexture));
+                assertFalse(glIsTexture(replacementTexture));
+            }
+            assertEquals(GL_NO_ERROR, glGetError());
+        });
+    }
+
+    @Test
     void restoresUnpackSettingsWhenTheUploadChangesThemAndFails() {
         withRenderer(renderer -> {
             glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);

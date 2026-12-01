@@ -131,3 +131,5 @@ node scripts/model-rendering-smoke.mjs --artifacts-dir $env:TEMP
 GitHub Actions 的 `Windows native engine validation` 在主分支手动运行同一脚本，需要带 `cyan-potion-native` 标签、以交互桌面账号运行的 Windows x64 自托管 runner。
 
 `NativeCanvasUpdateTest` 在实际 GLFW 窗口运行 1280×800 画布的静止、97×63 局部变化和全屏变化负载。每种负载在预热后采样 120 帧，报告上传次数、字节数以及重绘、传输和呈现的 P50/P95。用整帧实现做像素对照，持续测试包含半透明像素、透明清除、窗口缩放和 GL 裁剪。
+
+资源生命周期验证还覆盖临时纹理和 OpenAL Soft 缓冲的重复创建与释放、待加载和失败重试的注册保护、多次 Spine 图集和替换纹理释放。

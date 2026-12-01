@@ -381,6 +381,28 @@ public class ResourceManager extends SubManager {
     }
 
     /**
+     * Removes a registered transient resource after the caller has closed it and retired its use.
+     * The registration is left in place if the expected instance is resident, has an outstanding preload,
+     * or has already been replaced. Ordinary resource close keeps its registration for later reuse.
+     *
+     * @param descriptor the registration to remove
+     * @param expected the retired instance previously registered for that descriptor
+     * @param <T> the resource type
+     * @return whether this invocation removed the registration
+     * @throws IllegalArgumentException if the instance belongs to a different manager
+     */
+    public synchronized <T extends NormalResource> boolean unregisterIfUnused(ResourceInfo<T> descriptor, T expected) {
+        requireOwnedResource(expected);
+        var cache = defaultResourcesURIMapGet(descriptor.getResourceClass());
+        if (cache == null || cache.get(descriptor) != expected || expected.isInMemory()
+                || residentSizes.containsKey(expected) || resourcesWithPreloads.containsValue(expected)) {
+            return false;
+        }
+        cache.remove(descriptor);
+        return true;
+    }
+
+    /**
      * put resource into efaultResourcesURIMap
      *
      * @param <T>              resource class

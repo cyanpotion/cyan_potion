@@ -1,6 +1,7 @@
 package com.xenoamess.cyan_potion.base.render;
 
 import com.xenoamess.cyan_potion.base.GameManager;
+import com.xenoamess.cyan_potion.base.memory.ResourceInfo;
 import com.xenoamess.cyan_potion.base.memory.ResourceManager;
 import com.xenoamess.cyan_potion.base.steam.SteamTextureUtils;
 import org.junit.jupiter.api.Test;
@@ -297,6 +298,40 @@ class NativeTextureUploadTest {
                 assertTexturePixels(4, 4, expected, stack);
                 assertEquals(0, canvas.uploadTo(texture));
             }
+        });
+    }
+
+    @Test
+    void repeatedNativeTextureCleanupCanReleaseTransientKeys() {
+        withContext(() -> {
+            int iterations = 256;
+            for (boolean unregister : new boolean[]{false, true}) {
+                try (var manager = new ResourceManager(null); var stack = MemoryStack.stackPush()) {
+                    IntBuffer pixel = stack.ints(0xAA224466);
+                    for (int i = 0; i < iterations; i++) {
+                        var key = ResourceInfo.of(Texture.class, Texture.STRING_PURE_COLOR, "transient-texture-" + i);
+                        Texture texture = manager.fetchResource(key);
+                        int handle;
+                        try (texture) {
+                            texture.bake(256, 128, null);
+                            texture.updateArgbPixels(0, 0, 1, 1, pixel);
+                            handle = texture.getGlTexture2DInt();
+                            assertTrue(glIsTexture(handle));
+                            assertEquals(131072, manager.usage().residentBytes());
+                        }
+                        assertFalse(glIsTexture(handle));
+                        assertEquals(0, manager.usage().residentResources());
+                        if (unregister) {
+                            assertTrue(manager.unregisterIfUnused(key, texture));
+                        }
+                    }
+                    var usage = manager.usage();
+                    assertEquals(new ResourceManager.Usage(0, 0, unregister ? 0 : iterations), usage);
+                    System.out.println("Texture churn " + (unregister ? "unregister" : "close")
+                            + " after " + iterations + " cycles: " + usage);
+                }
+            }
+            assertEquals(GL_NO_ERROR, glGetError());
         });
     }
 

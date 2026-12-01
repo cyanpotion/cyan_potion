@@ -50,6 +50,18 @@ Callers that already own an ARGB buffer can use `Texture.updateArgbPixels(x, y, 
 with tightly packed rows. The engine restores the caller's unpack and texture binding state.
 [Native framebuffer comparison](../demo/README.md#windows-原生发布验证)
 
+## Transient resources
+
+`ResourceManager` keeps a descriptor registered after a normal resource close so callers can load the
+same instance again. For a scene-owned temporary descriptor that will never be reused, close the resource
+on its owning thread and call `unregisterIfUnused(descriptor, instance)` after retiring all uses of it.
+This removes the cache reference once the instance is nonresident and has no queued or running preload.
+A replacement for the same descriptor and a resource that failed to close remain protected.
+
+`ResourceManager.usage()` reports registered keys, resident instances and tracked resident bytes
+separately. The native release suite checks repeated OpenGL texture and OpenAL buffer release.
+[Native resource validation](../demo/README.md#windows-原生发布验证)
+
 ## Window video recording
 
 Native games can opt in by setting `-DcyanPotion.video.output=path/to/gameplay.mp4` before the Java main class.

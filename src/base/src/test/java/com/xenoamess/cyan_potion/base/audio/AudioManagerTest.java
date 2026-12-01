@@ -262,7 +262,10 @@ public class AudioManagerTest {
     void preservesAnAttachedBufferWhenReplacementOrCloseFails(@TempDir Path directory) throws IOException {
         withLoopback(stack -> {
             try (var game = new GameManager(); var source = new Source()) {
-                var wave = lookupWave(game, directory);
+                var manager = game.getResourceManager();
+                var key = ResourceInfo.of(WaveData.class, WaveData.STRING_MUSIC,
+                        directory.resolve("buffer.wav").toUri().toString());
+                var wave = manager.fetchResource(key);
                 wave.bake(stack.shorts((short) 1, (short) 2), AL10.AL_FORMAT_MONO16, 48000);
                 int old = wave.getAlBufferInt();
                 source.setLooping(true);
@@ -271,6 +274,8 @@ public class AudioManagerTest {
                 assertThrows(IllegalStateException.class,
                         () -> wave.bake(stack.shorts((short) 3), AL10.AL_FORMAT_MONO16, 44100));
                 assertThrows(IllegalStateException.class, wave::close);
+                assertFalse(manager.unregisterIfUnused(key, wave));
+                assertSame(wave, manager.getResource(key));
                 assertEquals(old, wave.getAlBufferInt());
                 assertEquals(old, AL10.alGetSourcei(source.getAlSourceInt(), AL10.AL_BUFFER));
                 assertTrue(source.isPlaying());
@@ -283,8 +288,37 @@ public class AudioManagerTest {
                 wave.bake(stack.shorts((short) 3), AL10.AL_FORMAT_MONO16, 44100);
                 assertFalse(AL10.alIsBuffer(old));
                 wave.close();
+                assertTrue(manager.unregisterIfUnused(key, wave));
                 assertFalse(wave.isInMemory());
                 assertEquals(0L, game.getResourceManager().getTotalMemorySize());
+                assertEquals(AL10.AL_NO_ERROR, AL10.alGetError());
+            }
+        });
+    }
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "CYAN_POTION_NATIVE_AUDIO_TESTS", matches = "true")
+    void transientLoopbackBuffersReleaseNativeHandlesAndRegistrations(@TempDir Path directory) throws IOException {
+        withLoopback(stack -> {
+            try (var game = new GameManager()) {
+                var manager = game.getResourceManager();
+                var pcm = stack.callocShort(1024);
+                for (int i = 0; i < 128; i++) {
+                    var key = ResourceInfo.of(WaveData.class, WaveData.STRING_MUSIC,
+                            directory.resolve("transient-" + i + ".wav").toUri().toString());
+                    var wave = manager.fetchResource(key);
+                    int handle;
+                    try (wave) {
+                        wave.bake(pcm, AL10.AL_FORMAT_MONO16, 48000);
+                        handle = wave.getAlBufferInt();
+                        assertTrue(AL10.alIsBuffer(handle));
+                        assertEquals(2048, manager.usage().residentBytes());
+                    }
+                    assertFalse(AL10.alIsBuffer(handle));
+                    assertTrue(manager.unregisterIfUnused(key, wave));
+                    assertEquals(0, manager.usage().residentResources());
+                }
+                assertEquals(0, manager.usage().registeredResourceKeys());
                 assertEquals(AL10.AL_NO_ERROR, AL10.alGetError());
             }
         });
