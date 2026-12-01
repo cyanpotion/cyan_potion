@@ -43,6 +43,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.LockSupport;
 import javax.imageio.ImageIO;
@@ -289,13 +290,56 @@ class McpServerTest {
         var bytes = new ByteArrayOutputStream();
         var direct = new McpServer(Path.of("missing-session"));
         try (var stream = new PrintStream(bytes, true, StandardCharsets.US_ASCII)) {
-            direct.runUtf8(new BufferedReader(new StringReader(input)), stream);
+            direct.runUtf8(new BufferedReader(new StringReader(input + "\r\n")), stream);
         }
         List<String> directLines = bytes.toString(StandardCharsets.UTF_8).lines().toList();
         assertEquals(lines.size(), directLines.size());
         for (int index = 0; index < lines.size(); index++) {
             assertEquals(AutomationBridge.JSON.readTree(lines.get(index)),
                     AutomationBridge.JSON.readTree(directLines.get(index)));
+        }
+    }
+
+    @Test void stdioDoesNotForwardAnUnterminatedCommand(@TempDir Path directory) throws Exception {
+        var forwarded = new AtomicInteger();
+        HttpServer bridge = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        try {
+            bridge.createContext("/automation", exchange -> {
+                try (exchange) {
+                    exchange.getRequestBody().readAllBytes();
+                    byte[] reply = AutomationBridge.JSON.writeValueAsBytes(Map.of("count", forwarded.incrementAndGet()));
+                    exchange.getResponseHeaders().set("Content-Type", "application/json");
+                    exchange.sendResponseHeaders(200, reply.length);
+                    exchange.getResponseBody().write(reply);
+                }
+            });
+            bridge.start();
+            Path session = directory.resolve("session.json");
+            AutomationBridge.JSON.writeValue(session.toFile(), Map.of("url",
+                    "http://127.0.0.1:" + bridge.getAddress().getPort() + "/automation", "token", "test"));
+            Map<String, Object> parameters = Map.of("name", "engine_command", "arguments",
+                    Map.of("name", "increment", "arguments", Map.of()));
+            String complete = rpc(2, "tools/call", parameters) + "\n" + rpc(3, "tools/call", parameters) + "\r\n";
+            for (String suffix : List.of("", "\r")) {
+                var server = new McpServer(session);
+                initialize(server);
+                forwarded.set(0);
+                var bytes = new ByteArrayOutputStream();
+                try (var output = new PrintStream(bytes, true, StandardCharsets.UTF_8)) {
+                    server.runUtf8(new BufferedReader(new StringReader(complete + rpc(4, "tools/call", parameters) + suffix)), output);
+                }
+
+                assertEquals(2, forwarded.get());
+                List<String> replies = bytes.toString(StandardCharsets.UTF_8).lines().toList();
+                assertEquals(2, replies.size());
+                for (int index = 0; index < replies.size(); index++) {
+                    JsonNode reply = AutomationBridge.JSON.readTree(replies.get(index));
+                    assertEquals(index + 2, reply.path("id").asInt());
+                    assertEquals(index + 1, reply.at("/result/structuredContent/data/count").asInt());
+                }
+            }
+        } finally {
+            bridge.stop(0);
         }
     }
 
@@ -880,7 +924,7 @@ class McpServerTest {
             var direct = new McpServer(session);
             initialize(direct);
             try (var output = new PrintStream(brokenPipe, true, StandardCharsets.UTF_8)) {
-                direct.runUtf8(new BufferedReader(new StringReader(status + "\n" + command)), output);
+                direct.runUtf8(new BufferedReader(new StringReader(status + "\n" + command + "\n")), output);
                 assertTrue(output.checkError());
             }
 

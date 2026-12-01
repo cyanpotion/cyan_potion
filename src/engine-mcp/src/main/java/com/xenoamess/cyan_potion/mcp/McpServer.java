@@ -13,6 +13,7 @@ import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.PrintStream;
 import java.io.PrintWriter;
+import java.io.Reader;
 import java.net.ConnectException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -76,21 +77,20 @@ public final class McpServer {
 
     public static void main(String[] args) throws Exception {
         Path session = Path.of(args.length == 0 ? "src/xenoamess_chess/target/automation-session.json" : args[0]);
-        new McpServer(session).runUtf8(new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8)),
-                System.out);
+        new McpServer(session).runUtf8(new InputStreamReader(System.in, StandardCharsets.UTF_8), System.out);
     }
 
     public void run(BufferedReader input, PrintWriter output) throws Exception {
-        serve(input, response -> {
+        serve(input::readLine, response -> {
             STDIO_RESPONSES.writeValue(output, response);
             output.println();
             return !output.checkError();
         });
     }
 
-    void runUtf8(BufferedReader input, PrintStream output) throws IOException {
+    void runUtf8(Reader input, PrintStream output) throws IOException {
         var buffered = new BufferedOutputStream(output, STDIO_BUFFER_BYTES);
-        serve(input, response -> {
+        serve(new StdioFrames(input)::read, response -> {
             STDIO_RESPONSES.writeValue(buffered, response);
             buffered.write(STDIO_NEWLINE);
             buffered.flush();
@@ -99,17 +99,58 @@ public final class McpServer {
     }
 
     @FunctionalInterface
+    private interface StdioSource {
+        String read() throws IOException;
+    }
+
+    @FunctionalInterface
     private interface StdioSink {
         boolean write(JsonNode response) throws IOException;
     }
 
-    private void serve(BufferedReader input, StdioSink output) throws IOException {
+    private void serve(StdioSource input, StdioSink output) throws IOException {
         String line;
-        while ((line = input.readLine()) != null) {
+        while ((line = input.read()) != null) {
             if (line.isBlank()) continue;
             JsonNode response = process(line, true);
             if (response != null && !output.write(response)) {
                 return;
+            }
+        }
+    }
+
+    private static final class StdioFrames {
+        private final Reader input;
+        private final char[] buffer = new char[8192];
+        private int position;
+        private int limit;
+
+        private StdioFrames(Reader input) {
+            this.input = input;
+        }
+
+        private String read() throws IOException {
+            StringBuilder partial = null;
+            while (true) {
+                if (position == limit) {
+                    int count = input.read(buffer);
+                    // At EOF, only newline-terminated requests have been received completely.
+                    if (count == -1) return null;
+                    position = 0;
+                    limit = count;
+                }
+
+                int start = position;
+                while (position < limit && buffer[position] != '\n') position++;
+                int length = position - start;
+                if (position < limit) {
+                    position++;
+                    return partial == null ? new String(buffer, start, length)
+                            : partial.append(buffer, start, length).toString();
+                }
+
+                if (partial == null) partial = new StringBuilder(length);
+                partial.append(buffer, start, length);
             }
         }
     }
