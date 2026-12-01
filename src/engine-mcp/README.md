@@ -44,6 +44,8 @@
 
 stdio 适配器接收带长度的原始 PNG 时保留 HTTP 缓冲分段。收到完整响应并校验 PNG 边界后，适配器分段写出 Base64，省去合并整张图的字节数组。
 
+仓库的 Node 客户端收到 LF 或 CRLF 后才解析该条 UTF-8 回复。适配器写到半条就关闭 stdout 时，客户端拒绝待处理请求。尚未收到完整回复的游戏命令保留结果未知提示，调用方可查询 `engine_status` 或 `engine_events` 确认。
+
 原生 MCP 验收可用 `-DcyanPotion.window.disableDesktopInput=true` 隔离桌面键鼠，在真实窗口中通过 MCP 发送输入、读取状态和截图。《英雄道途末》的原生冒烟使用此选项。 [原生窗口输入](../base/README.md#desktop-input-in-native-automation)
 
 Node 客户端等待命令响应超过 20 秒，或等待期间连接失败时，会提示结果未知。通过可用连接查询状态或事件，确认命令结果后再决定是否重试。
