@@ -11,7 +11,9 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ArrayBlockingQueue;
@@ -31,7 +33,8 @@ public final class VideoRecorder implements AutoCloseable {
     private static final Logger LOGGER = LoggerFactory.getLogger(VideoRecorder.class);
     private static final long SECOND = TimeUnit.SECONDS.toNanos(1);
     private static final int BUFFER_COUNT = 3;
-    private static final int MAX_PIXELS = 3840 * 2160;
+    private static final int UHD_PIXELS = 3840 * 2160;
+    private static final int MAX_PIXELS = UHD_PIXELS;
     private static final int MIN_ASYNC_PIXELS = 1920 * 1080;
 
     private static final class Frame {
@@ -272,12 +275,18 @@ public final class VideoRecorder implements AutoCloseable {
             partial = Files.createTempFile(output.getParent(), ".cyan-video-", ".mp4");
             Path log = output.resolveSibling(output.getFileName() + ".ffmpeg.log");
             var format = ByteOrder.nativeOrder() == ByteOrder.LITTLE_ENDIAN ? "bgra" : "argb";
-            process = new ProcessBuilder(encoder, "-hide_banner", "-loglevel", "warning", "-nostdin", "-y",
+            boolean sliceThreads = (long) width * height >= UHD_PIXELS && fps >= 30
+                    && Runtime.getRuntime().availableProcessors() >= 16;
+            var command = new ArrayList<>(List.of(encoder, "-hide_banner", "-loglevel", "warning", "-nostdin", "-y",
                 "-f", "rawvideo", "-pixel_format", format, "-video_size", width + "x" + height,
                 "-framerate", Integer.toString(fps), "-i", "pipe:0", "-an", "-c:v", "libx264",
-                "-preset", "veryfast", "-crf", "21", "-threads", "3",
-                "-vf", "vflip,pad=ceil(iw/2)*2:ceil(ih/2)*2", "-pix_fmt", "yuv420p",
-                "-movflags", "+faststart", partial.toString())
+                "-preset", "veryfast", "-crf", "21", "-threads", sliceThreads ? "6" : "3"));
+            if (sliceThreads) {
+                command.addAll(List.of("-x264-params", "sliced-threads=1:sync-lookahead=0"));
+            }
+            command.addAll(List.of("-vf", "vflip,pad=ceil(iw/2)*2:ceil(ih/2)*2", "-pix_fmt", "yuv420p",
+                    "-movflags", "+faststart", partial.toString()));
+            process = new ProcessBuilder(command)
                 .redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(log.toFile()).start();
             writeFrames(width, height);
             if (!process.waitFor(30, TimeUnit.SECONDS)) throw new IOException("Video encoder did not finish");

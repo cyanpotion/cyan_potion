@@ -82,6 +82,7 @@ Native games can opt in by setting `-DcyanPotion.video.output=path/to/gameplay.m
 The recorder captures the rendered game framebuffer before presentation. It records video only, at 30 FPS by default.
 Set `-DcyanPotion.video.fps=24` to select a rate from 1 to 60. FFmpeg with the `libx264` encoder must be available
 on PATH, or set `-DcyanPotion.video.encoder` to its executable path.
+At 4K and 30 FPS or above, the recorder uses six x264 slice threads when the JVM reports at least 16 available processors.
 
 `GameWindow.stopVideoRecording()` ends capture without closing the game. Closing the window also finalizes the file.
 The encoder runs off the game thread and accepts frames through a bounded pool. The initial framebuffer sets the
