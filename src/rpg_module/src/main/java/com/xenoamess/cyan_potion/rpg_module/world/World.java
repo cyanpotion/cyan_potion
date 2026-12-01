@@ -442,6 +442,14 @@ public class World extends AbstractEntityScene {
     }
 
     /**
+     * Allows subclasses that use the default tile drawing path to share draw state across tile layers.
+     * A subclass with custom tile drawing can keep receiving each layer through drawBindableAbsolute.
+     */
+    protected boolean canDrawResidentTileLayersTogether() {
+        return getClass() == World.class;
+    }
+
+    /**
      * {@inheritDoc}
      */
     @Override
@@ -460,6 +468,7 @@ public class World extends AbstractEntityScene {
         int firstY = (int) (camera.getPosY() / tileSize) - viewRows / 2;
         int endX = Math.min(getGameMap().getWidth(), firstX + viewColumns);
         int endY = Math.min(getGameMap().getHeight(), firstY + viewRows);
+        boolean useLayerBatch = window.getClass() == GameWindow.class && canDrawResidentTileLayersTogether();
 
         for (int x = Math.max(0, firstX); x < endX; x++) {
             float worldX = (float) x * tileSize;
@@ -468,6 +477,11 @@ public class World extends AbstractEntityScene {
                 if (tile != null) {
                     float worldY = (float) y * tileSize;
                     var bindables = tile.getBindables();
+                    if (useLayerBatch && bindables.size() > 1 && window.tryDrawResidentTextureLayers(bindables,
+                            absolutePosToRelativeX(camera, worldX, scale),
+                            absolutePosToRelativeY(camera, worldY, scale), tileSize * scale)) {
+                        continue;
+                    }
                     for (int layer = 0; layer < bindables.size(); layer++) {
                         Bindable bindable = bindables.get(layer);
                         if (bindable != null) {

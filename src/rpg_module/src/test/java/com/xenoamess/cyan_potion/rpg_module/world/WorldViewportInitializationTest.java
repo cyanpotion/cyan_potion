@@ -5,13 +5,19 @@ import com.xenoamess.cyan_potion.base.GameManager;
 import com.xenoamess.cyan_potion.base.GameWindow;
 import com.xenoamess.cyan_potion.base.game_window_components.AbstractScene;
 import com.xenoamess.cyan_potion.base.render.Bindable;
+import com.xenoamess.cyan_potion.base.render.FramebufferCapture;
 import com.xenoamess.cyan_potion.base.render.Model;
 import com.xenoamess.cyan_potion.base.render.Texture;
 import com.xenoamess.cyan_potion.base.setting_file.GameSettings;
 import com.xenoamess.cyan_potion.base.visual.Picture;
+import com.xenoamess.multi_language.MultiLanguageStructure;
 import org.joml.Vector4fc;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.junit.jupiter.api.io.TempDir;
+import org.lwjgl.glfw.GLFW;
+import org.lwjgl.opengl.GL11;
+import org.lwjgl.system.MemoryStack;
 
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
@@ -19,10 +25,13 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
+import static com.xenoamess.multi_language.MultiLanguageStructure.ENGLISH;
 import static org.junit.jupiter.api.Assertions.assertAll;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -41,6 +50,71 @@ class WorldViewportInitializationTest {
     @Test
     void drawsTheMapOnTheFirstFrameWithExplicitScale() throws IOException {
         checkFirstDraw("1.5", 1.5f);
+    }
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "CYAN_POTION_NATIVE_TESTS", matches = "true")
+    void residentMapLayersMatchCustomBindingsAtDifferentScales() throws IOException {
+        writeMap(30, 20);
+        try (GameManager manager = new GameManager() {
+            private final GameWindow window = new GameWindow(this);
+
+            @Override
+            public GameWindow getGameWindow() {
+                return window;
+            }
+        }; MemoryStack stack = MemoryStack.stackPush()) {
+            GameSettings settings = configureSettings(manager, "1.5");
+            Path assets = Files.isDirectory(Path.of("resources")) ? Path.of("resources") : Path.of("../../resources");
+            settings.setTitleTextID("layered-map");
+            settings.setIconFilePath(assets.resolve("www/icon/icon.png").toUri().toString());
+            settings.setShaderFolderPath(assets.resolve("shaders").toUri().toString());
+            var text = new MultiLanguageStructure();
+            text.putText(ENGLISH, "layered-map", "Layered map fixture");
+            text.setCurrentLanguage(ENGLISH);
+            manager.getDataCenter().setTextStructure(text);
+            var window = manager.getGameWindow();
+            window.setLogicWindowSize(320, 240);
+            window.setRealWindowSize(320, 240);
+            window.init();
+            window.showWindow();
+            GLFW.glfwPollEvents();
+            window.bindGlViewportToFullWindow();
+            GL11.glEnable(GL11.GL_BLEND);
+            GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+            GL11.glClearColor(0, 0, 0, 1);
+            var world = new World(window);
+            var resources = manager.getResourceManager();
+            try (Texture base = resources.fetchResource(Texture.class, Texture.STRING_PURE_COLOR, "test-map-base", "1,1,1,1");
+                 Texture cover = resources.fetchResource(Texture.class, Texture.STRING_PURE_COLOR, "test-map-cover", "1,1,1,1")) {
+                base.bake(1, 1, stack.bytes((byte) 40, (byte) 140, (byte) 190, (byte) 255));
+                cover.bake(1, 1, stack.bytes((byte) 230, (byte) 22, (byte) 84, (byte) 105));
+                world.getPlayer().setPicture(new Picture(base));
+                var standard = new ArrayList<Bindable>(Arrays.asList(base, null, cover, cover));
+                var custom = new ArrayList<Bindable>(Arrays.asList(base, null, (Bindable) cover::bind, cover));
+                for (float scale : new float[]{1.5f, .75f}) {
+                    world.setScale(scale);
+                    world.getCamera().setPosX(483.5f);
+                    world.getCamera().setPosY(326.25f);
+                    int[] expected = renderLayers(world, window, custom);
+                    assertTrue(Arrays.stream(expected).anyMatch(pixel -> pixel != 0xff000000));
+                    assertArrayEquals(expected, renderLayers(world, window, standard), "map and player at scale " + scale);
+                }
+            }
+        }
+    }
+
+    private static int[] renderLayers(World world, GameWindow window, ArrayList<Bindable> layers) {
+        for (int x = 0; x < world.getGameMap().getWidth(); x++) {
+            for (int y = 0; y < world.getGameMap().getHeight(); y++) {
+                world.getTile(x, y).setBindables(layers);
+            }
+        }
+        GL11.glClear(GL11.GL_COLOR_BUFFER_BIT);
+        assertTrue(world.draw());
+        var frame = FramebufferCapture.readBackBuffer(window, false);
+        assertEquals(GL11.GL_NO_ERROR, GL11.glGetError());
+        return frame.getRGB(0, 0, frame.getWidth(), frame.getHeight(), null, 0, frame.getWidth());
     }
 
     @Test

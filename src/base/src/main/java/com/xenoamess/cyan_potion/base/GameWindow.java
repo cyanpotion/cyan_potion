@@ -37,6 +37,7 @@ import com.xenoamess.cyan_potion.base.render.Bindable;
 import com.xenoamess.cyan_potion.base.render.FramebufferCapture;
 import com.xenoamess.cyan_potion.base.render.Model;
 import com.xenoamess.cyan_potion.base.render.Shader;
+import com.xenoamess.cyan_potion.base.render.Texture;
 import com.xenoamess.cyan_potion.base.render.VideoRecorder;
 import com.xenoamess.cyan_potion.base.visual.Colors;
 import com.xenoamess.cyan_potion.base.visual.DrawTextStruct;
@@ -1271,6 +1272,70 @@ public class GameWindow extends SubManager implements AbstractMutableArea {
                 }
             } finally {
                 Shader.unbind();
+            }
+        }
+    }
+
+    /**
+     * Draws two or more resident texture layers on the same unrotated quad, in list order.
+     * Returns false without drawing when the caller needs the generic bindable path.
+     */
+    public boolean tryDrawResidentTextureLayers(ArrayList<Bindable> layers, float centerX, float centerY, float size) {
+        Shader shader = getShader();
+        if (getClass() != GameWindow.class || layers.getClass() != ArrayList.class
+                || shader == null || shader.getClass() != Shader.class) {
+            return false;
+        }
+        int textures = 0;
+        for (int i = 0; i < layers.size(); i++) {
+            Bindable layer = layers.get(i);
+            if (layer != null) {
+                if (layer.getClass() != Texture.class || !((Texture) layer).isInMemory()) {
+                    return false;
+                }
+                textures++;
+            }
+        }
+        if (textures < 2) {
+            return false;
+        }
+
+        int sampler = samplerOnUnitZero();
+        shader.bind();
+        Texture bound = null;
+        try {
+            if (sampler != 0) {
+                glBindSampler(0, 0);
+            }
+            updatePictureProjection(size, size, 0, centerX / getLogicWindowWidth() - .5f,
+                    centerY / getLogicWindowHeight() - .5f);
+            shader.setUniform("projection", pictureProjection);
+            shader.setUniform("sampler", 0);
+            shader.setUniform("colorScale", Colors.WHITE);
+            for (int i = 0; i < layers.size(); i++) {
+                Texture texture = (Texture) layers.get(i);
+                if (texture != null) {
+                    if (bound != texture) {
+                        texture.bind();
+                        bound = texture;
+                    }
+                    Model.COMMON_MODEL.render();
+                }
+            }
+            return true;
+        } finally {
+            try {
+                if (bound != null) {
+                    bound.unbind();
+                }
+            } finally {
+                try {
+                    if (sampler != 0 && glIsSampler(sampler)) {
+                        glBindSampler(0, sampler);
+                    }
+                } finally {
+                    Shader.unbind();
+                }
             }
         }
     }

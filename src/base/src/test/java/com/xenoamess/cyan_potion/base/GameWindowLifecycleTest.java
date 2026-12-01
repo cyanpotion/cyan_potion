@@ -11,6 +11,7 @@ import com.xenoamess.multi_language.MultiLanguageStructure;
 import org.joml.Vector3f;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.lwjgl.BufferUtils;
 import org.lwjgl.glfw.GLFWErrorCallback;
 import org.lwjgl.glfw.GLFWJoystickCallback;
 import org.lwjgl.opengl.GL;
@@ -341,6 +342,67 @@ class GameWindowLifecycleTest {
             } finally {
                 GL33.glDeleteSamplers(mipmap);
                 GL33.glDeleteSamplers(other);
+            }
+        }
+    }
+
+    @Test
+    void drawsResidentTextureLayersInOrderAndRestoresStateBeforeTheNextDraw() {
+        try (GameWindow window = createWindow(); MemoryStack stack = MemoryStack.stackPush()) {
+            window.init();
+            var capabilities = GL.getCapabilities();
+            assumeTrue(capabilities.OpenGL33 || capabilities.GL_ARB_sampler_objects);
+            window.bindGlViewportToFullWindow();
+            glClearColor(0, 0, 0, 1);
+            GL11.glEnable(GL11.GL_BLEND);
+            GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+            var resources = window.getResourceManager();
+            try (Texture ground = resources.fetchResource(Texture.class, Texture.STRING_PURE_COLOR, "layer-ground", "1,1,1,1");
+                 Texture overlay = resources.fetchResource(Texture.class, Texture.STRING_PURE_COLOR, "layer-overlay", "1,1,1,1");
+                 Texture cold = resources.fetchResource(Texture.class, Texture.STRING_PURE_COLOR, "layer-cold", "1,1,1,1")) {
+                ground.bake(1, 1, stack.bytes((byte) 35, (byte) 70, (byte) 190, (byte) 255));
+                overlay.bake(1, 1, stack.bytes((byte) 210, (byte) 80, (byte) 12, (byte) 85));
+                var layers = new ArrayList<Bindable>(Arrays.asList(ground, null, overlay, overlay));
+                int sampler = GL33.glGenSamplers();
+                int other = GL33.glGenSamplers();
+                try {
+                    GL33.glSamplerParameteri(sampler, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_NEAREST_MIPMAP_NEAREST);
+                    GL33.glBindSampler(0, sampler);
+                    GL33.glBindSampler(1, other);
+                    int width = window.getFramebufferWidth();
+                    int height = window.getFramebufferHeight();
+                    var expected = BufferUtils.createByteBuffer(width * height * 4);
+                    var actual = BufferUtils.createByteBuffer(expected.capacity());
+                    glClear(GL_COLOR_BUFFER_BIT);
+                    for (Bindable layer : layers) {
+                        window.drawBindableRelativeCenter(layer, 15.25f, 24.5f, 50.75f, 50.75f);
+                    }
+                    window.drawBindableRelativeCenter(ground, 38, 38, 16, 16);
+                    glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, expected);
+
+                    glClear(GL_COLOR_BUFFER_BIT);
+                    assertFalse(window.tryDrawResidentTextureLayers(new ArrayList<>(List.of(ground, cold)),
+                            15.25f, 24.5f, 50.75f));
+                    assertFalse(window.tryDrawResidentTextureLayers(new ArrayList<>(List.of(ground, (Bindable) unit -> {
+                        throw new AssertionError("custom binding belongs to the ordinary draw path");
+                    })), 15.25f, 24.5f, 50.75f));
+                    var background = stack.malloc(4);
+                    glReadPixels(15, height - 25, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, background);
+                    assertEquals(0, background.get(0), "fallback does not submit a partial tile");
+                    assertTrue(window.tryDrawResidentTextureLayers(layers, 15.25f, 24.5f, 50.75f));
+                    assertEquals(GL13.GL_TEXTURE0, glGetInteger(GL13.GL_ACTIVE_TEXTURE));
+                    GL13.glActiveTexture(GL13.GL_TEXTURE1);
+                    assertCallerSamplers(sampler, other);
+                    GL13.glActiveTexture(GL13.GL_TEXTURE0);
+                    assertEquals(0, glGetInteger(GL20.GL_CURRENT_PROGRAM));
+                    assertEquals(0, glGetInteger(GL11.GL_TEXTURE_BINDING_2D));
+                    window.drawBindableRelativeCenter(ground, 38, 38, 16, 16);
+                    glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, actual);
+                    assertTrue(expected.equals(actual), "layered tile and later entity pixels");
+                } finally {
+                    GL33.glDeleteSamplers(sampler);
+                    GL33.glDeleteSamplers(other);
+                }
             }
         }
     }

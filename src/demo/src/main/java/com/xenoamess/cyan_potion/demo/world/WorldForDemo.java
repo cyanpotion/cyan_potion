@@ -296,6 +296,11 @@ public final class WorldForDemo extends World {
     }
 
 
+    @Override
+    protected boolean canDrawResidentTileLayersTogether() {
+        return true;
+    }
+
     /**
      * {@inheritDoc}
      */
