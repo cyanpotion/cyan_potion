@@ -1069,51 +1069,69 @@ public class Font extends NormalResource {
     }
 
     private void paintBatchedText(DrawTextStruct layout, String text) {
+        FontVertexBatch batch = vertexBatch;
+        if (batch != null) {
+            batch.penX.put(0, 0.0f);
+            batch.penY.put(0, 0.0f);
+            paintBatchedText(layout, text, batch.penX, batch.penY, batch.quad);
+        } else {
+            try (MemoryStack stack = MemoryStack.stackPush()) {
+                paintBatchedText(layout, text, stack.floats(0.0f), stack.floats(0.0f), STBTTAlignedQuad.malloc(stack));
+            }
+        }
+    }
+
+    private void paintBatchedText(DrawTextStruct layout, String text, FloatBuffer penX, FloatBuffer penY,
+                                  STBTTAlignedQuad quad) {
         int length = text.length();
         float left = layout.getLeftTopPosX();
         float baseline = layout.getLeftTopPosY() + layout.getHeight() * 0.8f;
-        STBTTPackedchar space = charDatas.get(0).get(' ');
-        float blankSpaceAdvance = hasBlankBounds(space) ? space.xadvance() : Float.NaN;
+        boolean checkPackedSpace = true;
+        float blankSpaceAdvance = Float.NaN;
         FontVertexBatch batch = null;
-        try (MemoryStack stack = MemoryStack.stackPush()) {
-            FloatBuffer penX = stack.floats(0.0f);
-            FloatBuffer penY = stack.floats(0.0f);
-            STBTTAlignedQuad quad = STBTTAlignedQuad.malloc(stack);
-            for (int i = 0; i < length; i++) {
-                char character = text.charAt(i);
-                if (isSkippedInSingleLine(character)) {
-                    continue;
+        for (int i = 0; i < length; i++) {
+            char character = text.charAt(i);
+            if (isSkippedInSingleLine(character)) {
+                continue;
+            }
+            if (character == ' ') {
+                if (checkPackedSpace) {
+                    checkPackedSpace = false;
+                    STBTTPackedchar space = charDatas.get(0).get(' ');
+                    if (hasBlankBounds(space)) {
+                        blankSpaceAdvance = space.xadvance();
+                    }
                 }
-                if (character == ' ' && Float.isFinite(blankSpaceAdvance)) {
+                if (Float.isFinite(blankSpaceAdvance)) {
                     penX.put(0, penX.get(0) + blankSpaceAdvance - layout.getCharacterSpace());
                     continue;
                 }
-                int page = writeGlyphQuad(character, penX, penY, quad);
-                penX.put(0, penX.get(0) - layout.getCharacterSpace());
-                if (quad.x0() == quad.x1() || quad.y0() == quad.y1()) {
-                    continue;
-                }
-                if (batch == null) {
-                    bind();
-                    glEnable(GL_TEXTURE_2D);
-                    Vector4fc color = layout.getColor();
-                    if (color != null) {
-                        glColor4f(color.x(), color.y(), color.z(), color.w());
-                    }
-                    if (vertexBatch == null) {
-                        vertexBatch = new FontVertexBatch(length);
-                    }
-                    batch = vertexBatch;
-                    batch.reset(length);
-                }
-                batch.add(page,
-                        left + quad.x0() * layout.getScaleX(), baseline + quad.y0() * layout.getScaleY(),
-                        left + quad.x1() * layout.getScaleX(), baseline + quad.y1() * layout.getScaleY(),
-                        quad.s0(), quad.t0(), quad.s1(), quad.t1());
             }
-            if (batch != null) {
-                batch.draw(this);
+            int page = writeGlyphQuad(character, penX, penY, quad);
+            penX.put(0, penX.get(0) - layout.getCharacterSpace());
+            if (quad.x0() == quad.x1() || quad.y0() == quad.y1()) {
+                continue;
             }
+            if (batch == null) {
+                bind();
+                glEnable(GL_TEXTURE_2D);
+                Vector4fc color = layout.getColor();
+                if (color != null) {
+                    glColor4f(color.x(), color.y(), color.z(), color.w());
+                }
+                if (vertexBatch == null) {
+                    vertexBatch = new FontVertexBatch(length);
+                }
+                batch = vertexBatch;
+                batch.reset(length);
+            }
+            batch.add(page,
+                    left + quad.x0() * layout.getScaleX(), baseline + quad.y0() * layout.getScaleY(),
+                    left + quad.x1() * layout.getScaleX(), baseline + quad.y1() * layout.getScaleY(),
+                    quad.s0(), quad.t0(), quad.s1(), quad.t1());
+        }
+        if (batch != null) {
+            batch.draw(this);
         }
     }
 

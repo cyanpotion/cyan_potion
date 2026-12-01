@@ -1,7 +1,9 @@
 package com.xenoamess.cyan_potion.base.visual;
 
+import org.lwjgl.stb.STBTTAlignedQuad;
 import org.lwjgl.system.MemoryUtil;
 
+import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
 
 import static org.lwjgl.opengl.GL11.GL_QUADS;
@@ -36,6 +38,10 @@ final class FontVertexBatch {
 
     private final int vertexArray;
     private final int vertexBuffer;
+    private final ByteBuffer glyphStorage;
+    final FloatBuffer penX;
+    final FloatBuffer penY;
+    final STBTTAlignedQuad quad;
     private int[] pages;
     private FloatBuffer vertices;
     private int size;
@@ -48,10 +54,16 @@ final class FontVertexBatch {
         int previousClientTexture = glGetInteger(GL_CLIENT_ACTIVE_TEXTURE);
         pages = new int[glyphCapacity];
         vertices = allocateVertices(glyphCapacity);
+        ByteBuffer scratch = null;
         int array = 0;
         int buffer = 0;
         boolean ready = false;
         try {
+            scratch = MemoryUtil.memAlloc(2 * Float.BYTES + STBTTAlignedQuad.SIZEOF);
+            long address = MemoryUtil.memAddress(scratch);
+            penX = MemoryUtil.memFloatBuffer(address, 1);
+            penY = MemoryUtil.memFloatBuffer(address + Float.BYTES, 1);
+            quad = STBTTAlignedQuad.create(address + 2 * Float.BYTES);
             array = glGenVertexArrays();
             buffer = glGenBuffers();
             if (array == 0 || buffer == 0) {
@@ -69,11 +81,13 @@ final class FontVertexBatch {
             if (!ready) {
                 glDeleteVertexArrays(array);
                 glDeleteBuffers(buffer);
+                MemoryUtil.memFree(scratch);
                 MemoryUtil.memFree(vertices);
             }
         }
         vertexArray = array;
         vertexBuffer = buffer;
+        glyphStorage = scratch;
     }
 
     void reset(int glyphCapacity) {
@@ -145,6 +159,7 @@ final class FontVertexBatch {
             glDeleteVertexArrays(vertexArray);
             glDeleteBuffers(vertexBuffer);
         }
+        MemoryUtil.memFree(glyphStorage);
         MemoryUtil.memFree(vertices);
     }
 }

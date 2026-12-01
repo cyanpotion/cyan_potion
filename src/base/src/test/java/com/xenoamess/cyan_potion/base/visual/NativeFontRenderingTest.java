@@ -84,7 +84,7 @@ class NativeFontRenderingTest {
                 layout.setLeftTopPosXY(24, 28);
                 layout.setWidthHeight(264, 23);
                 layout.setColor(Colors.WHITE);
-                String first = "A".repeat(75) + "\u4E2D".repeat(75);
+                String first = "A".repeat(68) + " ".repeat(14) + "\u4E2D".repeat(68);
                 String larger = "A".repeat(512) + "\u4E2D".repeat(512);
                 for (String text : List.of(first, larger, first)) {
                     layout.setText(text);
