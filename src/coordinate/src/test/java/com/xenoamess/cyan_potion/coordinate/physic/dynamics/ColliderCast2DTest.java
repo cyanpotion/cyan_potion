@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
 import java.math.MathContext;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -790,6 +791,27 @@ class ColliderCast2DTest {
         var hit = ColliderCast2D.cast(CIRCLE, -3, 4, 5, 2, LARGE_BOX, 5, 5, 1, 2).orElseThrow();
 
         assertHit(hit, 0.5, -1, 0, false);
+    }
+
+    @Test
+    void shortAxialCastsRecoverContactWhenRoundedEntryIsWellPastTheEnd() {
+        double small = 0x1p-54;
+        double start = Math.nextUp(0.5);
+        var largeShapes = List.of(new ColliderShape.Box(0.5, 0.5), new ColliderShape.Circle(0.5));
+        var smallShapes = List.of(new ColliderShape.Box(small, small), new ColliderShape.Circle(small));
+
+        for (int i = 0; i < largeShapes.size(); i++) {
+            ColliderShape large = largeShapes.get(i);
+            ColliderShape tiny = smallShapes.get(i);
+            var end = ColliderCast2D.cast(large, -start, 0, small, 0, tiny, 0, 0, 0, 0)
+                    .orElseThrow();
+            assertHit(end, 1, -1, 0, false);
+            var earlier = ColliderCast2D.cast(large, 0, start, 0, -small, tiny, 0, 0, 0, small * 0.5)
+                    .orElseThrow();
+            assertHit(earlier, 2.0 / 3, 0, 1, false);
+            assertTrue(ColliderCast2D.cast(large, -Math.nextUp(start), 0, small, 0,
+                    tiny, 0, 0, 0, 0).isEmpty());
+        }
     }
 
     @Test

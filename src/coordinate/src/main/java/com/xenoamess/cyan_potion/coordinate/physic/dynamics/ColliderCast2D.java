@@ -71,6 +71,10 @@ public final class ColliderCast2D {
         double combinedHalfWidth = requireRepresentable(halfWidth(moving) + halfWidth(target));
         double combinedHalfHeight = requireRepresentable(halfHeight(moving) + halfHeight(target));
 
+        if (cannotReachAxis(px, dx, combinedHalfWidth) || cannotReachAxis(py, dy, combinedHalfHeight)) {
+            return Optional.empty();
+        }
+
         CollisionGeometry.Contact initial = CollisionGeometry.between(moving, movingX, movingY,
                 target, targetX, targetY);
         if (initial != null && initial.depth() > 0) {
@@ -143,6 +147,19 @@ public final class ColliderCast2D {
         return Optional.ofNullable(ColliderCastMath.circlePair(
                 movingX, movingY, movingDeltaX, movingDeltaY, movingCircle.radius(),
                 targetX, targetY, targetDeltaX, targetDeltaY, targetCircle.radius()));
+    }
+
+    private static boolean cannotReachAxis(double offset, double movement, double extent) {
+        double distance = Math.abs(offset);
+        if (distance <= extent) {
+            return false;
+        }
+        if (offset > 0 ? movement >= 0 : movement <= 0) {
+            return true;
+        }
+        // Bound the original start, extents and travel outward to preserve contacts lost to rounding.
+        double reach = Math.nextUp(Math.nextUp(extent) + Math.nextUp(Math.abs(movement)));
+        return Math.nextDown(distance) > reach;
     }
 
     private static boolean outsideParallelSlab(double offset, double extent, double movingHalf,

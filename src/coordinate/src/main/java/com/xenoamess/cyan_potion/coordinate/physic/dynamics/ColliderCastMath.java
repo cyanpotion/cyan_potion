@@ -53,8 +53,22 @@ final class ColliderCastMath {
         double enterY = dy == 0 ? Double.NEGATIVE_INFINITY : fractionTo(ny * hy, py, dy);
         double enter = Math.max(enterX, enterY);
         if (!withinStep(enter)) {
-            if (enter > 1 && enter <= 1 + BOX_END_TOLERANCE) {
-                return enterX >= enterY ? hit(enter, nx, 0) : hit(enter, 0, ny);
+            if (enter > 1) {
+                if (enter <= 1 + BOX_END_TOLERANCE) {
+                    return enterX >= enterY ? hit(enter, nx, 0) : hit(enter, 0, ny);
+                }
+                // A short displacement can magnify a rounded center or extent into a large time error.
+                if ((axisInputsRounded(movingX, movingDeltaX, moving.halfWidth(),
+                        targetX, targetDeltaX, target.halfWidth())
+                        || axisInputsRounded(movingY, movingDeltaY, moving.halfHeight(),
+                        targetY, targetDeltaY, target.halfHeight()))
+                        && compareBoxEndpoint(movingX, movingDeltaX, moving.halfWidth(),
+                        targetX, targetDeltaX, target.halfWidth(), false) <= 0
+                        && compareBoxEndpoint(movingY, movingDeltaY, moving.halfHeight(),
+                        targetY, targetDeltaY, target.halfHeight(), false) <= 0) {
+                    return exactBoxImpact(moving, movingX, movingY, movingDeltaX, movingDeltaY,
+                            target, targetX, targetY, targetDeltaX, targetDeltaY);
+                }
             }
             return null;
         }
@@ -321,9 +335,6 @@ final class ColliderCastMath {
         double dx = movingDeltaX - targetDeltaX;
         double dy = movingDeltaY - targetDeltaY;
         double radius = movingRadius + targetRadius;
-        if (wellOutsideSweep(px, dx, radius) || wellOutsideSweep(py, dy, radius)) {
-            return null;
-        }
         CircleRay ray = CircleRay.scaled(px, py, dx, dy, radius);
         if (ray != null && ray.nearTangency()
                 && (axisInputsRounded(movingX, movingDeltaX, movingRadius, targetX, targetDeltaX, targetRadius)
@@ -349,7 +360,7 @@ final class ColliderCastMath {
         double cosine = axialChordCosine(absoluteAcross, radius, sine);
         double direction = motion > 0 ? -1 : 1;
         double fraction = fractionTo(direction * radius * cosine, along, motion);
-        if (nearCircleStepEnd(fraction)) {
+        if ((fraction > 1 && across == 0) || nearCircleStepEnd(fraction)) {
             if (across == 0 || axisInputsRounded(movingAlong, movingTravel, movingRadius,
                     targetAlong, targetTravel, targetRadius)
                     || CollisionGeometry.additionError(movingAcross, -targetAcross, across) != 0) {
@@ -637,9 +648,6 @@ final class ColliderCastMath {
     static Hit roundedBox(double px, double py, double dx, double dy, double hx, double hy, double radius) {
         double width = hx + radius;
         double height = hy + radius;
-        if (wellOutsideSweep(px, dx, width) || wellOutsideSweep(py, dy, height)) {
-            return null;
-        }
         Hit xFace = offsetFace(px, py, dx, dy, width, hy, true);
         Hit yFace = offsetFace(py, px, dy, dx, height, hx, false);
         Hit earliest = earlier(xFace, yFace);
@@ -658,12 +666,6 @@ final class ColliderCastMath {
             }
         }
         return earliest;
-    }
-
-    private static boolean wellOutsideSweep(double position, double displacement, double extent) {
-        // Leave ample room for rounding of the relative position, displacement, and extent.
-        double quarterDistance = Math.abs(position) * 0.25;
-        return quarterDistance > extent && quarterDistance > Math.abs(displacement);
     }
 
     private static Hit offsetFace(double along, double across, double movement, double drift,
