@@ -126,7 +126,7 @@ node scripts/model-rendering-smoke.mjs --artifacts-dir $env:TEMP
 
 ## Windows 原生发布验证
 
-在交互桌面使用 JDK 21、Node.js 20+ 和支持 OpenGL 3.3 的驱动运行 `./scripts/verify-native-engine.ps1 -ArtifactsDir F:/cp-audit-tmp/native-validation`。脚本运行原生窗口、帧缓冲、模型和 OpenAL Soft 回环测试，再通过 MCP 操作 Z 轴示例、模型示例和《余烬堤》。原生截图和日志写入指定目录。设置 `CUBISM_CORE_LIBRARY` 可同时验证 Live2D。
+在交互桌面使用 JDK 25、Node.js 20+ 和支持 OpenGL 3.3 的驱动运行 `./scripts/verify-native-engine.ps1 -ArtifactsDir F:/cp-audit-tmp/native-validation`。脚本运行原生窗口、帧缓冲、模型和 OpenAL Soft 回环测试，再通过 MCP 操作 Z 轴示例、模型示例和《余烬堤》。原生截图和日志写入指定目录。设置 `CUBISM_CORE_LIBRARY` 可同时验证 Live2D。
 
 GitHub Actions 的 `Windows native engine validation` 在主分支手动运行同一脚本，需要带 `cyan-potion-native` 标签、以交互桌面账号运行的 Windows x64 自托管 runner。
 
