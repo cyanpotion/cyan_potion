@@ -4,6 +4,7 @@ import org.apache.commons.vfs2.Capability;
 import org.apache.commons.vfs2.FileContent;
 import org.apache.commons.vfs2.FileSystemException;
 import org.apache.commons.vfs2.RandomAccessContent;
+import org.apache.commons.vfs2.provider.zip.ZipFileSystem;
 import org.apache.commons.vfs2.util.RandomAccessMode;
 
 import javax.imageio.ImageIO;
@@ -45,16 +46,17 @@ public final class ImageDecoding {
         var connection = resource.openConnection();
         try (var input = connection.getInputStream()) {
             long size = connection.getContentLengthLong();
+            if (connection instanceof JarURLConnection) return readArchive(input, size);
             if (size > MAX_MEMORY_CACHE_BYTES && ImageIO.getUseCache()) {
                 File file = localResourceFile(resource);
                 if (file != null) return ImageIO.read(file);
-                if (connection instanceof JarURLConnection) return readArchive(input);
             }
             return read(input, size);
         }
     }
 
-    private static BufferedImage readArchive(InputStream input) throws IOException {
+    private static BufferedImage readArchive(InputStream input, long size) throws IOException {
+        if (size <= MAX_MEMORY_CACHE_BYTES || !ImageIO.getUseCache()) return read(input, size);
         BufferedDiskImageInput cache;
         try {
             cache = new BufferedDiskImageInput(input, ImageIO.getCacheDirectory());
@@ -94,8 +96,10 @@ public final class ImageDecoding {
     }
 
     private static BufferedImage readStream(FileContent content) throws IOException {
+        var file = content.getFile();
+        boolean archive = file.getFileSystem() instanceof ZipFileSystem;
         long size = -1;
-        if ("file".equals(content.getFile().getName().getScheme())) {
+        if (archive || "file".equals(file.getName().getScheme())) {
             try {
                 size = content.getSize();
             } catch (FileSystemException unavailable) {
@@ -103,7 +107,7 @@ public final class ImageDecoding {
             }
         }
         try (var input = content.getInputStream()) {
-            return read(input, size);
+            return archive ? readArchive(input, size) : read(input, size);
         }
     }
 

@@ -20,7 +20,11 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.IntBuffer;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.lwjgl.glfw.GLFW.*;
@@ -55,6 +59,48 @@ class NativeTextureUploadTest {
                 }
             }
         });
+    }
+
+    @Test
+    void loadsArchivePicturesWithTheirExactPixelsAndReleasesStreams(@TempDir Path directory) throws IOException {
+        int[] argb = {0x10203040, 0x50607080, 0x90A0B0C0, 0x00E0F000};
+        Path rgbaFile = directory.resolve("rgba.png");
+        writePicture(rgbaFile, BufferedImage.TYPE_4BYTE_ABGR, argb);
+        Path archive = directory.resolve("texture assets.jar");
+        try (var output = new ZipOutputStream(Files.newOutputStream(archive))) {
+            output.putNextEntry(new ZipEntry("pictures/rgba.png"));
+            Files.copy(rgbaFile, output);
+            byte[] padding = new byte[64 * 1024];
+            // Pad after IEND to exercise the disk cache with a small GPU texture.
+            for (int i = 0; i < 64; i++) output.write(padding);
+            output.closeEntry();
+        }
+
+        withContext(() -> assertDoesNotThrow(() -> {
+            try (ResourceManager resources = new ResourceManager(null); MemoryStack stack = MemoryStack.stackPush()) {
+                resources.putResourceLoader(Texture.class, Texture.STRING_PICTURE, Texture::loadAsPictureTexture);
+                ByteBuffer rgba = stack.malloc(16);
+                for (int pixel : argb) {
+                    rgba.put((byte) (pixel >>> 16)).put((byte) (pixel >>> 8)).put((byte) pixel)
+                            .put((byte) (pixel >>> 24));
+                }
+                rgba.flip();
+                for (String scheme : List.of("zip", "jar")) {
+                    String uri = scheme + ":" + archive.toUri() + "!/pictures/rgba.png";
+                    var file = ResourceManager.resolveFile(uri);
+                    assertNotNull(file);
+                    try (file; Texture texture = resources.fetchResource(Texture.class, Texture.STRING_PICTURE, uri)) {
+                        assertTrue(texture.load());
+                        assertEquals(16L, resources.getTotalMemorySize());
+                        assertTexturePixels(2, 2, rgba, stack);
+                        assertFalse(file.getContent().isOpen());
+                    } finally {
+                        ResourceManager.getFILE_SYSTEM_MANAGER().closeFileSystem(file.getFileSystem());
+                    }
+                    assertEquals(0L, resources.getTotalMemorySize());
+                }
+            }
+        }));
     }
 
     private static void writePicture(Path path, int type, int[] argb) throws IOException {
