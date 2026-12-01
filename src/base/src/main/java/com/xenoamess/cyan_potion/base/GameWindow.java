@@ -772,26 +772,28 @@ public class GameWindow extends SubManager implements AbstractMutableArea {
         glfwGetCursorPos(getWindow(), cursorX, cursorY);
         setLastMousePosX(getMousePosX());
         setLastMousePosY(getMousePosY());
-        setMousePosX(toLogicalCursor(cursorX[0], getRealWindowWidth(), getLogicWindowWidth()));
-        setMousePosY(toLogicalCursor(cursorY[0], getRealWindowHeight(), getLogicWindowHeight()));
+        setMousePosX(WindowViewport.toLogical(cursorX[0], getRealWindowWidth(), getLogicWindowWidth()));
+        setMousePosY(WindowViewport.toLogical(cursorY[0], getRealWindowHeight(), getLogicWindowHeight()));
     }
 
     MouseButtonEvent readMouseButtonEvent(long handle, int button, int action, int mods) {
         glfwGetCursorPos(handle, cursorX, cursorY);
         return new MouseButtonEvent(handle, button, action, mods,
-                toLogicalCursor(cursorX[0], getRealWindowWidth(), getLogicWindowWidth()),
-                toLogicalCursor(cursorY[0], getRealWindowHeight(), getLogicWindowHeight()));
+                WindowViewport.toLogical(cursorX[0], getRealWindowWidth(), getLogicWindowWidth()),
+                WindowViewport.toLogical(cursorY[0], getRealWindowHeight(), getLogicWindowHeight()));
     }
 
     MouseScrollEvent readMouseScrollEvent(long handle, double xoffset, double yoffset) {
         glfwGetCursorPos(handle, cursorX, cursorY);
         return new MouseScrollEvent(handle, xoffset, yoffset,
-                toLogicalCursor(cursorX[0], getRealWindowWidth(), getLogicWindowWidth()),
-                toLogicalCursor(cursorY[0], getRealWindowHeight(), getLogicWindowHeight()));
+                WindowViewport.toLogical(cursorX[0], getRealWindowWidth(), getLogicWindowWidth()),
+                WindowViewport.toLogical(cursorY[0], getRealWindowHeight(), getLogicWindowHeight()));
     }
 
-    private static float toLogicalCursor(double coordinate, int windowSize, int logicSize) {
-        return (float) (coordinate / Math.max(1, windowSize) * logicSize);
+    /** Returns the logical, client and framebuffer extents for a game-thread operation. */
+    public WindowViewport viewport() {
+        return new WindowViewport(getLogicWindowWidth(), getLogicWindowHeight(),
+                getRealWindowWidth(), getRealWindowHeight(), getFramebufferWidth(), getFramebufferHeight());
     }
 
     /**

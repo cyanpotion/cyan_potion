@@ -86,6 +86,30 @@ class GameWindowCursorTest {
         }
     }
 
+    @Test
+    void fractionalResizeKeepsPointerAndQueuedClickInLogicalCoordinates() {
+        try (var manager = new CursorGameManager()) {
+            GameWindow window = manager.getGameWindow();
+            List<Vector2f> clicks = new ArrayList<>();
+            manager.getGameWindowComponentTree().getRoot().getGameWindowComponent()
+                    .registerProcessor(MouseButtonEvent.class, event -> {
+                        clicks.add(new Vector2f(event.getMousePosX(), event.getMousePosY()));
+                        return null;
+                    });
+            manager.getCallbackManager().wrapWindowSizeCallback().invoke(window.getWindow(), 256, 150);
+            manager.queueClickAt(128, 75);
+            manager.getCallbackManager().wrapWindowSizeCallback().invoke(window.getWindow(), 400, 225);
+            manager.moveCursor(200, 113);
+            manager.solveEvents();
+
+            assertEquals(List.of(new Vector2f(320, 180)), clicks);
+            assertEquals(320f, window.getMousePosX());
+            assertEquals(180.8f, window.getMousePosY());
+            assertEquals(400, window.viewport().clientWidth());
+            assertEquals(225, window.viewport().clientHeight());
+        }
+    }
+
     private static void addEdgeButton(CursorGameManager manager, List<String> events, String name, float left) {
         var button = new Button(manager.getGameWindow());
         button.init(left, 170, 10, 20);

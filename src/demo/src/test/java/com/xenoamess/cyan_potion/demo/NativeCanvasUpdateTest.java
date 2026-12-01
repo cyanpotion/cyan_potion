@@ -142,16 +142,19 @@ class NativeCanvasUpdateTest {
         var expected = readFrame(window, framebuffer, full, clipped);
         var actual = readFrame(window, framebuffer, regions, clipped);
         assertArrayEquals(pixels(expected), pixels(actual), "Native framebuffer pixels must match");
+        if (clipped) {
+            assertEquals(0xFFFF00FF, actual.getRGB(0, 0));
+            assertNotEquals(0xFFFF00FF, actual.getRGB(actual.getWidth() / 2, actual.getHeight() / 2));
+        }
     }
 
     private static BufferedImage readFrame(GameWindow window, int framebuffer, Texture texture, boolean clipped) {
-        glClearColor(.25f, .5f, .75f, 1f);
+        glClearColor(1f, 0f, 1f, 1f);
         glClear(GL_COLOR_BUFFER_BIT);
         if (clipped) {
-            int width = window.getFramebufferWidth();
-            int height = window.getFramebufferHeight();
+            var clip = window.viewport().scissor(WIDTH / 8.0, HEIGHT / 8.0, WIDTH * .75, HEIGHT * .75);
             glEnable(GL_SCISSOR_TEST);
-            glScissor(width / 8, height / 8, width * 3 / 4, height * 3 / 4);
+            glScissor(clip.x(), clip.y(), clip.width(), clip.height());
         }
         try {
             blit(window, framebuffer, texture);

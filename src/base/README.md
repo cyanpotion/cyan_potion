@@ -26,6 +26,14 @@ framebuffer readback, presentation, and game save writes when they occur. Heroic
 background prefetch and cancellation. Window recording adds captured frames, drops, peak queue depth and
 the time from a stop request to publication.
 
+## Window coordinates
+
+`GameWindow.viewport()` reports the logical canvas, GLFW client area and physical framebuffer extents on
+the game thread. Mouse callbacks convert client coordinates with the client dimensions and preserve
+positions outside the edges. `WindowViewport.scissor(...)` uses the framebuffer dimensions and returns a
+bottom-left OpenGL rectangle, including pixels based on their centers. Use the scissor result to clip
+logical UI or world views before framebuffer readback.
+
 ## Retained ARGB canvases
 
 `ArgbCanvas` keeps a Java2D image across frames. Use `draw(painter)` for a full redraw or
