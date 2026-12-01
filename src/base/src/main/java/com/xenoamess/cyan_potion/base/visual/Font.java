@@ -115,7 +115,6 @@ import static org.lwjgl.opengl.GL21.GL_PIXEL_UNPACK_BUFFER_BINDING;
 import static org.lwjgl.stb.STBImageWrite.stbi_write_bmp;
 import static org.lwjgl.stb.STBTruetype.stbtt_FindGlyphIndex;
 import static org.lwjgl.stb.STBTruetype.stbtt_GetFontOffsetForIndex;
-import static org.lwjgl.stb.STBTruetype.stbtt_GetPackedQuad;
 import static org.lwjgl.stb.STBTruetype.stbtt_InitFont;
 import static org.lwjgl.stb.STBTruetype.stbtt_PackBegin;
 import static org.lwjgl.stb.STBTruetype.stbtt_PackEnd;
@@ -1095,8 +1094,8 @@ public class Font extends NormalResource {
             int pageNumber = codePoint / SUPPLEMENTARY_PAGE_GLYPHS;
             SupplementaryPage page = supplementary.lookup(pageNumber, codePoint);
             if (page != null) {
-                stbtt_GetPackedQuad(page.characters, SUPPLEMENTARY_PAGE_SIZE, SUPPLEMENTARY_PAGE_SIZE,
-                        codePoint % SUPPLEMENTARY_PAGE_GLYPHS, penX, penY, quad, false);
+                writePackedQuad(page.characters, SUPPLEMENTARY_PAGE_SIZE, SUPPLEMENTARY_PAGE_SIZE,
+                        codePoint % SUPPLEMENTARY_PAGE_GLYPHS, penX, penY, quad);
                 return pageNumber;
             }
         }
@@ -1137,8 +1136,29 @@ public class Font extends NormalResource {
 
     private void getPackedQuad(char character, FloatBuffer penX, FloatBuffer penY, STBTTAlignedQuad quad) {
         int page = character / EACH_CHAR_NUM;
-        stbtt_GetPackedQuad(charDatas.get(page), pageWidths[page], pageHeights[page],
-                character % EACH_CHAR_NUM, penX, penY, quad, false);
+        writePackedQuad(charDatas.get(page), pageWidths[page], pageHeights[page],
+                character % EACH_CHAR_NUM, penX, penY, quad);
+    }
+
+    // The unrounded packed-quad calculation from stb_truetype, using the existing STB structures.
+    private static void writePackedQuad(STBTTPackedchar.Buffer packed, int width, int height, int index,
+                                        FloatBuffer penX, FloatBuffer penY, STBTTAlignedQuad quad) {
+        STBTTPackedchar glyph = packed.get(packed.position() + index);
+        int position = penX.position();
+        float x = penX.get(position);
+        float y = penY.get(penY.position());
+        float uScale = 1f / width;
+        float vScale = 1f / height;
+        long address = quad.address();
+        MemoryUtil.memPutFloat(address + STBTTAlignedQuad.X0, x + glyph.xoff());
+        MemoryUtil.memPutFloat(address + STBTTAlignedQuad.Y0, y + glyph.yoff());
+        MemoryUtil.memPutFloat(address + STBTTAlignedQuad.X1, x + glyph.xoff2());
+        MemoryUtil.memPutFloat(address + STBTTAlignedQuad.Y1, y + glyph.yoff2());
+        MemoryUtil.memPutFloat(address + STBTTAlignedQuad.S0, Short.toUnsignedInt(glyph.x0()) * uScale);
+        MemoryUtil.memPutFloat(address + STBTTAlignedQuad.T0, Short.toUnsignedInt(glyph.y0()) * vScale);
+        MemoryUtil.memPutFloat(address + STBTTAlignedQuad.S1, Short.toUnsignedInt(glyph.x1()) * uScale);
+        MemoryUtil.memPutFloat(address + STBTTAlignedQuad.T1, Short.toUnsignedInt(glyph.y1()) * vScale);
+        penX.put(position, x + glyph.xadvance());
     }
 
     long atlasRevision() {
