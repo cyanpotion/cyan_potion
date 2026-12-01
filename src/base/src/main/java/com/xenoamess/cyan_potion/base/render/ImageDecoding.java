@@ -10,9 +10,12 @@ import javax.imageio.ImageIO;
 import javax.imageio.stream.ImageInputStreamImpl;
 import javax.imageio.stream.MemoryCacheImageInputStream;
 import java.awt.image.BufferedImage;
+import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.URISyntaxException;
+import java.net.URL;
 import java.util.Objects;
 
 /** Decodes image assets using the installed ImageIO readers. */
@@ -24,7 +27,8 @@ public final class ImageDecoding {
 
     /**
      * Decodes an image using the anchor's resource lookup rules. Resources up to 4 MiB of
-     * known encoded length use a per-image memory cache. Other sizes use the configured ImageIO cache.
+     * known encoded length use a per-image memory cache. With disk caching enabled, larger
+     * local files can serve as the seekable input directly. Other resources use the configured ImageIO cache.
      *
      * @param anchor the class used to resolve the resource
      * @param resourceName the resource name, absolute or relative to the anchor
@@ -38,7 +42,22 @@ public final class ImageDecoding {
         }
         var connection = resource.openConnection();
         try (var input = connection.getInputStream()) {
-            return read(input, connection.getContentLengthLong());
+            long size = connection.getContentLengthLong();
+            if (size > MAX_MEMORY_CACHE_BYTES && ImageIO.getUseCache()) {
+                File file = localResourceFile(resource);
+                if (file != null) return ImageIO.read(file);
+            }
+            return read(input, size);
+        }
+    }
+
+    private static File localResourceFile(URL resource) {
+        if (!"file".equals(resource.getProtocol())) return null;
+        try {
+            return new File(resource.toURI());
+        } catch (URISyntaxException | IllegalArgumentException unsupported) {
+            // Class loaders may return file URLs that only their connection can open.
+            return null;
         }
     }
 
