@@ -235,6 +235,74 @@ class NativeSpineTextureUploadTest {
     }
 
     @Test
+    void batchesInterleavedAssetsWithDifferentAlphaConventionsInOrder() throws IOException {
+        AssetFiles files = createAssetFiles();
+        withRenderer(renderer -> {
+            try (SpineAsset straight = renderer.load(files.skeleton(), files.atlas(), 1, false);
+                 SpineAsset premultiplied = renderer.load(files.skeleton(), files.atlas(), 1, true);
+                 MemoryStack stack = MemoryStack.stackPush()) {
+                var left = straight.newPlayback();
+                left.skeleton().setPosition(26, 32);
+                left.skeleton().setScale(16, 16);
+                left.skeleton().getColor().set(1, .2f, .4f, .6f);
+                left.update(0);
+                var middle = premultiplied.newPlayback();
+                middle.skeleton().setPosition(32, 32);
+                middle.skeleton().setScale(-16, 16);
+                middle.skeleton().getColor().set(.3f, 1, .9f, .8f);
+                middle.update(0);
+                var right = straight.newPlayback();
+                right.skeleton().setPosition(38, 32);
+                right.skeleton().setScale(16, 16);
+                right.skeleton().getColor().set(.8f, .4f, 1, .5f);
+                right.update(0);
+                var first = new SpineRenderer.Instance(straight, left);
+                var second = new SpineRenderer.Instance(premultiplied, middle);
+                var third = new SpineRenderer.Instance(straight, right);
+                var order = List.of(first, second, third);
+
+                glViewport(0, 0, 64, 64);
+                glActiveTexture(GL_TEXTURE1);
+                glEnable(GL_CULL_FACE);
+                glClearColor(.07f, .1f, .2f, 1);
+                var expected = stack.malloc(64 * 64 * 4);
+                var actual = stack.malloc(64 * 64 * 4);
+                glClear(GL_COLOR_BUFFER_BIT);
+                glReadPixels(0, 0, 64, 64, GL_RGBA, GL_UNSIGNED_BYTE, expected);
+                int background = expected.getInt((32 * 64 + 32) * 4);
+                assertThrows(IllegalArgumentException.class, () -> renderer.drawAll(List.of(first, second,
+                    new SpineRenderer.Instance(straight, middle))));
+                glReadPixels(0, 0, 64, 64, GL_RGBA, GL_UNSIGNED_BYTE, actual);
+                assertEquals(expected, actual, "late invalid pose leaves the framebuffer untouched");
+
+                for (var instance : order) {
+                    renderer.draw(instance.asset(), instance.playback());
+                }
+                glReadPixels(0, 0, 64, 64, GL_RGBA, GL_UNSIGNED_BYTE, expected);
+                assertNotEquals(background, expected.getInt((32 * 64 + 32) * 4));
+                glClear(GL_COLOR_BUFFER_BIT);
+                assertEquals(3, renderer.drawAll(order));
+                glReadPixels(0, 0, 64, 64, GL_RGBA, GL_UNSIGNED_BYTE, actual);
+                assertEquals(expected, actual, "alpha changes preserve sequential blending");
+                glClear(GL_COLOR_BUFFER_BIT);
+                assertEquals(3, renderer.drawAll(List.of(third, second, first)));
+                glReadPixels(0, 0, 64, 64, GL_RGBA, GL_UNSIGNED_BYTE, actual);
+                assertNotEquals(expected, actual, "reversing layers changes the overlap");
+                assertEquals(GL_TEXTURE1, glGetInteger(GL_ACTIVE_TEXTURE));
+                assertTrue(glIsEnabled(GL_CULL_FACE));
+                assertEquals(GL_NO_ERROR, glGetError());
+
+                premultiplied.close();
+                glClear(GL_COLOR_BUFFER_BIT);
+                glReadPixels(0, 0, 64, 64, GL_RGBA, GL_UNSIGNED_BYTE, expected);
+                assertThrows(IllegalStateException.class, () -> renderer.drawAll(order));
+                glReadPixels(0, 0, 64, 64, GL_RGBA, GL_UNSIGNED_BYTE, actual);
+                assertEquals(expected, actual, "closed assets are rejected before any draws");
+            }
+        });
+    }
+
+    @Test
     void emptyBatchRequiresACurrentContextAndALiveAsset() throws IOException {
         AssetFiles files = createAssetFiles();
         withRenderer(renderer -> {
@@ -242,10 +310,12 @@ class NativeSpineTextureUploadTest {
             List<SpinePlayback> empty = List.of();
             try (asset) {
                 assertEquals(0, renderer.drawAll(asset, empty));
+                assertEquals(0, renderer.drawAll(List.of()));
                 long context = glfwGetCurrentContext();
                 glfwMakeContextCurrent(0);
                 try {
                     assertThrows(IllegalStateException.class, () -> renderer.drawAll(asset, empty));
+                    assertThrows(IllegalStateException.class, () -> renderer.drawAll(List.of()));
                 } finally {
                     glfwMakeContextCurrent(context);
                 }
@@ -254,6 +324,7 @@ class NativeSpineTextureUploadTest {
             assertThrows(IllegalStateException.class, () -> renderer.drawAll(asset, empty));
             renderer.close();
             assertThrows(IllegalStateException.class, () -> renderer.drawAll(asset, empty));
+            assertThrows(IllegalStateException.class, () -> renderer.drawAll(List.of()));
         });
     }
 

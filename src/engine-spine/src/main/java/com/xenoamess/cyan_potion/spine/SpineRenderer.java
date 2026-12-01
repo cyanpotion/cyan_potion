@@ -238,6 +238,49 @@ public final class SpineRenderer implements AutoCloseable {
         return drawPoses(asset, null, playbacks);
     }
 
+    /**
+     * An asset and its current playback pose, reusable across frames.
+     *
+     * @param asset the loaded atlas and skeleton data
+     * @param playback the current pose of one instance of that asset
+     */
+    public record Instance(SpineAsset asset, SpinePlayback playback) {
+    }
+
+    /**
+     * Draws instances of different assets in list order with one rendering batch.
+     *
+     * @param instances the current poses, in back-to-front rendering order
+     * @return the number of batch draw calls issued, or zero when the list is empty
+     * @throws IllegalStateException if any asset is closed or belongs to a different renderer
+     * @throws IllegalArgumentException if any playback belongs to a different asset
+     */
+    public int drawAll(List<Instance> instances) {
+        int count = instances.size();
+        if (count == 0) {
+            requireOpen();
+            context.requireCurrentContext();
+            return 0;
+        }
+        if (count == 1) {
+            Instance instance = instances.get(0);
+            return draw(instance.asset(), instance.playback());
+        }
+        return use(() -> {
+            // Validate the entire list before submitting any of its vertices.
+            for (Instance instance : instances) {
+                requireOwnedAsset(instance.asset());
+                requirePlaybackAsset(instance.asset(), instance.playback());
+            }
+            return drawBatch(() -> {
+                for (Instance instance : instances) {
+                    renderer.setPremultipliedAlpha(instance.asset().premultipliedAlpha());
+                    renderer.draw(batch, instance.playback().skeleton());
+                }
+            });
+        });
+    }
+
     private int drawPoses(SpineAsset asset, SpinePlayback playback, List<SpinePlayback> playbacks) {
         return withAsset(asset, () -> {
             if (playbacks == null) {
@@ -248,47 +291,53 @@ public final class SpineRenderer implements AutoCloseable {
                     requirePlaybackAsset(asset, pose);
                 }
             }
-            projection.setToOrtho2D(0, 0, window.getLogicWindowWidth(), window.getLogicWindowHeight());
-            batch.setProjectionMatrix(projection);
             renderer.setPremultipliedAlpha(asset.premultipliedAlpha());
-            SpineGlContext.setBlendEquation(GL_FUNC_ADD, GL_FUNC_ADD);
-            int before = batch.totalRenderCalls;
-
-            // The context selects texture unit zero for the batch. Use each atlas texture's own filtering.
-            var capabilities = GL.getCapabilities();
-            int sampler = capabilities.OpenGL33 || capabilities.GL_ARB_sampler_objects
-                ? glGetInteger(GL_SAMPLER_BINDING) : 0;
-            // A mirrored skeleton reverses the winding of its triangles.
-            boolean cullFaces = glIsEnabled(GL_CULL_FACE);
-            if (sampler != 0) {
-                glBindSampler(0, 0);
-            }
-            if (cullFaces) {
-                glDisable(GL_CULL_FACE);
-            }
-            try {
-                batch.begin();
-                try {
-                    if (playbacks == null) {
-                        renderer.draw(batch, playback.skeleton());
-                    } else {
-                        for (SpinePlayback pose : playbacks) {
-                            renderer.draw(batch, pose.skeleton());
-                        }
+            return drawBatch(() -> {
+                if (playbacks == null) {
+                    renderer.draw(batch, playback.skeleton());
+                } else {
+                    for (SpinePlayback pose : playbacks) {
+                        renderer.draw(batch, pose.skeleton());
                     }
-                } finally {
-                    batch.end();
                 }
-            } finally {
-                if (cullFaces) {
-                    glEnable(GL_CULL_FACE);
-                }
-                if (sampler != 0) {
-                    glBindSampler(0, sampler);
-                }
-            }
-            return batch.totalRenderCalls - before;
+            });
         });
+    }
+
+    private int drawBatch(Runnable draw) {
+        projection.setToOrtho2D(0, 0, window.getLogicWindowWidth(), window.getLogicWindowHeight());
+        batch.setProjectionMatrix(projection);
+        SpineGlContext.setBlendEquation(GL_FUNC_ADD, GL_FUNC_ADD);
+        int before = batch.totalRenderCalls;
+
+        // The context selects texture unit zero for the batch. Use each atlas texture's own filtering.
+        var capabilities = GL.getCapabilities();
+        int sampler = capabilities.OpenGL33 || capabilities.GL_ARB_sampler_objects
+            ? glGetInteger(GL_SAMPLER_BINDING) : 0;
+        // A mirrored skeleton reverses the winding of its triangles.
+        boolean cullFaces = glIsEnabled(GL_CULL_FACE);
+        if (sampler != 0) {
+            glBindSampler(0, 0);
+        }
+        if (cullFaces) {
+            glDisable(GL_CULL_FACE);
+        }
+        try {
+            batch.begin();
+            try {
+                draw.run();
+            } finally {
+                batch.end();
+            }
+        } finally {
+            if (cullFaces) {
+                glEnable(GL_CULL_FACE);
+            }
+            if (sampler != 0) {
+                glBindSampler(0, sampler);
+            }
+        }
+        return batch.totalRenderCalls - before;
     }
 
     private static void requirePlaybackAsset(SpineAsset asset, SpinePlayback playback) {

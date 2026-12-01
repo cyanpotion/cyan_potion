@@ -37,6 +37,8 @@ Spine 的窗口逻辑坐标从左下角起算。可通过 `playback.skeleton()` 
 
 同一资产的多个实例可以用 `renderer.drawAll(asset, playbacks)` 一起绘制。列表按从底层到顶层的绘制顺序排列，每个实例可独立推进动画。同图集和混合模式的连续附件尽可能共用一次提交，返回值是实际的提交次数。列表里每个实例都必须来自该资产。
 
+不同资产可以交错放在同一个 `List<SpineRenderer.Instance>` 中，调用 `renderer.drawAll(instances)` 共用一份 OpenGL 状态保护。用 `new SpineRenderer.Instance(asset, playback)` 配对后可逐帧复用。列表保留从底层到顶层的顺序，每个资产使用自己的 Alpha 约定。渲染器在绘制之前校验全部配对。
+
 `load` 的最后一个参数描述图集像素。普通直通 Alpha 贴图传 `false`，已预乘 Alpha 的图集传 `true`。替换附件的贴图使用相同约定。Alpha 为零的像素仍可能保存 RGB，按预乘格式读取直通贴图时，这些颜色会在透明边缘显现。
 
 ## 验证
