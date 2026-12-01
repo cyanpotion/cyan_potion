@@ -569,7 +569,7 @@ public class GameManager implements Closeable {
         DataCenter dataCenter = getDataCenter();
         X8lTree settingsTree = loadSettingTree(dataCenter);
         try {
-            var settings = SettingFileParsers.parse(settingsTree);
+            var settings = SettingFileParsers.parseForWindowStartup(settingsTree);
             GameManagerConfig.applyLwjglDebug(settings.isDebug());
             dataCenter.setGameSettings(settings);
         } catch (RuntimeException failure) {

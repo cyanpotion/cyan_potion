@@ -4,7 +4,9 @@ import com.xenoamess.x8l.X8lTree;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class WindowSizeSettingsTest {
     @Test
@@ -33,9 +35,25 @@ class WindowSizeSettingsTest {
         assertThrows(IllegalArgumentException.class, () -> parseViews("realWindowHeight=-1"));
     }
 
+    @Test
+    void startupKeepsRequestedSizeUntilTheStandardWindowHasAMonitor() {
+        var settings = SettingFileParsers.parseForWindowStartup(views("realWindowWidth=6400"));
+        assertTrue(settings.isFitWindowToMonitorOnStartup());
+        assertEquals(6400, settings.getRealWindowWidth());
+        assertEquals(4000, settings.getRealWindowHeight());
+
+        assertFalse(parseViews("realWindowWidth=320").isFitWindowToMonitorOnStartup());
+        var custom = SettingFileParsers.parseForWindowStartup(X8lTree.load("<settingFile settingFormatVersion=0.3.0>"
+                + "<commonSettings gameWindowClassName=example.CustomWindow>><views realWindowWidth=320>>>"));
+        assertFalse(custom.isFitWindowToMonitorOnStartup());
+    }
+
     private static GameSettings parseViews(String sizes) {
-        X8lTree settings = X8lTree.load("<settingFile settingFormatVersion=0.3.0>"
+        return new SettingFileParser_0_3_0().parse(views(sizes));
+    }
+
+    private static X8lTree views(String sizes) {
+        return X8lTree.load("<settingFile settingFormatVersion=0.3.0>"
                 + "<views logicWindowWidth=1280 logicWindowHeight=800 " + sizes + ">>>");
-        return new SettingFileParser_0_3_0().parse(settings);
     }
 }

@@ -6,8 +6,10 @@ import com.xenoamess.cyan_potion.base.render.Bindable;
 import com.xenoamess.cyan_potion.base.render.Model;
 import com.xenoamess.cyan_potion.base.render.Texture;
 import com.xenoamess.cyan_potion.base.setting_file.GameSettings;
+import com.xenoamess.cyan_potion.base.setting_file.SettingFileParsers;
 import com.xenoamess.cyan_potion.base.visual.Colors;
 import com.xenoamess.multi_language.MultiLanguageStructure;
+import com.xenoamess.x8l.X8lTree;
 import org.joml.Vector3f;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
@@ -56,6 +58,9 @@ import static org.lwjgl.glfw.GLFW.glfwDestroyWindow;
 import static org.lwjgl.glfw.GLFW.glfwGetCurrentContext;
 import static org.lwjgl.glfw.GLFW.glfwGetError;
 import static org.lwjgl.glfw.GLFW.glfwGetPlatform;
+import static org.lwjgl.glfw.GLFW.glfwGetPrimaryMonitor;
+import static org.lwjgl.glfw.GLFW.glfwGetVideoMode;
+import static org.lwjgl.glfw.GLFW.glfwGetWindowMonitor;
 import static org.lwjgl.glfw.GLFW.GLFW_CONNECTED;
 import static org.lwjgl.glfw.GLFW.glfwInit;
 import static org.lwjgl.glfw.GLFW.nglfwSetJoystickCallback;
@@ -157,6 +162,40 @@ class GameWindowLifecycleTest {
             assertEquals(360, window.getRealWindowWidth());
             assertEquals(260, window.getRealWindowHeight());
             assertDrawsRedPixel(window);
+        }
+    }
+
+    @Test
+    void fitsOversizedStartupWindowsToTheNativeMonitorInBothModes() {
+        assertTrue(glfwInit());
+        int displayWidth;
+        int displayHeight;
+        try {
+            var desktop = glfwGetVideoMode(glfwGetPrimaryMonitor());
+            assertNotNull(desktop);
+            displayWidth = desktop.width();
+            displayHeight = desktop.height();
+        } finally {
+            glfwTerminate();
+        }
+
+        for (boolean fullScreen : new boolean[]{false, true}) {
+            int logicalWidth = 2 * displayWidth;
+            int logicalHeight = fullScreen ? 2 * displayHeight : displayHeight;
+            String tree = "<settingFile settingFormatVersion=0.3.0><views logicWindowWidth=" + logicalWidth
+                    + " logicWindowHeight=" + logicalHeight + " realWindowWidth=" + logicalWidth
+                    + " fullScreen=" + (fullScreen ? "1" : "0") + ">>>";
+            var settings = SettingFileParsers.parseForWindowStartup(X8lTree.load(tree));
+            settings.setAutoShowGameWindowAfterInit(false);
+            try (GameWindow window = createWindow(settings)) {
+                window.getGameManager().initGameWindow();
+                assertEquals(displayWidth, settings.getRealWindowWidth());
+                assertEquals(fullScreen ? displayHeight : displayHeight / 2, settings.getRealWindowHeight());
+                assertEquals(logicalWidth, window.getLogicWindowWidth());
+                assertEquals(logicalHeight, window.getLogicWindowHeight());
+                assertEquals(fullScreen, glfwGetWindowMonitor(window.getWindow()) != 0);
+                assertDrawsRedPixel(window);
+            }
         }
     }
 

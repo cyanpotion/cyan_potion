@@ -78,12 +78,21 @@ public class SettingFileParsers {
      * @return the parsed game settings
      */
     public static GameSettings parse(X8lTree settingTree) {
+        return requireParser(settingTree).parse(settingTree);
+    }
+
+    /** Reads startup settings for the engine, allowing window sizing to use the native monitor. */
+    public static GameSettings parseForWindowStartup(X8lTree settingTree) {
+        return requireParser(settingTree).parseForWindowStartup(settingTree);
+    }
+
+    private static AbstractSettingFileParser requireParser(X8lTree settingTree) {
         Version version = getVersion(settingTree);
         AbstractSettingFileParser parser = getParser(version);
         if (parser == null) {
             throw new IllegalArgumentException("Unsupported settings format version " + version);
         }
-        return parser.parse(settingTree);
+        return parser;
     }
 
     /**

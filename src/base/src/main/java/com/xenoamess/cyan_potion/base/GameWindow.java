@@ -546,10 +546,21 @@ public class GameWindow extends SubManager implements AbstractMutableArea {
                         ? GLFW_TRUE : GLFW_FALSE);
 
 
+        var settings = getGameManager().getDataCenter().getGameSettings();
+        long primaryMonitor = glfwGetPrimaryMonitor();
+        GLFWVidMode desktopMode = primaryMonitor == NULL ? null : glfwGetVideoMode(primaryMonitor);
+        if (settings.isFitWindowToMonitorOnStartup() && desktopMode != null) {
+            settings.setRealWindowWidth(getRealWindowWidth());
+            settings.setRealWindowHeight(getRealWindowHeight());
+            settings.fitRealWindowToDisplay(desktopMode.width(), desktopMode.height());
+            setRealWindowSize(settings.getRealWindowWidth(), settings.getRealWindowHeight());
+        }
+
         // Create the window
         setWindow(glfwCreateWindow(this.getRealWindowWidth(),
                 this.getRealWindowHeight(),
-                this.getGameManager().getDataCenter().getTextStructure().getText(this.getGameManager().getDataCenter().getGameSettings().getTitleTextID()), isFullScreen() ? glfwGetPrimaryMonitor() : MemoryUtil.NULL, MemoryUtil.NULL));
+                this.getGameManager().getDataCenter().getTextStructure().getText(settings.getTitleTextID()),
+                isFullScreen() ? primaryMonitor : NULL, NULL));
 
         if (getWindow() == 0L) {
             var failure = new FailToCreateGLFWWindowException();
@@ -574,14 +585,9 @@ public class GameWindow extends SubManager implements AbstractMutableArea {
             framebufferHeight = pixelHeight;
         });
 
-        if (!isFullScreen()) {
-            // make the window be at the center of the screen.
-            // Get the resolution of the primary monitor
-            GLFWVidMode vidMode = glfwGetVideoMode(glfwGetPrimaryMonitor());
-            Objects.requireNonNull(vidMode);
-            // Center the window
-            glfwSetWindowPos(getWindow(), (vidMode.width() - getRealWindowWidth()) / 2,
-                    (vidMode.height() - getRealWindowHeight()) / 2);
+        if (!isFullScreen() && desktopMode != null) {
+            glfwSetWindowPos(getWindow(), (desktopMode.width() - getRealWindowWidth()) / 2,
+                    (desktopMode.height() - getRealWindowHeight()) / 2);
         }
 
         // Make the OpenGL context current

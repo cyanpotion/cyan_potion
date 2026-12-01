@@ -67,4 +67,8 @@ public abstract class AbstractSettingFileParser {
      * @return a {@link com.xenoamess.cyan_potion.base.setting_file.GameSettings} object.
      */
     public abstract GameSettings parse(X8lTree x8lTree);
+
+    GameSettings parseForWindowStartup(X8lTree settingTree) {
+        return parse(settingTree);
+    }
 }

@@ -166,6 +166,7 @@ public class GameSettings {
     private int logicWindowHeight;
     private int realWindowWidth;
     private int realWindowHeight;
+    private boolean fitWindowToMonitorOnStartup;
 
     private boolean fullScreen;
     private boolean autoShowGameWindowAfterInit;
@@ -176,4 +177,12 @@ public class GameSettings {
     private String logoClassName;
     private String titleClassName;
     private String worldClassName;
+
+    /** Shrinks the requested client dimensions to fit the display, preserving their aspect ratio. */
+    public void fitRealWindowToDisplay(int displayWidth, int displayHeight) {
+        double scale = Math.min(1, Math.min((double) displayWidth / realWindowWidth,
+                (double) displayHeight / realWindowHeight));
+        realWindowWidth = Math.max(1, (int) (realWindowWidth * scale));
+        realWindowHeight = Math.max(1, (int) (realWindowHeight * scale));
+    }
 }

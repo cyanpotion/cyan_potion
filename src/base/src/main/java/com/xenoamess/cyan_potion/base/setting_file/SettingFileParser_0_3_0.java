@@ -26,6 +26,7 @@ package com.xenoamess.cyan_potion.base.setting_file;
 
 import com.xenoamess.cyan_potion.base.DataCenter;
 import com.xenoamess.cyan_potion.base.GameManagerConfig;
+import com.xenoamess.cyan_potion.base.GameWindow;
 import com.xenoamess.cyan_potion.base.visual.Font;
 import com.xenoamess.commons.version.Version;
 import com.xenoamess.commonx.java.lang.IllegalArgumentExceptionUtilsx;
@@ -97,15 +98,27 @@ public class SettingFileParser_0_3_0 extends AbstractSettingFileParser {
      */
     @Override
     public GameSettings parse(X8lTree settingTree) {
+        return parse(settingTree, false);
+    }
+
+    @Override
+    GameSettings parseForWindowStartup(X8lTree settingTree) {
+        return parse(settingTree, true);
+    }
+
+    private GameSettings parse(X8lTree settingTree, boolean windowStartup) {
         IllegalArgumentExceptionUtilsx.isAnyNullInParamsThenThrowIllegalArgumentException(settingTree);
         GameSettings gameSettings = new GameSettings(settingTree);
 
         readCommonSettings(gameSettings, settingTree);
         readKeymap(gameSettings, settingTree);
         readOthers(gameSettings, settingTree);
+        readClassNames(gameSettings, settingTree);
+        if (windowStartup && GameWindow.class.getName().equals(gameSettings.getGameWindowClassName())) {
+            gameSettings.setFitWindowToMonitorOnStartup(true);
+        }
         readViews(gameSettings, settingTree);
         readSteamSettings(gameSettings, settingTree);
-        readClassNames(gameSettings, settingTree);
         return gameSettings;
     }
 
@@ -263,14 +276,12 @@ public class SettingFileParser_0_3_0 extends AbstractSettingFileParser {
         if (requestedHeight == null && requestedWidth != null) {
             realHeight = scaledDimension(realWidth, logicHeight, logicWidth);
         }
-        if (!GraphicsEnvironment.isHeadless()) {
-            var screen = Toolkit.getDefaultToolkit().getScreenSize();
-            double scale = Math.min(1, Math.min(screen.getWidth() / realWidth, screen.getHeight() / realHeight));
-            realWidth = Math.max(1, (int) (realWidth * scale));
-            realHeight = Math.max(1, (int) (realHeight * scale));
-        }
         gameSettings.setRealWindowWidth(realWidth);
         gameSettings.setRealWindowHeight(realHeight);
+        if (!gameSettings.isFitWindowToMonitorOnStartup() && !GraphicsEnvironment.isHeadless()) {
+            var screen = Toolkit.getDefaultToolkit().getScreenSize();
+            gameSettings.fitRealWindowToDisplay(screen.width, screen.height);
+        }
         gameSettings.setFullScreen(
                 getBoolean(
                         gameSettings.getViews(), STRING_FULL_SCREEN
