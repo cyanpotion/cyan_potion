@@ -40,7 +40,6 @@ import org.apache.commons.vfs2.provider.local.LocalFileName;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.io.BufferedOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
@@ -86,7 +85,6 @@ public class SaveFileObject {
      * Constant <code>saveFileObjectNum=10</code>
      */
     public static final int SAVE_FILE_OBJECT_NUM = 10;
-    private static final int GENERATION_WRITE_BUFFER_BYTES = 128 * 1024;
     static final String STATUS_FILE_NAME = "status";
     private static final String SLOT_LOCK_FILE_NAME = ".save-slot.lock";
     private static final int VALID_ALTERNATE_GENERATION_MASK = (1 << SAVE_FILE_OBJECT_NUM) - 1;
@@ -350,8 +348,7 @@ public class SaveFileObject {
                 // Serialization can call back into a save. Pick the generation only after it finishes.
                 saveFileContent.setSaveTime(System.currentTimeMillis());
                 long stageStarted = GamePerformanceProbe.beginWork();
-                try (var output = new BufferedOutputStream(
-                        Files.newOutputStream(staged), GENERATION_WRITE_BUFFER_BYTES)) {
+                try (var output = new SaveGenerationOutput(Files.newOutputStream(staged))) {
                     DataCenter.getObjectMapper().writeValue(output, saveFileContent);
                 } finally {
                     GamePerformanceProbe.endWork(GamePerformanceProbe.Work.SAVE_STAGE_WRITE, stageStarted);
