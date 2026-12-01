@@ -213,9 +213,36 @@ public final class SpineRenderer implements AutoCloseable {
      * @return the number of batch draw calls issued
      */
     public int draw(SpineAsset asset, SpinePlayback playback) {
+        return drawPoses(asset, playback, null);
+    }
+
+    /**
+     * Draws instances of one asset in list order, sharing the rendering batch where possible.
+     *
+     * @param asset the loaded atlas and skeleton data shared by all playbacks
+     * @param playbacks the current poses, in back-to-front rendering order
+     * @return the number of batch draw calls issued, or zero when the list is empty
+     * @throws IllegalArgumentException if any playback belongs to a different asset
+     */
+    public int drawAll(SpineAsset asset, List<SpinePlayback> playbacks) {
+        if (playbacks.size() == 1) {
+            return draw(asset, playbacks.get(0));
+        }
+        return drawPoses(asset, null, playbacks);
+    }
+
+    private int drawPoses(SpineAsset asset, SpinePlayback playback, List<SpinePlayback> playbacks) {
         return withAsset(asset, () -> {
-            if (asset.data() != playback.skeleton().getData()) {
-                throw new IllegalArgumentException("The playback belongs to a different Spine asset");
+            if (playbacks == null) {
+                requirePlaybackAsset(asset, playback);
+            } else {
+                if (playbacks.isEmpty()) {
+                    return 0;
+                }
+                // Validate the entire list before submitting any of its vertices.
+                for (SpinePlayback pose : playbacks) {
+                    requirePlaybackAsset(asset, pose);
+                }
             }
             projection.setToOrtho2D(0, 0, window.getLogicWindowWidth(), window.getLogicWindowHeight());
             batch.setProjectionMatrix(projection);
@@ -238,7 +265,13 @@ public final class SpineRenderer implements AutoCloseable {
             try {
                 batch.begin();
                 try {
-                    renderer.draw(batch, playback.skeleton());
+                    if (playbacks == null) {
+                        renderer.draw(batch, playback.skeleton());
+                    } else {
+                        for (SpinePlayback pose : playbacks) {
+                            renderer.draw(batch, pose.skeleton());
+                        }
+                    }
                 } finally {
                     batch.end();
                 }
@@ -252,6 +285,12 @@ public final class SpineRenderer implements AutoCloseable {
             }
             return batch.totalRenderCalls - before;
         });
+    }
+
+    private static void requirePlaybackAsset(SpineAsset asset, SpinePlayback playback) {
+        if (asset.data() != playback.skeleton().getData()) {
+            throw new IllegalArgumentException("The playback belongs to a different Spine asset");
+        }
     }
 
     private <T> T use(Supplier<T> operation) {

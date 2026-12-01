@@ -21,6 +21,7 @@ import java.lang.reflect.Field;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Collection;
+import java.util.List;
 import java.util.function.Consumer;
 
 import static java.nio.file.StandardCopyOption.REPLACE_EXISTING;
@@ -165,6 +166,70 @@ class NativeSpineTextureUploadTest {
             } finally {
                 glDeleteSamplers(otherSampler);
                 glDeleteSamplers(mipmapSampler);
+            }
+        });
+    }
+
+    @Test
+    void batchesOverlappingInstancesInOrderAndValidatesTheWholeListBeforeDrawing() throws IOException {
+        AssetFiles files = createAssetFiles();
+        withRenderer(renderer -> {
+            try (SpineAsset asset = renderer.load(files.skeleton(), files.atlas(), 1, false);
+                 SpineAsset otherAsset = renderer.load(files.skeleton(), files.atlas(), 1, false);
+                 MemoryStack stack = MemoryStack.stackPush()) {
+                var left = asset.newPlayback();
+                left.skeleton().setPosition(26, 32);
+                left.skeleton().setScale(16, 16);
+                left.skeleton().getColor().set(1, .2f, .4f, .6f);
+                left.update(0);
+                var right = asset.newPlayback();
+                right.skeleton().setPosition(38, 32);
+                right.skeleton().setScale(-16, 16);
+                right.skeleton().getColor().set(.3f, 1, .9f, .8f);
+                right.update(0);
+
+                glViewport(0, 0, 64, 64);
+                glActiveTexture(GL_TEXTURE1);
+                glEnable(GL_CULL_FACE);
+                glClearColor(.07f, .1f, .2f, 1);
+                var expected = stack.malloc(64 * 64 * 4);
+                var actual = stack.malloc(64 * 64 * 4);
+                glClear(GL_COLOR_BUFFER_BIT);
+                glReadPixels(0, 0, 64, 64, GL_RGBA, GL_UNSIGNED_BYTE, expected);
+                int background = expected.getInt((32 * 64 + 32) * 4);
+                assertEquals(0, renderer.drawAll(asset, List.of()));
+                assertThrows(IllegalArgumentException.class,
+                    () -> renderer.drawAll(asset, List.of(left, otherAsset.newPlayback())));
+                glReadPixels(0, 0, 64, 64, GL_RGBA, GL_UNSIGNED_BYTE, actual);
+                assertEquals(expected, actual, "invalid late pose leaves the framebuffer untouched");
+
+                renderer.draw(asset, left);
+                renderer.draw(asset, right);
+                glReadPixels(0, 0, 64, 64, GL_RGBA, GL_UNSIGNED_BYTE, expected);
+                assertNotEquals(background, expected.getInt((32 * 64 + 32) * 4));
+                glClear(GL_COLOR_BUFFER_BIT);
+                assertEquals(1, renderer.drawAll(asset, List.of(left, right)));
+                glReadPixels(0, 0, 64, 64, GL_RGBA, GL_UNSIGNED_BYTE, actual);
+                assertEquals(expected, actual, "same-page poses share a submission and preserve pixels");
+
+                var slot = right.skeleton().findSlot("image");
+                var replacement = ((RegionAttachment) slot.getAttachment()).copy();
+                replacement.setRegion(asset.loadRegion(files.image()));
+                replacement.updateRegion();
+                slot.setAttachment(replacement);
+                var layered = List.of(left, right, left);
+                glClear(GL_COLOR_BUFFER_BIT);
+                for (var pose : layered) {
+                    renderer.draw(asset, pose);
+                }
+                glReadPixels(0, 0, 64, 64, GL_RGBA, GL_UNSIGNED_BYTE, expected);
+                glClear(GL_COLOR_BUFFER_BIT);
+                assertEquals(3, renderer.drawAll(asset, layered));
+                glReadPixels(0, 0, 64, 64, GL_RGBA, GL_UNSIGNED_BYTE, actual);
+                assertEquals(expected, actual, "texture switches preserve the order of overlapping poses");
+                assertEquals(GL_TEXTURE1, glGetInteger(GL_ACTIVE_TEXTURE));
+                assertTrue(glIsEnabled(GL_CULL_FACE));
+                assertEquals(GL_NO_ERROR, glGetError());
             }
         });
     }

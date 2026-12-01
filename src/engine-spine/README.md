@@ -35,6 +35,8 @@ renderer.close();
 
 Spine 的窗口逻辑坐标从左下角起算。可通过 `playback.skeleton()` 换肤和定位，通过 `playback.animationState()` 设置混合时间或附加动作轨道。替换附件用的独立图片可通过 `asset.loadRegion(path)` 加载，生命周期跟随该资产。
 
+同一资产的多个实例可以用 `renderer.drawAll(asset, playbacks)` 一起绘制。列表按从底层到顶层的绘制顺序排列，每个实例可独立推进动画。同图集和混合模式的连续附件尽可能共用一次提交，返回值是实际的提交次数。列表里每个实例都必须来自该资产。
+
 `load` 的最后一个参数描述图集像素。普通直通 Alpha 贴图传 `false`，已预乘 Alpha 的图集传 `true`。替换附件的贴图使用相同约定。Alpha 为零的像素仍可能保存 RGB，按预乘格式读取直通贴图时，这些颜色会在透明边缘显现。
 
 ## 验证
