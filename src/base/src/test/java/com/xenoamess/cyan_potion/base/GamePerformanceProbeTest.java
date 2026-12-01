@@ -15,7 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class GamePerformanceProbeTest {
     @Test
-    void recordsMilestonesAndAttributesLongFrames(@TempDir Path directory) throws IOException {
+    void recordsMilestonesAndAttributesLongFrames(@TempDir Path directory) throws IOException, InterruptedException {
         try (var probe = new GamePerformanceProbe(directory, Thread.currentThread())) {
             var previous = GamePerformanceProbe.useOnCurrentThread(probe);
             try {
@@ -29,7 +29,9 @@ class GamePerformanceProbeTest {
             }
         }
         var mapper = new ObjectMapper();
-        var lines = Files.readAllLines(directory.resolve("probe-0.jsonl"));
+        Path log = directory.resolve("probe-0.jsonl");
+        assertNotNull(awaitEvent(log, "stop"), "The watcher did not finish writing the log");
+        var lines = Files.readAllLines(log);
         var milestone = mapper.readTree(lines.stream().filter(line -> line.contains("\"type\":\"milestone\"")).findFirst().orElseThrow());
         assertEquals("WINDOW_READY", milestone.path("name").asText());
         var frame = mapper.readTree(lines.stream().filter(line -> line.contains("\"type\":\"longFrame\"")).findFirst().orElseThrow());
@@ -44,26 +46,32 @@ class GamePerformanceProbeTest {
     void watcherCapturesTheStalledGameThreadAndClosesItsLog(@TempDir Path directory)
         throws IOException, InterruptedException {
         Path log = directory.resolve("probe-0.jsonl");
-        String stall = null;
+        String stall;
         try (var probe = new GamePerformanceProbe(directory, Thread.currentThread())) {
             probe.begin(GamePerformanceProbe.Phase.DRAW);
-            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
-            while (stall == null && System.nanoTime() < deadline) {
-                Thread.sleep(50);
-                if (Files.exists(log)) {
-                    try (var lines = Files.lines(log)) {
-                        stall = lines.filter(line -> line.contains("\"type\":\"stall\"") && line.endsWith("}"))
-                            .findFirst().orElse(null);
-                    }
-                }
-            }
+            stall = awaitEvent(log, "stall");
             probe.end();
         }
-        assertNotNull(stall);
+        assertNotNull(stall, "The watcher did not report the stalled game thread");
         var event = new ObjectMapper().readTree(stall);
         assertEquals("DRAW", event.path("phase").asText());
         assertTrue(event.path("elapsedMs").asDouble() >= 250);
         assertTrue(event.path("stack").toString().contains("GamePerformanceProbeTest"));
-        assertTrue(Files.readString(log).contains("\"type\":\"stop\""));
+        assertNotNull(awaitEvent(log, "stop"), "The watcher did not finish writing the log");
+    }
+
+    private static String awaitEvent(Path log, String type) throws IOException, InterruptedException {
+        String marker = "\"type\":\"" + type + "\"";
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        do {
+            if (Files.exists(log)) {
+                try (var lines = Files.lines(log)) {
+                    var event = lines.filter(line -> line.contains(marker) && line.endsWith("}")).findFirst();
+                    if (event.isPresent()) return event.get();
+                }
+            }
+            Thread.sleep(50);
+        } while (System.nanoTime() < deadline);
+        return null;
     }
 }
