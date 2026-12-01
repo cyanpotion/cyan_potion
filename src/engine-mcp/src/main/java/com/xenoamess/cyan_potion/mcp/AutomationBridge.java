@@ -33,6 +33,7 @@ import java.util.concurrent.TimeoutException;
 
 /** Loopback-only bridge. The host drains requests on its game/render thread. */
 public final class AutomationBridge implements AutoCloseable {
+    private static final System.Logger LOGGER = System.getLogger(AutomationBridge.class.getName());
     private static final int REQUEST_TIMEOUT_SECONDS = 10;
     private static final int SCREENSHOT_CAPTURE_TIMEOUT_SECONDS = 20;
     public static final ObjectMapper JSON = new ObjectMapper();
@@ -75,7 +76,7 @@ public final class AutomationBridge implements AutoCloseable {
         private long startedAt;
         private long executionNanos;
         // Guarded by the bridge monitor shared by dequeue and cancellation.
-        private boolean started;
+        private Thread owner;
 
         private Job(JsonNode request) {
             this.request = request;
@@ -165,6 +166,9 @@ public final class AutomationBridge implements AutoCloseable {
                             : "The game thread already started the request; check engine state or events before retrying";
                 }
                 reply(exchange, 504, Map.of("error", message));
+                if (screenshot && !removed) {
+                    logScreenshotTimeout(job);
+                }
                 return;
             } catch (InterruptedException interrupted) {
                 cancelBeforeStart(job);
@@ -239,18 +243,30 @@ public final class AutomationBridge implements AutoCloseable {
         if (job == null || (mode == DrainMode.BEFORE_DRAW && isScreenshot(job))
                 || (mode == DrainMode.AFTER_DRAW && !isScreenshot(job))) return null;
         jobs.remove();
-        job.started = true;
+        job.owner = Thread.currentThread();
         job.startedAt = System.nanoTime();
         return job;
     }
 
     private synchronized boolean cancelBeforeStart(Job job) {
-        if (job.started) {
+        if (job.owner != null) {
             return false;
         }
         jobs.remove(job);
         job.result.cancel(false);
         return true;
+    }
+
+    private static void logScreenshotTimeout(Job job) {
+        if (job.result.isDone()) return;
+        StackTraceElement[] stack = job.owner.getStackTrace();
+        if (job.result.isDone()) return;
+        long queuedMillis = TimeUnit.NANOSECONDS.toMillis(job.startedAt - job.queuedAt);
+        long captureMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - job.startedAt);
+        var diagnostic = new Throwable("Game thread stack at screenshot timeout");
+        diagnostic.setStackTrace(stack);
+        LOGGER.log(System.Logger.Level.WARNING, "Screenshot timed out on " + job.owner.getName()
+                + " after queued " + queuedMillis + " ms, preparing " + captureMillis + " ms", diagnostic);
     }
 
     /** Call once per frame, on the thread which owns game state and the GL context. */
