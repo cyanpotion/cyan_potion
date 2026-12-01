@@ -24,196 +24,155 @@
 
 package com.xenoamess.cyan_potion.base.game_window_components.zsupport;
 
+import com.xenoamess.cyan_potion.base.GameManager;
+import com.xenoamess.cyan_potion.base.GameWindow;
+import com.xenoamess.cyan_potion.base.game_window_components.AbstractGameWindowComponent;
+import com.xenoamess.cyan_potion.base.game_window_components.GameWindowComponentTree;
+import com.xenoamess.cyan_potion.base.game_window_components.GameWindowComponentTreeNode;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.List;
-import java.util.concurrent.TimeUnit;
+import java.util.Random;
+import java.util.stream.IntStream;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Performance tests for Z-index sorting
- */
 class ZIndexPerformanceTest {
-
-    /**
-     * Test that sorting 1000 components completes in under 1ms
-     */
     @Test
-    void testSort1000ComponentsUnder1ms() {
-        List<Float> zValues = new ArrayList<>();
-        
-        // Create 1000 random Z values
-        for (int i = 0; i < 1000; i++) {
-            zValues.add((float) (Math.random() * 1000 - 500)); // Range: -500 to 500
-        }
-
-        long startTime = System.nanoTime();
-        
-        // Sort using the same algorithm as ZIndexSorter
-        zValues.sort(Float::compare);
-        
-        long duration = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startTime);
-        
-        // Should complete in under 1ms
-        assertTrue(duration < 50,
-            "Sorting 1000 components took " + duration + "ms, expected < 50ms");
+    void sortsHundredShuffledComponentsWithBoundedZReads() {
+        assertBoundedZReads(100);
     }
 
-    /**
-     * Test that sorting 100 components is fast (baseline)
-     */
     @Test
-    void testSort100ComponentsPerformance() {
-        List<Float> zValues = new ArrayList<>();
-        
-        for (int i = 0; i < 100; i++) {
-            zValues.add((float) Math.random() * 100);
-        }
-
-        long startTime = System.nanoTime();
-        zValues.sort(Float::compare);
-        long durationNanos = System.nanoTime() - startTime;
-        
-        // 100 components should sort in less than 1ms (generous threshold for CI)
-        assertTrue(durationNanos < TimeUnit.MILLISECONDS.toNanos(50),
-            "Sorting 100 components took " + TimeUnit.NANOSECONDS.toMicros(durationNanos) + "µs");
+    void sortsThousandShuffledComponentsWithBoundedZReads() {
+        assertBoundedZReads(1_000);
     }
 
-    /**
-     * Test stable sort performance with many equal Z values
-     */
-    @Test
-    void testStableSortWithManyEqualZValues() {
-        List<TestItem> items = new ArrayList<>();
-        
-        // Create 500 items with only 5 distinct Z values
-        for (int i = 0; i < 500; i++) {
-            items.add(new TestItem(i, (i / 100) * 10.0f)); // Z values: 0, 10, 20, 30, 40
-        }
+    private static void assertBoundedZReads(int size) {
+        try (var manager = new GameManager()) {
+            var window = new GameWindow(manager);
+            try (var tree = new GameWindowComponentTree(manager, new CountedComponent(window, 0))) {
+                var inZOrder = IntStream.range(0, size)
+                        .mapToObj(z -> tree.getRoot().newNode(new CountedComponent(window, z - size / 2)))
+                        .toList();
+                var shuffled = new ArrayList<>(inZOrder);
+                Collections.shuffle(shuffled, new Random(42));
+                var original = List.copyOf(shuffled);
 
-        long startTime = System.nanoTime();
-        
-        // Stable sort
-        items.sort(Comparator.comparing(item -> item.z));
-        
-        long duration = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startTime);
-        
-        // Verify stability: items with same Z should maintain original order
-        for (int i = 0; i < 100; i++) {
-            assertEquals(i, items.get(i).index);
-            assertEquals(0.0f, items.get(i).z);
-        }
-        
-        // Performance check
-        assertTrue(duration < 50, "Stable sort took " + duration + "ms");
-    }
+                assertEquals(inZOrder, ZIndexSorter.sortByZ(shuffled));
+                assertEquals(original, shuffled);
 
-    /**
-     * Test extreme Z values (very large positive and negative)
-     */
-    @Test
-    void testExtremeZValues() {
-        List<Float> zValues = new ArrayList<>();
-        
-        // Add extreme values
-        zValues.add(Float.MAX_VALUE);
-        zValues.add(Float.MIN_VALUE);
-        zValues.add(-Float.MAX_VALUE);
-        zValues.add(0.0f);
-        zValues.add(1e30f);
-        zValues.add(-1e30f);
-        
-        // Sort should handle extreme values correctly
-        zValues.sort(Float::compare);
-        
-        assertEquals(-Float.MAX_VALUE, zValues.get(0));
-        assertEquals(-1e30f, zValues.get(1));
-        assertEquals(0.0f, zValues.get(2));
-        assertEquals(Float.MIN_VALUE, zValues.get(3));
-        assertEquals(1e30f, zValues.get(4));
-        assertEquals(Float.MAX_VALUE, zValues.get(5));
-    }
-
-    /**
-     * Test dirty flag pattern effectiveness
-     */
-    @Test
-    void testDirtyFlagPattern() {
-        // Simulate the dirty flag pattern used in GameWindowComponentTreeNode
-        boolean[] sortDirty = { true };
-        List<Float> cachedSort = null;
-        List<Float> original = new ArrayList<>();
-        
-        for (int i = 0; i < 100; i++) {
-            original.add((float) Math.random() * 100);
-        }
-
-        // First access: should sort
-        long startTime1 = System.nanoTime();
-        if (sortDirty[0] || cachedSort == null) {
-            cachedSort = new ArrayList<>(original);
-            cachedSort.sort(Float::compare);
-            sortDirty[0] = false;
-        }
-        long duration1 = TimeUnit.NANOSECONDS.toMicros(System.nanoTime() - startTime1);
-
-        // Second access: should use cache (much faster)
-        long startTime2 = System.nanoTime();
-        if (sortDirty[0] || cachedSort == null) {
-            cachedSort = new ArrayList<>(original);
-            cachedSort.sort(Float::compare);
-            sortDirty[0] = false;
-        }
-        long duration2 = TimeUnit.NANOSECONDS.toMicros(System.nanoTime() - startTime2);
-
-        // Cached access should be significantly faster
-        assertTrue(duration2 < duration1, 
-            "Cached access (" + duration2 + "µs) should be faster than initial sort (" + duration1 + "µs)");
-    }
-
-    /**
-     * Test concurrent sorting performance
-     */
-    @Test
-    void testConcurrentSortingPerformance() {
-        // Simulate multiple components being sorted in different trees
-        List<List<Float>> trees = new ArrayList<>();
-        
-        for (int t = 0; t < 10; t++) {
-            List<Float> tree = new ArrayList<>();
-            for (int i = 0; i < 100; i++) {
-                tree.add((float) Math.random() * 100);
+                int reads = inZOrder.stream().mapToInt(node -> ((CountedComponent) node.getGameWindowComponent()).zReads)
+                        .sum();
+                // Allow up to 16 comparisons per component when the comparator reads both keys.
+                assertTrue(reads <= 32 * size, () -> "Sorting " + size + " children read Z " + reads + " times");
             }
-            trees.add(tree);
         }
-
-        long startTime = System.nanoTime();
-        
-        // Sort all trees
-        for (List<Float> tree : trees) {
-            tree.sort(Float::compare);
-        }
-        
-        long duration = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startTime);
-        
-        // Sorting 10 trees of 100 components each should be fast
-        assertTrue(duration < 250, "Concurrent sorting took " + duration + "ms");
     }
 
-    /**
-     * Helper class for stable sort testing
-     */
-    private static class TestItem {
-        final int index;
-        final float z;
-        
-        TestItem(int index, float z) {
-            this.index = index;
-            this.z = z;
+    @Test
+    void preservesInsertionOrderWithinEveryTieGroupInBothDirections() {
+        try (var manager = new GameManager()) {
+            var window = new GameWindow(manager);
+            try (var tree = new GameWindowComponentTree(manager, new CountedComponent(window, 0))) {
+                var groups = IntStream.range(0, 5).mapToObj(z -> new ArrayList<GameWindowComponentTreeNode>()).toList();
+                var insertionOrder = new ArrayList<GameWindowComponentTreeNode>();
+                for (int i = 0; i < 500; i++) {
+                    int z = (i * 3) % groups.size();
+                    var node = tree.getRoot().newNode(new CountedComponent(window, z));
+                    groups.get(z).add(node);
+                    insertionOrder.add(node);
+                }
+                var drawOrder = groups.stream().flatMap(List::stream).toList();
+                var inputOrder = IntStream.range(0, groups.size())
+                        .mapToObj(i -> groups.get(groups.size() - 1 - i))
+                        .flatMap(List::stream).toList();
+
+                assertSameOrder(drawOrder, ZIndexSorter.sortByZ(insertionOrder));
+                assertSameOrder(inputOrder, ZIndexSorter.sortByZDescending(insertionOrder));
+            }
+        }
+    }
+
+    @Test
+    void sortsExtremeFiniteZValuesAndSignedZero() {
+        try (var manager = new GameManager()) {
+            var window = new GameWindow(manager);
+            try (var tree = new GameWindowComponentTree(manager, new CountedComponent(window, 0))) {
+                var inZOrder = List.of(-Float.MAX_VALUE, -1e30f, -0.0f, 0.0f, Float.MIN_VALUE, 1e30f, Float.MAX_VALUE)
+                        .stream().map(z -> tree.getRoot().newNode(new CountedComponent(window, z))).toList();
+                var shuffled = new ArrayList<>(inZOrder);
+                Collections.shuffle(shuffled, new Random(42));
+
+                assertEquals(inZOrder, ZIndexSorter.sortByZ(shuffled));
+            }
+        }
+    }
+
+    @Test
+    void reusesCachedOrdersAcrossBranchesUntilTheirZChanges() {
+        try (var manager = new GameManager()) {
+            var window = new GameWindow(manager);
+            try (var tree = new GameWindowComponentTree(manager, new CountedComponent(window, 0))) {
+                var branches = new ArrayList<GameWindowComponentTreeNode>();
+                var snapshots = new ArrayList<List<GameWindowComponentTreeNode>>();
+                var changed = new CountedComponent(window, 200);
+                for (int i = 0; i < 10; i++) {
+                    var branch = tree.getRoot().newNode(new CountedComponent(window, 0));
+                    for (int z = 99; z >= 0; z--) {
+                        branch.newNode(new CountedComponent(window, z));
+                    }
+                    if (i == 0) {
+                        branch.newNode(changed);
+                    }
+                    branches.add(branch);
+                    snapshots.add(branch.getSortedChildren());
+                }
+                int readsAfterSort = changed.zReads;
+                for (int i = 0; i < branches.size(); i++) {
+                    assertSame(snapshots.get(i), branches.get(i).getSortedChildren());
+                }
+                assertEquals(readsAfterSort, changed.zReads);
+
+                changed.setZ(-1);
+                var updated = branches.get(0).getSortedChildren();
+                assertSame(changed, updated.get(0).getGameWindowComponent());
+                assertSame(updated, branches.get(0).getSortedChildren());
+                for (int i = 1; i < branches.size(); i++) {
+                    assertSame(snapshots.get(i), branches.get(i).getSortedChildren());
+                }
+            }
+        }
+    }
+
+    private static void assertSameOrder(List<GameWindowComponentTreeNode> expected,
+                                        List<GameWindowComponentTreeNode> actual) {
+        assertEquals(expected.size(), actual.size());
+        for (int i = 0; i < expected.size(); i++) {
+            assertSame(expected.get(i), actual.get(i), "Different node at position " + i);
+        }
+    }
+
+    private static final class CountedComponent extends AbstractGameWindowComponent {
+        private int zReads;
+
+        CountedComponent(GameWindow window, float z) {
+            super(window);
+            setZ(z);
+        }
+
+        @Override
+        public float getZ() {
+            zReads++;
+            return super.getZ();
+        }
+
+        @Override
+        protected void initProcessors() {
         }
     }
 }
