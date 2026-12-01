@@ -363,8 +363,9 @@ public class SaveFileObject {
                     GamePerformanceProbe.endWork(GamePerformanceProbe.Work.SAVE_SLOT_LOCK, lockStarted);
                     publish(staged, version);
                 }
-            } finally {
+            } catch (IOException | RuntimeException | Error failure) {
                 discard(staged);
+                throw failure;
             }
         } catch (IOException failure) {
             throw new IllegalStateException("Cannot publish save slot " + path, failure);
