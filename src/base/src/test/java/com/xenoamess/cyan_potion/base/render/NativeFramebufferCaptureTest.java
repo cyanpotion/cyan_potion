@@ -13,7 +13,6 @@ import org.lwjgl.system.MemoryUtil;
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -273,9 +272,8 @@ class NativeFramebufferCaptureTest {
     }
 
     private static byte[] encodePng(BufferedImage frame) {
-        try (var stream = new ByteArrayOutputStream()) {
-            assertTrue(ImageIO.write(frame, "png", stream));
-            return stream.toByteArray();
+        try {
+            return FramebufferCapture.encodePng(frame);
         } catch (IOException failure) {
             throw new java.io.UncheckedIOException(failure);
         }

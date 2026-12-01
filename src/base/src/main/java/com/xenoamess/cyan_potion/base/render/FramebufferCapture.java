@@ -1,13 +1,20 @@
 package com.xenoamess.cyan_potion.base.render;
 
-import com.xenoamess.cyan_potion.base.GameWindow;
 import com.xenoamess.cyan_potion.base.GamePerformanceProbe;
+import com.xenoamess.cyan_potion.base.GameWindow;
+import org.apache.commons.io.output.UnsynchronizedByteArrayOutputStream;
 import org.lwjgl.opengl.GL;
 import org.lwjgl.opengl.GLCapabilities;
 import org.lwjgl.system.MemoryUtil;
 
+import javax.imageio.IIOImage;
+import javax.imageio.ImageIO;
+import javax.imageio.ImageTypeSpecifier;
+import javax.imageio.ImageWriteParam;
+import javax.imageio.stream.MemoryCacheImageOutputStream;
 import java.awt.image.BufferedImage;
 import java.awt.image.DataBufferInt;
+import java.io.IOException;
 import java.nio.IntBuffer;
 
 import static org.lwjgl.opengl.EXTFramebufferBlit.GL_READ_FRAMEBUFFER_BINDING_EXT;
@@ -50,8 +57,9 @@ import static org.lwjgl.opengl.GL30.GL_READ_FRAMEBUFFER;
 import static org.lwjgl.opengl.GL30.GL_READ_FRAMEBUFFER_BINDING;
 import static org.lwjgl.opengl.GL30.glBindFramebuffer;
 
-/** Reads the default back buffer, with a scratch buffer owned by the window's game thread. */
+/** Captures the default back buffer and encodes detached frames. */
 public final class FramebufferCapture implements AutoCloseable {
+    private static final float PNG_COMPRESSION_QUALITY = .75f;
     private IntBuffer scratch;
 
     /**
@@ -65,6 +73,32 @@ public final class FramebufferCapture implements AutoCloseable {
      */
     public static BufferedImage readBackBuffer(GameWindow window, boolean preserveAlpha) {
         return window.captureBackBuffer(preserveAlpha);
+    }
+
+    /** Encodes a detached image as lossless PNG. May be called off the render thread. */
+    public static byte[] encodePng(BufferedImage image) throws IOException {
+        var bytes = UnsynchronizedByteArrayOutputStream.builder().get();
+        var writers = ImageIO.getImageWriters(ImageTypeSpecifier.createFromRenderedImage(image), "png");
+        if (!writers.hasNext()) {
+            throw new IOException("No PNG encoder available");
+        }
+        var writer = writers.next();
+        try (var output = new MemoryCacheImageOutputStream(bytes)) {
+            writer.setOutput(output);
+            var parameters = writer.getDefaultWriteParam();
+            if (parameters.canWriteCompressed()) {
+                parameters.setCompressionMode(ImageWriteParam.MODE_EXPLICIT);
+                String[] types = parameters.getCompressionTypes();
+                if (types != null && types.length > 0) {
+                    parameters.setCompressionType(types[0]);
+                }
+                parameters.setCompressionQuality(PNG_COMPRESSION_QUALITY);
+            }
+            writer.write(null, new IIOImage(image, null, null), parameters);
+        } finally {
+            writer.dispose();
+        }
+        return bytes.toByteArray();
     }
 
     /** Reads a detached image using this window's reusable scratch storage. */

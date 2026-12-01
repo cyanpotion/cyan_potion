@@ -28,6 +28,8 @@ the time from a stop request to publication.
 
 Screenshot capture reuses one direct readback buffer per window. A framebuffer resize or window close
 releases the buffer. The returned image owns separate pixels and can be encoded on a worker after later captures.
+Use `FramebufferCapture.encodePng(image)` for in-memory lossless PNG encoding of detached RGB or ARGB images.
+It applies a faster compression setting and uses segmented storage for the encoded byte stream.
 The probe reports total capture (`SCREENSHOT_READBACK`), pixel readback (`SCREENSHOT_PIXELS`) and the
 top-down image copy (`SCREENSHOT_IMAGE_COPY`).
 
