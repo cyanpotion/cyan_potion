@@ -23,6 +23,7 @@ import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -79,7 +80,7 @@ public final class McpServer {
         String line;
         while ((line = input.readLine()) != null) {
             if (line.isBlank()) continue;
-            JsonNode response = process(line);
+            JsonNode response = process(line, true);
             if (response != null) {
                 STDIO_RESPONSES.writeValue(output, response);
                 output.println();
@@ -91,6 +92,10 @@ public final class McpServer {
     }
 
     public JsonNode process(String line) {
+        return process(line, false);
+    }
+
+    private JsonNode process(String line, boolean streamBinaryImages) {
         JsonNode request;
         try { request = AutomationBridge.REQUEST_DOCUMENTS.readTree(line); }
         catch (Exception invalid) { return error(null, -32700, "Parse error"); }
@@ -159,7 +164,7 @@ public final class McpServer {
                     }
                     yield result(id, TOOL_LIST_RESULT.deepCopy());
                 }
-                case "tools/call" -> call(id, request.path("params"));
+                case "tools/call" -> call(id, request.path("params"), streamBinaryImages);
                 default -> error(id, -32601, "Method not found: " + method);
             };
         } catch (Exception failure) { return error(id, -32603, failure.getMessage() == null ? failure.toString() : failure.getMessage()); }
@@ -187,7 +192,7 @@ public final class McpServer {
         return null;
     }
 
-    private JsonNode call(JsonNode id, JsonNode parameters) {
+    private JsonNode call(JsonNode id, JsonNode parameters, boolean streamBinaryImages) {
         if (!parameters.isObject()) {
             return error(id, -32602, "tools/call params must be an object.");
         }
@@ -241,19 +246,13 @@ public final class McpServer {
                 JsonNode failure = AutomationBridge.JSON.readTree(response.body());
                 throw new IllegalStateException(failure.path("error").asText("Engine request failed"));
             }
+            if ("engine_screenshot".equals(tool)) {
+                return result(id, screenshotResult(response, streamBinaryImages));
+            }
             JsonNode body = switch (tool) {
                 case "engine_status", "engine_command", "engine_events" -> GAME_RESPONSES.readTree(response.body());
                 default -> AutomationBridge.JSON.readTree(response.body());
             };
-            if ("engine_screenshot".equals(tool)) {
-                var toolResult = AutomationBridge.JSON.createObjectNode();
-                toolResult.putArray("content").addObject()
-                        .put("type", "image").put("mimeType", "image/png").put("data", body.path("data").asText());
-                if (body.path("frame").isObject()) {
-                    toolResult.putObject("_meta").set("com.xenoamess.cyan-potion/frame", body.get("frame"));
-                }
-                return result(id, toolResult);
-            }
             ObjectNode toolResult = AutomationBridge.JSON.createObjectNode();
             toolResult.putArray("content").addObject().put("type", "text")
                     .put("text", AutomationBridge.JSON.writeValueAsString(body));
@@ -277,6 +276,42 @@ public final class McpServer {
         }
     }
 
+    private static ObjectNode screenshotResult(HttpResponse<byte[]> response, boolean streamBinaryImages)
+            throws IOException {
+        var headers = response.headers();
+        var result = AutomationBridge.JSON.createObjectNode();
+        var image = result.putArray("content").addObject()
+                .put("type", "image").put("mimeType", AutomationBridge.PNG_TYPE);
+        JsonNode frame;
+        if (AutomationBridge.PNG_TYPE.equalsIgnoreCase(headers.firstValue("Content-Type").orElse(""))) {
+            byte[] png = response.body();
+            if (!AutomationBridge.hasPngBoundaries(png)) {
+                throw new IOException("Engine response did not contain a complete PNG image");
+            }
+            if (streamBinaryImages) {
+                image.put("data", png);
+            } else {
+                image.put("data", Base64.getEncoder().encodeToString(png));
+            }
+            var presentation = headers.firstValueAsLong(AutomationBridge.PRESENTATION_FRAME_HEADER);
+            var step = headers.firstValueAsLong(AutomationBridge.GAME_STEP_HEADER);
+            if (presentation.isPresent() != step.isPresent()) {
+                throw new IOException("Incomplete screenshot frame metadata");
+            }
+            frame = presentation.isPresent() ? AutomationBridge.JSON.createObjectNode()
+                    .put("presentationFrame", presentation.getAsLong()).put("gameStep", step.getAsLong()) : null;
+        } else {
+            // Older engines reply with Base64 JSON even when the client requests PNG.
+            JsonNode body = AutomationBridge.JSON.readTree(response.body());
+            image.put("data", body.path("data").asText());
+            frame = body.path("frame");
+        }
+        if (frame != null && frame.isObject()) {
+            result.putObject("_meta").set("com.xenoamess.cyan-potion/frame", frame);
+        }
+        return result;
+    }
+
     private HttpResponse<byte[]> request(JsonNode operation) throws Exception {
         JsonNode session;
         try (var input = Files.newInputStream(sessionFile)) {
@@ -294,14 +329,16 @@ public final class McpServer {
         if (!"http".equals(uri.getScheme()) || !"127.0.0.1".equals(uri.getHost()) || !"/automation".equals(uri.getPath())) throw new IllegalArgumentException("Session endpoint must be the local engine bridge");
         String operationName = operation.path("operation").asText();
         boolean screenshot = "screenshot".equals(operationName);
-        HttpRequest request = HttpRequest.newBuilder(uri)
+        var request = HttpRequest.newBuilder(uri)
                 .timeout(screenshot ? SCREENSHOT_TIMEOUT : REQUEST_TIMEOUT)
                 .header("Content-Type", "application/json")
                 .header("Authorization", "Bearer " + session.path("token").asText())
-                .POST(HttpRequest.BodyPublishers.ofByteArray(AutomationBridge.JSON.writeValueAsBytes(operation)))
-                .build();
+                .POST(HttpRequest.BodyPublishers.ofByteArray(AutomationBridge.JSON.writeValueAsBytes(operation)));
+        if (screenshot) {
+            request.header("Accept", AutomationBridge.PNG_TYPE);
+        }
         try {
-            return client.send(request, HttpResponse.BodyHandlers.ofByteArray());
+            return client.send(request.build(), HttpResponse.BodyHandlers.ofByteArray());
         } catch (ConnectException | HttpConnectTimeoutException failure) {
             throw new IOException("Cannot connect to the local engine using session file " + sessionFile
                     + SESSION_RECOVERY + " " + failure, failure);

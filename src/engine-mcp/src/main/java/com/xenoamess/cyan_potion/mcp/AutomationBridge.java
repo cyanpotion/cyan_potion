@@ -41,6 +41,9 @@ public final class AutomationBridge implements AutoCloseable {
     static final String EVENT_GAP_HEADER = "Cyan-Potion-First-Retained-Event";
     static final String NEXT_REQUEST_HEADER = "Cyan-Potion-Next-Request";
     static final String PNG_ENCODING_HEADER = "Cyan-Potion-PNG-Encoding-Nanos";
+    static final String PRESENTATION_FRAME_HEADER = "Cyan-Potion-Presentation-Frame";
+    static final String GAME_STEP_HEADER = "Cyan-Potion-Game-Step";
+    static final String PNG_TYPE = "image/png";
     private static final int HISTORY_LIMIT = 256;
     // PNG signature followed by the length and type of the first IHDR chunk.
     private static final byte[] PNG_HEADER_PREFIX = HexFormat.of().parseHex("89504e470d0a1a0a0000000d49484452");
@@ -69,6 +72,10 @@ public final class AutomationBridge implements AutoCloseable {
     private enum DrainMode { ALL, BEFORE_DRAW, AFTER_DRAW }
 
     private record CommandReceipt(String name, JsonNode arguments, JsonNode result, RuntimeException failure) { }
+
+    private record Frame(long presentationFrame, long gameStep) { }
+
+    private record Screenshot(byte[] png, Frame frame) { }
 
     private static final class Job {
         private final JsonNode request;
@@ -206,7 +213,7 @@ public final class AutomationBridge implements AutoCloseable {
             exchange.getResponseHeaders().set("Cyan-Potion-Queue-Nanos", Long.toString(job.startedAt - job.queuedAt));
             exchange.getResponseHeaders().set("Cyan-Potion-Execution-Nanos", Long.toString(job.executionNanos));
             if (screenshot) {
-                replyScreenshot(exchange, response);
+                replyScreenshot(exchange, (Screenshot) response);
             } else {
                 reply(exchange, 200, response);
             }
@@ -225,15 +232,37 @@ public final class AutomationBridge implements AutoCloseable {
         exchange.getResponseBody().write(bytes);
     }
 
-    private static void replyScreenshot(HttpExchange exchange, Object value) throws IOException {
-        exchange.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
+    private static void replyScreenshot(HttpExchange exchange, Screenshot screenshot) throws IOException {
+        var headers = exchange.getResponseHeaders();
+        headers.set("Vary", "Accept");
+        if (PNG_TYPE.equalsIgnoreCase(exchange.getRequestHeaders().getFirst("Accept"))) {
+            headers.set("Content-Type", PNG_TYPE);
+            Frame frame = screenshot.frame();
+            if (frame != null) {
+                headers.set(PRESENTATION_FRAME_HEADER, Long.toString(frame.presentationFrame()));
+                headers.set(GAME_STEP_HEADER, Long.toString(frame.gameStep()));
+            }
+            exchange.sendResponseHeaders(200, screenshot.png().length);
+            exchange.getResponseBody().write(screenshot.png());
+            return;
+        }
+        headers.set("Content-Type", "application/json; charset=utf-8");
         exchange.sendResponseHeaders(200, 0);
+        var value = screenshot.frame() == null ? Map.of("mimeType", PNG_TYPE, "data", screenshot.png())
+                : Map.of("mimeType", PNG_TYPE, "data", screenshot.png(), "frame", screenshot.frame());
         try {
             JSON.writeValue(exchange.getResponseBody(), value);
         } catch (JsonProcessingException failure) {
             // A streamed response has already committed its headers.
             throw new IOException("Could not serialize the screenshot response", failure);
         }
+    }
+
+    static boolean hasPngBoundaries(byte[] png) {
+        return png != null && png.length >= PNG_HEADER_BYTES + PNG_IEND_CHUNK.length
+                && Arrays.mismatch(png, 0, PNG_HEADER_PREFIX.length, PNG_HEADER_PREFIX, 0, PNG_HEADER_PREFIX.length) == -1
+                && Arrays.mismatch(png, png.length - PNG_IEND_CHUNK.length, png.length,
+                        PNG_IEND_CHUNK, 0, PNG_IEND_CHUNK.length) == -1;
     }
 
     private synchronized boolean enqueue(Job job) {
@@ -291,10 +320,10 @@ public final class AutomationBridge implements AutoCloseable {
 
     /** Captures consecutive screenshot requests after all layers have drawn, before any later game command. */
     public void drainAfterDraw(long presentationFrame, long gameStep) {
-        drain(DrainMode.AFTER_DRAW, Map.of("presentationFrame", presentationFrame, "gameStep", gameStep));
+        drain(DrainMode.AFTER_DRAW, new Frame(presentationFrame, gameStep));
     }
 
-    private void drain(DrainMode mode, Map<String, Long> frame) {
+    private void drain(DrainMode mode, Frame frame) {
         for (int count = 0; count < 128; count++) {
             Job job = takeJob(mode);
             if (job == null) return;
@@ -312,21 +341,16 @@ public final class AutomationBridge implements AutoCloseable {
         }
     }
 
-    private PreparedResponse dispatch(JsonNode request, Map<String, Long> frame) throws Exception {
+    private PreparedResponse dispatch(JsonNode request, Frame frame) throws Exception {
         String operation = request.path("operation").asText();
         if ("screenshot".equals(operation)) {
             AutomationTarget.PreparedScreenshot screenshot = target.prepareScreenshot();
             return () -> {
                 byte[] png = screenshot.encodePng();
-                if (png == null || png.length < PNG_HEADER_BYTES + PNG_IEND_CHUNK.length
-                        || Arrays.mismatch(png, 0, PNG_HEADER_PREFIX.length,
-                                PNG_HEADER_PREFIX, 0, PNG_HEADER_PREFIX.length) != -1
-                        || Arrays.mismatch(png, png.length - PNG_IEND_CHUNK.length, png.length,
-                                PNG_IEND_CHUNK, 0, PNG_IEND_CHUNK.length) != -1) {
+                if (!hasPngBoundaries(png)) {
                     throw new IOException("Screenshot encoder did not produce a PNG image");
                 }
-                return frame == null ? Map.of("mimeType", "image/png", "data", png)
-                        : Map.of("mimeType", "image/png", "data", png, "frame", frame);
+                return new Screenshot(png, frame);
             };
         }
 

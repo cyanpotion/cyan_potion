@@ -15,6 +15,7 @@ import java.io.OutputStream;
 import java.io.PrintStream;
 import java.io.PrintWriter;
 import java.io.StringReader;
+import java.io.StringWriter;
 import java.math.BigDecimal;
 import java.net.InetSocketAddress;
 import java.net.Proxy;
@@ -788,6 +789,40 @@ class McpServerTest {
         }
     }
 
+    @Test void screenshotFallsBackToTheLegacyJsonBridge(@TempDir Path directory) throws Exception {
+        var png = new ByteArrayOutputStream();
+        assertTrue(ImageIO.write(new BufferedImage(1, 1, BufferedImage.TYPE_INT_RGB), "png", png));
+        var frame = Map.of("presentationFrame", 32L, "gameStep", 12L);
+        byte[] legacyReply = AutomationBridge.JSON.writeValueAsBytes(Map.of(
+                "mimeType", "image/png", "data", png.toByteArray(), "frame", frame));
+        var accept = new AtomicReference<String>();
+        HttpServer legacy = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        try {
+            legacy.createContext("/automation", exchange -> {
+                try (exchange) {
+                    exchange.getRequestBody().readAllBytes();
+                    accept.set(exchange.getRequestHeaders().getFirst("Accept"));
+                    exchange.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
+                    exchange.sendResponseHeaders(200, legacyReply.length);
+                    exchange.getResponseBody().write(legacyReply);
+                }
+            });
+            legacy.start();
+            Path session = directory.resolve("legacy-session.json");
+            AutomationBridge.JSON.writeValue(session.toFile(), Map.of("url",
+                    "http://127.0.0.1:" + legacy.getAddress().getPort() + "/automation", "token", "test"));
+            var mcp = new McpServer(session);
+            initialize(mcp);
+            JsonNode result = mcp.process(rpc(2, "tools/call", Map.of("name", "engine_screenshot"))).path("result");
+            assertEquals("image/png", accept.get());
+            assertArrayEquals(png.toByteArray(), result.at("/content/0/data").binaryValue());
+            assertEquals(32, result.path("_meta").path("com.xenoamess.cyan-potion/frame").path("presentationFrame").asLong());
+            assertEquals(12, result.path("_meta").path("com.xenoamess.cyan-potion/frame").path("gameStep").asLong());
+        } finally {
+            legacy.stop(0);
+        }
+    }
+
     @Test void stdioStopsProcessingBufferedCommandsAfterAnOutputFailure(@TempDir Path directory) throws Exception {
         Path session = directory.resolve("session.json");
         AutomationTarget target = new AutomationTarget() {
@@ -1193,7 +1228,7 @@ class McpServerTest {
                     .path("result").path("content").get(0);
             assertEquals("image", image.path("type").asText());
             assertEquals("image/png", image.path("mimeType").asText());
-            assertEquals(Base64.getEncoder().encodeToString(png), image.path("data").asText());
+            assertEquals(Base64.getEncoder().encodeToString(png), image.path("data").textValue());
 
             var http = HttpClient.newHttpClient();
             var timing = postLoopback(http, loopbackRequest(session), "{\"operation\":\"screenshot\"}");
@@ -1202,6 +1237,14 @@ class McpServerTest {
             assertTrue(timing.headers().firstValueAsLong(AutomationBridge.PNG_ENCODING_HEADER).orElseThrow() >= 0);
             var status = postLoopback(http, loopbackRequest(session), "{\"operation\":\"status\"}");
             assertTrue(status.headers().firstValue(AutomationBridge.PNG_ENCODING_HEADER).isEmpty());
+            var raw = http.send(loopbackRequest(session).header("Accept", "image/png")
+                    .POST(HttpRequest.BodyPublishers.ofString("{\"operation\":\"screenshot\"}")).build(),
+                    HttpResponse.BodyHandlers.ofByteArray());
+            assertEquals(200, raw.statusCode());
+            assertEquals("image/png", raw.headers().firstValue("Content-Type").orElseThrow());
+            assertEquals(png.length, raw.headers().firstValueAsLong("Content-Length").orElseThrow());
+            assertArrayEquals(png, raw.body());
+            assertTrue(raw.headers().firstValue(AutomationBridge.PRESENTATION_FRAME_HEADER).isEmpty());
 
             var detailed = new BufferedImage(640, 640, BufferedImage.TYPE_INT_RGB);
             int[] pixels = ((DataBufferInt) detailed.getRaster().getDataBuffer()).getData();
@@ -1326,6 +1369,17 @@ class McpServerTest {
             assertEquals("image/png", image.path("mimeType").asText());
             byte[] bytes = Base64.getDecoder().decode(image.path("data").asText());
             assertEquals(originalColor, ImageIO.read(new ByteArrayInputStream(bytes)).getRGB(0, 0));
+
+            var legacy = postLoopback(HttpClient.newHttpClient(), loopbackRequest(session),
+                    "{\"operation\":\"screenshot\"}");
+            var legacyFrame = AutomationBridge.JSON.readTree(legacy.body()).path("frame");
+            assertEquals(AutomationBridge.JSON.readTree(frame.toString()), legacyFrame);
+            var output = new StringWriter();
+            screenshotClient.run(new BufferedReader(new StringReader(capture)), new PrintWriter(output));
+            var stdioResult = AutomationBridge.JSON.readTree(output.toString()).path("result");
+            assertEquals(legacyFrame, stdioResult.path("_meta").path("com.xenoamess.cyan-potion/frame"));
+            assertEquals(updatedColor, ImageIO.read(new ByteArrayInputStream(
+                    stdioResult.at("/content/0/data").binaryValue())).getRGB(0, 0));
         } finally {
             owner.shutdownNow();
             callers.shutdownNow();
