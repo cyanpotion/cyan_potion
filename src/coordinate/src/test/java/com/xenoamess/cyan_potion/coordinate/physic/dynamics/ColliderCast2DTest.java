@@ -794,24 +794,44 @@ class ColliderCast2DTest {
     }
 
     @Test
-    void shortAxialCastsRecoverContactWhenRoundedEntryIsWellPastTheEnd() {
+    void shortAxialCastsPreserveContactFractionsAcrossShapes() {
         double small = 0x1p-54;
         double start = Math.nextUp(0.5);
         var largeShapes = List.of(new ColliderShape.Box(0.5, 0.5), new ColliderShape.Circle(0.5));
         var smallShapes = List.of(new ColliderShape.Box(small, small), new ColliderShape.Circle(small));
 
-        for (int i = 0; i < largeShapes.size(); i++) {
-            ColliderShape large = largeShapes.get(i);
-            ColliderShape tiny = smallShapes.get(i);
-            var end = ColliderCast2D.cast(large, -start, 0, small, 0, tiny, 0, 0, 0, 0)
-                    .orElseThrow();
-            assertHit(end, 1, -1, 0, false);
-            var earlier = ColliderCast2D.cast(large, 0, start, 0, -small, tiny, 0, 0, 0, small * 0.5)
-                    .orElseThrow();
-            assertHit(earlier, 2.0 / 3, 0, 1, false);
-            assertTrue(ColliderCast2D.cast(large, -Math.nextUp(start), 0, small, 0,
-                    tiny, 0, 0, 0, 0).isEmpty());
+        for (ColliderShape large : largeShapes) {
+            for (ColliderShape tiny : smallShapes) {
+                var end = ColliderCast2D.cast(large, -start, 0, small, 0, tiny, 0, 0, 0, 0)
+                        .orElseThrow();
+                assertHit(end, 1, -1, 0, false);
+                var earlier = ColliderCast2D.cast(large, 0, start, 0, -small, tiny, 0, 0, 0, small * 0.5)
+                        .orElseThrow();
+                assertHit(earlier, 2.0 / 3, 0, 1, false);
+                var insideStep = ColliderCast2D.cast(large, -start, 0, 4 * small, 0, tiny, 0, 0, 0, 0)
+                        .orElseThrow();
+                assertHit(insideStep, 0.25, -1, 0, false);
+                assertTrue(ColliderCast2D.cast(large, -Math.nextUp(start), 0, small, 0,
+                        tiny, 0, 0, 0, 0).isEmpty());
+            }
         }
+    }
+
+    @Test
+    void shortAxialCastsAtARoundedCornerRespectTheOriginalCrossAxisOffset() {
+        double unit = 0x1p-56;
+        var box = new ColliderShape.Box(0.5, 0.25);
+        var circle = new ColliderShape.Circle(5 * unit);
+        double x = -Math.nextUp(0.5);
+        double y = Math.nextUp(0.25);
+        // The exact cross-axis gap is 3 units, so the corner's chord extends 4 units along X.
+        var hit = ColliderCast2D.cast(circle, x, y, 6 * unit, 8, box, 0, unit, 2 * unit, 8).orElseThrow();
+        assertHit(hit, 1, -0.8, 0.6, false);
+        var reversed = ColliderCast2D.cast(box, 0, unit, 2 * unit, 8, circle, x, y, 6 * unit, 8).orElseThrow();
+        assertHit(reversed, 1, 0.8, -0.6, false);
+        assertTrue(ColliderCast2D.cast(circle, x, y, Math.nextDown(4 * unit), 0,
+                box, 0, unit, 0, 0).isEmpty());
+        assertTrue(ColliderCast2D.cast(circle, x, y, 8 * unit, 0, box, 0, -unit, 0, 0).isEmpty());
     }
 
     @Test

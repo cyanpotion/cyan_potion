@@ -80,8 +80,17 @@ public final class ColliderCast2D {
         if (initial != null && initial.depth() > 0) {
             return Optional.of(new Hit(0, -initial.normalX(), -initial.normalY(), true));
         }
-        if (dx == 0 && dy == 0) {
-            return Optional.empty();
+        if (dx == 0) {
+            if (dy == 0) {
+                return Optional.empty();
+            }
+            if (ColliderCastMath.requiresPreciseAxialEntry(py, dy, combinedHalfHeight)) {
+                return Optional.ofNullable(ColliderCastMath.preciseAxialImpact(moving, movingY, movingX, movingDeltaY,
+                        target, targetY, targetX, targetDeltaY, false));
+            }
+        } else if (dy == 0 && ColliderCastMath.requiresPreciseAxialEntry(px, dx, combinedHalfWidth)) {
+            return Optional.ofNullable(ColliderCastMath.preciseAxialImpact(moving, movingX, movingY, movingDeltaX,
+                    target, targetX, targetY, targetDeltaX, true));
         }
 
         if (moving instanceof ColliderShape.Box movingBox) {
