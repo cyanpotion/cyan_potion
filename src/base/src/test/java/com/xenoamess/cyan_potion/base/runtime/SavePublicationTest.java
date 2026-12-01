@@ -1874,6 +1874,17 @@ class SavePublicationTest {
     }
 
     @Test
+    void missingLegacyDecodedGameSlotCreatesOnlyTheLiteralSlot() throws Exception {
+        Path root = Files.createDirectory(temp.resolve("new URI game"));
+        SaveFileObject literal = openSaveRoot(root.toUri().toString(), "winter%20town");
+        literal.save(List.of(new Payload(7)));
+
+        assertEquals(7, readGeneration(root.resolve("winter%20town/0"), 0));
+        assertTrue(Files.notExists(root.resolve("winter town")));
+        assertEquals(7, loadValue(openSaveRoot(root.toUri().toString(), "winter%20town")));
+    }
+
+    @Test
     void emptyLegacyDecodedGameSlotLeavesNewSaveInTheLiteralDirectory() throws Exception {
         Path root = Files.createDirectory(temp.resolve("empty old URI game"));
         SaveFileObject empty = openSaveRoot(root.toString(), "winter town");

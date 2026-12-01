@@ -231,13 +231,27 @@ public class SaveFileObject {
     }
 
     static int firstExistingGenerationFile(Path directory) {
-        for (int index = 0; index < SAVE_FILE_OBJECT_NUM; index++) {
-            if (Files.exists(generationPath(directory, index, false), LinkOption.NOFOLLOW_LINKS)
-                    || Files.exists(generationPath(directory, index, true), LinkOption.NOFOLLOW_LINKS)) {
+        return firstExistingGenerationFile(directory, 0);
+    }
+
+    static boolean hasAnyGeneration(Path directory) {
+        return generationExists(directory, 0)
+                || (!Files.notExists(directory, LinkOption.NOFOLLOW_LINKS)
+                && firstExistingGenerationFile(directory, 1) >= 0);
+    }
+
+    private static int firstExistingGenerationFile(Path directory, int firstIndex) {
+        for (int index = firstIndex; index < SAVE_FILE_OBJECT_NUM; index++) {
+            if (generationExists(directory, index)) {
                 return index;
             }
         }
         return -1;
+    }
+
+    private static boolean generationExists(Path directory, int index) {
+        return Files.exists(generationPath(directory, index, false), LinkOption.NOFOLLOW_LINKS)
+                || Files.exists(generationPath(directory, index, true), LinkOption.NOFOLLOW_LINKS);
     }
 
     /**

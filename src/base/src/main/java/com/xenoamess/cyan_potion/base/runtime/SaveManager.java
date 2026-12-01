@@ -163,7 +163,7 @@ public class SaveManager extends SubManager {
 
     private static boolean hasUnescapedUriGeneration(String unescapedUri) {
         try {
-            return SaveFileObject.firstExistingGenerationFile(Path.of(new URI(unescapedUri)).normalize()) >= 0;
+            return SaveFileObject.hasAnyGeneration(Path.of(new URI(unescapedUri)).normalize());
         } catch (URISyntaxException | IllegalArgumentException ignored) {
             return false;
         }
