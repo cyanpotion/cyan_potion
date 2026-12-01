@@ -48,6 +48,13 @@ positions outside the edges. `WindowViewport.scissor(...)` uses the framebuffer 
 bottom-left OpenGL rectangle, including pixels based on their centers. Use the scissor result to clip
 logical UI or world views before framebuffer readback.
 
+## Desktop input in native automation
+
+Launch with `-DcyanPotion.window.disableDesktopInput=true` to keep a native window while isolating it
+from desktop keyboard, pointer, text, and file drop input. The window still processes resize and close
+events. Scene code that polls the window pointer can check `GameWindow.isDesktopInputEnabled()` and
+continue to route automation commands through its usual controller. Desktop input is enabled by default.
+
 ## Retained ARGB canvases
 
 `ArgbCanvas` keeps a Java2D image across frames. Use `draw(painter)` for a full redraw or

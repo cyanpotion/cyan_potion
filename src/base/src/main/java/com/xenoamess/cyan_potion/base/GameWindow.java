@@ -223,6 +223,18 @@ public class GameWindow extends SubManager implements AbstractMutableArea {
     @Setter
     private boolean beingFocused = false;
 
+    private final boolean desktopInputEnabled = !Boolean.getBoolean("cyanPotion.window.disableDesktopInput");
+
+    /**
+     * Whether this window accepts desktop keyboard, pointer, text, and file drop input.
+     * Native automation can disable those inputs at launch while keeping a real window.
+     *
+     * @return whether desktop input is enabled
+     */
+    public final boolean isDesktopInputEnabled() {
+        return desktopInputEnabled;
+    }
+
     @Getter
     @Setter
     private float lastMousePosX;
@@ -816,7 +828,9 @@ public class GameWindow extends SubManager implements AbstractMutableArea {
      */
     @Override
     public void update() {
-        this.updateMousePos();
+        if (desktopInputEnabled) {
+            this.updateMousePos();
+        }
     }
 
     /**

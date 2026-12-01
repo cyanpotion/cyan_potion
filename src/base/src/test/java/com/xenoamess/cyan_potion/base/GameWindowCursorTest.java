@@ -9,12 +9,16 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledOnOs;
 import org.junit.jupiter.api.condition.OS;
+import org.junit.jupiter.api.parallel.ResourceLock;
+import org.junit.jupiter.api.parallel.Resources;
 
 import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.lwjgl.glfw.GLFW.GLFW_ANY_PLATFORM;
 import static org.lwjgl.glfw.GLFW.GLFW_CLIENT_API;
@@ -28,7 +32,14 @@ import static org.lwjgl.glfw.GLFW.glfwFocusWindow;
 import static org.lwjgl.glfw.GLFW.glfwGetPlatform;
 import static org.lwjgl.glfw.GLFW.glfwInit;
 import static org.lwjgl.glfw.GLFW.glfwInitHint;
+import static org.lwjgl.glfw.GLFW.glfwPollEvents;
+import static org.lwjgl.glfw.GLFW.glfwSetCharCallback;
 import static org.lwjgl.glfw.GLFW.glfwSetCursorPos;
+import static org.lwjgl.glfw.GLFW.glfwSetDropCallback;
+import static org.lwjgl.glfw.GLFW.glfwSetKeyCallback;
+import static org.lwjgl.glfw.GLFW.glfwSetMouseButtonCallback;
+import static org.lwjgl.glfw.GLFW.glfwSetScrollCallback;
+import static org.lwjgl.glfw.GLFW.glfwSetWindowSize;
 import static org.lwjgl.glfw.GLFW.glfwTerminate;
 import static org.lwjgl.glfw.GLFW.glfwWindowHint;
 
@@ -61,6 +72,42 @@ class GameWindowCursorTest {
             manager.moveCursor(-1, 90);
 
             assertEquals(List.of("right entered", "right left", "left entered", "left left"), events);
+        }
+    }
+
+    @Test
+    @ResourceLock(Resources.SYSTEM_PROPERTIES)
+    void desktopInputIsolationKeepsTheNativeWindowResponsive() {
+        String property = "cyanPotion.window.disableDesktopInput";
+        String previous = System.setProperty(property, "true");
+        try (var manager = new CursorGameManager()) {
+            var window = manager.getGameWindow();
+            long handle = window.getWindow();
+            assertFalse(window.isDesktopInputEnabled());
+            manager.getCallbackManager().setWrapperCallbacks(window);
+
+            assertNull(glfwSetKeyCallback(handle, null));
+            assertNull(glfwSetCharCallback(handle, null));
+            assertNull(glfwSetMouseButtonCallback(handle, null));
+            assertNull(glfwSetScrollCallback(handle, null));
+            assertNull(glfwSetDropCallback(handle, null));
+
+            window.setMousePosX(19);
+            window.setMousePosY(23);
+            manager.moveCursor(120, 50);
+            assertEquals(19, window.getMousePosX());
+            assertEquals(23, window.getMousePosY());
+
+            glfwSetWindowSize(handle, 400, 225);
+            glfwPollEvents();
+            assertEquals(400, window.viewport().clientWidth());
+            assertEquals(225, window.viewport().clientHeight());
+        } finally {
+            if (previous == null) {
+                System.clearProperty(property);
+            } else {
+                System.setProperty(property, previous);
+            }
         }
     }
 

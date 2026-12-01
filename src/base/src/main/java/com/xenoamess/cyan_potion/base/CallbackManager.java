@@ -385,25 +385,14 @@ public class CallbackManager extends SubManager {
     public void setWrapperCallbacks(GameWindow gameWindow) {
         installErrorCallback();
 
-        glfwSetKeyCallback(
-                gameWindow.getWindow(),
-                this.wrapKeyCallback()
-        );
-
-        glfwSetCharCallback(
-                gameWindow.getWindow(),
-                this.wrapCharCallback()
-        );
-
-        glfwSetMouseButtonCallback(
-                gameWindow.getWindow(),
-                this.wrapMouseButtonCallback()
-        );
-
-        glfwSetScrollCallback(
-                gameWindow.getWindow(),
-                this.wrapScrollCallback()
-        );
+        if (gameWindow.isDesktopInputEnabled()) {
+            long window = gameWindow.getWindow();
+            glfwSetKeyCallback(window, this.wrapKeyCallback());
+            glfwSetCharCallback(window, this.wrapCharCallback());
+            glfwSetMouseButtonCallback(window, this.wrapMouseButtonCallback());
+            glfwSetScrollCallback(window, this.wrapScrollCallback());
+            glfwSetDropCallback(window, this.wrapDropCallback());
+        }
 
         windowCallbackThread = Thread.currentThread();
         installJoystickCallbackIfRequested();
@@ -416,11 +405,6 @@ public class CallbackManager extends SubManager {
         glfwSetWindowSizeCallback(
                 gameWindow.getWindow(),
                 this.wrapWindowSizeCallback()
-        );
-
-        glfwSetDropCallback(
-                gameWindow.getWindow(),
-                this.wrapDropCallback()
         );
     }
 
