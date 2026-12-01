@@ -1,5 +1,7 @@
 package com.xenoamess.cyan_potion.base.io;
 
+import com.xenoamess.cyan_potion.base.GamePerformanceProbe;
+
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.file.Files;
@@ -26,13 +28,27 @@ public final class AtomicFile {
     public static void replace(Path destination, Writer writer) throws IOException {
         Path target = destination.toAbsolutePath();
         Path directory = target.getParent();
-        Files.createDirectories(directory);
-        Path temporary = Files.createTempFile(directory, ".cyan-potion-", ".tmp");
+        long prepareStarted = GamePerformanceProbe.beginWork();
+        Path temporary;
         try {
+            Files.createDirectories(directory);
+            temporary = Files.createTempFile(directory, ".cyan-potion-", ".tmp");
+        } finally {
+            GamePerformanceProbe.endWork(GamePerformanceProbe.Work.ATOMIC_FILE_PREPARE, prepareStarted);
+        }
+        try {
+            long writeStarted = GamePerformanceProbe.beginWork();
             try (OutputStream output = Files.newOutputStream(temporary)) {
                 writer.write(output);
+            } finally {
+                GamePerformanceProbe.endWork(GamePerformanceProbe.Work.ATOMIC_FILE_WRITE, writeStarted);
             }
-            Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            long moveStarted = GamePerformanceProbe.beginWork();
+            try {
+                Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            } finally {
+                GamePerformanceProbe.endWork(GamePerformanceProbe.Work.ATOMIC_FILE_MOVE, moveStarted);
+            }
         } catch (IOException | RuntimeException | Error failure) {
             try {
                 Files.deleteIfExists(temporary);

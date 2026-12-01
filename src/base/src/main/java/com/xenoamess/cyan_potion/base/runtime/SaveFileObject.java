@@ -28,6 +28,7 @@ import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.xenoamess.cyan_potion.base.DataCenter;
+import com.xenoamess.cyan_potion.base.GamePerformanceProbe;
 import com.xenoamess.cyan_potion.base.io.AtomicFile;
 import com.xenoamess.cyan_potion.base.memory.ResourceManager;
 import lombok.AccessLevel;
@@ -337,18 +338,29 @@ public class SaveFileObject {
             throw new IllegalArgumentException("A save cannot contain a missing runtime variable");
         }
         try {
-            Path staged = Files.createTempFile(directory, ".cyan-potion-", ".tmp");
+            long createStarted = GamePerformanceProbe.beginWork();
+            Path staged;
+            try {
+                staged = Files.createTempFile(directory, ".cyan-potion-", ".tmp");
+            } finally {
+                GamePerformanceProbe.endWork(GamePerformanceProbe.Work.SAVE_STAGE_CREATE, createStarted);
+            }
             try {
                 // Serialization can call back into a save. Pick the generation only after it finishes.
                 saveFileContent.setSaveTime(System.currentTimeMillis());
+                long stageStarted = GamePerformanceProbe.beginWork();
                 try (var output = new BufferedOutputStream(
                         Files.newOutputStream(staged), GENERATION_WRITE_BUFFER_BYTES)) {
                     DataCenter.getObjectMapper().writeValue(output, saveFileContent);
+                } finally {
+                    GamePerformanceProbe.endWork(GamePerformanceProbe.Work.SAVE_STAGE_WRITE, stageStarted);
                 }
                 String version = gameVersion();
+                long lockStarted = GamePerformanceProbe.beginWork();
                 try (var monitor = lockSlotInThisProcess();
                      var channel = openSlotLockChannel();
                      var access = channel.lock()) {
+                    GamePerformanceProbe.endWork(GamePerformanceProbe.Work.SAVE_SLOT_LOCK, lockStarted);
                     publish(staged, version);
                 }
             } finally {
@@ -375,7 +387,12 @@ public class SaveFileObject {
         next.setAlternateGenerationMask(alternate ? alternateMask | bit : alternateMask & ~bit);
         next.setVersion(version);
         next.setNowIndex(index);
-        Files.move(staged, destination, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        long moveStarted = GamePerformanceProbe.beginWork();
+        try {
+            Files.move(staged, destination, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        } finally {
+            GamePerformanceProbe.endWork(GamePerformanceProbe.Work.SAVE_GENERATION_MOVE, moveStarted);
+        }
         try {
             next.setLastSaveTime(System.currentTimeMillis());
             writeJson(statusPath, next);
@@ -384,7 +401,12 @@ public class SaveFileObject {
             throw failure;
         }
         if (!previous.equals(destination)) {
-            discard(previous);
+            long deleteStarted = GamePerformanceProbe.beginWork();
+            try {
+                discard(previous);
+            } finally {
+                GamePerformanceProbe.endWork(GamePerformanceProbe.Work.SAVE_GENERATION_DELETE, deleteStarted);
+            }
         }
     }
 
@@ -500,6 +522,7 @@ public class SaveFileObject {
     }
 
     private static SaveFileObjectStatus readStatus(Path path) throws IOException {
+        long started = GamePerformanceProbe.beginWork();
         try (InputStream input = Files.newInputStream(path)) {
             SaveFileObjectStatus status = DataCenter.getObjectMapper().readerFor(SaveFileObjectStatus.class)
                     .with(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
@@ -515,6 +538,8 @@ public class SaveFileObject {
                 throw new IOException("An empty save status cannot select alternate generations");
             }
             return status;
+        } finally {
+            GamePerformanceProbe.endWork(GamePerformanceProbe.Work.SAVE_STATUS_READ, started);
         }
     }
 

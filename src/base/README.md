@@ -26,6 +26,13 @@ framebuffer readback, presentation, and game save writes when they occur. Heroic
 background prefetch and cancellation. Window recording adds captured frames, drops, peak queue depth and
 the time from a stop request to publication.
 
+Rotating saves report staging file creation (`SAVE_STAGE_CREATE`), serialization and writing (`SAVE_STAGE_WRITE`),
+successful lock acquisition (`SAVE_SLOT_LOCK`), status reads (`SAVE_STATUS_READ`), generation moves
+(`SAVE_GENERATION_MOVE`) and obsolete generation deletion (`SAVE_GENERATION_DELETE`). Atomic file writes, including
+the rotating save status, report preparation of the directory and temporary file (`ATOMIC_FILE_PREPARE`), writing
+and closing the stream (`ATOMIC_FILE_WRITE`) and the final move (`ATOMIC_FILE_MOVE`). These timings appear in
+`workMs` for long frames and in the `work` totals for the run.
+
 Screenshot capture reuses one direct readback buffer per window. A framebuffer resize or window close
 releases the buffer. The returned image owns separate pixels and can be encoded on a worker after later captures.
 Use `FramebufferCapture.encodePng(image)` for in-memory lossless PNG encoding of detached RGB or ARGB images.

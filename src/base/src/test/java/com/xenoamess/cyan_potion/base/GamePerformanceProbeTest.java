@@ -1,12 +1,15 @@
 package com.xenoamess.cyan_potion.base;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.xenoamess.cyan_potion.base.runtime.SaveFileObject;
+import com.xenoamess.cyan_potion.base.setting_file.GameSettings;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -58,6 +61,44 @@ class GamePerformanceProbeTest {
         assertTrue(event.path("elapsedMs").asDouble() >= 250);
         assertTrue(event.path("stack").toString().contains("GamePerformanceProbeTest"));
         assertNotNull(awaitEvent(log, "stop"), "The watcher did not finish writing the log");
+    }
+
+    @Test
+    void attributesRealSavePublicationAndGenerationDeletionToTheLongFrame(@TempDir Path directory)
+        throws IOException, InterruptedException {
+        Path capture = directory.resolve("probe");
+        try (var game = new GameManager()) {
+            var settings = new GameSettings(null);
+            settings.setGameName("save-probe-test");
+            settings.setGameVersion("1");
+            game.getDataCenter().setGameSettings(settings);
+            var slot = new SaveFileObject(game.getSaveManager(), directory.resolve("slot").toString());
+            for (int i = 0; i < SaveFileObject.SAVE_FILE_OBJECT_NUM; i++) {
+                slot.save(List.of());
+            }
+            try (var probe = new GamePerformanceProbe(capture, Thread.currentThread())) {
+                var previous = GamePerformanceProbe.useOnCurrentThread(probe);
+                try {
+                    long first = System.nanoTime();
+                    probe.frame(first);
+                    slot.save(List.of());
+                    probe.frame(first + TimeUnit.MILLISECONDS.toNanos(65));
+                } finally {
+                    GamePerformanceProbe.useOnCurrentThread(previous);
+                }
+            }
+        }
+        Path log = capture.resolve("probe-0.jsonl");
+        assertNotNull(awaitEvent(log, "stop"));
+        var mapper = new ObjectMapper();
+        var frame = mapper.readTree(awaitEvent(log, "longFrame"));
+        var sample = mapper.readTree(Files.readAllLines(log).stream()
+            .filter(line -> line.contains("\"type\":\"sample\"")).reduce((first, last) -> last).orElseThrow());
+        for (String work : List.of("SAVE_STAGE_CREATE", "SAVE_STAGE_WRITE", "SAVE_SLOT_LOCK", "SAVE_STATUS_READ",
+            "SAVE_GENERATION_MOVE", "SAVE_GENERATION_DELETE", "ATOMIC_FILE_PREPARE", "ATOMIC_FILE_WRITE", "ATOMIC_FILE_MOVE")) {
+            assertTrue(frame.path("workMs").path(work).asDouble() > 0, work);
+            assertEquals(1, sample.path("work").path(work).path("count").asInt(), work);
+        }
     }
 
     private static String awaitEvent(Path log, String type) throws IOException, InterruptedException {
