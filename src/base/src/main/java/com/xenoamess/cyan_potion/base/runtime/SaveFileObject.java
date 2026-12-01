@@ -93,6 +93,7 @@ public class SaveFileObject {
 
     // Keep a monitor only while an operation owns it or is waiting for it.
     private static final List<SlotMonitor> ACTIVE_SLOT_MONITORS = new ArrayList<>();
+    private static long slotMonitorRegistrations;
 
     @Getter(AccessLevel.PROTECTED)
     @ToString.Exclude
@@ -433,37 +434,63 @@ public class SaveFileObject {
     }
 
     private SlotMonitor lockSlotInThisProcess() {
-        SlotMonitor monitor = null;
-        synchronized (ACTIVE_SLOT_MONITORS) {
-            for (SlotMonitor active : ACTIVE_SLOT_MONITORS) {
-                if (active.matches(directory)) {
-                    monitor = active;
-                    break;
+        SlotMonitor monitor = reserveSlotMonitor();
+        monitor.lock.lock();
+        return monitor;
+    }
+
+    private SlotMonitor reserveSlotMonitor() {
+        long checkedThrough = 0;
+        while (true) {
+            SlotMonitor[] candidates;
+            synchronized (ACTIVE_SLOT_MONITORS) {
+                int firstUnchecked = 0;
+                int size = ACTIVE_SLOT_MONITORS.size();
+                for (int index = 0; index < size; index++) {
+                    SlotMonitor active = ACTIVE_SLOT_MONITORS.get(index);
+                    if (directory.equals(active.directory)) {
+                        active.users++;
+                        return active;
+                    }
+                    if (active.registration <= checkedThrough) firstUnchecked = index + 1;
+                }
+                if (firstUnchecked == size) return registerSlotMonitor();
+                candidates = ACTIVE_SLOT_MONITORS.subList(firstUnchecked, size).toArray(SlotMonitor[]::new);
+                checkedThrough = slotMonitorRegistrations;
+            }
+
+            // File identity checks can block. Only compare newly registered monitors on a retry.
+            for (SlotMonitor active : candidates) {
+                if (!active.matches(directory)) continue;
+                synchronized (ACTIVE_SLOT_MONITORS) {
+                    if (active.users > 0) {
+                        active.users++;
+                        return active;
+                    }
                 }
             }
-            if (monitor == null) {
-                monitor = new SlotMonitor(directory);
-                ACTIVE_SLOT_MONITORS.add(monitor);
-            }
-            monitor.users++;
         }
-        monitor.lock.lock();
+    }
+
+    private SlotMonitor registerSlotMonitor() {
+        var monitor = new SlotMonitor(directory, ++slotMonitorRegistrations);
+        monitor.users = 1;
+        ACTIVE_SLOT_MONITORS.add(monitor);
         return monitor;
     }
 
     private static final class SlotMonitor implements AutoCloseable {
         private final Path directory;
+        private final long registration;
         private final ReentrantLock lock = new ReentrantLock();
         private int users;
 
-        private SlotMonitor(Path directory) {
+        private SlotMonitor(Path directory, long registration) {
             this.directory = directory;
+            this.registration = registration;
         }
 
         private boolean matches(Path other) {
-            if (directory.equals(other)) {
-                return true;
-            }
             try {
                 return Files.isSameFile(directory.resolve(SLOT_LOCK_FILE_NAME), other.resolve(SLOT_LOCK_FILE_NAME));
             } catch (IOException unresolvedLock) {
