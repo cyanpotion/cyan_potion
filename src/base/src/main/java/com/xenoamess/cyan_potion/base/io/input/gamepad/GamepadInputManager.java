@@ -29,6 +29,7 @@ import com.codedisaster.steamworks.SteamControllerHandle;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.github.strikerx3.jxinput.XInputDevice;
 import com.github.strikerx3.jxinput.exceptions.XInputNotLoadedException;
+import com.studiohartman.jamepad.Configuration;
 import com.studiohartman.jamepad.ControllerManager;
 import com.xenoamess.cyan_potion.base.GameManager;
 import com.xenoamess.cyan_potion.base.GameWindow;
@@ -167,7 +168,9 @@ public class GamepadInputManager extends SubManager {
     }
 
     ControllerManager createJamepadControllerManager(int slots) {
-        return new ControllerManager(slots);
+        var configuration = new Configuration();
+        configuration.maxNumControllers = slots;
+        return new ControllerManager(configuration);
     }
 
     /**

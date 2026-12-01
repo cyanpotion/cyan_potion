@@ -381,8 +381,8 @@
             <artifactId>JXInput</artifactId>
         </dependency>
         <dependency>
-            <groupId>com.xenoamess</groupId>
-            <artifactId>Jamepad</artifactId>
+            <groupId>com.badlogicgames.jamepad</groupId>
+            <artifactId>jamepad</artifactId>
         </dependency>
         <dependency>
             <groupId>com.xenoamess</groupId>

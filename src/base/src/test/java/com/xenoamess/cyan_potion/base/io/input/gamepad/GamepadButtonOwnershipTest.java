@@ -252,7 +252,6 @@ class GamepadButtonOwnershipTest {
         private boolean connected;
 
         private TestJamepadControllerManager(ControllerState disconnectedSample, ControllerState connectedSample) {
-            super(4);
             this.disconnectedSample = disconnectedSample;
             this.connectedSample = connectedSample;
         }
@@ -276,8 +275,10 @@ class GamepadButtonOwnershipTest {
         }
 
         @Override
-        public void update() {
+        public boolean update() {
+            boolean changed = connected != pendingConnection;
             connected = pendingConnection;
+            return changed;
         }
 
         @Override

@@ -15,7 +15,7 @@ class JamepadGamepadDeviceTest {
     @Test
     void forwardsClampedVibrationStrengthsAndPreservesTheRequestedDuration() {
         List<Vibration> requests = new ArrayList<>();
-        var backend = new ControllerManager(4) {
+        var backend = new ControllerManager() {
             @Override
             public boolean doVibration(int slot, float left, float right, int duration) {
                 requests.add(new Vibration(slot, left, right, duration));

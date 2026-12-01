@@ -92,10 +92,6 @@ class AsyncJamepadTest {
         final AtomicReference<Thread> owner = new AtomicReference<>();
         final AtomicReference<Thread> closer = new AtomicReference<>();
 
-        BlockedBackend() {
-            super(4);
-        }
-
         @Override
         public void initSDLGamepad() {
             owner.set(Thread.currentThread());
@@ -104,7 +100,7 @@ class AsyncJamepadTest {
         }
 
         @Override
-        public void update() { }
+        public boolean update() { return false; }
 
         @Override
         public ControllerState getState(int slot) { return null; }
