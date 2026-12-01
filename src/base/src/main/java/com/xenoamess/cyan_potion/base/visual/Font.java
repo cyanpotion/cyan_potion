@@ -132,7 +132,7 @@ import static org.lwjgl.stb.STBTruetype.stbtt_PackSetSkipMissingCodepoints;
 @ToString(exclude = {
         "maxCharHeight", "supplementary", "textMeasurements", "recentMeasurementMisses",
         "recentMeasurementLabels", "atlasRevision", "narrowNoBreakSpaceCharacter", "arabicDigitFallbacks",
-        "figureSpaceAdvance", "pageWidths", "pageHeights"
+        "figureSpaceAdvance", "pageWidths", "pageHeights", "vertexBatch"
 })
 public class Font extends NormalResource {
 
@@ -176,6 +176,9 @@ public class Font extends NormalResource {
 
     @Getter
     private final IntArrayList fontTextures = new IntArrayList();
+
+    @EqualsAndHashCode.Exclude
+    private FontVertexBatch vertexBatch;
 
     @Getter
     private final List<STBTTPackedchar.Buffer> charDatas = new ArrayList<>(PIC_NUM);
@@ -988,6 +991,16 @@ public class Font extends NormalResource {
 
     synchronized void paintTextLeftTop(DrawTextStruct layout) {
         String text = layout.getText();
+        if (getClass() == Font.class && textureCapabilities != null
+                && (textureCapabilities.OpenGL30 || textureCapabilities.GL_ARB_vertex_array_object)
+                && isBatchableText(text)) {
+            paintBatchedText(layout, text);
+        } else {
+            paintImmediateText(layout, text);
+        }
+    }
+
+    private void paintImmediateText(DrawTextStruct layout, String text) {
         if (text.isEmpty()) {
             return;
         }
@@ -1053,6 +1066,78 @@ public class Font extends NormalResource {
                 glEnd();
             }
         }
+    }
+
+    private void paintBatchedText(DrawTextStruct layout, String text) {
+        float left = layout.getLeftTopPosX();
+        float baseline = layout.getLeftTopPosY() + layout.getHeight() * 0.8f;
+        STBTTPackedchar space = charDatas.get(0).get(' ');
+        float blankSpaceAdvance = hasBlankBounds(space) ? space.xadvance() : Float.NaN;
+        FontVertexBatch batch = null;
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            FloatBuffer penX = stack.floats(0.0f);
+            FloatBuffer penY = stack.floats(0.0f);
+            STBTTAlignedQuad quad = STBTTAlignedQuad.malloc(stack);
+            for (int i = 0; i < text.length(); i++) {
+                char character = text.charAt(i);
+                if (isSkippedInSingleLine(character)) {
+                    continue;
+                }
+                if (character == ' ' && Float.isFinite(blankSpaceAdvance)) {
+                    penX.put(0, penX.get(0) + blankSpaceAdvance - layout.getCharacterSpace());
+                    continue;
+                }
+                int page = writeGlyphQuad(character, penX, penY, quad);
+                penX.put(0, penX.get(0) - layout.getCharacterSpace());
+                if (quad.x0() == quad.x1() || quad.y0() == quad.y1()) {
+                    continue;
+                }
+                if (batch == null) {
+                    bind();
+                    glEnable(GL_TEXTURE_2D);
+                    Vector4fc color = layout.getColor();
+                    if (color != null) {
+                        glColor4f(color.x(), color.y(), color.z(), color.w());
+                    }
+                    if (vertexBatch == null) {
+                        vertexBatch = new FontVertexBatch();
+                    }
+                    batch = vertexBatch;
+                    batch.reset();
+                }
+                batch.add(page,
+                        left + quad.x0() * layout.getScaleX(), baseline + quad.y0() * layout.getScaleY(),
+                        left + quad.x1() * layout.getScaleX(), baseline + quad.y1() * layout.getScaleY(),
+                        quad.s0(), quad.t0(), quad.s1(), quad.t1());
+            }
+            if (batch != null) {
+                batch.draw(this);
+            }
+        }
+    }
+
+    private static boolean isBatchableText(String text) {
+        int length = text.length();
+        if (length < 128 || length > FontVertexBatch.CAPACITY) {
+            return false;
+        }
+        // Estimating the atlas runs avoids uploading text that switches pages almost every glyph.
+        int remainingRuns = length / 4;
+        int previousPage = -1;
+        for (int i = 0; i < length; i++) {
+            char character = text.charAt(i);
+            if (Character.isSurrogate(character)) {
+                return false;
+            }
+            int page = character / EACH_CHAR_NUM;
+            if (page != previousPage) {
+                if (--remainingRuns < 0) {
+                    return false;
+                }
+                previousPage = page;
+            }
+        }
+        return true;
     }
 
     private static boolean isSkippedInSingleLine(int codePoint) {
@@ -1363,6 +1448,10 @@ public class Font extends NormalResource {
             }
         }
         fontTextures.clear();
+        if (vertexBatch != null) {
+            vertexBatch.close(deleteTextures);
+            vertexBatch = null;
+        }
         supplementary.close(deleteTextures);
         textureContext = 0;
         textureCapabilities = null;

@@ -12,6 +12,10 @@ import com.xenoamess.multi_language.MultiLanguageStructure;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.joml.Vector2f;
+import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL13;
+import org.lwjgl.opengl.GL15;
+import org.lwjgl.opengl.GL30;
 import org.lwjgl.stb.STBTTAlignedQuad;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
@@ -49,6 +53,72 @@ import static org.lwjgl.opengl.GL11.glReadPixels;
 
 @EnabledIfEnvironmentVariable(named = "CYAN_POTION_NATIVE_TESTS", matches = "true")
 class NativeFontRenderingTest {
+    @Test
+    void longTextMatchesImmediateDrawingWithCallerVertexArraysAndClipping() {
+        GameManager manager = createManager();
+        GameWindow window = manager.getGameWindow();
+        Path asset = DrawTextStructTest.assetsPath().resolve("www/fonts/SourceHanSans-Normal.ttc");
+        ResourceInfo<Font> source = ResourceInfo.of(Font.class, Font.STRING_TTF_FILE, asset.toUri().toString());
+        try (window; Font font = DrawTextStructTest.fixtureFont(manager);
+             BatchCountingFont immediate = new BatchCountingFont(manager, source)) {
+            window.init();
+            window.showWindow();
+            font.init(window);
+            int vao = GL30.glGenVertexArrays();
+            int buffer = GL15.glGenBuffers();
+            try {
+                GL30.glBindVertexArray(vao);
+                GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, buffer);
+                GL15.glBufferData(GL15.GL_ARRAY_BUFFER, 4096L * 4 * Float.BYTES, GL15.GL_STATIC_DRAW);
+                GL15.glBindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, buffer);
+                GL11.glEnableClientState(GL11.GL_COLOR_ARRAY);
+                GL11.glColorPointer(4, GL11.GL_FLOAT, 0, 0L);
+                GL13.glClientActiveTexture(GL13.GL_TEXTURE1);
+                GL11.glEnableClientState(GL11.GL_TEXTURE_COORD_ARRAY);
+                GL11.glTexCoordPointer(2, GL11.GL_FLOAT, 0, 0L);
+
+                GL11.glEnable(GL11.GL_SCISSOR_TEST);
+                GL11.glScissor(40, 0, window.getFramebufferWidth() - 40, window.getFramebufferHeight());
+                glClearColor(0, 0, 0, 1);
+                DrawTextStruct layout = new DrawTextStruct();
+                layout.setText("A".repeat(75) + "\u4E2D".repeat(75));
+                layout.setLeftTopPosXY(24, 28);
+                layout.setWidthHeight(264, 23);
+                layout.setColor(Colors.WHITE);
+                layout.setFont(immediate);
+                glClear(GL_COLOR_BUFFER_BIT);
+                layout.draw();
+                int[] expected = capturePixels(window);
+                float[] immediateCoordinate = new float[4];
+                GL11.glGetFloatv(GL11.GL_CURRENT_TEXTURE_COORDS, immediateCoordinate);
+                assertTrue(Arrays.stream(expected).anyMatch(pixel -> (pixel & 0xffffff) != 0));
+
+                layout.setFont(font);
+                glClear(GL_COLOR_BUFFER_BIT);
+                layout.draw();
+                assertArrayEquals(expected, capturePixels(window));
+                float[] batchedCoordinate = new float[4];
+                GL11.glGetFloatv(GL11.GL_CURRENT_TEXTURE_COORDS, batchedCoordinate);
+                assertArrayEquals(immediateCoordinate, batchedCoordinate);
+                assertEquals(vao, GL11.glGetInteger(GL30.GL_VERTEX_ARRAY_BINDING));
+                assertEquals(buffer, GL11.glGetInteger(GL15.GL_ARRAY_BUFFER_BINDING));
+                assertEquals(buffer, GL11.glGetInteger(GL15.GL_ELEMENT_ARRAY_BUFFER_BINDING));
+                assertEquals(GL13.GL_TEXTURE1, GL11.glGetInteger(GL13.GL_CLIENT_ACTIVE_TEXTURE));
+                assertEquals(buffer, GL11.glGetInteger(GL15.GL_TEXTURE_COORD_ARRAY_BUFFER_BINDING));
+                assertTrue(GL11.glIsEnabled(GL11.GL_TEXTURE_COORD_ARRAY));
+                assertTrue(GL11.glIsEnabled(GL11.GL_COLOR_ARRAY));
+                assertTrue(GL11.glIsEnabled(GL11.GL_SCISSOR_TEST));
+                assertEquals(GL_NO_ERROR, glGetError());
+            } finally {
+                GL11.glDisable(GL11.GL_SCISSOR_TEST);
+                GL13.glClientActiveTexture(GL13.GL_TEXTURE0);
+                GL30.glBindVertexArray(0);
+                GL15.glDeleteBuffers(buffer);
+                GL30.glDeleteVertexArrays(vao);
+            }
+        }
+    }
+
     @Test
     void unshapedVariationSequencesDrawOnlyTheBaseGlyphs() {
         GameManager manager = createManager();
