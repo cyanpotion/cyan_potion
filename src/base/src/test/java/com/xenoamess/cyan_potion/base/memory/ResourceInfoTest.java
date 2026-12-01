@@ -3,10 +3,13 @@ package com.xenoamess.cyan_potion.base.memory;
 import com.xenoamess.cyan_potion.base.audio.WaveData;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
 import java.lang.ref.ReferenceQueue;
 import java.lang.ref.WeakReference;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -22,6 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -42,6 +46,24 @@ class ResourceInfoTest {
         assertSame(descriptor, fromJson);
         assertArrayEquals(new String[]{"original", "second"}, fromFactory.getValues());
         assertArrayEquals(new String[]{"original", "second"}, fromJson.getValues());
+    }
+
+    @Test
+    void descriptorsResolveTheVfsEntryOnlyWhenRequested(@TempDir Path directory) throws Exception {
+        Path path = Files.writeString(directory.resolve("source.ogg"), "file contents");
+        String uri = path.toUri().toString();
+        var initial = ResourceManager.resolveFile(uri);
+        var cache = ResourceManager.getFILE_SYSTEM_MANAGER().getFilesCache();
+        cache.removeFile(initial.getFileSystem(), initial.getName());
+
+        var descriptor = ResourceInfo.of(WaveData.class, "test", uri);
+        assertSame(descriptor, ResourceInfo.of(descriptor.toString()));
+        assertNull(cache.getFile(initial.getFileSystem(), initial.getName()));
+
+        var resolved = descriptor.getFileObject();
+        assertNotNull(resolved);
+        assertEquals("file contents", ResourceManager.loadString(resolved));
+        assertSame(resolved, descriptor.getFileObject());
     }
 
     @Test
@@ -146,6 +168,38 @@ class ResourceInfoTest {
         assertAll(
                 () -> assertTrue(control.refersTo(null), "the uncached loader should be collected"),
                 () -> assertTrue(cached.refersTo(null), "the closed resource cache should not pin a loader"));
+    }
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "RUN_LONG_TESTS", matches = "true")
+    void retiredDescriptorCanBeCollectedWhileRegisteredResourcesKeepTheirDescriptor() throws Exception {
+        var collected = new ReferenceQueue<ResourceInfo<?>>();
+        try (var manager = new ResourceManager(null)) {
+            var active = ResourceInfo.of(WaveData.class, "test", "registered.ogg");
+            var registered = manager.fetchResource(active);
+            String path = "retired.ogg";
+            var retired = retireDescriptor(manager, path, collected);
+
+            for (int attempt = 0; attempt < 20 && !retired.refersTo(null); attempt++) {
+                System.gc();
+                collected.remove(100);
+            }
+
+            assertTrue(retired.refersTo(null), "the class-level interner should not keep retired descriptors alive");
+            assertSame(active, ResourceInfo.of(WaveData.class, "test", "registered.ogg"));
+            assertSame(registered, manager.getResource(active));
+            var replacement = ResourceInfo.of(WaveData.class, "test", path);
+            assertSame(replacement, ResourceInfo.of(replacement.toString()));
+        }
+    }
+
+    private static WeakReference<ResourceInfo<?>> retireDescriptor(
+            ResourceManager manager, String path, ReferenceQueue<ResourceInfo<?>> collected) {
+        var descriptor = ResourceInfo.of(WaveData.class, "test", path);
+        var resource = manager.fetchResource(descriptor);
+        resource.close();
+        assertTrue(manager.unregisterIfUnused(descriptor, resource));
+        return new WeakReference<>(descriptor, collected);
     }
 
     private static WeakReference<ClassLoader> cacheResourceFromDisposableLoader(ReferenceQueue<ClassLoader> collected)

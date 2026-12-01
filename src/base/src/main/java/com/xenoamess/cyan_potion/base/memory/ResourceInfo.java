@@ -47,6 +47,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
+import java.lang.ref.ReferenceQueue;
+import java.lang.ref.WeakReference;
 import java.util.Arrays;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
@@ -144,6 +146,7 @@ class ResourceInfoDeserializer extends JsonDeserializer<ResourceInfo> {
  * Identifies a resource class, loader type, path and arguments.
  * Within a resource manager, equal descriptors identify the same cached resource.
  * Equality includes the actual class, including its defining class loader.
+ * Factory lookups share the same descriptor while it is reachable.
  *
  * @author XenoAmess
  * @version 0.162.3
@@ -156,12 +159,37 @@ public final class ResourceInfo<T extends AbstractResource> {
     private static final transient Logger LOGGER =
             LoggerFactory.getLogger(ResourceInfo.class);
 
-    private static final ClassValue<ConcurrentHashMap<DescriptorKey, ResourceInfo<?>>> DESCRIPTORS = new ClassValue<>() {
+    private static final ClassValue<DescriptorCache> DESCRIPTORS = new ClassValue<>() {
         @Override
-        protected ConcurrentHashMap<DescriptorKey, ResourceInfo<?>> computeValue(Class<?> type) {
-            return new ConcurrentHashMap<>();
+        protected DescriptorCache computeValue(Class<?> type) {
+            return new DescriptorCache();
         }
     };
+
+    private static final class DescriptorCache {
+        private static final int MAX_REMOVALS_PER_LOOKUP = 64;
+        private final ConcurrentHashMap<DescriptorKey, DescriptorReference> entries = new ConcurrentHashMap<>();
+        private final ReferenceQueue<ResourceInfo<?>> collected = new ReferenceQueue<>();
+
+        private void removeCollected() {
+            for (int i = 0; i < MAX_REMOVALS_PER_LOOKUP; i++) {
+                var reference = (DescriptorReference) collected.poll();
+                if (reference == null) {
+                    return;
+                }
+                entries.remove(reference.key, reference);
+            }
+        }
+    }
+
+    private static final class DescriptorReference extends WeakReference<ResourceInfo<?>> {
+        private final DescriptorKey key;
+
+        private DescriptorReference(DescriptorKey key, ResourceInfo<?> value, ReferenceQueue<ResourceInfo<?>> queue) {
+            super(value, queue);
+            this.key = key;
+        }
+    }
 
     private record DescriptorKey(String type, String fileString, String[] values) {
         @Override
@@ -189,8 +217,8 @@ public final class ResourceInfo<T extends AbstractResource> {
     @Getter
     private final String fileString;
 
-    @Getter
-    private final FileObject fileObject;
+    private FileObject fileObject;
+    private volatile boolean fileResolved;
 
     private final String[] values;
 
@@ -212,7 +240,6 @@ public final class ResourceInfo<T extends AbstractResource> {
         this.resourceClass = resourceClass;
         this.type = type;
         this.fileString = fileObjectString;
-        this.fileObject = ResourceManager.resolveFile(this.getFileString());
         this.values = values;
 
         String toStringLocal = null;
@@ -232,15 +259,30 @@ public final class ResourceInfo<T extends AbstractResource> {
             String fileObjectString,
             String... values
     ) {
-        var cache = DESCRIPTORS.get(resourceClass);
-        var cached = (ResourceInfo<T>) cache.get(new DescriptorKey(type, fileObjectString, values));
-        if (cached != null) {
-            return cached;
+        DescriptorCache cache = DESCRIPTORS.get(resourceClass);
+        cache.removeCollected();
+        var key = new DescriptorKey(type, fileObjectString, values);
+        ResourceInfo<T> created = null;
+        DescriptorReference replacement = null;
+        for (;;) {
+            var previous = cache.entries.get(key);
+            var cached = previous == null ? null : (ResourceInfo<T>) previous.get();
+            if (cached != null) {
+                return cached;
+            }
+            if (created == null) {
+                // The stored key and the descriptor both own this snapshot.
+                key = new DescriptorKey(type, fileObjectString, values.clone());
+                created = new ResourceInfo<>(resourceClass, type, fileObjectString, key.values());
+                replacement = new DescriptorReference(key, created, cache.collected);
+            }
+            boolean published = previous == null
+                    ? cache.entries.putIfAbsent(key, replacement) == null
+                    : cache.entries.replace(key, previous, replacement);
+            if (published) {
+                return created;
+            }
         }
-        // Copy the caller's array before publishing it as a cache key and descriptor payload.
-        var key = new DescriptorKey(type, fileObjectString, values.clone());
-        return (ResourceInfo<T>) cache.computeIfAbsent(key,
-                descriptor -> new ResourceInfo<>(resourceClass, type, fileObjectString, descriptor.values()));
     }
 
     public static <T extends AbstractResource> T fetchResource(
@@ -326,5 +368,18 @@ public final class ResourceInfo<T extends AbstractResource> {
      */
     public @NotNull String[] getValues() {
         return values.clone();
+    }
+
+    /** Resolves the file on first use. Descriptors for generated or in-memory resources need no VFS entry. */
+    public FileObject getFileObject() {
+        if (!fileResolved) {
+            synchronized (this) {
+                if (!fileResolved) {
+                    fileObject = ResourceManager.resolveFile(fileString);
+                    fileResolved = true;
+                }
+            }
+        }
+        return fileObject;
     }
 }

@@ -65,6 +65,10 @@ on its owning thread and call `unregisterIfUnused(descriptor, instance)` after r
 This removes the cache reference once the instance is nonresident and has no queued or running preload.
 A replacement for the same descriptor and a resource that failed to close remain protected.
 
+`ResourceInfo.of` shares reachable descriptors within each resource class. Later lookups clear collected
+descriptors from the interner in small batches. File-based loaders resolve the VFS object on the first
+`getFileObject()` call, so generated resources and descriptors used only as keys skip file resolution.
+
 `ResourceManager.usage()` reports registered keys, resident instances and tracked resident bytes
 separately. The native release suite checks repeated OpenGL texture and OpenAL buffer release.
 [Native resource validation](../demo/README.md#windows-原生发布验证)
