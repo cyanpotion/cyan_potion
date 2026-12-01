@@ -336,6 +336,67 @@ class NativeTextureUploadTest {
     }
 
     @Test
+    void canvasUploadsSeparatedRegionsFromOddRowsAndRestoresCallerState() {
+        withContext(() -> {
+            int callerTexture = glGenTextures();
+            int unpackBuffer = glGenBuffers();
+            try (Texture texture = texture(); MemoryStack stack = MemoryStack.stackPush()) {
+                var canvas = new ArgbCanvas(9, 5);
+                assertEquals(180, canvas.uploadTo(texture));
+                canvas.draw(new Rectangle(1, 1, 1, 1), graphics -> {
+                    graphics.setColor(Color.RED);
+                    graphics.fillRect(1, 1, 1, 1);
+                });
+                canvas.draw(new Rectangle(7, 3, 1, 1), graphics -> {
+                    graphics.setColor(Color.BLUE);
+                    graphics.fillRect(7, 3, 1, 1);
+                });
+                glBindTexture(GL_TEXTURE_2D, callerTexture);
+                setUnpackState(unpackBuffer);
+
+                assertEquals(8, canvas.uploadTo(texture));
+                assertUnpackState(unpackBuffer);
+                assertEquals(callerTexture, glGetInteger(GL_TEXTURE_BINDING_2D));
+                assertEquals(0, canvas.uploadTo(texture));
+                ByteBuffer expected = stack.calloc(180);
+                int red = (9 + 1) * Integer.BYTES;
+                int blue = (3 * 9 + 7) * Integer.BYTES;
+                expected.put(red, (byte) 255).put(red + 3, (byte) 255);
+                expected.put(blue + 2, (byte) 255).put(blue + 3, (byte) 255);
+                texture.bind();
+                assertTexturePixels(9, 5, expected, stack);
+            } finally {
+                glDeleteBuffers(unpackBuffer);
+                glDeleteTextures(callerTexture);
+            }
+        });
+    }
+
+    @Test
+    void canvasFallsBackToABoundingRectangleWhenTheDirtyRegionLimitIsExceeded() {
+        withContext(() -> {
+            try (Texture texture = texture(); MemoryStack stack = MemoryStack.stackPush()) {
+                int width = 21;
+                var canvas = new ArgbCanvas(width, 1);
+                assertEquals(width * Integer.BYTES, canvas.uploadTo(texture));
+                ByteBuffer expected = stack.calloc(width * Integer.BYTES);
+                for (int x = 1; x <= 17; x += 2) {
+                    Rectangle region = new Rectangle(x, 0, 1, 1);
+                    canvas.draw(region, graphics -> {
+                        graphics.setColor(Color.RED);
+                        graphics.fill(region);
+                    });
+                    expected.put(x * Integer.BYTES, (byte) 255).put(x * Integer.BYTES + 3, (byte) 255);
+                }
+                assertEquals(17 * Integer.BYTES, canvas.uploadTo(texture));
+                assertEquals(0, canvas.uploadTo(texture));
+                texture.bind();
+                assertTexturePixels(width, 1, expected, stack);
+            }
+        });
+    }
+
+    @Test
     void rejectsForeignContextTextureOperationsBeforeTouchingEitherTexture() {
         withContext(() -> {
             long owner = glfwGetCurrentContext();

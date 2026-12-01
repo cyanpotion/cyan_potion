@@ -46,10 +46,12 @@ logical UI or world views before framebuffer readback.
 backing raster clips drawing to the rectangle. For a moving object, include its previous and current
 footprints so the painter can erase the old pixels.
 
-On the render thread, `uploadTo(texture)` combines pending changes into a single upload and returns the
-submitted byte count. An unchanged canvas returns zero. First use, replacement storage, or a separate engine
-texture upload triggers a full refresh. Use a dedicated destination texture and use the ordinary texture draw
-path to present it. The performance probe splits Java2D painting from staging and texture upload.
+On the render thread, `uploadTo(texture)` merges touching updates and submits separated regions individually.
+The ninth separated region collapses the pending set into its bounding rectangle. One temporary direct buffer
+holds the largest region for that submission. The method returns the sum of submitted bytes, or zero for an
+unchanged canvas. First use, replacement storage, or a separate engine texture upload triggers one full refresh.
+Use a dedicated destination texture and the ordinary texture draw path to present it. The performance probe
+splits Java2D painting from staging and texture upload.
 
 Callers that already own an ARGB buffer can use `Texture.updateArgbPixels(x, y, width, height, pixels)`
 with tightly packed rows. The engine restores the caller's unpack and texture binding state.

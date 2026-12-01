@@ -2,24 +2,24 @@ package com.xenoamess.cyan_potion.base.render;
 
 import com.xenoamess.commons.main_thread_only.MainThreadOnly;
 import com.xenoamess.cyan_potion.base.GamePerformanceProbe;
-import org.lwjgl.BufferUtils;
 
 import java.awt.Graphics2D;
 import java.awt.Rectangle;
 import java.awt.image.BufferedImage;
 import java.awt.image.DataBufferInt;
 import java.nio.ByteBuffer;
-import java.nio.IntBuffer;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 import java.util.function.Consumer;
 
 /** A retained Java2D canvas with clipped drawing and rectangular uploads to a level-zero texture. */
 public final class ArgbCanvas {
+    private static final int MAX_DIRTY_REGIONS = 8;
     private final Rectangle extent;
     private final BufferedImage image;
     private final int[] pixels;
-    private final IntBuffer staging;
-    private Rectangle dirty;
+    private final List<Rectangle> dirty = new ArrayList<>();
     private Texture uploadedTexture;
     private long uploadedRevision;
 
@@ -30,7 +30,6 @@ public final class ArgbCanvas {
         extent = new Rectangle(width, height);
         image = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
         pixels = ((DataBufferInt) image.getRaster().getDataBuffer()).getData();
-        staging = BufferUtils.createIntBuffer(width * height);
     }
 
     /** Draws using canvas coordinates and marks the full canvas for upload. */
@@ -48,7 +47,7 @@ public final class ArgbCanvas {
         if (region.isEmpty()) {
             return;
         }
-        dirty = dirty == null ? region : dirty.union(region);
+        markDirty(region);
         long started = GamePerformanceProbe.beginWork();
         var surface = extent.equals(region) ? image : image.getSubimage(region.x, region.y, region.width, region.height);
         Graphics2D graphics = surface.createGraphics();
@@ -73,8 +72,9 @@ public final class ArgbCanvas {
         boolean allocate = !texture.isInMemory() || texture.getGlTexture2DInt() == -1
                 || texture.getWidth() != extent.width || texture.getHeight() != extent.height;
         long revision = texture.pixelRevision();
-        Rectangle region = allocate || texture != uploadedTexture || revision != uploadedRevision ? extent : dirty;
-        if (region == null) {
+        List<Rectangle> regions = allocate || texture != uploadedTexture || revision != uploadedRevision
+                ? List.of(extent) : dirty;
+        if (regions.isEmpty()) {
             return 0;
         }
         long started = GamePerformanceProbe.beginWork();
@@ -82,27 +82,39 @@ public final class ArgbCanvas {
             if (allocate) {
                 texture.bake(extent.width, extent.height, (ByteBuffer) null);
             }
-            copyPixels(region);
-            texture.updateArgbPixels(region.x, region.y, region.width, region.height, staging);
+            long bytes = texture.updateCanvasPixels(pixels, regions);
             uploadedTexture = texture;
             uploadedRevision = texture.pixelRevision();
-            dirty = null;
-            return (long) region.width * region.height * Integer.BYTES;
+            dirty.clear();
+            return bytes;
         } finally {
             GamePerformanceProbe.endWork(GamePerformanceProbe.Work.TEXTURE_UPLOAD, started);
         }
     }
 
-    private void copyPixels(Rectangle region) {
-        staging.clear();
-        int firstPixel = region.y * extent.width + region.x;
-        if (region.width == extent.width) {
-            staging.put(pixels, firstPixel, region.width * region.height);
-        } else {
-            for (int y = 0; y < region.height; y++) {
-                staging.put(pixels, firstPixel + y * extent.width, region.width);
+    private void markDirty(Rectangle region) {
+        for (int index = 0; index < dirty.size(); ) {
+            Rectangle other = dirty.get(index);
+            if (touches(region, other)) {
+                region = region.union(other);
+                dirty.remove(index);
+                // A merged region can touch a rectangle already visited.
+                index = 0;
+            } else {
+                index++;
             }
         }
-        staging.flip();
+        if (dirty.size() == MAX_DIRTY_REGIONS) {
+            for (Rectangle other : dirty) {
+                region = region.union(other);
+            }
+            dirty.clear();
+        }
+        dirty.add(region);
+    }
+
+    private static boolean touches(Rectangle a, Rectangle b) {
+        return a.x <= b.x + b.width && b.x <= a.x + a.width
+                && a.y <= b.y + b.height && b.y <= a.y + a.height;
     }
 }

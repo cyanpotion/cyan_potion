@@ -54,6 +54,7 @@ import org.apache.batik.transcoder.image.ImageTranscoder;
 import javax.imageio.ImageIO;
 import java.awt.Color;
 import java.awt.Graphics2D;
+import java.awt.Rectangle;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.io.InputStream;
@@ -61,6 +62,7 @@ import java.nio.Buffer;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.IntBuffer;
+import java.util.List;
 import java.util.Objects;
 import java.util.function.Function;
 
@@ -314,6 +316,45 @@ public class Texture extends NormalResource implements Bindable {
 
     synchronized long pixelRevision() {
         return pixelRevision;
+    }
+
+    /** Uploads packed regions from a canvas whose source stride is the full texture width. */
+    synchronized long updateCanvasPixels(int[] pixels, List<Rectangle> regions) {
+        int width = getWidth();
+        int height = getHeight();
+        if ((long) width * height != pixels.length) {
+            throw new IllegalArgumentException("Canvas dimensions must match the allocated texture");
+        }
+        long bytes = 0;
+        int maxPixels = 0;
+        for (Rectangle region : regions) {
+            int area = region.width * region.height;
+            bytes += (long) area * Integer.BYTES;
+            maxPixels = Math.max(maxPixels, area);
+        }
+        IntBuffer staging = MemoryUtil.memAllocInt(maxPixels);
+        try {
+            // Four-byte alignment works for every region in the batch, including odd widths.
+            updatePixels(1, false, () -> {
+                for (Rectangle region : regions) {
+                    staging.clear();
+                    int first = region.y * width + region.x;
+                    if (region.width == width) {
+                        staging.put(pixels, first, region.width * region.height);
+                    } else {
+                        for (int y = 0; y < region.height; y++) {
+                            staging.put(pixels, first + y * width, region.width);
+                        }
+                    }
+                    staging.flip();
+                    glTexSubImage2D(GL_TEXTURE_2D, 0, region.x, region.y, region.width, region.height,
+                            GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, staging);
+                }
+            });
+        } finally {
+            MemoryUtil.memFree(staging);
+        }
+        return bytes;
     }
 
     private void uploadArgbPixels(int x, int y, int width, int height, IntBuffer pixels) {

@@ -18,6 +18,9 @@ import java.awt.Graphics2D;
 import java.awt.Rectangle;
 import java.awt.image.BufferedImage;
 import java.awt.image.DataBufferInt;
+import java.lang.management.BufferPoolMXBean;
+import java.lang.management.ManagementFactory;
+import java.lang.ref.Reference;
 import java.nio.IntBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -41,12 +44,14 @@ class NativeCanvasUpdateTest {
     private static final int WIDTH = 1280;
     private static final int HEIGHT = 800;
     private static final Rectangle PATCH = new Rectangle(378, 245, 97, 63);
+    private static final Rectangle SECOND_PATCH = new Rectangle(1100, 630, 54, 47);
+    private static final Rectangle UNION = PATCH.union(SECOND_PATCH);
     private static final int WARMUP = 48;
     private static final int FRAMES = 120;
     private static final long FRAME_BYTES = (long) WIDTH * HEIGHT * Integer.BYTES;
     private static final long PATCH_BYTES = (long) PATCH.width * PATCH.height * Integer.BYTES;
 
-    private enum Motion { STATIC, LOCAL, FULL }
+    private enum Motion { STATIC, LOCAL, DISJOINT, FULL }
 
     @Test
     void comparesCanvasTrafficAndNativePixelsOnBothSidesOfAResize() {
@@ -69,6 +74,23 @@ class NativeCanvasUpdateTest {
         }
     }
 
+    @Test
+    void multipleFourKCanvasesDoNotKeepFullSizeDirectStaging() {
+        long before = directBytes();
+        var first = new ArgbCanvas(3840, 2160);
+        var second = new ArgbCanvas(3840, 2160);
+        long increase = directBytes() - before;
+        Reference.reachabilityFence(first);
+        Reference.reachabilityFence(second);
+        assertTrue(increase < 3840L * 2160 * Integer.BYTES);
+        System.out.println("Two 4K canvases: direct buffer increase " + increase + " B");
+    }
+
+    private static long directBytes() {
+        return ManagementFactory.getPlatformMXBeans(BufferPoolMXBean.class).stream()
+                .filter(pool -> pool.getName().equals("direct")).mapToLong(BufferPoolMXBean::getMemoryUsed).sum();
+    }
+
     private static void compare(GameManager manager, GameWindow window, int framebuffer, Motion motion) {
         var resources = manager.getResourceManager();
         try (Texture reference = resources.fetchResource(Texture.class, Texture.STRING_PURE_COLOR, "canvas-full", "1,1,1,1");
@@ -80,15 +102,29 @@ class NativeCanvasUpdateTest {
             regions.draw(g -> paint(g, motion, 0));
             regions.uploadTo(retained);
 
-            var baseline = run(window, framebuffer, reference, motion,
-                    index -> full.draw(motion, index), motion == Motion.STATIC ? () -> 0 : full::upload);
+            var baseline = run(window, framebuffer, reference, motion, index -> {
+                if (motion == Motion.DISJOINT) {
+                    full.draw(motion, index, PATCH);
+                    full.draw(motion, index, SECOND_PATCH);
+                } else {
+                    full.draw(motion, index);
+                }
+            }, () -> switch (motion) {
+                case STATIC -> 0;
+                case DISJOINT -> full.upload(UNION);
+                default -> full.upload();
+            });
             var optimized = run(window, framebuffer, retained, motion,
                     index -> {
-                        if (motion == Motion.LOCAL) regions.draw(PATCH, g -> paint(g, motion, index));
-                        else regions.draw(g -> paint(g, motion, index));
+                        if (motion == Motion.LOCAL || motion == Motion.DISJOINT) {
+                            regions.draw(PATCH, g -> paint(g, motion, index));
+                            if (motion == Motion.DISJOINT) regions.draw(SECOND_PATCH, g -> paint(g, motion, index));
+                        } else {
+                            regions.draw(g -> paint(g, motion, index));
+                        }
                     }, () -> regions.uploadTo(retained));
             assertTraffic(motion, baseline, optimized);
-            System.out.println(baseline.report(motion, "full"));
+            System.out.println(baseline.report(motion, motion == Motion.DISJOINT ? "union" : "full"));
             System.out.println(optimized.report(motion, "regions"));
 
             assertSamePixels(window, framebuffer, reference, retained, false);
@@ -109,10 +145,15 @@ class NativeCanvasUpdateTest {
 
     private static void assertTraffic(Motion motion, Sample baseline, Sample optimized) {
         int updates = motion == Motion.STATIC ? 0 : FRAMES;
-        long optimizedBytes = motion == Motion.LOCAL ? PATCH_BYTES : FRAME_BYTES;
+        long optimizedBytes = switch (motion) {
+            case LOCAL -> PATCH_BYTES;
+            case DISJOINT -> PATCH_BYTES + (long) SECOND_PATCH.width * SECOND_PATCH.height * Integer.BYTES;
+            default -> FRAME_BYTES;
+        };
+        long baselineBytes = motion == Motion.DISJOINT ? (long) UNION.width * UNION.height * Integer.BYTES : FRAME_BYTES;
         assertEquals(updates, baseline.uploads);
         assertEquals(updates, optimized.uploads);
-        assertEquals(updates * FRAME_BYTES, baseline.bytes);
+        assertEquals(updates * baselineBytes, baseline.bytes);
         assertEquals(updates * optimizedBytes, optimized.bytes);
     }
 
@@ -180,10 +221,15 @@ class NativeCanvasUpdateTest {
         for (int y = 20; y < HEIGHT; y += 48) {
             graphics.fillRect(15, y, WIDTH - 30, 8);
         }
+        paintPatch(graphics, PATCH, frame);
+        if (motion == Motion.DISJOINT) paintPatch(graphics, SECOND_PATCH, 127 - (frame & 127));
+    }
+
+    private static void paintPatch(Graphics2D graphics, Rectangle patch, int frame) {
         graphics.setColor(new Color(63 + (frame & 127), 77, 101, 155));
-        graphics.fill(PATCH);
+        graphics.fill(patch);
         graphics.setColor(new Color(0, true));
-        graphics.fillRect(PATCH.x + (frame & 31), PATCH.y + 15, 28, 29);
+        graphics.fillRect(patch.x + (frame & 15), patch.y + 15, 28, 29);
     }
 
     private static int[] pixels(BufferedImage image) {
@@ -201,8 +247,13 @@ class NativeCanvasUpdateTest {
         }
 
         void draw(Motion motion, int frame) {
+            draw(motion, frame, null);
+        }
+
+        void draw(Motion motion, int frame, Rectangle clip) {
             Graphics2D graphics = canvas.createGraphics();
             try {
+                if (clip != null) graphics.clip(clip);
                 paint(graphics, motion, frame);
             } finally {
                 graphics.dispose();
@@ -214,6 +265,17 @@ class NativeCanvasUpdateTest {
             staging.put(pixels(canvas)).flip();
             texture.updateArgbPixels(staging);
             return FRAME_BYTES;
+        }
+
+        long upload(Rectangle region) {
+            staging.clear();
+            var argb = pixels(canvas);
+            for (int y = 0; y < region.height; y++) {
+                staging.put(argb, (region.y + y) * WIDTH + region.x, region.width);
+            }
+            staging.flip();
+            texture.updateArgbPixels(region.x, region.y, region.width, region.height, staging);
+            return (long) region.width * region.height * Integer.BYTES;
         }
     }
 
