@@ -33,6 +33,8 @@ import java.util.concurrent.TimeoutException;
 
 /** Loopback-only bridge. The host drains requests on its game/render thread. */
 public final class AutomationBridge implements AutoCloseable {
+    private static final int REQUEST_TIMEOUT_SECONDS = 10;
+    private static final int SCREENSHOT_CAPTURE_TIMEOUT_SECONDS = 20;
     public static final ObjectMapper JSON = new ObjectMapper();
     static final String EVENT_STREAM_HEADER = "Cyan-Potion-Event-Stream";
     static final String EVENT_GAP_HEADER = "Cyan-Potion-First-Retained-Event";
@@ -150,11 +152,18 @@ public final class AutomationBridge implements AutoCloseable {
             if (!enqueue(job)) { reply(exchange, 503, Map.of("error", "Automation queue unavailable")); return; }
             PreparedResponse prepared;
             try {
-                prepared = job.result.get(10, TimeUnit.SECONDS);
+                prepared = job.result.get(screenshot ? SCREENSHOT_CAPTURE_TIMEOUT_SECONDS : REQUEST_TIMEOUT_SECONDS,
+                        TimeUnit.SECONDS);
             } catch (TimeoutException timeout) {
-                String message = cancelBeforeStart(job)
-                        ? "Request timed out before execution and was removed from the queue"
-                        : "The game thread already started the request; check engine state or events before retrying";
+                boolean removed = cancelBeforeStart(job);
+                String message;
+                if (screenshot) {
+                    message = removed ? "Screenshot timed out before the game thread started capture"
+                            : "Screenshot timed out while the game thread prepared the frame";
+                } else {
+                    message = removed ? "Request timed out before execution and was removed from the queue"
+                            : "The game thread already started the request; check engine state or events before retrying";
+                }
                 reply(exchange, 504, Map.of("error", message));
                 return;
             } catch (InterruptedException interrupted) {

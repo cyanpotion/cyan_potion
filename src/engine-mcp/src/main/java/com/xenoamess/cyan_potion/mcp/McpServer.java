@@ -32,7 +32,7 @@ public final class McpServer {
     private static final String EVENT_STREAM_METADATA = "com.xenoamess.cyan-potion/eventStreamId";
     private static final String SESSION_RECOVERY = ". Start the game or select its current session file.";
     private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(12);
-    private static final Duration SCREENSHOT_TIMEOUT = Duration.ofSeconds(30);
+    private static final Duration SCREENSHOT_TIMEOUT = Duration.ofSeconds(40);
     private static final ObjectReader GAME_RESPONSES = AutomationBridge.JSON.reader()
             .with(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS);
     private static final ObjectWriter STDIO_RESPONSES = AutomationBridge.JSON.writer()
