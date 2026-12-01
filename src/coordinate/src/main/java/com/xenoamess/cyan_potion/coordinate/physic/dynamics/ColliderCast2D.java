@@ -93,7 +93,10 @@ public final class ColliderCast2D {
                 return Optional.ofNullable(ColliderCastMath.preciseAxialImpact(moving, movingX, movingY, movingDeltaX,
                         target, targetX, targetY, targetDeltaX, true));
             }
-        } else if (ColliderCastMath.requiresPreciseObliqueEntry(px, py, dx, dy, combinedHalfWidth, combinedHalfHeight)) {
+        } else if (ColliderCastMath.requiresPreciseObliqueEntry(px, py, dx, dy, combinedHalfWidth, combinedHalfHeight)
+                || (ColliderCastMath.nearExpandedCorner(px, py, combinedHalfWidth, combinedHalfHeight)
+                && ColliderCastMath.requiresPreciseStartCorner(moving, movingX, movingY, movingDeltaX, movingDeltaY,
+                        target, targetX, targetY, targetDeltaX, targetDeltaY))) {
             return Optional.ofNullable(ColliderCastMath.preciseObliqueImpact(moving, movingX, movingY,
                     movingDeltaX, movingDeltaY, target, targetX, targetY, targetDeltaX, targetDeltaY));
         }

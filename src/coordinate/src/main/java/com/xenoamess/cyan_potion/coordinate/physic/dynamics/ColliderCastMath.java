@@ -579,6 +579,33 @@ final class ColliderCastMath {
         return Math.max(extent * 0x1p-26, Double.MIN_VALUE * 0x1p26);
     }
 
+    static boolean nearExpandedCorner(double px, double py, double halfWidth, double halfHeight) {
+        return Math.abs(Math.abs(px) - halfWidth) <= cancellationLimit(halfWidth)
+                && Math.abs(Math.abs(py) - halfHeight) <= cancellationLimit(halfHeight);
+    }
+
+    static boolean requiresPreciseStartCorner(ColliderShape moving, double movingX, double movingY,
+                                               double movingDeltaX, double movingDeltaY, ColliderShape target,
+                                               double targetX, double targetY, double targetDeltaX, double targetDeltaY) {
+        if (moving instanceof ColliderShape.Box first && target instanceof ColliderShape.Box second) {
+            // The slab solver already compares close fractions exactly when its inputs retain their precision.
+            return axisInputsRounded(movingX, movingDeltaX, first.halfWidth(), targetX, targetDeltaX, second.halfWidth())
+                    || axisInputsRounded(movingY, movingDeltaY, first.halfHeight(), targetY, targetDeltaY, second.halfHeight());
+        }
+        boolean movingBox = moving instanceof ColliderShape.Box;
+        if (!movingBox && !(target instanceof ColliderShape.Box)) {
+            return false;
+        }
+        ColliderShape.Box box = (ColliderShape.Box) (movingBox ? moving : target);
+        double radius = ((ColliderShape.Circle) (movingBox ? target : moving)).radius();
+        double cornerTolerance = cancellationLimit(Math.max(box.halfWidth(), box.halfHeight()) + radius);
+        double xTravel = Math.abs(movingDeltaX - targetDeltaX);
+        double yTravel = Math.abs(movingDeltaY - targetDeltaY);
+        // Around the expanded corner, rays tangent to the rounded cap are almost axis-aligned.
+        // The margin includes rounding before the relative corner coordinates are formed.
+        return Math.min(xTravel, yTravel) / Math.max(xTravel, yTravel) <= 8 * cornerTolerance / radius;
+    }
+
     static Hit preciseObliqueImpact(ColliderShape moving, double movingX, double movingY,
                                     double movingDeltaX, double movingDeltaY, ColliderShape target,
                                     double targetX, double targetY, double targetDeltaX, double targetDeltaY) {

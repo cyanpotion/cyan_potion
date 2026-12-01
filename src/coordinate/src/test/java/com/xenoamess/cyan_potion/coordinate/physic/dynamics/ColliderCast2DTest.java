@@ -888,6 +888,53 @@ class ColliderCast2DTest {
     }
 
     @Test
+    void boxCastOrdersEntryAndExitNearTheStartingCorner() {
+        double unit = 0x1p-54;
+        var moving = new ColliderShape.Box(0.5, 0.5);
+        var thin = new ColliderShape.Box(unit, unit);
+        // The exact gaps are one unit on each axis. X enters at 2 units of time and Y exits at 4.
+        var hit = ColliderCast2D.cast(moving, -Math.nextUp(0.5), 0.5, 0.5, 0.25,
+                thin, 0, 0, 0, 0).orElseThrow();
+        assertEquals(2 * unit, hit.fraction());
+        assertHit(hit, 2 * unit, -1, 0, false);
+
+        var thicker = new ColliderShape.Box(3 * unit, 3 * unit);
+        double x = -0.5 - 6 * unit;
+        double y = Math.nextUp(0.5);
+        // This time X is three units outside. It reaches the face after Y exits, or exactly as it exits.
+        assertTrue(ColliderCast2D.cast(moving, x, y, 0.5, 0.25, thicker, 0, 0, 0, 0).isEmpty());
+        assertTrue(ColliderCast2D.cast(moving, x, y, 0.75, 0.25, thicker, 0, 0, 0, 0).isEmpty());
+    }
+
+    @Test
+    void castNearAnExpandedCornerKeepsTheOriginalDistanceFromTangency() {
+        double unit = 0x1p-56;
+        var box = new ColliderShape.Box(0.5, 0.25);
+        var circle = new ColliderShape.Circle(4 * unit);
+        double x = -Math.nextUp(0.5);
+        double y = Math.nextUp(0.25);
+        double drift = 0x1p-12;
+        // In units of 2^-56, the local ray starts at (-8, 3.5) and reaches the radius-four cap.
+        double speedSquared = 0.25 + drift * drift;
+        double projection = 4 - 3.5 * drift;
+        double excess = 64 + 3.5 * 3.5 - 16;
+        double localTime = excess / (projection + Math.sqrt(projection * projection - speedSquared * excess));
+        double expected = localTime * unit;
+        double normalX = (-8 + 0.5 * localTime) / 4;
+        double normalY = (3.5 + drift * localTime) / 4;
+
+        var hit = ColliderCast2D.cast(circle, x, y, 0.5, drift,
+                box, 0, unit / 2, 0, 0).orElseThrow();
+        assertEquals(expected, hit.fraction(), 4 * Math.ulp(expected));
+        assertHit(hit, expected, normalX, normalY, false);
+        var reversed = ColliderCast2D.cast(box, 0, unit / 2, 0, 0,
+                circle, x, y, 0.5, drift).orElseThrow();
+        assertEquals(hit.fraction(), reversed.fraction());
+        assertHit(reversed, expected, -normalX, -normalY, false);
+        assertTrue(ColliderCast2D.cast(circle, x, y, 0.5, drift, box, 0, 0, 0, 0).isEmpty());
+    }
+
+    @Test
     void rejectsNonFiniteCentersAndDisplacementsForEitherBody() {
         assertThrows(IllegalArgumentException.class,
                 () -> ColliderCast2D.cast(CIRCLE, Double.NaN, 0, 1, 0, UNIT_BOX, 2, 0, 0, 0));
