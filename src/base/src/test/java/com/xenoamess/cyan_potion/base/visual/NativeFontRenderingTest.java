@@ -54,7 +54,7 @@ import static org.lwjgl.opengl.GL11.glReadPixels;
 @EnabledIfEnvironmentVariable(named = "CYAN_POTION_NATIVE_TESTS", matches = "true")
 class NativeFontRenderingTest {
     @Test
-    void longTextMatchesImmediateDrawingWithCallerVertexArraysAndClipping() {
+    void growingTextBatchMatchesImmediateDrawingWithCallerVertexArraysAndClipping() {
         GameManager manager = createManager();
         GameWindow window = manager.getGameWindow();
         Path asset = DrawTextStructTest.assetsPath().resolve("www/fonts/SourceHanSans-Normal.ttc");
@@ -81,34 +81,38 @@ class NativeFontRenderingTest {
                 GL11.glScissor(40, 0, window.getFramebufferWidth() - 40, window.getFramebufferHeight());
                 glClearColor(0, 0, 0, 1);
                 DrawTextStruct layout = new DrawTextStruct();
-                layout.setText("A".repeat(75) + "\u4E2D".repeat(75));
                 layout.setLeftTopPosXY(24, 28);
                 layout.setWidthHeight(264, 23);
                 layout.setColor(Colors.WHITE);
-                layout.setFont(immediate);
-                glClear(GL_COLOR_BUFFER_BIT);
-                layout.draw();
-                int[] expected = capturePixels(window);
-                float[] immediateCoordinate = new float[4];
-                GL11.glGetFloatv(GL11.GL_CURRENT_TEXTURE_COORDS, immediateCoordinate);
-                assertTrue(Arrays.stream(expected).anyMatch(pixel -> (pixel & 0xffffff) != 0));
+                String first = "A".repeat(75) + "\u4E2D".repeat(75);
+                String larger = "A".repeat(512) + "\u4E2D".repeat(512);
+                for (String text : List.of(first, larger, first)) {
+                    layout.setText(text);
+                    layout.setFont(immediate);
+                    glClear(GL_COLOR_BUFFER_BIT);
+                    layout.draw();
+                    int[] expected = capturePixels(window);
+                    float[] immediateCoordinate = new float[4];
+                    GL11.glGetFloatv(GL11.GL_CURRENT_TEXTURE_COORDS, immediateCoordinate);
+                    assertTrue(Arrays.stream(expected).anyMatch(pixel -> (pixel & 0xffffff) != 0));
 
-                layout.setFont(font);
-                glClear(GL_COLOR_BUFFER_BIT);
-                layout.draw();
-                assertArrayEquals(expected, capturePixels(window));
-                float[] batchedCoordinate = new float[4];
-                GL11.glGetFloatv(GL11.GL_CURRENT_TEXTURE_COORDS, batchedCoordinate);
-                assertArrayEquals(immediateCoordinate, batchedCoordinate);
-                assertEquals(vao, GL11.glGetInteger(GL30.GL_VERTEX_ARRAY_BINDING));
-                assertEquals(buffer, GL11.glGetInteger(GL15.GL_ARRAY_BUFFER_BINDING));
-                assertEquals(buffer, GL11.glGetInteger(GL15.GL_ELEMENT_ARRAY_BUFFER_BINDING));
-                assertEquals(GL13.GL_TEXTURE1, GL11.glGetInteger(GL13.GL_CLIENT_ACTIVE_TEXTURE));
-                assertEquals(buffer, GL11.glGetInteger(GL15.GL_TEXTURE_COORD_ARRAY_BUFFER_BINDING));
-                assertTrue(GL11.glIsEnabled(GL11.GL_TEXTURE_COORD_ARRAY));
-                assertTrue(GL11.glIsEnabled(GL11.GL_COLOR_ARRAY));
-                assertTrue(GL11.glIsEnabled(GL11.GL_SCISSOR_TEST));
-                assertEquals(GL_NO_ERROR, glGetError());
+                    layout.setFont(font);
+                    glClear(GL_COLOR_BUFFER_BIT);
+                    layout.draw();
+                    assertArrayEquals(expected, capturePixels(window));
+                    float[] batchedCoordinate = new float[4];
+                    GL11.glGetFloatv(GL11.GL_CURRENT_TEXTURE_COORDS, batchedCoordinate);
+                    assertArrayEquals(immediateCoordinate, batchedCoordinate);
+                    assertEquals(vao, GL11.glGetInteger(GL30.GL_VERTEX_ARRAY_BINDING));
+                    assertEquals(buffer, GL11.glGetInteger(GL15.GL_ARRAY_BUFFER_BINDING));
+                    assertEquals(buffer, GL11.glGetInteger(GL15.GL_ELEMENT_ARRAY_BUFFER_BINDING));
+                    assertEquals(GL13.GL_TEXTURE1, GL11.glGetInteger(GL13.GL_CLIENT_ACTIVE_TEXTURE));
+                    assertEquals(buffer, GL11.glGetInteger(GL15.GL_TEXTURE_COORD_ARRAY_BUFFER_BINDING));
+                    assertTrue(GL11.glIsEnabled(GL11.GL_TEXTURE_COORD_ARRAY));
+                    assertTrue(GL11.glIsEnabled(GL11.GL_COLOR_ARRAY));
+                    assertTrue(GL11.glIsEnabled(GL11.GL_SCISSOR_TEST));
+                    assertEquals(GL_NO_ERROR, glGetError());
+                }
             } finally {
                 GL11.glDisable(GL11.GL_SCISSOR_TEST);
                 GL13.glClientActiveTexture(GL13.GL_TEXTURE0);

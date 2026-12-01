@@ -1069,6 +1069,7 @@ public class Font extends NormalResource {
     }
 
     private void paintBatchedText(DrawTextStruct layout, String text) {
+        int length = text.length();
         float left = layout.getLeftTopPosX();
         float baseline = layout.getLeftTopPosY() + layout.getHeight() * 0.8f;
         STBTTPackedchar space = charDatas.get(0).get(' ');
@@ -1078,7 +1079,7 @@ public class Font extends NormalResource {
             FloatBuffer penX = stack.floats(0.0f);
             FloatBuffer penY = stack.floats(0.0f);
             STBTTAlignedQuad quad = STBTTAlignedQuad.malloc(stack);
-            for (int i = 0; i < text.length(); i++) {
+            for (int i = 0; i < length; i++) {
                 char character = text.charAt(i);
                 if (isSkippedInSingleLine(character)) {
                     continue;
@@ -1100,10 +1101,10 @@ public class Font extends NormalResource {
                         glColor4f(color.x(), color.y(), color.z(), color.w());
                     }
                     if (vertexBatch == null) {
-                        vertexBatch = new FontVertexBatch();
+                        vertexBatch = new FontVertexBatch(length);
                     }
                     batch = vertexBatch;
-                    batch.reset();
+                    batch.reset(length);
                 }
                 batch.add(page,
                         left + quad.x0() * layout.getScaleX(), baseline + quad.y0() * layout.getScaleY(),
@@ -1118,7 +1119,7 @@ public class Font extends NormalResource {
 
     private static boolean isBatchableText(String text) {
         int length = text.length();
-        if (length < 128 || length > FontVertexBatch.CAPACITY) {
+        if (length < 128 || length > FontVertexBatch.MAX_GLYPHS) {
             return false;
         }
         // Estimating the atlas runs avoids uploading text that switches pages almost every glyph.

@@ -29,23 +29,25 @@ import static org.lwjgl.opengl.GL30.glGenVertexArrays;
 
 /** Reuses a window-owned font's vertex buffer while retaining atlas draw order. */
 final class FontVertexBatch {
-    static final int CAPACITY = 1024;
+    static final int MAX_GLYPHS = 1024;
     private static final int VERTICES_PER_GLYPH = 4;
     private static final int FLOATS_PER_VERTEX = 5;
+    private static final int BYTES_PER_VERTEX = FLOATS_PER_VERTEX * Float.BYTES;
 
     private final int vertexArray;
     private final int vertexBuffer;
-    private final int[] pages = new int[CAPACITY];
-    private final FloatBuffer vertices;
+    private int[] pages;
+    private FloatBuffer vertices;
     private int size;
     private float lastS;
     private float lastT;
 
-    FontVertexBatch() {
+    FontVertexBatch(int glyphCapacity) {
         int previousArray = glGetInteger(GL_VERTEX_ARRAY_BINDING);
         int previousBuffer = glGetInteger(GL_ARRAY_BUFFER_BINDING);
         int previousClientTexture = glGetInteger(GL_CLIENT_ACTIVE_TEXTURE);
-        vertices = MemoryUtil.memAllocFloat(CAPACITY * VERTICES_PER_GLYPH * FLOATS_PER_VERTEX);
+        pages = new int[glyphCapacity];
+        vertices = allocateVertices(glyphCapacity);
         int array = 0;
         int buffer = 0;
         boolean ready = false;
@@ -74,25 +76,48 @@ final class FontVertexBatch {
         vertexBuffer = buffer;
     }
 
-    void reset() {
+    void reset(int glyphCapacity) {
+        if (glyphCapacity > pages.length) {
+            int capacity = Math.max(glyphCapacity, Math.min(MAX_GLYPHS, pages.length * 2));
+            int[] grownPages = new int[capacity];
+            FloatBuffer grownVertices = allocateVertices(capacity);
+            MemoryUtil.memFree(vertices);
+            pages = grownPages;
+            vertices = grownVertices;
+        }
         size = 0;
         vertices.clear();
     }
 
+    private static FloatBuffer allocateVertices(int glyphCapacity) {
+        return MemoryUtil.memAllocFloat(glyphCapacity * VERTICES_PER_GLYPH * FLOATS_PER_VERTEX);
+    }
+
     void add(int page, float x0, float y0, float x1, float y1, float s0, float t0, float s1, float t1) {
-        pages[size++] = page;
-        vertices.put(s0).put(t0).put(x0).put(y0).put(0);
-        vertices.put(s1).put(t0).put(x1).put(y0).put(0);
-        vertices.put(s1).put(t1).put(x1).put(y1).put(0);
-        vertices.put(s0).put(t1).put(x0).put(y1).put(0);
+        int glyph = size++;
+        // The page array and the vertex buffer reserve the same number of glyphs.
+        pages[glyph] = page;
+        long first = MemoryUtil.memAddress(vertices) + (long) glyph * VERTICES_PER_GLYPH * BYTES_PER_VERTEX;
+        writeVertex(first, s0, t0, x0, y0);
+        writeVertex(first + BYTES_PER_VERTEX, s1, t0, x1, y0);
+        writeVertex(first + 2 * BYTES_PER_VERTEX, s1, t1, x1, y1);
+        writeVertex(first + 3 * BYTES_PER_VERTEX, s0, t1, x0, y1);
         lastS = s0;
         lastT = t1;
+    }
+
+    private static void writeVertex(long address, float s, float t, float x, float y) {
+        MemoryUtil.memPutFloat(address, s);
+        MemoryUtil.memPutFloat(address + Float.BYTES, t);
+        MemoryUtil.memPutFloat(address + 2 * Float.BYTES, x);
+        MemoryUtil.memPutFloat(address + 3 * Float.BYTES, y);
+        MemoryUtil.memPutFloat(address + 4 * Float.BYTES, 0);
     }
 
     void draw(Font font) {
         int previousArray = glGetInteger(GL_VERTEX_ARRAY_BINDING);
         int previousBuffer = glGetInteger(GL_ARRAY_BUFFER_BINDING);
-        vertices.flip();
+        vertices.limit(size * VERTICES_PER_GLYPH * FLOATS_PER_VERTEX);
         try {
             glBindVertexArray(vertexArray);
             glBindBuffer(GL_ARRAY_BUFFER, vertexBuffer);
