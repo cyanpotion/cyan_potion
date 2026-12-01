@@ -66,6 +66,49 @@ class SceneTreeOrderTest {
     }
 
     @Test
+    void buildsDrawAndInputOrdersWithOneReadPerChildAndFloatOrdering() {
+        try (var manager = new GameManager()) {
+            var window = new GameWindow(manager);
+            var component = new TestComponent(window);
+            component.setCoordinateSystemMode(CoordinateSystemMode.Z_AXIS_MODE);
+            try (var tree = new GameWindowComponentTree(manager, component)) {
+                float[] depths = {Float.NEGATIVE_INFINITY, -Float.MAX_VALUE, -0.0f, 0.0f,
+                        Float.MIN_VALUE, Float.POSITIVE_INFINITY, Float.intBitsToFloat(0xffc00001), Float.NaN};
+                int[] insertionOrder = {3, 6, 1, 4, 5, 2, 7, 0};
+                var nodesByZ = new GameWindowComponentTreeNode[depths.length];
+                var inputOrder = new ArrayList<Integer>();
+                var zReads = new int[depths.length];
+                for (int index : insertionOrder) {
+                    var child = new TestComponent(window) {
+                        @Override
+                        public float getZ() {
+                            zReads[index]++;
+                            return super.getZ();
+                        }
+
+                        @Override
+                        public boolean preProcess(Event event) {
+                            inputOrder.add(index);
+                            return false;
+                        }
+                    };
+                    child.setZ(depths[index]);
+                    nodesByZ[index] = tree.getRoot().newNode(child);
+                }
+
+                var drawOrder = tree.getRoot().getSortedChildren();
+                assertEquals(nodesByZ.length, drawOrder.size());
+                for (int index = 0; index < nodesByZ.length; index++) {
+                    assertSame(nodesByZ[index], drawOrder.get(index));
+                    assertEquals(1, zReads[index]);
+                }
+                tree.process(new Pulse());
+                assertEquals(List.of(6, 7, 5, 4, 3, 2, 1, 0), inputOrder);
+            }
+        }
+    }
+
+    @Test
     void leafIndexTracksNodeIdentityAcrossChildrenAndGeometryChanges() {
         var manager = new GameManager();
         var window = new GameWindow(manager);

@@ -34,6 +34,7 @@ import lombok.ToString;
 
 import java.io.Closeable;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
@@ -543,13 +544,43 @@ public class GameWindowComponentTreeNode implements Closeable {
         synchronized (children) {
             if (zOrder == null) {
                 List<GameWindowComponentTreeNode> snapshot = getChildren();
-                // Stream.toList avoids the extra array copy of List.copyOf on a sorted ArrayList.
-                zOrder = snapshot.size() < 2 ? new ZOrder(snapshot, snapshot) : new ZOrder(
-                        ZIndexSorter.sortByZ(snapshot).stream().toList(),
-                        ZIndexSorter.sortByZDescending(snapshot).stream().toList());
+                zOrder = snapshot.size() < 2 ? new ZOrder(snapshot, snapshot) : buildZOrder(snapshot);
             }
             return zOrder;
         }
+    }
+
+    private static ZOrder buildZOrder(List<GameWindowComponentTreeNode> children) {
+        int size = children.size();
+        long[] keys = new long[size];
+        for (int index = 0; index < size; index++) {
+            int bits = Float.floatToIntBits(children.get(index).getGameWindowComponent().getZ());
+            // Reverse the magnitude of negatives for Float.compare order, including signed zero and NaN.
+            int zKey = bits < 0 ? bits ^ Integer.MAX_VALUE : bits;
+            // The low bits break ties by insertion order and identify the child.
+            keys[index] = ((long) zKey << Integer.SIZE) | index;
+        }
+        Arrays.sort(keys);
+
+        var draw = new GameWindowComponentTreeNode[size];
+        var input = new GameWindowComponentTreeNode[size];
+        int groupStart = 0;
+        while (groupStart < size) {
+            long zKey = keys[groupStart] >>> Integer.SIZE;
+            int groupEnd = groupStart + 1;
+            while (groupEnd < size && keys[groupEnd] >>> Integer.SIZE == zKey) {
+                groupEnd++;
+            }
+            // Visit higher Z groups first for input, preserving insertion order within each group.
+            int inputIndex = size - groupEnd;
+            for (int index = groupStart; index < groupEnd; index++) {
+                var child = children.get((int) keys[index]);
+                draw[index] = child;
+                input[inputIndex++] = child;
+            }
+            groupStart = groupEnd;
+        }
+        return new ZOrder(List.of(draw), List.of(input));
     }
 
     /**
