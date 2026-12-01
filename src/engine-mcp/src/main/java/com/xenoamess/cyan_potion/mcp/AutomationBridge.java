@@ -1,5 +1,6 @@
 package com.xenoamess.cyan_potion.mcp;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -185,8 +186,12 @@ public final class AutomationBridge implements AutoCloseable {
             }
             exchange.getResponseHeaders().set("Cyan-Potion-Queue-Nanos", Long.toString(job.startedAt - job.queuedAt));
             exchange.getResponseHeaders().set("Cyan-Potion-Execution-Nanos", Long.toString(job.executionNanos));
-            reply(exchange, 200, response);
-        } catch (com.fasterxml.jackson.core.JsonProcessingException invalid) {
+            if (screenshot) {
+                replyScreenshot(exchange, response);
+            } else {
+                reply(exchange, 200, response);
+            }
+        } catch (JsonProcessingException invalid) {
             reply(exchange, 400, Map.of("error", "Invalid JSON"));
         } finally {
             if (screenshot) screenshotSlots.release();
@@ -199,6 +204,17 @@ public final class AutomationBridge implements AutoCloseable {
         exchange.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
         exchange.sendResponseHeaders(status, bytes.length);
         exchange.getResponseBody().write(bytes);
+    }
+
+    private static void replyScreenshot(HttpExchange exchange, Object value) throws IOException {
+        exchange.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
+        exchange.sendResponseHeaders(200, 0);
+        try {
+            JSON.writeValue(exchange.getResponseBody(), value);
+        } catch (JsonProcessingException failure) {
+            // A streamed response has already committed its headers.
+            throw new IOException("Could not serialize the screenshot response", failure);
+        }
     }
 
     private synchronized boolean enqueue(Job job) {

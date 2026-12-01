@@ -18,7 +18,7 @@
 
 《英雄道途末》和《余烬堤》的原生场景使用 `drainBeforeDraw()` 处理截图之前的请求，在所有组件绘制完成后调用 `drainAfterDraw()` 读取当前帧。截图后的命令仍在队列中。截图结果的 `_meta["com.xenoamess.cyan-potion/frame"]` 提供 `presentationFrame` 和 `gameStep`。最小化时仍能读取状态和执行操作，截图会报告帧缓冲区不可用。
 
-桥接在发送截图前检查 PNG 签名、首个 `IHDR` 块头和末尾的 `IEND` 块。边界缺失或不匹配时，`engine_screenshot` 返回工具错误。
+桥接在发送截图前检查 PNG 签名、首个 `IHDR` 块头和末尾的 `IEND` 块。边界缺失或不匹配时，`engine_screenshot` 返回工具错误。通过验证后，回环 HTTP 按块发送含 Base64 的 JSON 响应，编码期间的截图容量限制也覆盖发送阶段。
 
 状态和命令结果的 JSON 树在游戏线程生成快照，HTTP 工作者据此编码。命令的直接响应与事件记录使用同一份结果快照。Java stdio 保留状态、命令和事件中十进制数值的精度。MCP 命令事件保留客户端提交的参数。
 

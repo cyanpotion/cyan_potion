@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.sun.net.httpserver.HttpServer;
 import com.sun.nio.file.ExtendedOpenOption;
 import java.awt.image.BufferedImage;
+import java.awt.image.DataBufferInt;
 import java.io.BufferedReader;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -34,6 +35,7 @@ import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
+import java.util.Random;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
@@ -1191,6 +1193,23 @@ class McpServerTest {
             assertEquals("image", image.path("type").asText());
             assertEquals("image/png", image.path("mimeType").asText());
             assertEquals(Base64.getEncoder().encodeToString(png), image.path("data").asText());
+
+            var detailed = new BufferedImage(640, 640, BufferedImage.TYPE_INT_RGB);
+            int[] pixels = ((DataBufferInt) detailed.getRaster().getDataBuffer()).getData();
+            var random = new Random(42);
+            for (int i = 0; i < pixels.length; i++) {
+                pixels[i] = random.nextInt();
+            }
+            encoded.reset();
+            assertTrue(ImageIO.write(detailed, "png", encoded));
+            byte[] largePng = encoded.toByteArray();
+            assertTrue(largePng.length > 1_000_000);
+            capture.set(largePng);
+            JsonNode largeImage = server.process(rpc(5, "tools/call", Map.of("name", "engine_screenshot")))
+                    .path("result").at("/content/0");
+            assertEquals("image/png", largeImage.path("mimeType").asText());
+            assertArrayEquals(largePng, largeImage.path("data").binaryValue());
+
             byte[] wrongFirstChunk = png.clone();
             wrongFirstChunk[13] = 'X';
             byte[] missingEndChunk = Arrays.copyOf(png, png.length - 12);
