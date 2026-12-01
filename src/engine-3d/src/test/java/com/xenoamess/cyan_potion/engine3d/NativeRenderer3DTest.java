@@ -4,8 +4,15 @@ import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.junit.jupiter.api.io.TempDir;
 import org.lwjgl.opengl.GL;
 import org.lwjgl.system.MemoryStack;
+
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Base64;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.lwjgl.glfw.GLFW.*;
@@ -25,6 +32,56 @@ class NativeRenderer3DTest {
     @Test
     void rendersTextureAndKeepsMeshBuffersOwnedByTheirRenderer() {
         withContext(NativeRenderer3DTest::verifyRenderer);
+    }
+
+    @Test
+    void sortsBlendedGltfBackToFrontAndKeepsDepthTiesInSceneOrder(@TempDir Path directory) throws Exception {
+        ByteBuffer positions = ByteBuffer.allocate(36).order(ByteOrder.LITTLE_ENDIAN);
+        for (float coordinate : new float[]{-.8f, -.8f, 0, .8f, -.8f, 0, 0, .8f, 0}) {
+            positions.putFloat(coordinate);
+        }
+        Path gltf = Files.writeString(directory.resolve("overlap.gltf"), """
+                {"asset":{"version":"2.0"},"scene":0,"extensionsUsed":["KHR_materials_unlit"],
+                 "scenes":[{"nodes":[0,1]}],
+                 "nodes":[{"mesh":0,"translation":[0,0,-0.25]},{"mesh":1,"translation":[0,0,0.25]}],
+                 "buffers":[{"byteLength":36,"uri":"data:application/octet-stream;base64,%s"}],
+                 "bufferViews":[{"buffer":0,"byteLength":36,"target":34962}],
+                 "accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3",
+                   "min":[-0.8,-0.8,0],"max":[0.8,0.8,0]}],
+                 "meshes":[{"primitives":[{"attributes":{"POSITION":0},"material":0}]},
+                           {"primitives":[{"attributes":{"POSITION":0},"material":1}]}],
+                 "materials":[
+                   {"alphaMode":"BLEND","doubleSided":true,"extensions":{"KHR_materials_unlit":{}},
+                    "pbrMetallicRoughness":{"baseColorFactor":[1,0,0,0.5]}},
+                   {"alphaMode":"BLEND","doubleSided":true,"extensions":{"KHR_materials_unlit":{}},
+                    "pbrMetallicRoughness":{"baseColorFactor":[0,1,0,0.5]}}]}
+                """.formatted(Base64.getEncoder().encodeToString(positions.array())));
+        withContext(() -> {
+            glViewport(0, 0, 64, 64);
+            glDrawBuffer(GL_BACK);
+            glReadBuffer(GL_BACK);
+            glDisable(GL_DITHER);
+            glClearColor(0, 0, 0, 1);
+            glClearDepth(1);
+            glDepthMask(true);
+            var world = new Matrix4f();
+            var projection = new Matrix4f();
+            var camera = new Vector3f(0, 0, 2);
+            try (var renderer = assertDoesNotThrow(() -> new GltfRenderer(gltf)); var stack = MemoryStack.stackPush()) {
+                var pixel = stack.malloc(4);
+                for (float depthScale : new float[]{1, 0, -1, 1, 0}) {
+                    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+                    renderer.draw(projection.m22(depthScale), world, camera);
+                    glReadPixels(32, 32, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel);
+                    int red = depthScale > 0 ? 128 : 64;
+                    int green = depthScale > 0 ? 64 : 128;
+                    assertEquals(red, Byte.toUnsignedInt(pixel.get(0)), 1, "red at depth scale " + depthScale);
+                    assertEquals(green, Byte.toUnsignedInt(pixel.get(1)), 1, "green at depth scale " + depthScale);
+                    assertEquals(0, Byte.toUnsignedInt(pixel.get(2)));
+                }
+                assertEquals(GL_NO_ERROR, glGetError());
+            }
+        });
     }
 
     @Test

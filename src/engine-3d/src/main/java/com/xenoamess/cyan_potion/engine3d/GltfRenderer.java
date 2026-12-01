@@ -37,6 +37,8 @@ import static org.lwjgl.opengl.GL33.*;
 public final class GltfRenderer implements AutoCloseable {
     private static final int JOINT_UNIT = 5;
     private static final Set<String> REQUIRED_EXTENSIONS = Set.of("KHR_materials_unlit");
+    private static final Comparator<Draw> TRANSPARENT_ORDER = Comparator
+            .comparingDouble((Draw draw) -> draw.depth).reversed().thenComparingInt(draw -> draw.sourceOrder);
 
     private final ModelRenderContext context = new ModelRenderContext();
     private final Map<NodeModel, GltfPose> poses = new IdentityHashMap<>();
@@ -47,6 +49,7 @@ public final class GltfRenderer implements AutoCloseable {
     private final List<Draw> solid = new ArrayList<>();
     private final List<Draw> transparent = new ArrayList<>();
     private final Matrix4f meshTransform = new Matrix4f();
+    private final Matrix4f transparentTransform = new Matrix4f();
     private final Vector3f projectedCenter = new Vector3f();
     private GltfMaterial.Uniforms materialUniforms;
     private int program;
@@ -153,7 +156,7 @@ public final class GltfRenderer implements AutoCloseable {
                         materials.put(source, material);
                     }
                     var geometry = new GltfPrimitive(primitive, material, jointCount);
-                    var entry = new Draw(geometry, pose, palette);
+                    var entry = new Draw(geometry, pose, palette, transparent.size());
                     (material.alphaMode == 2 ? transparent : solid).add(entry);
                 }
             }
@@ -252,13 +255,18 @@ public final class GltfRenderer implements AutoCloseable {
                 draw(draw, world, matrix);
             }
             if (!transparent.isEmpty()) {
-                var ordered = new ArrayList<>(transparent);
-                var full = viewProjection.mul(world, new Matrix4f());
-                ordered.sort(Comparator.comparingDouble((Draw draw) -> depth(draw, full)).reversed());
+                if (transparent.size() > 1) {
+                    viewProjection.mul(world, transparentTransform);
+                    for (var draw : transparent) {
+                        draw.depth = depth(draw, transparentTransform);
+                    }
+                    // Sorting in place keeps storage across frames. Depth ties keep the scene's load order.
+                    transparent.sort(TRANSPARENT_ORDER);
+                }
                 glDepthMask(false);
                 blendEnabled(true);
                 blend(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
-                for (var draw : ordered) {
+                for (var draw : transparent) {
                     draw(draw, world, matrix);
                 }
             }
@@ -266,25 +274,25 @@ public final class GltfRenderer implements AutoCloseable {
     }
 
     private float depth(Draw draw, Matrix4fc transform) {
-        draw.pose().evaluate(revision);
-        draw.pose().global.transformPosition(draw.primitive().center, projectedCenter);
+        draw.pose.evaluate(revision);
+        draw.pose.global.transformPosition(draw.primitive.center, projectedCenter);
         return transform.transformProject(projectedCenter).z;
     }
 
     private void draw(Draw draw, Matrix4fc world, java.nio.FloatBuffer matrix) {
-        var primitive = draw.primitive();
-        draw.pose().evaluate(revision);
-        meshTransform.set(draw.pose().global);
+        var primitive = draw.primitive;
+        draw.pose.evaluate(revision);
+        meshTransform.set(draw.pose.global);
         glUniformMatrix4fv(meshLocation, false, meshTransform.get(matrix));
         glUniform1i(skinnedLocation, primitive.skinned ? 1 : 0);
         if (primitive.skinned) {
-            draw.palette().bind(revision);
+            draw.palette.bind(revision);
         }
         float handedness = world.determinant3x3() * (primitive.skinned ? 1 : meshTransform.determinant3x3());
         glFrontFace(handedness < 0 ? GL_CW : GL_CCW);
         enable(GL_CULL_FACE, !primitive.material.doubleSided);
         primitive.material.bind(materialUniforms);
-        primitive.draw(draw.pose().weights());
+        primitive.draw(draw.pose.weights());
     }
 
     private void requireOpen() {
@@ -301,8 +309,8 @@ public final class GltfRenderer implements AutoCloseable {
         }
         context.requireCurrent();
         closed = true;
-        solid.forEach(draw -> draw.primitive().close());
-        transparent.forEach(draw -> draw.primitive().close());
+        solid.forEach(draw -> draw.primitive.close());
+        transparent.forEach(draw -> draw.primitive.close());
         skins.values().forEach(JointPalette::close);
         textures.values().forEach(texture -> glDeleteTextures(texture));
         glDeleteTextures(white);
@@ -312,7 +320,19 @@ public final class GltfRenderer implements AutoCloseable {
     private record TextureKey(TextureModel source, boolean srgb) {
     }
 
-    private record Draw(GltfPrimitive primitive, GltfPose pose, JointPalette palette) {
+    private static final class Draw {
+        private final GltfPrimitive primitive;
+        private final GltfPose pose;
+        private final JointPalette palette;
+        private final int sourceOrder;
+        private float depth;
+
+        private Draw(GltfPrimitive primitive, GltfPose pose, JointPalette palette, int sourceOrder) {
+            this.primitive = primitive;
+            this.pose = pose;
+            this.palette = palette;
+            this.sourceOrder = sourceOrder;
+        }
     }
 
     private static final class JointPalette implements AutoCloseable {
