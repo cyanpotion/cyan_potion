@@ -441,6 +441,12 @@ final class ColliderCastMath {
         BigDecimal dx = exactSum(movingDeltaX, -targetDeltaX);
         BigDecimal dy = exactSum(movingDeltaY, -targetDeltaY);
         BigDecimal radius = exactSum(movingRadius, targetRadius);
+        ObliqueCircleEntry entry = obliqueCircleEntry(px, py, dx, dy, radius);
+        return entry == null ? null : entry.toHit(dx, dy, radius);
+    }
+
+    private static ObliqueCircleEntry obliqueCircleEntry(BigDecimal px, BigDecimal py, BigDecimal dx, BigDecimal dy,
+                                                        BigDecimal radius) {
         BigDecimal radiusSquared = radius.multiply(radius);
         BigDecimal speedSquared = squaredLength(dx, dy);
         BigDecimal cross = dx.multiply(py).subtract(dy.multiply(px));
@@ -457,14 +463,51 @@ final class ColliderCastMath {
             return null;
         }
 
-        MathContext precision = MathContext.DECIMAL128;
-        BigDecimal root = discriminant.sqrt(precision);
-        // Rationalize the smaller quadratic root to preserve an entry close to the start.
-        double fraction = Math.min(1, startExcess.divide(projection.add(root, precision), precision).doubleValue());
-        BigDecimal denominator = speedSquared.multiply(radius);
-        double normalX = dy.multiply(cross).add(dx.multiply(root)).negate().divide(denominator, precision).doubleValue();
-        double normalY = dx.multiply(cross).subtract(dy.multiply(root)).divide(denominator, precision).doubleValue();
-        return hit(fraction, normalX, normalY);
+        return new ObliqueCircleEntry(speedSquared, cross, discriminant, projection, startExcess);
+    }
+
+    private record ObliqueCircleEntry(BigDecimal speedSquared, BigDecimal cross, BigDecimal discriminant,
+                                      BigDecimal projection, BigDecimal startExcess) {
+        boolean inQuadrant(BigDecimal dx, BigDecimal dy, int sx, int sy) {
+            // The normal at the smaller root has the sign of the exact boundary coordinate.
+            return -sx * signWithRoot(dy.multiply(cross), dx, discriminant) >= 0
+                    && sy * signWithRoot(dx.multiply(cross), dy.negate(), discriminant) >= 0;
+        }
+
+        Hit toHit(BigDecimal dx, BigDecimal dy, BigDecimal radius) {
+            MathContext precision = MathContext.DECIMAL128;
+            BigDecimal root = discriminant.sqrt(precision);
+            // Rationalize the smaller quadratic root to preserve an entry close to the start.
+            double fraction = Math.min(1, startExcess.divide(projection.add(root, precision), precision).doubleValue());
+            BigDecimal denominator = speedSquared.multiply(radius);
+            double normalX = sumWithRoot(dy.multiply(cross), dx, root, discriminant)
+                    .negate().divide(denominator, precision).doubleValue();
+            double normalY = sumWithRoot(dx.multiply(cross), dy.negate(), root, discriminant)
+                    .divide(denominator, precision).doubleValue();
+            return hit(fraction, normalX, normalY);
+        }
+    }
+
+    private static int signWithRoot(BigDecimal a, BigDecimal b, BigDecimal discriminant) {
+        int signA = a.signum();
+        int signB = b.signum();
+        if (signA == 0) {
+            return signB;
+        }
+        if (signB == 0 || signA == signB) {
+            return signA;
+        }
+        return signA * a.multiply(a).compareTo(b.multiply(b).multiply(discriminant));
+    }
+
+    private static BigDecimal sumWithRoot(BigDecimal a, BigDecimal b, BigDecimal root, BigDecimal discriminant) {
+        BigDecimal product = b.multiply(root);
+        if (a.signum() * b.signum() < 0) {
+            // Keep small normal components when the terms from the projection nearly cancel.
+            return a.multiply(a).subtract(b.multiply(b).multiply(discriminant))
+                    .divide(a.subtract(product), MathContext.DECIMAL128);
+        }
+        return a.add(product);
     }
 
     private record Chord(double sine, double cosine) {
@@ -516,9 +559,81 @@ final class ColliderCastMath {
 
     static boolean requiresPreciseAxialEntry(double offset, double movement, double extent) {
         // The gap or displacement can be small enough for input rounding to cost half the fraction's precision.
-        double cancellationLimit = Math.max(extent * 0x1p-26, Double.MIN_VALUE * 0x1p26);
+        double cancellationLimit = cancellationLimit(extent);
         return Math.abs(Math.abs(offset) - extent) <= cancellationLimit
                 || Math.abs(movement) <= cancellationLimit;
+    }
+
+    static boolean requiresPreciseObliqueEntry(double px, double py, double dx, double dy,
+                                                double halfWidth, double halfHeight) {
+        double xLimit = cancellationLimit(halfWidth);
+        double yLimit = cancellationLimit(halfHeight);
+        boolean shortX = Math.abs(dx) <= xLimit;
+        boolean shortY = Math.abs(dy) <= yLimit;
+        // A small displacement along the entry normal can amplify the loss even when lateral travel is large.
+        return (shortX && (shortY || Math.abs((dx > 0 ? -px : px) - halfWidth) <= xLimit))
+                || (shortY && Math.abs((dy > 0 ? -py : py) - halfHeight) <= yLimit);
+    }
+
+    private static double cancellationLimit(double extent) {
+        return Math.max(extent * 0x1p-26, Double.MIN_VALUE * 0x1p26);
+    }
+
+    static Hit preciseObliqueImpact(ColliderShape moving, double movingX, double movingY,
+                                    double movingDeltaX, double movingDeltaY, ColliderShape target,
+                                    double targetX, double targetY, double targetDeltaX, double targetDeltaY) {
+        if (moving instanceof ColliderShape.Box first && target instanceof ColliderShape.Box second) {
+            return exactBoxImpact(first, movingX, movingY, movingDeltaX, movingDeltaY,
+                    second, targetX, targetY, targetDeltaX, targetDeltaY);
+        }
+        if (moving instanceof ColliderShape.Circle first && target instanceof ColliderShape.Circle second) {
+            return exactObliqueCirclePair(movingX, movingY, movingDeltaX, movingDeltaY, first.radius(),
+                    targetX, targetY, targetDeltaX, targetDeltaY, second.radius());
+        }
+        boolean movingBox = moving instanceof ColliderShape.Box;
+        ColliderShape.Box box = (ColliderShape.Box) (movingBox ? moving : target);
+        double radius = ((ColliderShape.Circle) (movingBox ? target : moving)).radius();
+        return exactRoundedBoxImpact(exactSum(movingX, -targetX), exactSum(movingY, -targetY),
+                exactSum(movingDeltaX, -targetDeltaX), exactSum(movingDeltaY, -targetDeltaY), box, radius);
+    }
+
+    private static Hit exactRoundedBoxImpact(BigDecimal px, BigDecimal py, BigDecimal dx, BigDecimal dy,
+                                              ColliderShape.Box box, double circleRadius) {
+        BigDecimal hx = new BigDecimal(box.halfWidth());
+        BigDecimal hy = new BigDecimal(box.halfHeight());
+        BigDecimal radius = new BigDecimal(circleRadius);
+        Hit face = exactOffsetFace(px, py, dx, dy, hx.add(radius), hy, true);
+        if (face == null) {
+            face = exactOffsetFace(py, px, dy, dx, hy.add(radius), hx, false);
+        }
+        // Every accepted candidate lies on the convex boundary and heads inward.
+        if (face != null) {
+            return face;
+        }
+        for (int sx = -1; sx <= 1; sx += 2) {
+            BigDecimal x = sx > 0 ? px.subtract(hx) : px.add(hx);
+            for (int sy = -1; sy <= 1; sy += 2) {
+                BigDecimal y = sy > 0 ? py.subtract(hy) : py.add(hy);
+                ObliqueCircleEntry corner = obliqueCircleEntry(x, y, dx, dy, radius);
+                if (corner != null && corner.inQuadrant(dx, dy, sx, sy)) {
+                    return corner.toHit(dx, dy, radius);
+                }
+            }
+        }
+        return null;
+    }
+
+    private static Hit exactOffsetFace(BigDecimal along, BigDecimal across, BigDecimal movement, BigDecimal drift,
+                                       BigDecimal extent, BigDecimal halfSpan, boolean xAxis) {
+        int normal = -movement.signum();
+        BigDecimal gap = (normal < 0 ? along.negate() : along).subtract(extent);
+        BigDecimal speed = movement.abs();
+        if (gap.signum() < 0 || gap.compareTo(speed) > 0
+                || across.multiply(speed).add(drift.multiply(gap)).abs().compareTo(halfSpan.multiply(speed)) > 0) {
+            return null;
+        }
+        double fraction = gap.divide(speed, MathContext.DECIMAL128).doubleValue();
+        return axialHit(fraction, normal, 0, xAxis);
     }
 
     static Hit preciseAxialImpact(ColliderShape moving, double movingAlong, double movingAcross,

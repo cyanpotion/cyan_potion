@@ -835,6 +835,59 @@ class ColliderCast2DTest {
     }
 
     @Test
+    void shortObliqueCastsPreserveFirstContactAcrossShapes() {
+        double small = 0x1p-54;
+        double start = Math.nextUp(0.5);
+        var largeShapes = List.of(new ColliderShape.Box(0.5, 0.5), new ColliderShape.Circle(0.5));
+        var smallShapes = List.of(new ColliderShape.Box(small, small), new ColliderShape.Circle(small));
+        for (ColliderShape large : largeShapes) {
+            for (ColliderShape tiny : smallShapes) {
+                var hit = ColliderCast2D.cast(large, -start, 0, 3 * small, 2 * small,
+                        tiny, 0, 0, -small, small).orElseThrow();
+                assertEquals(0.25, hit.fraction(), 2 * Math.ulp(0.25));
+                assertEquals(-1, hit.normalX(), EPSILON);
+                double expectedNormalY = large instanceof ColliderShape.Circle && tiny instanceof ColliderShape.Circle
+                        ? small * 0.5 : 0;
+                assertEquals(expectedNormalY, hit.normalY(), 2 * Math.ulp(expectedNormalY));
+                assertFalse(hit.initialOverlap());
+            }
+        }
+    }
+
+    @Test
+    void obliqueCastWithLargeLateralTravelKeepsTheSmallDistanceToTheFace() {
+        double small = 0x1p-54;
+        double start = -Math.nextUp(0.5);
+        var moving = new ColliderShape.Circle(0.5);
+        var target = new ColliderShape.Box(small, 1);
+        var hit = ColliderCast2D.cast(moving, start, 0, 4 * small, 0.25,
+                target, 0, 0, 0, 0).orElseThrow();
+        assertHit(hit, 0.25, -1, 0, false);
+    }
+
+    @Test
+    void shortObliqueCastsFindTheOuterCornerAtTheEndpointButRejectGrazing() {
+        double unit = 0x1p-56;
+        var box = new ColliderShape.Box(0.5, 0.25);
+        var circle = new ColliderShape.Circle(5 * unit);
+        double x = -Math.nextUp(0.5);
+        double y = Math.nextUp(0.25);
+        // Relative to the corner, (-8, 4) advances to (-4, 3) in units of 2^-56.
+        var hit = ColliderCast2D.cast(circle, x, y, 6 * unit, 0, box, 0, 0, 2 * unit, unit).orElseThrow();
+        assertHit(hit, 1, -0.8, 0.6, false);
+        var reversed = ColliderCast2D.cast(box, 0, 0, 2 * unit, unit, circle, x, y, 6 * unit, 0).orElseThrow();
+        assertHit(reversed, 1, 0.8, -0.6, false);
+        assertTrue(ColliderCast2D.cast(circle, x, y, Math.nextDown(4 * unit), -unit,
+                box, 0, 0, 0, 0).isEmpty());
+        // The travel direction (6, 8) is tangent at (-4, 3) and never enters the expanded box.
+        assertTrue(ColliderCast2D.cast(circle, x, 0.25 - 4 * unit, 6 * unit, 8 * unit,
+                box, 2 * unit, unit, 0, 0).isEmpty());
+        var face = ColliderCast2D.cast(circle, x, 0.25 - 4 * unit, 4 * unit, unit,
+                box, 0, 0, 0, 0).orElseThrow();
+        assertHit(face, 0.75, -1, 0, false);
+    }
+
+    @Test
     void rejectsNonFiniteCentersAndDisplacementsForEitherBody() {
         assertThrows(IllegalArgumentException.class,
                 () -> ColliderCast2D.cast(CIRCLE, Double.NaN, 0, 1, 0, UNIT_BOX, 2, 0, 0, 0));

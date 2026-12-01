@@ -88,9 +88,14 @@ public final class ColliderCast2D {
                 return Optional.ofNullable(ColliderCastMath.preciseAxialImpact(moving, movingY, movingX, movingDeltaY,
                         target, targetY, targetX, targetDeltaY, false));
             }
-        } else if (dy == 0 && ColliderCastMath.requiresPreciseAxialEntry(px, dx, combinedHalfWidth)) {
-            return Optional.ofNullable(ColliderCastMath.preciseAxialImpact(moving, movingX, movingY, movingDeltaX,
-                    target, targetX, targetY, targetDeltaX, true));
+        } else if (dy == 0) {
+            if (ColliderCastMath.requiresPreciseAxialEntry(px, dx, combinedHalfWidth)) {
+                return Optional.ofNullable(ColliderCastMath.preciseAxialImpact(moving, movingX, movingY, movingDeltaX,
+                        target, targetX, targetY, targetDeltaX, true));
+            }
+        } else if (ColliderCastMath.requiresPreciseObliqueEntry(px, py, dx, dy, combinedHalfWidth, combinedHalfHeight)) {
+            return Optional.ofNullable(ColliderCastMath.preciseObliqueImpact(moving, movingX, movingY,
+                    movingDeltaX, movingDeltaY, target, targetX, targetY, targetDeltaX, targetDeltaY));
         }
 
         if (moving instanceof ColliderShape.Box movingBox) {
