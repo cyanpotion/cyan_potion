@@ -12,7 +12,7 @@ From the repository root in PowerShell, use the project Maven Wrapper to build t
 
 ```powershell
 $wrapper = if ($IsMacOS -or $IsLinux) { './mvnw' } else { '.\mvnw.cmd' }
-& $wrapper -B -pl src/demo -am package org.apache.maven.plugins:maven-dependency-plugin:3.8.1:build-classpath '-Dmaven.javadoc.skip=true' '-Dmaven.source.skip=true' '-DincludeScope=runtime' '-Dmdep.outputFile=target/runtime-classpath.txt'
+& $wrapper -B -pl src/demo -am package '-Dmaven.javadoc.skip=true' '-Dmaven.source.skip=true'
 . ./scripts/runtime-classpath.ps1
 $demoClasspath = Get-RuntimeClassPath -Module demo -LocalModules @('base', 'coordinate', 'rpg_module', 'engine-mcp', 'engine-3d', 'engine-live2d')
 $windowJvmOptions = @(Get-RuntimeWindowJvmOptions)
