@@ -572,13 +572,15 @@ class NativeTextureUploadTest {
 
     @Test
     void rejectsForeignContextTextureOperationsBeforeTouchingEitherTexture() {
-        withContext(() -> {
+        withContext(GLFW_OPENGL_CORE_PROFILE, () -> {
             long owner = glfwGetCurrentContext();
             var ownerCapabilities = GL.getCapabilities();
-            try (Texture texture = texture(); MemoryStack stack = MemoryStack.stackPush()) {
+            try (Texture texture = texture();
+                 var uploads = Texture.RgbaUploadBatch.consecutive(1, 1);
+                 MemoryStack stack = MemoryStack.stackPush()) {
                 ByteBuffer red = stack.bytes((byte) 255, (byte) 0, (byte) 0, (byte) 255);
                 ByteBuffer green = stack.bytes((byte) 0, (byte) 255, (byte) 0, (byte) 255);
-                texture.bake(1, 1, red);
+                uploads.bake(texture, red);
                 int handle = texture.getGlTexture2DInt();
 
                 long foreign = glfwCreateWindow(32, 32, "Unshared texture context", 0, 0);
@@ -587,7 +589,7 @@ class NativeTextureUploadTest {
                     glfwMakeContextCurrent(foreign);
                     GL.createCapabilities();
                     try (Texture other = texture()) {
-                        other.bake(1, 1, green);
+                        uploads.bake(other, green);
                         int otherHandle = other.getGlTexture2DInt();
                         assertAll("texture names " + handle + " and " + otherHandle,
                                 () -> assertThrows(IllegalStateException.class, texture::bind),
@@ -599,6 +601,7 @@ class NativeTextureUploadTest {
                                     assertEquals(green, actual);
                                 },
                                 () -> assertThrows(IllegalStateException.class, () -> texture.bake(1, 1, red)),
+                                () -> assertThrows(IllegalStateException.class, () -> uploads.bake(texture, red)),
                                 () -> assertThrows(IllegalStateException.class, texture::close),
                                 () -> assertTrue(glIsTexture(otherHandle)),
                                 () -> assertEquals(handle, texture.getGlTexture2DInt()),

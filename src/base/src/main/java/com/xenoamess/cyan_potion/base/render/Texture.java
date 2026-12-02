@@ -287,7 +287,7 @@ public class Texture extends NormalResource implements Bindable {
         }
 
         /**
-         * Opens a batch that also reuses the last successful binding on a compatibility context.
+         * Opens a batch that also reuses the last successful binding in the current context.
          * Keep the active texture unit and its 2D binding unchanged by other operations between uploads.
          */
         public static RgbaUploadBatch consecutive(int width, int height) {
@@ -325,6 +325,15 @@ public class Texture extends NormalResource implements Bindable {
                 context = currentContext;
             }
             return unpack;
+        }
+
+        private void rememberBinding(GLCapabilities currentCapabilities, long currentContext, int texture) {
+            if (capabilities != currentCapabilities || context != currentContext) {
+                clearSnapshot();
+                capabilities = currentCapabilities;
+                context = currentContext;
+            }
+            lastBinding = texture;
         }
 
         private void clearSnapshot() {
@@ -525,7 +534,7 @@ public class Texture extends NormalResource implements Bindable {
         long context = glfwGetCurrentContext();
         requireTextureContext(context, capabilities);
         boolean reuseTransferState = batch != null && LegacyColorTransfer.isSupported(capabilities);
-        boolean reuseBinding = reuseTransferState && batch.reuseBinding;
+        boolean reuseBinding = batch != null && batch.reuseBinding;
         int previousBinding = reuseBinding && batch.lastBinding != -1 && batch.capabilities == capabilities
                 && batch.context == context ? batch.lastBinding : glGetInteger(GL_TEXTURE_BINDING_2D);
         int texture = glGenTextures();
@@ -552,7 +561,13 @@ public class Texture extends NormalResource implements Bindable {
             glDeleteTextures(texture);
             throw failure;
         }
-        if (reuseBinding) batch.lastBinding = texture;
+        if (reuseBinding) {
+            if (reuseTransferState) {
+                batch.lastBinding = texture;
+            } else {
+                batch.rememberBinding(capabilities, context, texture);
+            }
+        }
         int previous = getGlTexture2DInt();
         setGlTexture2DInt(texture);
         textureContext = new TextureContext(context, context == 0L ? capabilities : null);
