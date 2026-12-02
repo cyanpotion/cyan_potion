@@ -149,7 +149,7 @@ public class SaveManager extends SubManager {
         try {
             Path directory = SaveFileObject.resolveLocalSavePath(configured);
             if (unescapedUri != null && Files.notExists(directory, LinkOption.NOFOLLOW_LINKS)
-                    && hasUnescapedUriGeneration(unescapedUri)) {
+                    && hasUnescapedUriSaveFiles(unescapedUri)) {
                 return unescapedUri;
             }
             if (concatenated != null && isMissingOrEmptyDirectory(directory) && hasLegacySaveFiles(concatenated)) {
@@ -161,9 +161,9 @@ public class SaveManager extends SubManager {
         }
     }
 
-    private static boolean hasUnescapedUriGeneration(String unescapedUri) {
+    private static boolean hasUnescapedUriSaveFiles(String unescapedUri) {
         try {
-            return SaveFileObject.hasAnyGeneration(Path.of(new URI(unescapedUri)).normalize());
+            return SaveFileObject.hasSaveFilesForLegacyUri(Path.of(new URI(unescapedUri)).normalize());
         } catch (URISyntaxException | IllegalArgumentException ignored) {
             return false;
         }

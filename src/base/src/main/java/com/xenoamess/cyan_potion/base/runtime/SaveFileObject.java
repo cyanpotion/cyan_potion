@@ -212,14 +212,19 @@ public class SaveFileObject {
     }
 
     static boolean hasSaveFiles(Path directory) {
-        if (!Files.isDirectory(directory)) {
+        return Files.isDirectory(directory)
+                && (firstExistingGenerationFile(directory) >= 0 || hasSaveStatus(directory, true));
+    }
+
+    private static boolean hasSaveStatus(Path directory, boolean includeEmptyStatus) {
+        Path status = directory.resolve(STATUS_FILE_NAME);
+        BasicFileAttributes attributes;
+        try {
+            attributes = Files.readAttributes(status, BasicFileAttributes.class);
+        } catch (IOException unavailable) {
             return false;
         }
-        if (firstExistingGenerationFile(directory) >= 0) {
-            return true;
-        }
-        Path status = directory.resolve(STATUS_FILE_NAME);
-        if (!Files.isRegularFile(status)) {
+        if (!attributes.isRegularFile() || (!includeEmptyStatus && attributes.size() == 0)) {
             return false;
         }
         try {
@@ -234,10 +239,10 @@ public class SaveFileObject {
         return firstExistingGenerationFile(directory, 0);
     }
 
-    static boolean hasAnyGeneration(Path directory) {
+    static boolean hasSaveFilesForLegacyUri(Path directory) {
         return generationExists(directory, 0)
                 || (!Files.notExists(directory, LinkOption.NOFOLLOW_LINKS)
-                && firstExistingGenerationFile(directory, 1) >= 0);
+                && (firstExistingGenerationFile(directory, 1) >= 0 || hasSaveStatus(directory, false)));
     }
 
     private static int firstExistingGenerationFile(Path directory, int firstIndex) {

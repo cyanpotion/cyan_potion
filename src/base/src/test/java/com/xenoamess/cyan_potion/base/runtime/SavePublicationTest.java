@@ -1999,6 +1999,54 @@ class SavePublicationTest {
     }
 
     @Test
+    void zeroByteLegacyDecodedGameStatusLeavesNewSaveInTheLiteralDirectory() throws Exception {
+        Path root = Files.createDirectory(temp.resolve("legacy URI blank status"));
+        Path legacy = Files.createDirectories(root.resolve("winter town/0"));
+        Path status = Files.createFile(legacy.resolve("status"));
+
+        openSaveRoot(root.toUri().toString(), "winter%20town").save(List.of(new Payload(7)));
+        assertEquals(7, readGeneration(root.resolve("winter%20town/0"), 0));
+        assertEquals(0, Files.size(status));
+        assertTrue(Files.notExists(legacy.resolve("0")));
+    }
+
+    @Test
+    void legacyDecodedGameSlotCanBeRepairedWithoutCreatingALiteralSlot() throws Exception {
+        Path root = Files.createDirectory(temp.resolve("legacy URI repair"));
+        openSaveRoot(root.toString(), "winter town").save(List.of(new Payload(7)));
+        Path legacy = root.resolve("winter town/0");
+        Path literal = root.resolve("winter%20town/0");
+        Path generation = legacy.resolve("0");
+        Path backup = Files.move(generation, temp.resolve("generation awaiting restore"));
+        String status = Files.readString(legacy.resolve("status"));
+        String uri = root.toUri().toString();
+
+        SaveFileObject reopened = openSaveRoot(uri, "winter%20town");
+        assertTrue(Files.notExists(literal));
+        assertFalse(reopened.exist());
+        assertThrows(IllegalStateException.class, () -> loadValue(reopened));
+        assertEquals(status, Files.readString(legacy.resolve("status")));
+
+        Files.move(backup, generation);
+        SaveFileObject repaired = openSaveRoot(uri, "winter%20town");
+        assertEquals(7, loadValue(repaired));
+        repaired.save(List.of(new Payload(8)));
+        assertEquals(8, readGeneration(legacy, 1));
+        assertTrue(Files.notExists(literal));
+    }
+
+    @Test
+    void corruptLegacyDecodedGameStatusIsReportedBeforeCreatingALiteralSlot() throws Exception {
+        Path root = Files.createDirectory(temp.resolve("legacy URI damaged status"));
+        Path legacy = Files.createDirectories(root.resolve("winter town/0"));
+        Path status = Files.writeString(legacy.resolve("status"), "{");
+
+        assertThrows(IllegalStateException.class, () -> openSaveRoot(root.toUri().toString(), "winter%20town"));
+        assertEquals("{", Files.readString(status));
+        assertTrue(Files.notExists(root.resolve("winter%20town/0")));
+    }
+
+    @Test
     void nativeRootKeepsLiteralPercentEscapeAndReopensThroughUri() throws Exception {
         Path literal = Files.createDirectory(temp.resolve("save%20point"));
         Path decoded = Files.createDirectory(temp.resolve("save point"));
