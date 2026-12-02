@@ -68,7 +68,7 @@ public class GameTileset {
     private GameTilesetJson gameTilesetJson;
 
     @Getter
-    private final Map<Integer, Texture> idTextureMap = new ConcurrentHashMap<>();
+    private final Map<Integer, Texture> idTextureMap;
 
     private record Atlas(String type, String uri) {
     }
@@ -91,26 +91,38 @@ public class GameTileset {
         this.setGameTilesetJson(gameTilesetJson);
         List<String> atlasNames = gameTilesetJson.tilesetNames;
 
-        addAtlas(resourceManager, atlases, atlasNameAt(atlasNames, 4), TextureUtils.STRING_A5, 1536,
-                TextureUtils::getTilesetTexturesA5);
-        addAtlas(resourceManager, atlases, atlasNameAt(atlasNames, 5), TextureUtils.STRING_B, 0,
-                TextureUtils::getTilesetTexturesB);
-        addAtlas(resourceManager, atlases, atlasNameAt(atlasNames, 6), TextureUtils.STRING_C, 256,
-                TextureUtils::getTilesetTexturesC);
-        addAtlas(resourceManager, atlases, atlasNameAt(atlasNames, 1), TextureUtils.STRING_A2, 2816,
-                TextureUtils::getTilesetTexturesA2);
+        List<Texture> a5 = atlasTextures(resourceManager, atlases, atlasNameAt(atlasNames, 4),
+                TextureUtils.STRING_A5, TextureUtils::getTilesetTexturesA5);
+        List<Texture> b = atlasTextures(resourceManager, atlases, atlasNameAt(atlasNames, 5),
+                TextureUtils.STRING_B, TextureUtils::getTilesetTexturesB);
+        List<Texture> c = atlasTextures(resourceManager, atlases, atlasNameAt(atlasNames, 6),
+                TextureUtils.STRING_C, TextureUtils::getTilesetTexturesC);
+        List<Texture> a2 = atlasTextures(resourceManager, atlases, atlasNameAt(atlasNames, 1),
+                TextureUtils.STRING_A2, TextureUtils::getTilesetTexturesA2);
+        idTextureMap = new ConcurrentHashMap<>(a5.size() + b.size() + c.size() + a2.size());
+        addAtlas(a5, 1536);
+        addAtlas(b, 0);
+        addAtlas(c, 256);
+        addAtlas(a2, 2816);
     }
 
-    private void addAtlas(ResourceManager resourceManager, Map<Atlas, List<Texture>> atlases,
-                          String name, String type, int firstTileId,
-                          BiFunction<ResourceManager, String, List<Texture>> enumerate) {
+    private static List<Texture> atlasTextures(ResourceManager resourceManager, Map<Atlas, List<Texture>> atlases,
+                                               String name, String type,
+                                               BiFunction<ResourceManager, String, List<Texture>> enumerate) {
         if (name.isEmpty()) {
-            return;
+            return List.of();
         }
         String uri = gameTilesetNameToGameTilesetJsonURI(resourceManager, name);
         LOGGER.debug(uri);
-        List<Texture> textures = atlases.computeIfAbsent(new Atlas(type, uri),
-                atlas -> enumerate.apply(resourceManager, atlas.uri()));
+        return atlases.computeIfAbsent(new Atlas(type, uri), atlas -> {
+            List<Texture> textures = enumerate.apply(resourceManager, atlas.uri());
+            // Report a missing texture before opening the next atlas.
+            textures.forEach(Objects::requireNonNull);
+            return textures;
+        });
+    }
+
+    private void addAtlas(List<Texture> textures, int firstTileId) {
         int tileId = firstTileId;
         for (Texture texture : textures) {
             idTextureMap.put(tileId++, texture);
@@ -150,7 +162,7 @@ public class GameTileset {
         }
 
         Map<Atlas, List<Texture>> atlases = new HashMap<>();
-        ArrayList<GameTileset> gameTilesets = new ArrayList<>();
+        ArrayList<GameTileset> gameTilesets = new ArrayList<>(gameTilesetJsons.size());
         for (GameTilesetJson au : gameTilesetJsons) {
             if (au == null) {
                 gameTilesets.add(null);

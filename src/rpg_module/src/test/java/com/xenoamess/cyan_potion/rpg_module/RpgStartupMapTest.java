@@ -241,6 +241,41 @@ class RpgStartupMapTest {
     }
 
     @Test
+    void reportsMissingTextureBeforeOpeningTheNextAtlas() throws IOException {
+        copyBuiltInMapAssets();
+        Path tilesets = root.resolve("www/data/Tilesets.json");
+        var mapper = DataCenter.getObjectMapper();
+        var table = mapper.readTree(Files.readString(tilesets));
+        ((ArrayNode) table.at("/1/tilesetNames")).set(6, mapper.getNodeFactory().textNode("unavailable-c"));
+        Files.writeString(tilesets, mapper.writeValueAsString(table));
+
+        var missingTextureRequests = new AtomicInteger();
+        try (GameManager manager = new GameManager() {
+            private final ResourceManager resources = new ResourceManager(this) {
+                @Override
+                public <T extends AbstractResource> T fetchResource(Class<T> resourceClass, String type,
+                                                                    String file, String... values) {
+                    if (TextureUtils.STRING_B.equals(type)) {
+                        missingTextureRequests.incrementAndGet();
+                        return null;
+                    }
+                    return super.fetchResource(resourceClass, type, file, values);
+                }
+            };
+
+            @Override
+            public ResourceManager getResourceManager() {
+                return resources;
+            }
+        }) {
+            configureSettingsAndSaves(manager);
+            var window = new GameWindow(manager);
+            assertThrows(NullPointerException.class, () -> new World(window));
+            assertTrue(missingTextureRequests.get() > 0);
+        }
+    }
+
+    @Test
     void sharesAtlasesWithoutMergingTilesetSlotsOrLaterLoads() throws IOException {
         copyBuiltInMapAssets();
         Path a2Atlas = root.resolve("www/img/tilesets/shared-a2.png");
