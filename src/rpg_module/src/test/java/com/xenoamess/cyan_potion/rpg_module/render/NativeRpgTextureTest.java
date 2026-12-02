@@ -137,6 +137,11 @@ class NativeRpgTextureTest {
             ResourceManager resources = manager.getResourceManager();
             var tiles = TextureUtils.getTilesetTextures8(resources, type, atlas.toUri().toString(), groups);
             assertTrue(TextureUtils.loadAsTilesetTextures8(tiles.get(0)));
+            int firstHandle = tiles.get(0).getGlTexture2DInt();
+            Texture reloaded = tiles.get(tiles.size() - 1);
+            reloaded.close();
+            assertTrue(TextureUtils.loadAsTilesetTextures8(reloaded));
+            assertEquals(firstHandle, tiles.get(0).getGlTexture2DInt());
             assertEquals(tiles.size(), resources.getInMemoryResources().size());
             CRC32 checksum = new CRC32();
             var pixels = stack.malloc(tileSize * tileSize * 4);

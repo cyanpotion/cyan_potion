@@ -220,16 +220,13 @@ public class TextureUtils {
         final int tileSize = tilesetCellSize(entireWidth, entireHeight, columnNum, resourceType, atlasPath);
         final int rows = entireHeight / tileSize;
 
-        final int[] pixelsRaw = bufferedImage.getRGB(0, 0, entireWidth,
-                entireHeight, null, 0, entireWidth);
-
+        int[] argb = null;
         ByteBuffer pixels = null;
         try {
             for (int group = 0; group < columnNum; group++) {
                 int groupX = group * (entireWidth / columnNum);
                 String groupIndex = Integer.toString(group);
                 for (int row = 0; row < rows; row++) {
-                    int rowOffset = row * tileSize * entireWidth;
                     for (int column = 0; column < 8; column++) {
                         Texture tile = resources.fetchResource(Texture.class, resourceType, atlasPath,
                                 groupIndex, Integer.toString(row * 8 + column));
@@ -245,13 +242,13 @@ public class TextureUtils {
                             if (pixelCount > Integer.MAX_VALUE / Integer.BYTES) {
                                 throw new IllegalArgumentException("Texture region exceeds the RGBA buffer limit");
                             }
+                            argb = new int[(int) pixelCount];
                             pixels = MemoryUtil.memAlloc((int) pixelCount * Integer.BYTES);
                         }
+                        bufferedImage.getRGB(groupX + column * tileSize, row * tileSize, tileSize, tileSize,
+                                argb, 0, tileSize);
                         pixels.clear().order(ByteOrder.BIG_ENDIAN);
-                        int tileOffset = rowOffset + groupX + column * tileSize;
-                        for (int y = 0; y < tileSize; y++) {
-                            appendRgbaRow(pixels, pixelsRaw, tileOffset + y * entireWidth, tileSize);
-                        }
+                        appendRgbaRow(pixels, argb, 0, argb.length);
                         tile.bake(tileSize, tileSize, pixels.flip().order(ByteOrder.nativeOrder()));
                         if ((tile.getGlTexture2DInt() == -1) == tile.isInMemory()) {
                             throw new TextureStateDisorderException(tile);
