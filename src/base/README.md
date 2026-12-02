@@ -114,6 +114,7 @@ on PATH, or set `-DcyanPotion.video.encoder` to its executable path.
 At 4K and 30 FPS or above, the recorder uses six x264 slice threads when the JVM reports at least 16 available processors.
 
 `GameWindow.stopVideoRecording()` ends capture without closing the game. Closing the window also finalizes the file.
+If saving stalls for 35 seconds after a stop request, the recorder terminates the encoder and removes the unfinished MP4.
 The encoder runs off the game thread and accepts frames through a bounded pool. The initial framebuffer sets the
 recording size. On OpenGL 3.2 or later, captures of at least 2,073,600 pixels can use one asynchronous pixel buffer
 while the encoder has spare buffers. A stop request includes an in-flight capture if its GPU transfer has completed.

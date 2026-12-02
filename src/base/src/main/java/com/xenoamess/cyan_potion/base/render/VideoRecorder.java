@@ -17,6 +17,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
 import static org.lwjgl.glfw.GLFW.glfwGetCurrentContext;
@@ -32,6 +34,8 @@ public final class VideoRecorder implements AutoCloseable {
     public static final String ENCODER_PROPERTY = "cyanPotion.video.encoder";
     private static final Logger LOGGER = LoggerFactory.getLogger(VideoRecorder.class);
     private static final long SECOND = TimeUnit.SECONDS.toNanos(1);
+    private static final int STOP_TIMEOUT_SECONDS = 35;
+    private static final ScheduledThreadPoolExecutor STOP_TIMEOUTS = stopTimeouts();
     private static final int BUFFER_COUNT = 3;
     private static final int UHD_PIXELS = 3840 * 2160;
     private static final int MAX_PIXELS = UHD_PIXELS;
@@ -63,6 +67,7 @@ public final class VideoRecorder implements AutoCloseable {
     private volatile boolean stopping;
     private volatile Process process;
     private Thread worker;
+    private ScheduledFuture<?> stopTimeout;
     private long origin;
     private long captured = -1;
     private long capturedFrames;
@@ -255,7 +260,29 @@ public final class VideoRecorder implements AutoCloseable {
     public void stop() {
         if (!stopping) stopRequestedAt = System.nanoTime();
         releaseReadback(!stopping);
-        stopping = true;
+        synchronized (ready) {
+            if (stopping) return;
+            stopping = true;
+            if (worker != null) {
+                // The encoder can block in a pipe write before reaching Process.waitFor.
+                stopTimeout = STOP_TIMEOUTS.schedule(this::stopTimedOut, STOP_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            }
+        }
+    }
+
+    private static ScheduledThreadPoolExecutor stopTimeouts() {
+        var executor = new ScheduledThreadPoolExecutor(1, action -> {
+            var thread = new Thread(action, "cyan-potion-video-timeout");
+            thread.setDaemon(true);
+            return thread;
+        });
+        executor.setRemoveOnCancelPolicy(true);
+        return executor;
+    }
+
+    private void stopTimedOut() {
+        LOGGER.warn("Video encoder did not finish within {} seconds for {}", STOP_TIMEOUT_SECONDS, output);
+        abort();
     }
 
     /** Returns the game thread's counters and the worker's final publication time when available. */
@@ -301,6 +328,7 @@ public final class VideoRecorder implements AutoCloseable {
         } finally {
             synchronized (ready) {
                 stopping = true;
+                if (stopTimeout != null) stopTimeout.cancel(false);
                 free.clear();
                 ready.clear();
             }
@@ -363,7 +391,7 @@ public final class VideoRecorder implements AutoCloseable {
         stop();
         if (worker == null) return;
         try {
-            worker.join(TimeUnit.SECONDS.toMillis(35));
+            worker.join(TimeUnit.SECONDS.toMillis(STOP_TIMEOUT_SECONDS));
             if (worker.isAlive()) abort();
         } catch (InterruptedException interrupted) {
             abort();
@@ -372,7 +400,8 @@ public final class VideoRecorder implements AutoCloseable {
     }
 
     private void abort() {
-        if (process != null) process.destroyForcibly();
+        Process child = process;
+        if (child != null) child.toHandle().destroyForcibly();
         worker.interrupt();
     }
 }
