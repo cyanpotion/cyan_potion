@@ -18,7 +18,7 @@ import java.io.InputStream;
 import java.io.InterruptedIOException;
 import java.net.JarURLConnection;
 import java.net.URISyntaxException;
-import java.net.URL;
+import java.net.URLConnection;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -44,7 +44,8 @@ public final class ImageDecoding {
     /**
      * Decodes an image using the anchor's resource lookup rules. Resources up to 4 MiB of
      * known encoded length use a per-image memory cache. With disk caching enabled, larger
-     * local files serve as the seekable input and larger JAR entries use a disk cache with 64 KiB blocks.
+     * local files opened by the JDK's file handler serve as the seekable input and larger
+     * JAR entries use a disk cache with 64 KiB blocks.
      * Other resources use the configured ImageIO cache.
      *
      * @param anchor the class used to resolve the resource
@@ -69,7 +70,7 @@ public final class ImageDecoding {
             long size = connection.getContentLengthLong();
             if (connection instanceof JarURLConnection) return readArchive(input, size);
             if (size > MAX_MEMORY_CACHE_BYTES && ImageIO.getUseCache()) {
-                File file = localResourceFile(resource);
+                File file = localResourceFile(connection);
                 if (file != null) return ImageIO.read(file);
             }
             return read(input, size);
@@ -208,8 +209,11 @@ public final class ImageDecoding {
         }
     }
 
-    private static File localResourceFile(URL resource) {
-        if (!"file".equals(resource.getProtocol())) return null;
+    private static File localResourceFile(URLConnection connection) {
+        var resource = connection.getURL();
+        // A resource loader can attach a custom handler even to a file URL.
+        if (!"file".equals(resource.getProtocol())
+                || connection.getClass().getModule() != URLConnection.class.getModule()) return null;
         try {
             return new File(resource.toURI());
         } catch (URISyntaxException | IllegalArgumentException unsupported) {

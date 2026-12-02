@@ -8,6 +8,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
@@ -20,12 +21,14 @@ import java.net.URLStreamHandler;
 import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Random;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
 
@@ -152,6 +155,45 @@ class PictureTextureTest {
         }
 
         Files.move(archive, directory.resolve("released resources.jar"));
+    }
+
+    @Test
+    void readsLargeVirtualFileResourcesFromTheirConnection(@TempDir Path directory) throws Exception {
+        Path classes = directory.resolve("classes");
+        copyClasspathAnchor(classes);
+        Path original = directory.resolve("resource picture.png");
+        int[] expected = writePicture(original);
+        byte[] virtualImage = Arrays.copyOf(Files.readAllBytes(original), 4 * 1024 * 1024 + 1);
+        Path onDisk = directory.resolve("disk picture.png");
+        assertTrue(ImageIO.write(new BufferedImage(1, 1, BufferedImage.TYPE_INT_RGB), "png", onDisk.toFile()));
+
+        var closed = new AtomicBoolean();
+        URL resource = new URL(null, onDisk.toUri().toString(), new URLStreamHandler() {
+            @Override
+            protected URLConnection openConnection(URL url) {
+                return new URLConnection(url) {
+                    @Override public void connect() { }
+                    @Override public long getContentLengthLong() { return virtualImage.length; }
+                    @Override public InputStream getInputStream() {
+                        return new ByteArrayInputStream(virtualImage) {
+                            @Override public void close() { closed.set(true); }
+                        };
+                    }
+                };
+            }
+        });
+        try (var loader = new URLClassLoader(new URL[]{classes.toUri().toURL()},
+                ClassLoader.getPlatformClassLoader()) {
+            @Override public URL getResource(String name) {
+                return name.endsWith("/picture.png") ? resource : super.getResource(name);
+            }
+        }) {
+            Class<?> anchor = loader.loadClass(ClasspathAnchor.class.getName());
+            BufferedImage image = ImageDecoding.readResource(anchor, "picture.png");
+            assertTrue(closed.get());
+            assertEquals(2, image.getWidth());
+            assertArrayEquals(expected, image.getRGB(0, 0, 2, 1, null, 0, 2));
+        }
     }
 
     @Test
