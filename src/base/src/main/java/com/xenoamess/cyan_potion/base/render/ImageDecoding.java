@@ -12,6 +12,7 @@ import javax.imageio.ImageIO;
 import javax.imageio.ImageReader;
 import javax.imageio.spi.IIORegistry;
 import javax.imageio.spi.ImageInputStreamSpi;
+import javax.imageio.stream.FileImageInputStream;
 import javax.imageio.stream.ImageInputStream;
 import javax.imageio.stream.ImageInputStreamImpl;
 import javax.imageio.stream.MemoryCacheImageInputStream;
@@ -83,7 +84,7 @@ public final class ImageDecoding {
             long size = file == null ? connection.getContentLengthLong() : file.length();
             if (size > MAX_MEMORY_CACHE_BYTES && ImageIO.getUseCache() && file != null) {
                 if (!file.canRead()) throw new IIOException("Can't read input file!");
-                return readOwnedImageInput(ImageIO.createImageInputStream(file));
+                return readOwnedImageInput(ImageIO.createImageInputStream(file), true);
             }
             return read(input, size);
         }
@@ -420,6 +421,10 @@ public final class ImageDecoding {
     }
 
     private static BufferedImage readOwnedImageInput(ImageInputStream input) throws IOException {
+        return readOwnedImageInput(input, false);
+    }
+
+    private static BufferedImage readOwnedImageInput(ImageInputStream input, boolean bufferLocalFile) throws IOException {
         if (input == null) throw new IIOException("Can't create an ImageInputStream!");
         ImageReader reader = null;
         boolean decoding = false;
@@ -429,9 +434,15 @@ public final class ImageDecoding {
             if (!readers.hasNext()) return null;
             reader = readers.next();
             var parameters = reader.getDefaultReadParam();
-            reader.setInput(input, true, true);
-            decoding = true;
-            return reader.read(0, parameters);
+            // Discover readers on the original stream. Third-party readers may rely on its concrete type.
+            var buffered = bufferLocalFile && input.getClass() == FileImageInputStream.class
+                    && reader.getClass().getModule() == ImageIO.class.getModule()
+                    ? new LocalImageInput((FileImageInputStream) input) : null;
+            try (buffered) {
+                reader.setInput(buffered == null ? input : buffered, true, true);
+                decoding = true;
+                return reader.read(0, parameters);
+            }
         } catch (RuntimeException failure) {
             if (decoding) throw new IIOException(failure.toString(), failure);
             throw failure;
@@ -473,30 +484,62 @@ public final class ImageDecoding {
         }
     }
 
-    /** A seekable view with one read buffer. The caller owns the VFS handle. */
+    @FunctionalInterface
+    private interface BlockReader {
+        int read(long position, byte[] buffer) throws IOException;
+    }
+
+    @FunctionalInterface
+    private interface SourceLength {
+        long get() throws IOException;
+    }
+
+    /** A seekable view with one read buffer. The caller owns the underlying input. */
     private static final class LocalImageInput extends ImageInputStreamImpl {
         private static final int MAX_BUFFER_BYTES = 32 * 1024;
 
-        private final RandomAccessContent access;
-        private final InputStream source;
+        private final BlockReader readBlock;
+        private final SourceLength sourceLength;
         private final byte[] buffer;
         private long bufferStart;
         private int bufferedLength;
         private boolean closed;
 
         LocalImageInput(RandomAccessContent access) throws IOException {
-            this.access = access;
-            source = access.getInputStream();
+            this(blockReader(access), access::length);
+        }
+
+        LocalImageInput(FileImageInputStream input) throws IOException {
+            this((position, bytes) -> {
+                input.seek(position);
+                return input.read(bytes);
+            }, input::length);
+            seek(input.getStreamPosition());
+            flushBefore(input.getFlushedPosition());
+            setBitOffset(input.getBitOffset());
+            setByteOrder(input.getByteOrder());
+        }
+
+        private LocalImageInput(BlockReader readBlock, SourceLength sourceLength) {
+            this.readBlock = readBlock;
+            this.sourceLength = sourceLength;
             long length = length();
             buffer = new byte[length < 0 ? MAX_BUFFER_BYTES : (int) Math.min(MAX_BUFFER_BYTES, Math.max(1, length))];
         }
 
+        private static BlockReader blockReader(RandomAccessContent access) throws IOException {
+            var source = access.getInputStream();
+            return (position, bytes) -> {
+                access.seek(position);
+                return source.read(bytes);
+            };
+        }
+
         private int bufferedBytes() throws IOException {
             if (streamPos < bufferStart || streamPos - bufferStart >= bufferedLength) {
-                access.seek(streamPos);
                 bufferStart = streamPos;
                 bufferedLength = 0;
-                bufferedLength = source.read(buffer);
+                bufferedLength = readBlock.read(streamPos, buffer);
             }
             return Math.max(0, bufferedLength - (int) (streamPos - bufferStart));
         }
@@ -526,7 +569,7 @@ public final class ImageDecoding {
         public long length() {
             try {
                 checkClosed();
-                return access.length();
+                return sourceLength.get();
             } catch (IOException unavailable) {
                 return -1;
             }

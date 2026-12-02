@@ -8,10 +8,14 @@ import org.junit.jupiter.api.io.TempDir;
 
 import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
+import javax.imageio.ImageReadParam;
 import javax.imageio.ImageReader;
+import javax.imageio.ImageTypeSpecifier;
 import javax.imageio.ImageWriteParam;
+import javax.imageio.metadata.IIOMetadata;
 import javax.imageio.spi.IIORegistry;
 import javax.imageio.spi.ImageReaderSpi;
+import javax.imageio.stream.FileImageInputStream;
 import javax.imageio.stream.ImageInputStream;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
@@ -28,6 +32,7 @@ import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Random;
@@ -362,13 +367,8 @@ class PictureTextureTest {
         var registry = IIORegistry.getDefaultInstance();
         var previousDirectory = ImageIO.getCacheDirectory();
         boolean previousUseCache = ImageIO.getUseCache();
-        registry.registerServiceProvider(reader, ImageReaderSpi.class);
         try (var loader = pictureResourceLoader(classes, resource)) {
-            var providers = registry.getServiceProviders(ImageReaderSpi.class, false);
-            while (providers.hasNext()) {
-                var other = providers.next();
-                if (other != reader) registry.setOrdering(ImageReaderSpi.class, reader, other);
-            }
+            registerFirstReader(registry, reader);
             ImageIO.setCacheDirectory(cache.toFile());
             ImageIO.setUseCache(true);
             Class<?> anchor = loader.loadClass(ClasspathAnchor.class.getName());
@@ -382,6 +382,79 @@ class PictureTextureTest {
             registry.deregisterServiceProvider(reader, ImageReaderSpi.class);
             ImageIO.setCacheDirectory(previousDirectory);
             ImageIO.setUseCache(previousUseCache);
+        }
+    }
+
+    @Test
+    void largeLocalResourcesKeepTheOriginalStreamForCustomReaders(@TempDir Path directory) throws Exception {
+        Path classes = directory.resolve("classes");
+        Path resource = copyClasspathAnchor(classes).resolve("picture.png");
+        byte[] bytes = new byte[4 * 1024 * 1024 + 1];
+        bytes[0] = 42;
+        Files.write(resource, bytes);
+
+        var result = new BufferedImage(1, 1, BufferedImage.TYPE_INT_RGB);
+        var reader = new FileTypeReader(result);
+        var registry = IIORegistry.getDefaultInstance();
+        boolean previousUseCache = ImageIO.getUseCache();
+        try (var loader = new URLClassLoader(new URL[]{classes.toUri().toURL()},
+                ClassLoader.getPlatformClassLoader())) {
+            registerFirstReader(registry, reader);
+            ImageIO.setUseCache(true);
+            Class<?> anchor = loader.loadClass(ClasspathAnchor.class.getName());
+            assertSame(result, ImageDecoding.readResource(anchor, "picture.png"));
+        } finally {
+            registry.deregisterServiceProvider(reader, ImageReaderSpi.class);
+            ImageIO.setUseCache(previousUseCache);
+        }
+        Files.move(resource, directory.resolve("released.png"));
+    }
+
+    private static void registerFirstReader(IIORegistry registry, ImageReaderSpi reader) {
+        registry.registerServiceProvider(reader, ImageReaderSpi.class);
+        var providers = registry.getServiceProviders(ImageReaderSpi.class, false);
+        while (providers.hasNext()) {
+            var other = providers.next();
+            if (other != reader) registry.setOrdering(ImageReaderSpi.class, reader, other);
+        }
+    }
+
+    private static final class FileTypeReader extends ImageReaderSpi {
+        private final BufferedImage result;
+
+        FileTypeReader(BufferedImage result) {
+            super("test", "1", new String[]{"fixture"}, null, null, ImageReader.class.getName(),
+                    new Class<?>[]{FileImageInputStream.class}, null, false, null, null, null, null,
+                    false, null, null, null, null);
+            this.result = result;
+        }
+
+        @Override public boolean canDecodeInput(Object source) throws IOException {
+            return source.getClass() == FileImageInputStream.class
+                    && ((FileImageInputStream) source).read() == 42;
+        }
+
+        @Override public ImageReader createReaderInstance(Object extension) {
+            return new ImageReader(this) {
+                @Override public int getNumImages(boolean allowSearch) { return 1; }
+                @Override public int getWidth(int index) { return 1; }
+                @Override public int getHeight(int index) { return 1; }
+                @Override public Iterator<ImageTypeSpecifier> getImageTypes(int index) {
+                    return List.of(ImageTypeSpecifier.createFromRenderedImage(result)).iterator();
+                }
+                @Override public IIOMetadata getStreamMetadata() { return null; }
+                @Override public IIOMetadata getImageMetadata(int index) { return null; }
+
+                @Override public BufferedImage read(int index, ImageReadParam parameters) throws IOException {
+                    assertSame(FileImageInputStream.class, getInput().getClass());
+                    assertEquals(42, ((FileImageInputStream) getInput()).read());
+                    return result;
+                }
+            };
+        }
+
+        @Override public String getDescription(Locale locale) {
+            return "Concrete file stream reader fixture";
         }
     }
 
