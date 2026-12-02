@@ -14,6 +14,11 @@ the display refresh rate. Scenes can use `GameWindow.shouldSimulate()` to honor 
 continuing input and automation servicing when minimized. Gameplay clocks with an elapsed-time accumulator
 should reset that accumulator on an intentional suspension.
 
+Standalone GLFW applications that use Java2D for buffered images can call
+`OffscreenJava2D.configureWindowsPipeline()` before AWT initializes. On Windows this defaults Java2D
+to its software pipeline, keeping AWT available for the system clipboard and leaving GLFW presentation
+on OpenGL. The standard `sun.java2d.d3d` JVM property and `J2D_D3D` environment variable take precedence.
+
 ## Performance probe
 
 Set `-DcyanPotion.performanceProbe=path/to/log-directory` to collect startup milestones, frame percentiles,
