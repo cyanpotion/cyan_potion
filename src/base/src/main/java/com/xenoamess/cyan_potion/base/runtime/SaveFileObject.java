@@ -192,9 +192,8 @@ public class SaveFileObject {
 
     private boolean needsStatusInitialization() throws IOException {
         try {
-            var status = Files.readAttributes(statusPath, BasicFileAttributes.class);
-            return status.isRegularFile() && status.size() == 0
-                    && Files.isRegularFile(statusPath, LinkOption.NOFOLLOW_LINKS);
+            var status = Files.readAttributes(statusPath, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+            return status.isRegularFile() && status.size() == 0;
         } catch (NoSuchFileException absent) {
             return true;
         }

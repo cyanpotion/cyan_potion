@@ -35,6 +35,7 @@ import java.io.InputStream;
 import java.net.URISyntaxException;
 import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
@@ -65,6 +66,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 class SavePublicationTest {
     private static final int SAVES_PER_PROCESS = 4;
@@ -761,6 +763,34 @@ class SavePublicationTest {
         SaveFileObjectStatus status = slot.getSaveFileObjectStatus();
         status.setLastLoadTime(lastLoadTime);
         DataCenter.getObjectMapper().writeValue(directory.resolve("status").toFile(), status);
+    }
+
+    @Test
+    void preservesDanglingStatusLinkAndOpensItAfterTheTargetIsRestored() throws Exception {
+        Path directory = Files.createDirectory(temp.resolve("linked save status"));
+        Path status = directory.resolve("status");
+        Path target = temp.resolve("restorable save status");
+        try {
+            Files.createSymbolicLink(status, target);
+        } catch (FileSystemException | UnsupportedOperationException unavailable) {
+            assumeTrue(false, () -> "Cannot create symbolic links: " + unavailable.getMessage());
+        }
+
+        var failure = assertThrows(IllegalStateException.class, () -> open(directory));
+        assertInstanceOf(NoSuchFileException.class, failure.getCause());
+        assertEquals(target, Files.readSymbolicLink(status));
+        assertTrue(Files.notExists(target));
+
+        Files.createFile(target);
+        assertThrows(IllegalStateException.class, () -> open(directory));
+        assertEquals(target, Files.readSymbolicLink(status));
+        assertEquals(0, Files.size(target));
+
+        String restored = "{\"version\":\"legacy\",\"nowIndex\":-1}";
+        Files.writeString(target, restored);
+        assertEquals(-1, open(directory).getNowIndex());
+        assertEquals(target, Files.readSymbolicLink(status));
+        assertEquals(restored, Files.readString(target));
     }
 
     @Test
