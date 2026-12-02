@@ -45,7 +45,7 @@ import static org.lwjgl.opengl.GL30.glBindFramebuffer;
 
 /** Captures the default back buffer and encodes detached frames. */
 public final class FramebufferCapture implements AutoCloseable {
-    private static final float PNG_COMPRESSION_QUALITY = .75f;
+    private static final float PNG_COMPRESSION_QUALITY = .875f;
     private IntBuffer scratch;
 
     /**
