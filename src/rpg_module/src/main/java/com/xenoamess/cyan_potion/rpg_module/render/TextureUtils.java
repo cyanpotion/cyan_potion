@@ -678,15 +678,24 @@ public class TextureUtils {
 
     private static boolean onlyA2GroupNeedsUpload(ResourceManager resources, String path, int selected,
                                                   String requestedVariant) {
-        String[] keys = {A2_GROUP_KEYS[selected], null};
+        var usage = resources.usage();
+        int residentCount = usage.residentResources();
         int requiredResidents = (A2_GROUP_KEYS.length - 1) * A2_VARIANT_KEYS.length;
+        if (residentCount < requiredResidents) return false;
+
+        String[] keys = {A2_GROUP_KEYS[selected], null};
         for (String variant : A2_VARIANT_KEYS) {
             keys[1] = variant;
             var tile = resources.getResource(ResourceInfo.of(Texture.class, STRING_A2, path, keys));
             if (tile == null || tile.getClass() != Texture.class) return false;
             if (tile.isInMemory()) requiredResidents++;
         }
-        if (resources.usage().residentResources() < requiredResidents) return false;
+        if (residentCount < requiredResidents) return false;
+
+        // Bound the traversal when the registry also holds other large atlases.
+        if (usage.registeredResourceKeys() <= 2L * A2_GROUP_KEYS.length * A2_VARIANT_KEYS.length) {
+            return otherA2GroupsResident(resources, path, selected);
+        }
 
         for (int group = 0; group < A2_GROUP_KEYS.length; group++) {
             if (group == selected) continue;
@@ -703,6 +712,30 @@ public class TextureUtils {
             }
         }
         return true;
+    }
+
+    private static boolean otherA2GroupsResident(ResourceManager resources, String path, int selected) {
+        int[] found = {0};
+        boolean missing = resources.anyRegisteredResourceMatches(Texture.class, (info, tile) -> {
+            if (!STRING_A2.equals(info.getType()) || !path.equals(info.getFileString())) return false;
+            String[] keys = info.getValues();
+            if (keys.length != 2) return false;
+            int group = canonicalIndex(keys[0], A2_GROUP_KEYS);
+            if (group < 0 || group == selected || canonicalIndex(keys[1], A2_VARIANT_KEYS) < 0) return false;
+            if (!tile.isInMemory()) return true;
+            found[0]++;
+            return false;
+        });
+        return !missing && found[0] == (A2_GROUP_KEYS.length - 1) * A2_VARIANT_KEYS.length;
+    }
+
+    private static int canonicalIndex(String key, String[] keys) {
+        try {
+            int index = Integer.parseInt(key);
+            return index >= 0 && index < keys.length && keys[index].equals(key) ? index : -1;
+        } catch (NumberFormatException invalidIndex) {
+            return -1;
+        }
     }
 
     private static boolean isA2VariantResident(ResourceManager resources, String path, String[] keys) {

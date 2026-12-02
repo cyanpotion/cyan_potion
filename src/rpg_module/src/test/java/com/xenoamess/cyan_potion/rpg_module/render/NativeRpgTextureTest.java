@@ -172,6 +172,7 @@ class NativeRpgTextureTest {
             assertTrue(distant.isInMemory());
             target.close();
             assertTrue(TextureUtils.loadAsTilesetTexturesA2(target));
+            assertA2ReplacementReload(resources, atlas, tiles, target, pixels);
             assertEquals(expected, a2Readback(tiles, pixels));
             assertEquals(firstHandle, first.getGlTexture2DInt());
             assertEquals(1536, resources.getInMemoryResources().size());
@@ -179,6 +180,32 @@ class NativeRpgTextureTest {
             assertEquals(GL11.GL_NO_ERROR, GL11.glGetError());
             return expected;
         }
+    }
+
+    private static void assertA2ReplacementReload(ResourceManager resources, Path atlas, List<Texture> tiles,
+                                                  Texture target, ByteBuffer pixels) {
+        int index = 31 * 48 + 47;
+        Texture previous = tiles.get(index);
+        var info = RpgAtlasLayoutTest.a2Info(atlas, 31, 47);
+        Texture replacement = new Texture(resources, info) {
+            @Override
+            public synchronized void bake(int width, int height, ByteBuffer data) {
+                assertTrue(target.isInMemory(), "Earlier groups upload before the replacement");
+                super.bake(width, height, data);
+            }
+        };
+        resources.putResource(info, replacement);
+
+        var aliasInfo = ResourceInfo.of(Texture.class, TextureUtils.STRING_A2, atlas.toUri().toString(), "031", "47");
+        Texture alias = resources.fetchResource(aliasInfo);
+        alias.bake(4, 4, pixels.clear());
+        target.close();
+        assertTrue(previous.isInMemory());
+        assertTrue(TextureUtils.loadAsTilesetTexturesA2(target));
+        assertTrue(replacement.isInMemory());
+        tiles.set(index, replacement);
+        previous.close();
+        alias.close();
     }
 
     private static long a2Readback(List<Texture> tiles, ByteBuffer pixels) {

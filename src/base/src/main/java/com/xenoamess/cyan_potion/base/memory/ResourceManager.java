@@ -57,6 +57,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.Objects;
+import java.util.function.BiPredicate;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
@@ -494,6 +496,24 @@ public class ResourceManager extends SubManager {
     @SuppressWarnings("unused")
     public <T extends AbstractResource> T getResource(ResourceInfo<T> resourceInfo) {
         return this.getResource(resourceInfo.getResourceClass(), resourceInfo);
+    }
+
+    /**
+     * Checks the published registrations of one resource class on the caller's thread.
+     * The predicate receives the registration key and its current instance. Traversal can
+     * observe concurrent registration changes and does not guarantee an order.
+     *
+     * @param resourceClass the registered resource class
+     * @param predicate returns true for a registration that matches
+     * @param <T> the resource type
+     * @return whether a registration matched
+     */
+    public <T extends AbstractResource> boolean anyRegisteredResourceMatches(
+            Class<T> resourceClass, BiPredicate<ResourceInfo<T>, T> predicate) {
+        Objects.requireNonNull(predicate);
+        var registrations = defaultResourcesURIMapGet(resourceClass);
+        return registrations != null && registrations.search(Long.MAX_VALUE,
+                (info, resource) -> predicate.test(info, resource) ? Boolean.TRUE : null) != null;
     }
 
     /**
