@@ -149,11 +149,14 @@ class GamePerformanceProbeTest {
         var frame = mapper.readTree(awaitEvent(log, "longFrame"));
         var sample = mapper.readTree(Files.readAllLines(log).stream()
             .filter(line -> line.contains("\"type\":\"sample\"")).reduce((first, last) -> last).orElseThrow());
-        for (String work : List.of("SAVE_STAGE_CREATE", "SAVE_STAGE_WRITE", "SAVE_SLOT_LOCK", "SAVE_STATUS_READ",
-            "SAVE_GENERATION_MOVE", "SAVE_GENERATION_DELETE", "ATOMIC_FILE_PREPARE", "ATOMIC_FILE_WRITE", "ATOMIC_FILE_MOVE")) {
+        for (String work : List.of("SAVE_STAGE_CREATE", "SAVE_STAGE_WRITE", "SAVE_STAGE_FILE_WRITE", "SAVE_SLOT_LOCK",
+            "SAVE_STATUS_READ", "SAVE_GENERATION_MOVE", "SAVE_GENERATION_DELETE", "ATOMIC_FILE_PREPARE",
+            "ATOMIC_FILE_WRITE", "ATOMIC_FILE_MOVE")) {
             assertTrue(frame.path("workMs").path(work).asDouble() > 0, work);
             assertEquals(1, sample.path("work").path(work).path("count").asInt(), work);
         }
+        var work = frame.path("workMs");
+        assertTrue(work.path("SAVE_STAGE_FILE_WRITE").asDouble() < work.path("SAVE_STAGE_WRITE").asDouble());
     }
 
     private static String awaitEvent(Path log, String type) throws IOException, InterruptedException {

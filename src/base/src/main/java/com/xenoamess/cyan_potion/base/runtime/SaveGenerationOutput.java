@@ -1,5 +1,7 @@
 package com.xenoamess.cyan_potion.base.runtime;
 
+import com.xenoamess.cyan_potion.base.GamePerformanceProbe;
+
 import java.io.IOException;
 import java.io.OutputStream;
 import java.util.Arrays;
@@ -12,11 +14,13 @@ final class SaveGenerationOutput extends OutputStream {
     private static final AtomicReference<byte[]> SPARE_BUFFER = new AtomicReference<>();
 
     private final OutputStream output;
+    private final GamePerformanceProbe probe;
     private byte[] buffer;
     private int count;
 
     SaveGenerationOutput(OutputStream output) {
         this.output = output;
+        probe = GamePerformanceProbe.current();
         byte[] spare = SPARE_BUFFER.getAndSet(null);
         buffer = spare == null ? new byte[BUFFER_BYTES] : spare;
     }
@@ -34,7 +38,7 @@ final class SaveGenerationOutput extends OutputStream {
         Objects.checkFromIndexSize(offset, length, bytes.length);
         if (length >= buffer.length) {
             flushBuffer();
-            output.write(bytes, offset, length);
+            writeToFile(bytes, offset, length);
             return;
         }
         if (length > buffer.length - count) flushBuffer();
@@ -44,8 +48,17 @@ final class SaveGenerationOutput extends OutputStream {
 
     private void flushBuffer() throws IOException {
         if (count > 0) {
-            output.write(buffer, 0, count);
+            writeToFile(buffer, 0, count);
             count = 0;
+        }
+    }
+
+    private void writeToFile(byte[] bytes, int offset, int length) throws IOException {
+        long started = probe == null ? 0 : System.nanoTime();
+        try {
+            output.write(bytes, offset, length);
+        } finally {
+            if (probe != null) probe.recordWork(GamePerformanceProbe.Work.SAVE_STAGE_FILE_WRITE, started);
         }
     }
 
