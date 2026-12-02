@@ -21,11 +21,13 @@ import org.lwjgl.opengl.GL;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.system.MemoryStack;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
@@ -144,9 +146,47 @@ class NativeRpgTextureTest {
     void readsBackEveryA2Variant(@TempDir Path directory) throws IOException {
         Path atlas = RpgAtlasLayoutTest.writeA2Atlas(directory);
         Path oddAtlas = RpgAtlasLayoutTest.writeA2Atlas(directory.resolve("a2-odd.png"), 5);
+        BufferedImage oddImage = ImageIO.read(oddAtlas.toFile());
+        // The last group starts at 45 and occupies 12 rows, so the final 3 rows are padding.
+        assertTrue(ImageIO.write(oddImage.getSubimage(0, 0, oddImage.getWidth(), 57), "png", oddAtlas.toFile()));
         withContext(() -> {
             assertA2Reload(atlas, RpgAtlasLayoutTest.A2_RGBA_CHECKSUM);
             assertA2Reload(oddAtlas, 0xEA599B07L);
+        });
+    }
+
+    @Test
+    void rejectsShortA2ReplacementBeforeReloadingAnyGroup(@TempDir Path directory) throws IOException {
+        Path atlas = RpgAtlasLayoutTest.writeA2Atlas(directory);
+        BufferedImage original = ImageIO.read(atlas.toFile());
+        BufferedImage shortImage = original.getSubimage(0, 0, original.getWidth(), original.getHeight() - 1);
+        withContext(() -> {
+            try (var manager = new GameManager(); var stack = MemoryStack.stackPush()) {
+                var resources = manager.getResourceManager();
+                var tiles = TextureUtils.getTilesetTexturesA2(resources, atlas.toUri().toString());
+                Texture target = tiles.get(0);
+                Texture adjacent = tiles.get(48);
+                Texture resident = tiles.get(tiles.size() - 1);
+                assertTrue(TextureUtils.loadAsTilesetTexturesA2(target));
+                int residentHandle = resident.getGlTexture2DInt();
+                var pixels = stack.malloc(64);
+
+                for (int missing = 1; missing <= 2; missing++) {
+                    target.close();
+                    if (missing == 2) adjacent.close();
+                    int expectedResidents = tiles.size() - missing;
+                    assertTrue(assertDoesNotThrow(() -> ImageIO.write(shortImage, "png", atlas.toFile())));
+                    assertAll(
+                            () -> assertThrows(IllegalArgumentException.class,
+                                    () -> TextureUtils.loadAsTilesetTexturesA2(target)),
+                            () -> assertEquals(expectedResidents, resources.usage().residentResources()),
+                            () -> assertEquals(residentHandle, resident.getGlTexture2DInt()));
+
+                    assertTrue(assertDoesNotThrow(() -> ImageIO.write(original, "png", atlas.toFile())));
+                    assertTrue(TextureUtils.loadAsTilesetTexturesA2(target));
+                    assertEquals(RpgAtlasLayoutTest.A2_RGBA_CHECKSUM, a2Readback(tiles, pixels));
+                }
+            }
         });
     }
 

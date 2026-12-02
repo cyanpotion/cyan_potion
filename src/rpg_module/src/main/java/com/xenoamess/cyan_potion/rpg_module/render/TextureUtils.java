@@ -606,6 +606,7 @@ public class TextureUtils {
      *
      * @param texture a {@link com.xenoamess.cyan_potion.base.render.Texture} object.
      * @return a boolean.
+     * @throws IllegalArgumentException if the atlas is too small for the A2 layout
      */
     @MainThreadOnly
     public static boolean loadAsTilesetTexturesA2(Texture texture) {
@@ -627,8 +628,12 @@ public class TextureUtils {
         IllegalArgumentExceptionUtilsx.isAnyNullInParamsThenThrowIllegalArgumentException(image);
 
         int atlasWidth = image.getWidth();
-        int[] source = null;
         int nominalTileSize = atlasWidth / A2_GROUP_COLUMNS / 2;
+        if (!hasCompleteA2Layout(nominalTileSize, image.getHeight())) {
+            throw new IllegalArgumentException("Invalid RPG A2 atlas dimensions " + atlasWidth + " × "
+                    + image.getHeight() + " for " + atlasPath);
+        }
+        int[] source = null;
         int quadrantSize = nominalTileSize / 2;
         int tileSize = 2 * quadrantSize;
         int groupWidth = 4 * quadrantSize;
@@ -653,11 +658,9 @@ public class TextureUtils {
                     if (pixels == null) {
                         int byteCount = Math.multiplyExact(Math.multiplyExact(tileSize, tileSize), Integer.BYTES);
                         pixels = MemoryUtil.memAlloc(byteCount);
-                        int lastGroupY = (A2_GROUP_KEYS.length / A2_GROUP_COLUMNS - 1) * 3 * nominalTileSize;
                         int residentThreshold = (A2_GROUP_KEYS.length - 1) * A2_VARIANT_KEYS.length;
                         // Dense uploads reuse a preconverted atlas instead of unpacking the same pixels repeatedly.
-                        if (foundResidentTile && texture.getClass() == Texture.class && quadrantSize > 0
-                                && lastGroupY <= image.getHeight() - groupHeight
+                        if (foundResidentTile && texture.getClass() == Texture.class
                                 && resources.usage().residentResources() >= residentThreshold) {
                             abgr = packedA2Abgr(image);
                             if (abgr != null) sourceWidth = atlasWidth;
@@ -667,8 +670,7 @@ public class TextureUtils {
                     int groupY = group / A2_GROUP_COLUMNS * 3 * nominalTileSize;
                     int groupOffset = 0;
                     // The first two groups reuse one buffer. Larger reloads share an atlas snapshot.
-                    if (extractedGroups < 2 && sourceWidth == groupWidth && groupWidth > 0
-                            && groupY <= image.getHeight() - groupHeight) {
+                    if (extractedGroups < 2 && sourceWidth == groupWidth) {
                         source = image.getRGB(groupX, groupY, groupWidth, groupHeight, source, 0, groupWidth);
                         extractedGroups++;
                     } else {
@@ -687,6 +689,13 @@ public class TextureUtils {
         } finally {
             MemoryUtil.memFree(pixels);
         }
+    }
+
+    private static boolean hasCompleteA2Layout(int nominalTileSize, int height) {
+        int quadrantSize = nominalTileSize / 2;
+        int lastGroupRow = A2_GROUP_KEYS.length / A2_GROUP_COLUMNS - 1;
+        // With odd tile spacing, the final row only needs the pixels occupied by whole quadrants.
+        return quadrantSize > 0 && height >= lastGroupRow * 3 * nominalTileSize + 6 * quadrantSize;
     }
 
     private static ByteBuffer packedA2Abgr(BufferedImage image) {
@@ -765,12 +774,12 @@ public class TextureUtils {
         try {
             cell = ImageDecoding.readLocalPngRegion(file.getContent(), (width, height) -> {
                 int nominalTileSize = width / A2_GROUP_COLUMNS / 2;
+                if (!hasCompleteA2Layout(nominalTileSize, height)) return null;
                 int quadrantSize = nominalTileSize / 2;
                 int x = group % A2_GROUP_COLUMNS * 2 * nominalTileSize;
                 int y = group / A2_GROUP_COLUMNS * 3 * nominalTileSize;
                 int groupWidth = 4 * quadrantSize;
                 int groupHeight = 6 * quadrantSize;
-                if (quadrantSize == 0 || x > width - groupWidth || y > height - groupHeight) return null;
                 return new Rectangle(x, y, groupWidth, groupHeight);
             });
         } catch (IOException cannotReadGroup) {
@@ -810,12 +819,12 @@ public class TextureUtils {
         try {
             region = ImageDecoding.readLocalPngRegion(file.getContent(), (width, height) -> {
                 int nominal = width / A2_GROUP_COLUMNS / 2;
+                if (!hasCompleteA2Layout(nominal, height)) return null;
                 int q = nominal / 2;
                 int x = bounds.left() * 2 * nominal;
                 int y = bounds.top() * 3 * nominal;
                 int right = bounds.right() * 2 * nominal + 4 * q;
                 int bottom = bounds.bottom() * 3 * nominal + 6 * q;
-                if (q == 0 || right > width || bottom > height) return null;
                 tileSize[0] = nominal;
                 return new Rectangle(x, y, right - x, bottom - y);
             });

@@ -230,6 +230,29 @@ class RpgAtlasLayoutTest {
     }
 
     @Test
+    void rejectsShortA2AtlasBeforeUploadingAnyGroup(@TempDir Path directory) throws IOException {
+        Path atlas = directory.resolve("short-a2.png");
+        assertTrue(ImageIO.write(new BufferedImage(64, 47, BufferedImage.TYPE_INT_ARGB), "png", atlas.toFile()));
+        try (var manager = new GameManager()) {
+            var resources = manager.getResourceManager();
+            for (Texture descriptor : TextureUtils.getTilesetTexturesA2(resources, atlas.toUri().toString())) {
+                var info = descriptor.getResourceInfo();
+                resources.putResource(info, new CapturingTexture(resources, info, pixels -> {}));
+            }
+            Texture first = new Texture(resources, a2Info(atlas, 0, 0));
+
+            assertAll(
+                    () -> {
+                        var failure = assertThrows(IllegalArgumentException.class,
+                                () -> TextureUtils.loadAsTilesetTexturesA2(first));
+                        assertTrue(failure.getMessage().contains(atlas.getFileName().toString()));
+                        assertTrue(failure.getMessage().contains("64 × 47"));
+                    },
+                    () -> assertEquals(0, resources.usage().residentResources()));
+        }
+    }
+
+    @Test
     void reusesOneStagingBufferForTheA2Atlas(@TempDir Path directory) throws IOException {
         Path atlas = writeA2Atlas(directory);
         try (var manager = new GameManager()) {
