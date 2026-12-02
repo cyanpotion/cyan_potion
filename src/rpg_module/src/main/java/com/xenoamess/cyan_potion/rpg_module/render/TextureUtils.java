@@ -516,6 +516,15 @@ public class TextureUtils {
             for (int variant = 0; variant < A2_QUADRANTS.length; variant++) {
                 keys[1] = A2_VARIANT_KEYS[variant];
                 Texture tile = resources.fetchResource(Texture.class, STRING_A2, atlasPath, keys);
+                boolean canBatch = supportsBatch && tile.getClass() == Texture.class;
+                if (!canBatch) {
+                    // Inspecting a subclass can run custom code even when its texture is already resident.
+                    if (uploads != null) {
+                        uploads.close();
+                        uploads = null;
+                    }
+                    uploaded = false;
+                }
                 if ((tile.getGlTexture2DInt() == -1) == tile.isInMemory()) {
                     throw new TextureStateDisorderException(tile);
                 }
@@ -541,12 +550,12 @@ public class TextureUtils {
                 var packed = pixels.flip().order(ByteOrder.nativeOrder());
                 if (uploads != null) {
                     uploads.bake(tile, packed);
-                } else if (uploaded && supportsBatch) {
+                } else if (uploaded) {
                     uploads = new Texture.RgbaUploadBatch(tileSize, tileSize);
                     uploads.bake(tile, packed);
                 } else {
                     tile.bake(tileSize, tileSize, packed);
-                    uploaded = true;
+                    uploaded = canBatch;
                 }
             }
         } finally {

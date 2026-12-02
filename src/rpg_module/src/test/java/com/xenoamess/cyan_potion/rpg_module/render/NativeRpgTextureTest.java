@@ -27,6 +27,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 @EnabledIfEnvironmentVariable(named = "CYAN_POTION_NATIVE_TESTS", matches = "true")
 class NativeRpgTextureTest {
@@ -146,6 +147,54 @@ class NativeRpgTextureTest {
         withContext(() -> {
             assertA2Reload(atlas, RpgAtlasLayoutTest.A2_RGBA_CHECKSUM);
             assertA2Reload(oddAtlas, 0xEA599B07L);
+        });
+    }
+
+    @Test
+    void readsBackA2VariantsAfterInspectingACustomResidentTexture(@TempDir Path directory) throws IOException {
+        Path atlas = RpgAtlasLayoutTest.writeA2Atlas(directory);
+        withContext(() -> {
+            assumeTrue(GL.getCapabilities().glPixelTransferf != 0);
+            try (var manager = new GameManager(); var stack = MemoryStack.stackPush()) {
+                var resources = manager.getResourceManager();
+                var tiles = TextureUtils.getTilesetTexturesA2(resources, atlas.toUri().toString());
+                assertTrue(TextureUtils.loadAsTilesetTexturesA2(tiles.get(0)));
+
+                var group = tiles.subList(21 * 48, 22 * 48);
+                Texture old = group.get(3);
+                var pixels = stack.malloc(64);
+                GL11.glBindTexture(GL11.GL_TEXTURE_2D, old.getGlTexture2DInt());
+                GL11.glGetTexImage(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, pixels);
+                var info = old.getResourceInfo();
+                var custom = new Texture(resources, info) {
+                    private boolean changeTransfer;
+
+                    @Override
+                    public int getGlTexture2DInt() {
+                        if (changeTransfer) GL11.glPixelTransferf(GL11.GL_RED_SCALE, .5f);
+                        return super.getGlTexture2DInt();
+                    }
+                };
+                custom.bake(4, 4, pixels);
+                old.close();
+                resources.putResource(info, custom);
+                group.set(3, custom);
+
+                group.get(0).close();
+                group.get(1).close();
+                group.get(2).close();
+                group.get(4).close();
+                custom.changeTransfer = true;
+                try {
+                    assertTrue(TextureUtils.loadAsTilesetTexturesA2(group.get(0)));
+                    assertEquals(.5f, GL11.glGetFloat(GL11.GL_RED_SCALE));
+                } finally {
+                    custom.changeTransfer = false;
+                    GL11.glPixelTransferf(GL11.GL_RED_SCALE, 1f);
+                }
+                assertEquals(RpgAtlasLayoutTest.A2_RGBA_CHECKSUM, a2Readback(tiles, pixels));
+                assertEquals(GL11.GL_NO_ERROR, GL11.glGetError());
+            }
         });
     }
 
