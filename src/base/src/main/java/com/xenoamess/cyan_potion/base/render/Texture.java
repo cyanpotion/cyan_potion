@@ -369,8 +369,10 @@ public class Texture extends NormalResource implements Bindable {
         }
         GLCapabilities capabilities = requireTextureContext();
         int previousBinding = glGetInteger(GL_TEXTURE_BINDING_2D);
-        try (PixelUnpackState unpack = PixelUnpackState.capture(capabilities, uploadWidth, swapBytes)) {
+        try (PixelUnpackState unpack = PixelUnpackState.capture(capabilities, uploadWidth, swapBytes);
+             LegacyColorTransfer transfer = LegacyColorTransfer.capture(capabilities)) {
             unpack.usePackedPixels();
+            if (transfer != null) transfer.useIdentity();
             glBindTexture(GL_TEXTURE_2D, texture);
             upload.run();
             pixelRevision++;
@@ -446,8 +448,10 @@ public class Texture extends NormalResource implements Bindable {
         if (texture == 0) {
             throw new IllegalStateException("Cannot create an OpenGL texture");
         }
-        try (PixelUnpackState unpack = PixelUnpackState.capture(capabilities, width, false)) {
+        try (PixelUnpackState unpack = PixelUnpackState.capture(capabilities, width, false);
+             LegacyColorTransfer transfer = byteBuffer == null ? null : LegacyColorTransfer.capture(capabilities)) {
             unpack.usePackedPixels();
+            if (transfer != null) transfer.useIdentity();
             glBindTexture(GL_TEXTURE_2D, texture);
             glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
             glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);

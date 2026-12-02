@@ -78,7 +78,8 @@ Use a dedicated destination texture and the ordinary texture draw path to presen
 splits Java2D painting from staging and texture upload.
 
 Callers that already own an ARGB buffer can use `Texture.updateArgbPixels(x, y, width, height, pixels)`
-with tightly packed rows. The engine restores the caller's unpack and texture binding state.
+with tightly packed rows. The engine restores the caller's unpack and texture binding state. Upload and readback
+also preserve the caller's compatibility-context color scales, biases, and mapping while copying raw pixels.
 [Native framebuffer comparison](../demo/README.md#windows-原生发布验证)
 
 ## Transient resources

@@ -22,30 +22,16 @@ import static org.lwjgl.opengl.EXTFramebufferBlit.GL_READ_FRAMEBUFFER_EXT;
 import static org.lwjgl.opengl.EXTFramebufferObject.GL_FRAMEBUFFER_BINDING_EXT;
 import static org.lwjgl.opengl.EXTFramebufferObject.GL_FRAMEBUFFER_EXT;
 import static org.lwjgl.opengl.EXTFramebufferObject.glBindFramebufferEXT;
-import static org.lwjgl.opengl.GL11.GL_ALPHA_BIAS;
-import static org.lwjgl.opengl.GL11.GL_ALPHA_SCALE;
 import static org.lwjgl.opengl.GL11.GL_BACK;
-import static org.lwjgl.opengl.GL11.GL_BLUE_BIAS;
-import static org.lwjgl.opengl.GL11.GL_BLUE_SCALE;
 import static org.lwjgl.opengl.GL11.GL_FALSE;
-import static org.lwjgl.opengl.GL11.GL_GREEN_BIAS;
-import static org.lwjgl.opengl.GL11.GL_GREEN_SCALE;
-import static org.lwjgl.opengl.GL11.GL_MAP_COLOR;
 import static org.lwjgl.opengl.GL11.GL_PACK_ALIGNMENT;
 import static org.lwjgl.opengl.GL11.GL_PACK_ROW_LENGTH;
 import static org.lwjgl.opengl.GL11.GL_PACK_SKIP_PIXELS;
 import static org.lwjgl.opengl.GL11.GL_PACK_SKIP_ROWS;
 import static org.lwjgl.opengl.GL11.GL_PACK_SWAP_BYTES;
 import static org.lwjgl.opengl.GL11.GL_READ_BUFFER;
-import static org.lwjgl.opengl.GL11.GL_RED_BIAS;
-import static org.lwjgl.opengl.GL11.GL_RED_SCALE;
-import static org.lwjgl.opengl.GL11.GL_TRUE;
-import static org.lwjgl.opengl.GL11.glGetBoolean;
-import static org.lwjgl.opengl.GL11.glGetFloat;
 import static org.lwjgl.opengl.GL11.glGetInteger;
 import static org.lwjgl.opengl.GL11.glPixelStorei;
-import static org.lwjgl.opengl.GL11.glPixelTransferf;
-import static org.lwjgl.opengl.GL11.glPixelTransferi;
 import static org.lwjgl.opengl.GL11.glReadBuffer;
 import static org.lwjgl.opengl.GL11.glReadPixels;
 import static org.lwjgl.opengl.GL12.GL_BGRA;
@@ -205,8 +191,7 @@ public final class FramebufferCapture implements AutoCloseable {
         boolean supportsPackBuffer = capabilities.OpenGL21 || capabilities.GL_ARB_pixel_buffer_object
                 || capabilities.GL_EXT_pixel_buffer_object;
         int packBuffer = supportsPackBuffer ? glGetInteger(GL_PIXEL_PACK_BUFFER_BINDING) : 0;
-        LegacyColorTransfer colorTransfer = LegacyColorTransfer.capture(capabilities);
-        try {
+        try (LegacyColorTransfer colorTransfer = LegacyColorTransfer.capture(capabilities)) {
             if (packBuffer != destinationBuffer) {
                 glBindBuffer(GL_PIXEL_PACK_BUFFER, destinationBuffer);
             }
@@ -227,9 +212,6 @@ public final class FramebufferCapture implements AutoCloseable {
                 glReadPixels(0, 0, width, height, GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, 0L);
             }
         } finally {
-            if (colorTransfer != null) {
-                colorTransfer.restore();
-            }
             if (readBuffer != GL_BACK) {
                 glReadBuffer(readBuffer);
             }
@@ -247,47 +229,6 @@ public final class FramebufferCapture implements AutoCloseable {
     private static void setPixelStoreIfDifferent(int parameter, int current, int desired) {
         if (current != desired) {
             glPixelStorei(parameter, desired);
-        }
-    }
-
-    private record LegacyColorTransfer(float[] values, boolean mapColor) {
-        private static final int[] PARAMETERS = {
-                GL_RED_SCALE, GL_GREEN_SCALE, GL_BLUE_SCALE, GL_ALPHA_SCALE,
-                GL_RED_BIAS, GL_GREEN_BIAS, GL_BLUE_BIAS, GL_ALPHA_BIAS
-        };
-        private static final float[] IDENTITY = {1, 1, 1, 1, 0, 0, 0, 0};
-
-        static LegacyColorTransfer capture(GLCapabilities capabilities) {
-            if (capabilities.glPixelTransferf == 0 || capabilities.glPixelTransferi == 0) {
-                return null;
-            }
-            float[] values = new float[PARAMETERS.length];
-            for (int i = 0; i < PARAMETERS.length; i++) {
-                values[i] = glGetFloat(PARAMETERS[i]);
-            }
-            return new LegacyColorTransfer(values, glGetBoolean(GL_MAP_COLOR));
-        }
-
-        void useIdentity() {
-            for (int i = 0; i < PARAMETERS.length; i++) {
-                if (values[i] != IDENTITY[i]) {
-                    glPixelTransferf(PARAMETERS[i], IDENTITY[i]);
-                }
-            }
-            if (mapColor) {
-                glPixelTransferi(GL_MAP_COLOR, GL_FALSE);
-            }
-        }
-
-        void restore() {
-            for (int i = 0; i < PARAMETERS.length; i++) {
-                if (values[i] != IDENTITY[i]) {
-                    glPixelTransferf(PARAMETERS[i], values[i]);
-                }
-            }
-            if (mapColor) {
-                glPixelTransferi(GL_MAP_COLOR, GL_TRUE);
-            }
         }
     }
 

@@ -27,6 +27,7 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.lwjgl.glfw.GLFW.*;
 import static org.lwjgl.opengl.GL30.*;
 
@@ -222,6 +223,49 @@ class NativeTextureUploadTest {
                 glDeleteTextures(callerTexture);
             }
         });
+    }
+
+    @Test
+    void uploadsRawColorsAndRestoresLegacyColorTransfer() {
+        withContext(GLFW_OPENGL_COMPAT_PROFILE, () -> {
+            try (Texture texture = texture(); MemoryStack stack = MemoryStack.stackPush()) {
+                ByteBuffer rgba = stack.bytes((byte) 64, (byte) 128, (byte) 32, (byte) 128);
+                var canvas = new ArgbCanvas(1, 1);
+                canvas.draw(graphics -> {
+                    graphics.setComposite(AlphaComposite.Src);
+                    graphics.setColor(new Color(0x80408020, true));
+                    graphics.fillRect(0, 0, 1, 1);
+                });
+                assertAll(
+                        () -> assertRawUpload(texture, rgba, stack, false, () -> texture.bake(1, 1, rgba)),
+                        () -> assertRawUpload(texture, rgba, stack, false, () -> texture.updateRgbaPixels(rgba)),
+                        () -> assertRawUpload(texture, rgba, stack, false,
+                                () -> texture.updateArgbPixels(0, 0, 1, 1, stack.ints(0x80408020))),
+                        () -> assertRawUpload(texture, rgba, stack, true, () -> assertEquals(4, canvas.uploadTo(texture))));
+            }
+        });
+    }
+
+    private static void assertRawUpload(Texture texture, ByteBuffer expected, MemoryStack stack,
+                                        boolean mapColor, Runnable upload) {
+        glPixelTransferf(GL_RED_SCALE, 0.5f);
+        glPixelTransferf(GL_BLUE_BIAS, 0.25f);
+        glPixelTransferf(GL_ALPHA_SCALE, 0.5f);
+        glPixelTransferi(GL_MAP_COLOR, mapColor ? GL_TRUE : GL_FALSE);
+        try {
+            upload.run();
+            assertEquals(0.5f, glGetFloat(GL_RED_SCALE));
+            assertEquals(0.25f, glGetFloat(GL_BLUE_BIAS));
+            assertEquals(0.5f, glGetFloat(GL_ALPHA_SCALE));
+            assertEquals(mapColor, glGetBoolean(GL_MAP_COLOR));
+        } finally {
+            glPixelTransferf(GL_RED_SCALE, 1f);
+            glPixelTransferf(GL_BLUE_BIAS, 0f);
+            glPixelTransferf(GL_ALPHA_SCALE, 1f);
+            glPixelTransferi(GL_MAP_COLOR, GL_FALSE);
+        }
+        texture.bind();
+        assertTexturePixels(1, 1, expected, stack);
     }
 
     @Test
@@ -565,6 +609,10 @@ class NativeTextureUploadTest {
     }
 
     private static void withContext(Runnable test) {
+        withContext(GLFW_OPENGL_ANY_PROFILE, test);
+    }
+
+    private static void withContext(int profile, Runnable test) {
         assertTrue(glfwInit());
         long window = 0;
         try {
@@ -572,7 +620,11 @@ class NativeTextureUploadTest {
             glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
             glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
             glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
+            glfwWindowHint(GLFW_OPENGL_PROFILE, profile);
             window = glfwCreateWindow(64, 64, "2D texture upload test", 0, 0);
+            if (profile == GLFW_OPENGL_COMPAT_PROFILE) {
+                assumeTrue(window != 0, "Compatibility OpenGL contexts are unavailable");
+            }
             assertNotEquals(0, window);
             glfwMakeContextCurrent(window);
             GL.createCapabilities();
