@@ -31,9 +31,12 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.locks.LockSupport;
+import java.util.function.Consumer;
 import java.util.function.Function;
 
 import static com.xenoamess.commons.as_final_field.AsFinalFieldUtils.asFinalFieldSet;
@@ -384,6 +387,48 @@ class GameManagerLifecycleTest {
         manager.startup();
 
         assertEquals(List.of(Thread.currentThread()), cleanupThreads);
+        assertEquals(1, manager.stages.stream().filter("window close"::equals).count());
+    }
+
+    @Test
+    void shutdownWakesTheFrameWaitOnTheStartupThread() throws Exception {
+        assertStopWakesFrameWait(GameManager::shutdown);
+    }
+
+    @Test
+    void workerCloseWakesTheFrameWaitOnTheStartupThread() throws Exception {
+        assertStopWakesFrameWait(GameManager::close);
+    }
+
+    private static void assertStopWakesFrameWait(Consumer<GameManager> stop) throws Exception {
+        var waiting = new CountDownLatch(1);
+        var manager = new LifecycleGame(false) {
+            @Override
+            protected void loop() {
+                getDataCenter().getGameSettings().setLogicFPS(1);
+                getDataCenter().getGameSettings().setMaxFPS(1);
+                runLoop(() -> 0L, nanos -> {
+                    assertEquals(TimeUnit.SECONDS.toNanos(1), nanos);
+                    waiting.countDown();
+                    LockSupport.park(this);
+                });
+                assertFalse(Thread.currentThread().isInterrupted());
+            }
+        };
+        var startup = new FutureTask<Void>(manager::startup, null);
+        var owner = new Thread(startup, "parked-game-thread-test");
+        owner.setDaemon(true);
+        owner.start();
+        try {
+            assertTrue(waiting.await(5, TimeUnit.SECONDS));
+            stop.accept(manager);
+            startup.get(1, TimeUnit.SECONDS);
+        } finally {
+            manager.shutdown();
+            LockSupport.unpark(owner);
+            startup.get(5, TimeUnit.SECONDS);
+        }
+        assertTrue(manager.getScheduledExecutorService().isShutdown());
         assertEquals(1, manager.stages.stream().filter("window close"::equals).count());
     }
 

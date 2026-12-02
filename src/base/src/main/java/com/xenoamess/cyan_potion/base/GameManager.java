@@ -639,6 +639,14 @@ public class GameManager implements Closeable {
         setAlive(false);
     }
 
+    private void stopLoop() {
+        alive.set(false);
+        Thread owner = gameThread;
+        if (owner != null && owner != Thread.currentThread()) {
+            LockSupport.unpark(owner);
+        }
+    }
+
     /**
      * Closes the manager once. While startup owns the game, requests shutdown so the startup
      * thread can release resources as it exits.
@@ -651,7 +659,7 @@ public class GameManager implements Closeable {
             }
             Thread owner = gameThread;
             if (owner != null && (owner != Thread.currentThread() || !startupFinishing)) {
-                alive.set(false);
+                stopLoop();
                 return;
             }
             closeStarted = true;
@@ -1197,7 +1205,11 @@ public class GameManager implements Closeable {
      * @param newAlive a boolean.
      */
     public void setAlive(boolean newAlive) {
-        this.alive.set(newAlive);
+        if (newAlive) {
+            alive.set(true);
+        } else {
+            stopLoop();
+        }
     }
 
     /**
