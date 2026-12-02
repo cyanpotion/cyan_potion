@@ -218,7 +218,15 @@ public final class ImageDecoding {
         }
     }
 
-    static BufferedImage read(FileContent content) throws IOException {
+    /**
+     * Decodes a VFS image and releases the input opened for the read.
+     * Local providers that support random access use the original file as seekable input.
+     *
+     * @param content the file content supplied by the caller
+     * @return the decoded image, or {@code null} if no reader recognizes the format
+     * @throws IOException if the file cannot be read or decoded
+     */
+    public static BufferedImage read(FileContent content) throws IOException {
         var file = content.getFile();
         if ("file".equals(file.getName().getScheme())
                 && file.getFileSystem().hasCapability(Capability.RANDOM_ACCESS_READ)) {

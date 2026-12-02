@@ -31,17 +31,16 @@ import com.xenoamess.cyan_potion.base.exceptions.TextureStateDisorderException;
 import com.xenoamess.cyan_potion.base.exceptions.URITypeNotDefinedException;
 import com.xenoamess.cyan_potion.base.memory.ResourceInfo;
 import com.xenoamess.cyan_potion.base.memory.ResourceManager;
+import com.xenoamess.cyan_potion.base.render.ImageDecoding;
 import com.xenoamess.cyan_potion.base.render.Texture;
 import org.apache.commons.vfs2.FileObject;
 import org.lwjgl.system.MemoryUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.io.FileNotFoundException;
 import java.io.IOException;
-import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
@@ -108,8 +107,8 @@ public class TextureUtils {
 
         FileObject characterFile = resourceInfo.getFileObject();
         BufferedImage bufferedImage = null;
-        try (InputStream inputStream = characterFile.getContent().getInputStream()) {
-            bufferedImage = ImageIO.read(inputStream);
+        try {
+            bufferedImage = ImageDecoding.read(characterFile.getContent());
         } catch (IOException e) {
             LOGGER.error("TextureUtils.loadAsWalkingTexture(Texture texture, ResourceInfo resourceInfo) fails:{},{}",
                     texture, resourceInfo, e);
@@ -271,8 +270,8 @@ public class TextureUtils {
             throw new IllegalArgumentException("Cannot resolve RPG tile atlas " + atlasPath);
         }
         BufferedImage image;
-        try (InputStream inputStream = source.getContent().getInputStream()) {
-            image = ImageIO.read(inputStream);
+        try {
+            image = ImageDecoding.read(source.getContent());
         } catch (IOException failure) {
             throw new IllegalStateException("Cannot read RPG tile atlas " + atlasPath, failure);
         }
@@ -409,8 +408,8 @@ public class TextureUtils {
         ResourceInfo<Texture> resourceInfo = texture.getResourceInfo();
         String atlasPath = resourceInfo.getFileString();
         BufferedImage image = null;
-        try (InputStream inputStream = resourceInfo.getFileObject().getContent().getInputStream()) {
-            image = ImageIO.read(inputStream);
+        try {
+            image = ImageDecoding.read(resourceInfo.getFileObject().getContent());
         } catch (IOException failure) {
             LOGGER.error("Cannot read RPG A2 tile atlas {}", atlasPath, failure);
         }
