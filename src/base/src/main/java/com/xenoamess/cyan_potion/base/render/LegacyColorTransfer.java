@@ -26,8 +26,12 @@ record LegacyColorTransfer(float[] values, boolean mapColor) implements AutoClos
     };
     private static final float[] IDENTITY = {1, 1, 1, 1, 0, 0, 0, 0};
 
+    static boolean isSupported(GLCapabilities capabilities) {
+        return capabilities.glPixelTransferf != 0 && capabilities.glPixelTransferi != 0;
+    }
+
     static LegacyColorTransfer capture(GLCapabilities capabilities) {
-        if (capabilities.glPixelTransferf == 0 || capabilities.glPixelTransferi == 0) {
+        if (!isSupported(capabilities)) {
             return null;
         }
         float[] values = null;

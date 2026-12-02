@@ -256,7 +256,73 @@ public class Texture extends NormalResource implements Bindable {
      */
     @MainThreadOnly
     public synchronized void bake(int width, int height, ByteBuffer byteBuffer) {
-        generate(width, height, byteBuffer);
+        generate(width, height, byteBuffer, null);
+    }
+
+    /**
+     * Reuses compatibility-context pixel unpack and color transfer state across consecutive same-size RGBA uploads.
+     * Open and use the batch on the context thread, with no external changes to pixel transfer state
+     * between uploads. Each upload restores that state before returning and leaves its texture bound.
+     * A custom texture or resource manager uses the ordinary bake method and ends the current reuse.
+     */
+    public static final class RgbaUploadBatch implements AutoCloseable {
+        private final Thread owner = Thread.currentThread();
+        private final int width;
+        private final int height;
+        private GLCapabilities capabilities;
+        private long context;
+        private PixelUnpackState unpack;
+        private LegacyColorTransfer transfer;
+        private boolean closed;
+
+        public RgbaUploadBatch(int width, int height) {
+            this.width = width;
+            this.height = height;
+        }
+
+        /** Uploads tightly packed RGBA bytes from the current position of a direct buffer. */
+        @MainThreadOnly
+        public void bake(Texture texture, ByteBuffer pixels) {
+            if (closed || Thread.currentThread() != owner) {
+                throw new IllegalStateException("Use an open RGBA upload batch on its owning thread");
+            }
+            Objects.requireNonNull(pixels);
+            if (texture.getClass() != Texture.class || texture.getResourceManager().getClass() != ResourceManager.class) {
+                clearSnapshot();
+                try {
+                    texture.bake(width, height, pixels);
+                } finally {
+                    clearSnapshot();
+                }
+                return;
+            }
+            synchronized (texture) {
+                texture.generate(width, height, pixels, this);
+            }
+        }
+
+        private PixelUnpackState unpack(GLCapabilities currentCapabilities, long currentContext) {
+            if (unpack == null || capabilities != currentCapabilities || context != currentContext) {
+                PixelUnpackState currentUnpack = PixelUnpackState.capture(currentCapabilities, width, false);
+                transfer = LegacyColorTransfer.capture(currentCapabilities);
+                unpack = currentUnpack;
+                capabilities = currentCapabilities;
+                context = currentContext;
+            }
+            return unpack;
+        }
+
+        private void clearSnapshot() {
+            unpack = null;
+            transfer = null;
+            capabilities = null;
+        }
+
+        @Override
+        public void close() {
+            closed = true;
+            clearSnapshot();
+        }
     }
 
     /**
@@ -431,7 +497,7 @@ public class Texture extends NormalResource implements Bindable {
     }
 
     @MainThreadOnly
-    private void generate(int width, int height, ByteBuffer byteBuffer) {
+    private void generate(int width, int height, ByteBuffer byteBuffer, RgbaUploadBatch batch) {
         if (width <= 0 || height <= 0) {
             throw new IllegalArgumentException("Texture dimensions must be positive");
         }
@@ -447,8 +513,11 @@ public class Texture extends NormalResource implements Bindable {
         if (texture == 0) {
             throw new IllegalStateException("Cannot create an OpenGL texture");
         }
-        try (PixelUnpackState unpack = PixelUnpackState.capture(capabilities, width, false);
-             LegacyColorTransfer transfer = byteBuffer == null ? null : LegacyColorTransfer.capture(capabilities)) {
+        boolean reuseTransferState = batch != null && LegacyColorTransfer.isSupported(capabilities);
+        try (PixelUnpackState unpack = reuseTransferState ? batch.unpack(capabilities, context)
+                : PixelUnpackState.capture(capabilities, width, false);
+             LegacyColorTransfer transfer = reuseTransferState ? batch.transfer
+                     : byteBuffer == null ? null : LegacyColorTransfer.capture(capabilities)) {
             unpack.usePackedPixels();
             if (transfer != null) transfer.useIdentity();
             glBindTexture(GL_TEXTURE_2D, texture);

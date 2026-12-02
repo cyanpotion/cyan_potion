@@ -156,6 +156,52 @@ class NativeTextureUploadTest {
     }
 
     @Test
+    void batchedRgbaUploadsRestoreStateAndRecaptureAfterACustomBake() {
+        withContext(GLFW_OPENGL_COMPAT_PROFILE, () -> {
+            int unpackBuffer = glGenBuffers();
+            try (Texture first = texture(); Texture second = texture(); MemoryStack stack = MemoryStack.stackPush()) {
+                var custom = new Texture(first.getResourceManager(), first.getResourceInfo()) {
+                    @Override
+                    public synchronized void bake(int width, int height, ByteBuffer pixels) {
+                        assertEquals(1, width);
+                        assertEquals(1, height);
+                        assertUnpackState(unpackBuffer);
+                        assertEquals(0.5f, glGetFloat(GL_RED_SCALE));
+                        glPixelStorei(GL_UNPACK_ROW_LENGTH, 17);
+                        glPixelTransferf(GL_RED_SCALE, 0.75f);
+                    }
+                };
+                setUnpackState(unpackBuffer);
+                glPixelTransferf(GL_RED_SCALE, 0.5f);
+                ByteBuffer red = stack.bytes((byte) 127, (byte) 0, (byte) 0, (byte) 255);
+                ByteBuffer green = stack.bytes((byte) 0, (byte) 100, (byte) 0, (byte) 255);
+                var uploads = new Texture.RgbaUploadBatch(1, 1);
+                try (uploads) {
+                    uploads.bake(first, red);
+                    uploads.bake(second, green);
+                    assertEquals(second.getGlTexture2DInt(), glGetInteger(GL_TEXTURE_BINDING_2D));
+                    uploads.bake(custom, red);
+                    uploads.bake(second, green);
+                    assertEquals(17, glGetInteger(GL_UNPACK_ROW_LENGTH));
+                    assertEquals(0.75f, glGetFloat(GL_RED_SCALE));
+                    assertEquals(unpackBuffer, glGetInteger(GL_PIXEL_UNPACK_BUFFER_BINDING));
+                }
+                assertThrows(IllegalStateException.class, () -> uploads.bake(first, red));
+
+                glPixelTransferf(GL_RED_SCALE, 1f);
+                first.bind();
+                assertTexturePixels(1, 1, red, stack);
+                second.bind();
+                assertTexturePixels(1, 1, green, stack);
+                assertEquals(4L, first.getResourceManager().getTotalMemorySize());
+                assertEquals(4L, second.getResourceManager().getTotalMemorySize());
+            } finally {
+                glDeleteBuffers(unpackBuffer);
+            }
+        });
+    }
+
+    @Test
     void allocatesTextureStorageWithoutPixelsWhileAnUnpackBufferIsBound() {
         withContext(() -> {
             int unpackBuffer = glGenBuffers();
@@ -591,6 +637,10 @@ class NativeTextureUploadTest {
                 ByteBuffer oversized = MemoryUtil.memAlloc(rejectedWidth * 4);
                 try {
                     assertThrows(IllegalStateException.class, () -> texture.bake(rejectedWidth, 1, oversized));
+                    assertEquals(GL_INVALID_VALUE, glGetError());
+                    try (var uploads = new Texture.RgbaUploadBatch(rejectedWidth, 1)) {
+                        assertThrows(IllegalStateException.class, () -> uploads.bake(texture, oversized));
+                    }
                 } finally {
                     MemoryUtil.memFree(oversized);
                 }

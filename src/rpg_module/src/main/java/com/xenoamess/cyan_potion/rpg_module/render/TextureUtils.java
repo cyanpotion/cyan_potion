@@ -509,32 +509,48 @@ public class TextureUtils {
                                       ByteBuffer pixels) {
         int tileSize = quadrantSize * 2;
         String[] keys = {group, null};
-        for (int variant = 0; variant < A2_QUADRANTS.length; variant++) {
-            keys[1] = A2_VARIANT_KEYS[variant];
-            Texture tile = resources.fetchResource(Texture.class, STRING_A2, atlasPath, keys);
-            if ((tile.getGlTexture2DInt() == -1) == tile.isInMemory()) {
-                throw new TextureStateDisorderException(tile);
+        boolean uploaded = false;
+        boolean supportsBatch = resources.getClass() == ResourceManager.class;
+        Texture.RgbaUploadBatch uploads = null;
+        try {
+            for (int variant = 0; variant < A2_QUADRANTS.length; variant++) {
+                keys[1] = A2_VARIANT_KEYS[variant];
+                Texture tile = resources.fetchResource(Texture.class, STRING_A2, atlasPath, keys);
+                if ((tile.getGlTexture2DInt() == -1) == tile.isInMemory()) {
+                    throw new TextureStateDisorderException(tile);
+                }
+                if (tile.isInMemory()) {
+                    continue;
+                }
+                int[] quadrants = A2_QUADRANTS[variant];
+                int topLeft = a2QuadrantOffset(groupOffset, sourceWidth, quadrantSize, quadrants[0]);
+                int topRight = a2QuadrantOffset(groupOffset, sourceWidth, quadrantSize, quadrants[1]);
+                int bottomLeft = a2QuadrantOffset(groupOffset, sourceWidth, quadrantSize, quadrants[2]);
+                int bottomRight = a2QuadrantOffset(groupOffset, sourceWidth, quadrantSize, quadrants[3]);
+                pixels.clear().order(ByteOrder.BIG_ENDIAN);
+                for (int row = 0; row < quadrantSize; row++) {
+                    int rowOffset = row * sourceWidth;
+                    appendRgbaRow(pixels, source, topLeft + rowOffset, quadrantSize);
+                    appendRgbaRow(pixels, source, topRight + rowOffset, quadrantSize);
+                }
+                for (int row = 0; row < quadrantSize; row++) {
+                    int rowOffset = row * sourceWidth;
+                    appendRgbaRow(pixels, source, bottomLeft + rowOffset, quadrantSize);
+                    appendRgbaRow(pixels, source, bottomRight + rowOffset, quadrantSize);
+                }
+                var packed = pixels.flip().order(ByteOrder.nativeOrder());
+                if (uploads != null) {
+                    uploads.bake(tile, packed);
+                } else if (uploaded && supportsBatch) {
+                    uploads = new Texture.RgbaUploadBatch(tileSize, tileSize);
+                    uploads.bake(tile, packed);
+                } else {
+                    tile.bake(tileSize, tileSize, packed);
+                    uploaded = true;
+                }
             }
-            if (tile.isInMemory()) {
-                continue;
-            }
-            int[] quadrants = A2_QUADRANTS[variant];
-            int topLeft = a2QuadrantOffset(groupOffset, sourceWidth, quadrantSize, quadrants[0]);
-            int topRight = a2QuadrantOffset(groupOffset, sourceWidth, quadrantSize, quadrants[1]);
-            int bottomLeft = a2QuadrantOffset(groupOffset, sourceWidth, quadrantSize, quadrants[2]);
-            int bottomRight = a2QuadrantOffset(groupOffset, sourceWidth, quadrantSize, quadrants[3]);
-            pixels.clear().order(ByteOrder.BIG_ENDIAN);
-            for (int row = 0; row < quadrantSize; row++) {
-                int rowOffset = row * sourceWidth;
-                appendRgbaRow(pixels, source, topLeft + rowOffset, quadrantSize);
-                appendRgbaRow(pixels, source, topRight + rowOffset, quadrantSize);
-            }
-            for (int row = 0; row < quadrantSize; row++) {
-                int rowOffset = row * sourceWidth;
-                appendRgbaRow(pixels, source, bottomLeft + rowOffset, quadrantSize);
-                appendRgbaRow(pixels, source, bottomRight + rowOffset, quadrantSize);
-            }
-            tile.bake(tileSize, tileSize, pixels.flip().order(ByteOrder.nativeOrder()));
+        } finally {
+            if (uploads != null) uploads.close();
         }
     }
 
