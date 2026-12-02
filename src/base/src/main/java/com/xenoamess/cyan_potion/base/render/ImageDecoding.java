@@ -42,6 +42,7 @@ public final class ImageDecoding {
     private static final long MAX_MEMORY_CACHE_BYTES = 4L * 1024 * 1024;
     private static final int ARCHIVE_READ_BUFFER_BYTES = 64 * 1024;
     private static final int PNG_INTERLACE_OFFSET = 28;
+    private static final int BATCH_WORKERS = 2;
     private static final int BATCH_STALL_SECONDS = 5;
     private static final boolean BATCH_DIAGNOSTICS = Boolean.getBoolean("cyanPotion.imageDecodeDiagnostics");
 
@@ -84,6 +85,7 @@ public final class ImageDecoding {
      * Decodes a set of required classpath images using at most two workers. Names are resolved
      * as in {@link #readResource(Class, String)}, and the result keeps the first occurrence of each name in
      * input order. Single-image batches and single-processor JVMs decode on the caller thread.
+     * The workers claim the next image after finishing their current decode.
      * An observed decode failure ends the batch and requests interruption of outstanding workers.
      *
      * @param anchor the class used to resolve the resources
@@ -96,7 +98,7 @@ public final class ImageDecoding {
         Objects.requireNonNull(anchor);
         var names = List.copyOf(new LinkedHashSet<>(resourceNames));
         var images = new LinkedHashMap<String, BufferedImage>();
-        if (names.size() < 2 || Runtime.getRuntime().availableProcessors() < 2) {
+        if (names.size() < BATCH_WORKERS || Runtime.getRuntime().availableProcessors() < BATCH_WORKERS) {
             for (String name : names) {
                 images.put(name, readRequiredResource(anchor, name));
             }
@@ -107,16 +109,18 @@ public final class ImageDecoding {
         var remaining = new AtomicInteger(names.size());
         var completion = new CompletableFuture<Void>();
         var activeReaders = BATCH_DIAGNOSTICS ? new AtomicReferenceArray<Thread>(names.size()) : null;
-        var executor = Executors.newFixedThreadPool(2, task -> {
+        var executor = Executors.newFixedThreadPool(BATCH_WORKERS, task -> {
             Thread worker = new Thread(task, "image-decoder");
             worker.setDaemon(true);
             return worker;
         });
         try {
-            for (int i = 0; i < names.size() && !completion.isDone(); i++) {
-                int index = i;
-                executor.execute(() -> {
-                    if (completion.isCompletedExceptionally()) return;
+            var next = new AtomicInteger();
+            Runnable decode = () -> {
+                for (int index = next.getAndIncrement(); index < names.size(); index = next.getAndIncrement()) {
+                    // A completed decode may leave an interrupt set. Clear it before checking batch cancellation.
+                    Thread.interrupted();
+                    if (completion.isDone()) return;
                     if (activeReaders != null) activeReaders.set(index, Thread.currentThread());
                     try {
                         decoded[index] = readRequiredResource(anchor, names.get(index));
@@ -128,7 +132,10 @@ public final class ImageDecoding {
                     } finally {
                         if (activeReaders != null) activeReaders.set(index, null);
                     }
-                });
+                }
+            };
+            for (int worker = 0; worker < BATCH_WORKERS && !completion.isDone(); worker++) {
+                executor.execute(decode);
             }
             if (activeReaders == null) {
                 completion.get();
@@ -140,7 +147,6 @@ public final class ImageDecoding {
             }
             return images;
         } catch (InterruptedException interrupted) {
-            completion.cancel(false);
             Thread.currentThread().interrupt();
             var failure = new InterruptedIOException("Interrupted while decoding classpath images");
             failure.initCause(interrupted);
@@ -152,6 +158,7 @@ public final class ImageDecoding {
             if (failure instanceof Error error) throw error;
             throw new IOException("Could not decode classpath images", failure);
         } finally {
+            completion.cancel(false);
             executor.shutdownNow();
         }
     }

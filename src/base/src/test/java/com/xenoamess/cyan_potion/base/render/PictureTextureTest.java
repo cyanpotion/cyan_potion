@@ -321,6 +321,45 @@ class PictureTextureTest {
     }
 
     @Test
+    void aCompletedImageDecodeDoesNotInterruptTheNextDecodeOnItsWorker(@TempDir Path directory) throws Exception {
+        assumeTrue(Runtime.getRuntime().availableProcessors() >= 2);
+        Path picture = copyClasspathAnchor(directory).resolve("picture.png");
+        int[] pixels = writePicture(picture);
+        byte[] png = Files.readAllBytes(picture);
+        var fixture = new URL(null, "fixture:/picture.png", new URLStreamHandler() {
+            @Override
+            protected URLConnection openConnection(URL url) {
+                return new URLConnection(url) {
+                    @Override public void connect() { }
+                    @Override public long getContentLengthLong() { return png.length; }
+                    @Override public InputStream getInputStream() {
+                        assertFalse(Thread.currentThread().isInterrupted());
+                        return new ByteArrayInputStream(png) {
+                            @Override public void close() {
+                                Thread.currentThread().interrupt();
+                            }
+                        };
+                    }
+                };
+            }
+        });
+        try (var loader = new URLClassLoader(new URL[]{directory.toUri().toURL()},
+                ClassLoader.getPlatformClassLoader()) {
+            @Override public URL getResource(String name) {
+                return name.endsWith(".png") ? fixture : super.getResource(name);
+            }
+        }) {
+            var anchor = loader.loadClass(ClasspathAnchor.class.getName());
+            var names = List.of("first.png", "second.png", "third.png", "fourth.png");
+            var images = ImageDecoding.readResources(anchor, names);
+            assertEquals(names, List.copyOf(images.keySet()));
+            for (var image : images.values()) {
+                assertArrayEquals(pixels, image.getRGB(0, 0, 2, 1, null, 0, 2));
+            }
+        }
+    }
+
+    @Test
     void batchFailureInterruptsAndClosesAnEarlierBlockedResource(@TempDir Path directory) throws Exception {
         assumeTrue(Runtime.getRuntime().availableProcessors() >= 2);
         copyClasspathAnchor(directory);
