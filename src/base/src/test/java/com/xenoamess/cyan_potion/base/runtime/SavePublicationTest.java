@@ -1368,6 +1368,56 @@ class SavePublicationTest {
     }
 
     @Test
+    void runtimeLoadRestoresLargeSnapshotsAfterALaterCallbackFails() {
+        GameManager manager = manager();
+        SaveManager saves = manager.getSaveManager();
+        saves.setCurrentSaveFilePath(temp + "/");
+        saves.init();
+        SaveFileObject current = saves.getCurrentSaveFileObject();
+        RuntimeManager runtime = manager.getRuntimeManager();
+        String previous = "\u6c34\uD83D\uDD25\n\\\"".repeat(16_384);
+        List<TextPayload> live = new ArrayList<>();
+        List<RuntimeVariableStruct> incoming = new ArrayList<>();
+        for (int index = 0; index < 3; index++) {
+            var text = new TextPayload();
+            text.text = previous + index;
+            text.registerTo(runtime);
+            live.add(text);
+            var replacement = new TextPayload();
+            replacement.text = "new " + index;
+            incoming.add(replacement);
+        }
+        var aware = new WriterAwarePayload();
+        aware.value = 41;
+        aware.registerTo(runtime);
+        incoming.add(new WriterAwarePayload());
+        var last = new FailingLoadPayload();
+        last.value = 2;
+        last.registerTo(runtime);
+        var rejected = new FailingLoadPayload();
+        rejected.value = -1;
+        incoming.add(rejected);
+        var slot = saves.getSaveFileObject(1);
+        slot.save(incoming);
+
+        assertThrows(IllegalArgumentException.class, () -> runtime.load(1));
+
+        for (int index = 0; index < live.size(); index++) {
+            assertEquals(previous + index, live.get(index).text);
+        }
+        assertEquals(41, aware.value);
+        assertEquals(2, last.value);
+        assertSame(current, saves.getCurrentSaveFileObject());
+
+        rejected.value = 7;
+        slot.save(incoming);
+        runtime.load(1);
+        assertEquals("new 2", live.get(2).text);
+        assertEquals(7, last.value);
+        assertEquals(slot.getPath(), saves.getCurrentSaveFileObject().getPath());
+    }
+
+    @Test
     void failedLoadKeepsSelectedSlotAndRuntimeValues() throws Exception {
         GameManager manager = manager();
         SaveManager saves = manager.getSaveManager();

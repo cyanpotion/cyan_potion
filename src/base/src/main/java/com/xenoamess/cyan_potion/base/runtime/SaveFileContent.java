@@ -48,45 +48,22 @@ import java.util.List;
 
 
 class SaveFileContentSerializer extends JsonSerializer<SaveFileContent> {
-    private static final int MIN_REUSABLE_CHARS = 16 * 1024;
-    private static final int MAX_REUSABLE_CHARS = 240 * 1024;
-    private static final int BUFFER_GROWTH_INCREMENT = 8 * 1024;
-
     /**
      * {@inheritDoc}
      */
     @Override
     public void serialize(SaveFileContent value, JsonGenerator jsonGenerator, SerializerProvider provider)
             throws IOException {
-        var runtimeWriter = SaveFileContent.runtimeDocumentWriter();
-        var factory = runtimeWriter.getFactory();
-        BufferRecycler recycler = null;
-        char[] reusableChars = null;
-        int preferredCapacity = 0;
-        boolean previousDocumentFits = false;
+        var runtimeWriter = new RuntimeDocumentWriteBatch();
+        var factory = runtimeWriter.factory();
         jsonGenerator.writeStartObject();
         jsonGenerator.writeNumberField(SaveFileContent.STRING_SAVE_TIME, value.getSaveTime());
         jsonGenerator.writeArrayFieldStart(SaveFileContent.STRING_RUNTIME_VARIABLE_STRUCT_LIST);
         for (RuntimeVariableStruct runtimeVariableStruct : value.getRuntimeVariableStructList()) {
             String className = runtimeVariableStruct.getClass().getName();
-            if (preferredCapacity > 0 && (reusableChars == null || reusableChars.length < preferredCapacity)) {
-                reusableChars = new char[preferredCapacity];
-                if (recycler == null) {
-                    recycler = new BufferRecycler();
-                }
-            }
-            String contents = reusableChars == null ? runtimeWriter.writeValueAsString(runtimeVariableStruct)
-                    : writeRuntimeDocument(runtimeWriter, runtimeVariableStruct, recycler, reusableChars);
-            int length = contents.length();
-            factory.streamReadConstraints().validateStringLength(length);
+            String contents = runtimeWriter.write(runtimeVariableStruct);
+            factory.streamReadConstraints().validateStringLength(contents.length());
             SaveFileContent.validateRuntimeDocument(factory, className, contents);
-            // Size the buffer for later documents after observing two sizeable entries in a row.
-            boolean fits = length >= MIN_REUSABLE_CHARS && length <= MAX_REUSABLE_CHARS;
-            if (fits && previousDocumentFits && length > preferredCapacity) {
-                preferredCapacity = (length + BUFFER_GROWTH_INCREMENT - 1)
-                        / BUFFER_GROWTH_INCREMENT * BUFFER_GROWTH_INCREMENT;
-            }
-            previousDocumentFits = fits;
             jsonGenerator.writeStartObject();
             jsonGenerator.writeStringField(SaveFileContent.STRING_CLASS_NAME, className);
             jsonGenerator.writeStringField(SaveFileContent.STRING_RUNTIME_VARIABLE_STRUCT, contents);
@@ -95,9 +72,44 @@ class SaveFileContentSerializer extends JsonSerializer<SaveFileContent> {
         jsonGenerator.writeEndArray();
         jsonGenerator.writeEndObject();
     }
+}
 
-    private static String writeRuntimeDocument(ObjectWriter writer, RuntimeVariableStruct value,
-            BufferRecycler recycler, char[] reusableChars) throws JsonProcessingException {
+/** Reuses character storage across the runtime documents in one save or rollback snapshot. */
+final class RuntimeDocumentWriteBatch {
+    private static final int MIN_REUSABLE_CHARS = 16 * 1024;
+    private static final int MAX_REUSABLE_CHARS = 240 * 1024;
+    private static final int BUFFER_GROWTH_INCREMENT = 8 * 1024;
+
+    private final ObjectWriter writer = SaveFileContent.runtimeDocumentWriter();
+    private BufferRecycler recycler;
+    private char[] reusableChars;
+    private int preferredCapacity;
+    private boolean previousDocumentFits;
+
+    JsonFactory factory() {
+        return writer.getFactory();
+    }
+
+    String write(RuntimeVariableStruct value) throws JsonProcessingException {
+        if (preferredCapacity > 0 && (reusableChars == null || reusableChars.length < preferredCapacity)) {
+            reusableChars = new char[preferredCapacity];
+            if (recycler == null) {
+                recycler = new BufferRecycler();
+            }
+        }
+        String document = reusableChars == null ? writer.writeValueAsString(value) : writeWithBuffer(value);
+        int length = document.length();
+        // Size the buffer for later documents after observing two sizeable entries in a row.
+        boolean fits = length >= MIN_REUSABLE_CHARS && length <= MAX_REUSABLE_CHARS;
+        if (fits && previousDocumentFits && length > preferredCapacity) {
+            preferredCapacity = (length + BUFFER_GROWTH_INCREMENT - 1)
+                    / BUFFER_GROWTH_INCREMENT * BUFFER_GROWTH_INCREMENT;
+        }
+        previousDocumentFits = fits;
+        return document;
+    }
+
+    private String writeWithBuffer(RuntimeVariableStruct value) throws JsonProcessingException {
         // Use the same writer class and generator configuration as ObjectWriter.writeValueAsString.
         recycler.releaseCharBuffer(BufferRecycler.CHAR_TEXT_BUFFER, reusableChars);
         try (var output = new SegmentedStringWriter(recycler)) {
