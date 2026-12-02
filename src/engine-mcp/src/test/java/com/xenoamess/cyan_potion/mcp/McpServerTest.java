@@ -845,12 +845,15 @@ class McpServerTest {
         }
     }
 
-    @Test void screenshotFallsBackToTheLegacyJsonBridge(@TempDir Path directory) throws Exception {
+    @Test void validatesLegacyJsonScreenshotsAndRecoversOnTheSameConnection(@TempDir Path directory) throws Exception {
         var png = new ByteArrayOutputStream();
         assertTrue(ImageIO.write(new BufferedImage(1, 1, BufferedImage.TYPE_INT_RGB), "png", png));
+        byte[] damaged = png.toByteArray();
+        damaged[damaged.length - 1] ^= 1;
         var frame = Map.of("presentationFrame", 32L, "gameStep", 12L);
         byte[] legacyReply = AutomationBridge.JSON.writeValueAsBytes(Map.of(
                 "mimeType", "image/png", "data", png.toByteArray(), "frame", frame));
+        var replyBody = new AtomicReference<>(legacyReply);
         var accept = new AtomicReference<String>();
         HttpServer legacy = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         try {
@@ -859,8 +862,9 @@ class McpServerTest {
                     exchange.getRequestBody().readAllBytes();
                     accept.set(exchange.getRequestHeaders().getFirst("Accept"));
                     exchange.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
-                    exchange.sendResponseHeaders(200, legacyReply.length);
-                    exchange.getResponseBody().write(legacyReply);
+                    byte[] reply = replyBody.get();
+                    exchange.sendResponseHeaders(200, reply.length);
+                    exchange.getResponseBody().write(reply);
                 }
             });
             legacy.start();
@@ -869,7 +873,23 @@ class McpServerTest {
                     "http://127.0.0.1:" + legacy.getAddress().getPort() + "/automation", "token", "test"));
             var mcp = new McpServer(session);
             initialize(mcp);
-            JsonNode result = mcp.process(rpc(2, "tools/call", Map.of("name", "engine_screenshot"))).path("result");
+            var request = Map.of("name", "engine_screenshot");
+            int id = 2;
+            for (Map<String, ?> invalid : List.<Map<String, ?>>of(Map.of(), Map.of("data", 7),
+                    Map.of("data", ""), Map.of("data", "invalid-base64"), Map.of("data", "aGVsbG8="),
+                    Map.of("data", damaged))) {
+                replyBody.set(AutomationBridge.JSON.writeValueAsBytes(invalid));
+                assertToolError(mcp.process(rpc(id++, "tools/call", request)).path("result"),
+                        "Engine response did not contain a complete PNG image");
+            }
+            byte[] trailing = Arrays.copyOf(legacyReply, legacyReply.length + 2);
+            trailing[legacyReply.length] = '{';
+            trailing[legacyReply.length + 1] = '}';
+            replyBody.set(trailing);
+            assertToolError(mcp.process(rpc(id++, "tools/call", request)).path("result"),
+                    "Engine response did not contain a complete PNG image");
+            replyBody.set(legacyReply);
+            JsonNode result = mcp.process(rpc(id, "tools/call", request)).path("result");
             assertEquals("image/png", accept.get());
             assertArrayEquals(png.toByteArray(), result.at("/content/0/data").binaryValue());
             assertEquals(32, result.path("_meta").path("com.xenoamess.cyan-potion/frame").path("presentationFrame").asLong());

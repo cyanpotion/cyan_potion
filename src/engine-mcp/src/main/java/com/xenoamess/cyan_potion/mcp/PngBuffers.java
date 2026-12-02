@@ -20,7 +20,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.Flow;
 
-/** A complete response held in the buffers delivered by the HTTP client. */
+/** A complete PNG held in detached buffers. */
 final class PngBuffers extends JsonSerializable.Base {
     private final List<ByteBuffer> buffers;
     private final int length;
@@ -28,6 +28,10 @@ final class PngBuffers extends JsonSerializable.Base {
     private PngBuffers(List<ByteBuffer> buffers, int length) {
         this.buffers = buffers;
         this.length = length;
+    }
+
+    static PngBuffers wrap(byte[] png) {
+        return new PngBuffers(List.of(ByteBuffer.wrap(png).asReadOnlyBuffer()), png.length);
     }
 
     static HttpResponse.BodySubscriber<PngBuffers> subscriber() {

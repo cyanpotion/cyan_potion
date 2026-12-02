@@ -20,7 +20,7 @@
 
 《英雄道途末》和《余烬堤》的原生场景使用 `drainBeforeDraw()` 处理截图之前的请求，在所有组件绘制完成后调用 `drainAfterDraw()` 读取当前帧。截图后的命令仍在队列中。截图结果的 `_meta["com.xenoamess.cyan-potion/frame"]` 提供 `presentationFrame` 和 `gameStep`。最小化时仍能读取状态和执行操作，截图会报告帧缓冲区不可用。
 
-桥接在发送截图前检查 PNG 签名、首个 `IHDR` 块头和末尾的 `IEND` 块。边界缺失或不匹配时，`engine_screenshot` 返回工具错误。回环 HTTP 默认按块发送含 Base64 的 JSON。明确请求 `Accept: image/png` 时，桥接发送原始 PNG，并在有帧信息时通过 `Cyan-Potion-Presentation-Frame` 和 `Cyan-Potion-Game-Step` 返回帧号。MCP 适配器请求原始 PNG，在写入 stdio 响应时进行 Base64 编码，也可读取旧桥接返回的 JSON。截图容量限制覆盖取帧、编码和发送阶段。
+桥接在发送截图前检查 PNG 签名、首个 `IHDR` 块头和末尾的 `IEND` 块。边界缺失或不匹配时，`engine_screenshot` 返回工具错误。回环 HTTP 默认按块发送含 Base64 的 JSON。明确请求 `Accept: image/png` 时，桥接发送原始 PNG，并在有帧信息时通过 `Cyan-Potion-Presentation-Frame` 和 `Cyan-Potion-Game-Step` 返回帧号。MCP 适配器请求原始 PNG，在写入 stdio 响应时进行 Base64 编码。适配器也可读取旧桥接返回的 JSON，并对解码后的截图核对相同的 PNG 边界。截图容量限制覆盖取帧、编码和发送阶段。
 
 `engine_screenshot` 的排队和取帧共享 20 秒时限，回环 HTTP 等待 40 秒，仓库的 stdio 客户端等待 50 秒，给 PNG 编码和跨进程交付留出时间。桥接为普通命令保留 10 秒排队和执行时限，stdio 适配器等待其他 HTTP 响应的时限为 12 秒。适配器的 HTTP 时限覆盖收到完整正文，超时会取消本次接收并继续处理后续请求。命令响应超时时按结果未知处理。
 

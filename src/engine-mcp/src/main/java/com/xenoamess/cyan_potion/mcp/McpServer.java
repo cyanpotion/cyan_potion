@@ -2,6 +2,7 @@ package com.xenoamess.cyan_potion.mcp;
 
 import com.fasterxml.jackson.core.JsonGenerator;
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.JsonToken;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectReader;
@@ -38,6 +39,7 @@ import java.util.concurrent.TimeoutException;
 public final class McpServer {
     private static final String EVENT_STREAM_METADATA = "com.xenoamess.cyan-potion/eventStreamId";
     private static final String SESSION_RECOVERY = ". Start the game or select its current session file.";
+    private static final String INVALID_PNG_RESPONSE = "Engine response did not contain a complete PNG image";
     private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(12);
     private static final Duration SCREENSHOT_TIMEOUT = Duration.ofSeconds(40);
     private static final ObjectReader GAME_RESPONSES = AutomationBridge.JSON.reader()
@@ -364,7 +366,7 @@ public final class McpServer {
             PngBuffers buffers = response.body().png();
             byte[] png = response.body().bytes();
             if (!(buffers == null ? AutomationBridge.hasPngBoundaries(png) : buffers.hasPngBoundaries())) {
-                throw new IOException("Engine response did not contain a complete PNG image");
+                throw new IOException(INVALID_PNG_RESPONSE);
             }
             if (buffers != null) {
                 image.putPOJO("data", buffers);
@@ -382,14 +384,49 @@ public final class McpServer {
                     .put("presentationFrame", presentation.getAsLong()).put("gameStep", step.getAsLong()) : null;
         } else {
             // Older engines reply with Base64 JSON even when the client requests PNG.
-            JsonNode body = AutomationBridge.JSON.readTree(response.body().bytes());
-            image.put("data", body.path("data").asText());
-            frame = body.path("frame");
+            LegacyScreenshot legacy = readLegacyScreenshot(response.body().bytes());
+            if (streamBinaryImages) {
+                image.putPOJO("data", PngBuffers.wrap(legacy.png()));
+            } else {
+                image.put("data", Base64.getEncoder().encodeToString(legacy.png()));
+            }
+            frame = legacy.frame();
         }
         if (frame != null && frame.isObject()) {
             result.putObject("_meta").set("com.xenoamess.cyan-potion/frame", frame);
         }
         return result;
+    }
+
+    private record LegacyScreenshot(byte[] png, JsonNode frame) { }
+
+    private static LegacyScreenshot readLegacyScreenshot(byte[] document) throws IOException {
+        try (var parser = AutomationBridge.JSON.createParser(document)) {
+            if (parser.nextToken() != JsonToken.START_OBJECT) {
+                throw new IOException(INVALID_PNG_RESPONSE);
+            }
+            byte[] png = null;
+            JsonNode frame = null;
+            while (parser.nextToken() == JsonToken.FIELD_NAME) {
+                String name = parser.currentName();
+                JsonToken value = parser.nextToken();
+                switch (name) {
+                    case "data" -> {
+                        if (value != JsonToken.VALUE_STRING) throw new IOException(INVALID_PNG_RESPONSE);
+                        png = parser.getBinaryValue();
+                    }
+                    case "frame" -> frame = AutomationBridge.JSON.readTree(parser);
+                    default -> parser.skipChildren();
+                }
+            }
+            if (parser.currentToken() != JsonToken.END_OBJECT || parser.nextToken() != null
+                    || !AutomationBridge.hasPngBoundaries(png)) {
+                throw new IOException(INVALID_PNG_RESPONSE);
+            }
+            return new LegacyScreenshot(png, frame);
+        } catch (JsonProcessingException invalid) {
+            throw new IOException(INVALID_PNG_RESPONSE, invalid);
+        }
     }
 
     private record BridgeBody(byte[] bytes, PngBuffers png) { }
