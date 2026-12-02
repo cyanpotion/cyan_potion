@@ -214,6 +214,41 @@ class PictureTextureTest {
     }
 
     @Test
+    void readsLargeArchiveImageAfterTheConfiguredCacheDirectoryMoves(@TempDir Path directory) throws Exception {
+        Path classes = directory.resolve("classes");
+        Path packageDirectory = copyClasspathAnchor(classes);
+        Path png = packageDirectory.resolve("picture.png");
+        int size = 1152;
+        int[] pixels = new Random(69123301).ints(size * size).toArray();
+        var source = new BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB);
+        source.setRGB(0, 0, size, size, pixels, 0, size);
+        assertTrue(ImageIO.write(source, "png", png.toFile()));
+        assertTrue(Files.size(png) > 4 * 1024 * 1024);
+
+        Path archive = directory.resolve("large image resources.jar");
+        writeClasspathArchive(classes, packageDirectory, archive, ZipEntry.DEFLATED);
+        var oldDirectory = ImageIO.getCacheDirectory();
+        boolean oldUseCache = ImageIO.getUseCache();
+        Path cache = Files.createDirectory(directory.resolve("configured cache"));
+        try {
+            ImageIO.setUseCache(true);
+            ImageIO.setCacheDirectory(cache.toFile());
+            Files.move(cache, directory.resolve("moved cache"));
+            try (var loader = new URLClassLoader(new URL[]{archive.toUri().toURL()},
+                    ClassLoader.getPlatformClassLoader())) {
+                Class<?> anchor = loader.loadClass(ClasspathAnchor.class.getName());
+                var image = ImageDecoding.readResource(anchor, "picture.png");
+                assertArrayEquals(pixels, image.getRGB(0, 0, size, size, null, 0, size));
+            }
+            assertEquals(cache.toFile(), ImageIO.getCacheDirectory());
+        } finally {
+            ImageIO.setCacheDirectory(oldDirectory);
+            ImageIO.setUseCache(oldUseCache);
+        }
+        Files.move(archive, directory.resolve("released large image resources.jar"));
+    }
+
+    @Test
     void readsLargeVirtualFileResourcesFromTheirConnection(@TempDir Path directory) throws Exception {
         Path classes = directory.resolve("classes");
         copyClasspathAnchor(classes);

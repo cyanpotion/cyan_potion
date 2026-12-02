@@ -53,7 +53,8 @@ public final class ImageDecoding {
      * Decodes an image using the anchor's resource lookup rules. Resources up to 4 MiB of
      * known encoded length use a per-image memory cache. With disk caching enabled, larger
      * local files opened by the JDK's file handler serve as the seekable input and larger
-     * JAR entries use a disk cache with 64 KiB blocks.
+     * JAR entries use a disk cache with 64 KiB blocks. If the configured ImageIO cache
+     * directory is unavailable, the JAR cache can use the JVM's temporary directory.
      * Uncompressed entries in local JARs may buffer reads from the archive. Other
      * resources use the configured ImageIO cache.
      *
@@ -229,14 +230,21 @@ public final class ImageDecoding {
 
     private static BufferedImage readArchive(InputStream input, long size) throws IOException {
         if (size <= MAX_MEMORY_CACHE_BYTES || !ImageIO.getUseCache()) return read(input, size);
+        var directory = ImageIO.getCacheDirectory();
         BufferedDiskImageInput cache;
         try {
-            cache = new BufferedDiskImageInput(input, ImageIO.getCacheDirectory());
+            cache = new BufferedDiskImageInput(input, directory);
         } catch (IOException | SecurityException unavailable) {
-            return ImageIO.read(input);
+            if (directory == null) return ImageIO.read(input);
+            try {
+                cache = new BufferedDiskImageInput(input, null);
+            } catch (IOException | SecurityException fallbackUnavailable) {
+                unavailable.addSuppressed(fallbackUnavailable);
+                throw unavailable;
+            }
         }
-        try (cache) {
-            return ImageIO.read(cache);
+        try (var stream = cache) {
+            return ImageIO.read(stream);
         }
     }
 
