@@ -65,14 +65,16 @@ public final class AutomationBridge implements AutoCloseable {
     private final SessionDescriptor session;
     // Guarded by the events monitor together with the history it numbers.
     private long sequence;
-    // Receipts are game-thread owned. HTTP workers can report the next request number.
+    // Receipts and the request sequence are game-thread owned.
     private final Map<Long, CommandReceipt> receipts = new LinkedHashMap<>();
-    private volatile long lastRequestSequence;
+    private long lastRequestSequence;
     private boolean closed;
 
     private enum DrainMode { ALL, BEFORE_DRAW, AFTER_DRAW }
 
     private record CommandReceipt(String name, JsonNode arguments, JsonNode result, RuntimeException failure) { }
+
+    private record EventSnapshot(ArrayNode history, long nextRequestSequence) { }
 
     private record Frame(long presentationFrame, long gameStep) { }
 
@@ -199,17 +201,18 @@ public final class AutomationBridge implements AutoCloseable {
                 reply(exchange, 400, Map.of("error", failure.toString()));
                 return;
             }
-            if ("events".equals(request.path("operation").asText())) {
+            if (response instanceof EventSnapshot snapshot) {
                 var headers = exchange.getResponseHeaders();
                 headers.set(EVENT_STREAM_HEADER, eventStreamId);
-                headers.set(NEXT_REQUEST_HEADER, Long.toString(lastRequestSequence + 1));
-                var history = (ArrayNode) response;
+                headers.set(NEXT_REQUEST_HEADER, Long.toString(snapshot.nextRequestSequence()));
+                var history = snapshot.history();
                 if (!history.isEmpty()) {
                     long first = history.get(0).path("sequence").asLong();
                     if (first - eventCursor(request.get("after")) > 1) {
                         headers.set(EVENT_GAP_HEADER, Long.toString(first));
                     }
                 }
+                response = history;
             }
             exchange.getResponseHeaders().set("Cyan-Potion-Queue-Nanos", Long.toString(job.startedAt - job.queuedAt));
             exchange.getResponseHeaders().set("Cyan-Potion-Execution-Nanos", Long.toString(job.executionNanos));
@@ -364,14 +367,14 @@ public final class AutomationBridge implements AutoCloseable {
             };
         }
 
-        JsonNode response = switch (operation) {
+        Object response = switch (operation) {
             case "status" -> {
                 JsonNode state = target.state();
                 yield state == null ? null : state.deepCopy();
             }
             case "commands" -> JSON.valueToTree(target.commands());
             case "command" -> executeCommand(request);
-            case "events" -> eventsAfter(eventCursor(request.get("after")));
+            case "events" -> new EventSnapshot(eventsAfter(eventCursor(request.get("after"))), lastRequestSequence + 1);
             default -> throw new IllegalArgumentException("Unknown automation operation");
         };
         return () -> response;
