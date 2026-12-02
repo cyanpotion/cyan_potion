@@ -965,10 +965,18 @@ class SavePublicationTest {
         assertTrue(Files.size(generation) >= 2L * 1024 * 1024);
         var entries = DataCenter.getObjectMapper().readTree(Files.readString(generation))
                 .path(SaveFileContent.STRING_RUNTIME_VARIABLE_STRUCT_LIST);
+        var callbackEntry = (ObjectNode) entries.get(0);
+        callbackEntry.put(SaveFileContent.STRING_RUNTIME_VARIABLE_STRUCT, " ".repeat(64 * 1024)
+                + callbackEntry.path(SaveFileContent.STRING_RUNTIME_VARIABLE_STRUCT).textValue());
         String legacy = "{\"extension\":{\"flags\":[true,null]},\"runtimeVariableStructList\":"
                 + entries + ",\"saveTime\":\"42\"}";
+        var nested = open(temp.resolve("nested large generation"));
+        nested.save(documents.subList(1, documents.size()));
         var decodes = new AtomicInteger();
-        SavingReadPayload.ON_READ.set(decodes::incrementAndGet);
+        SavingReadPayload.ON_READ.set(() -> {
+            assertEquals(text + 7, ((TextPayload) nested.load().get(7)).text);
+            decodes.incrementAndGet();
+        });
         try {
             Files.writeString(generation, legacy + " {}", StandardCharsets.UTF_16);
             assertThrows(IllegalStateException.class, slot::load);

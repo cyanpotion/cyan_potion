@@ -44,6 +44,7 @@ import lombok.Data;
 import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.StringReader;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -137,12 +138,14 @@ final class RuntimeDocumentWriteBatch {
 class SaveFileContent {
     private static final int LARGE_GENERATION_BYTES = 2 * 1024 * 1024;
     private static final int GENERATION_TEXT_BUFFER_CHARS = 256 * 1024;
+    private static final int STRING_READER_THRESHOLD_CHARS = 32 * 1024;
 
     static SaveFileContent readGeneration(InputStream input, Class<?>[] registeredTypes) throws IOException {
         var reader = DataCenter.getObjectMapper().reader()
                 .with(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
                 .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
-        JsonNode node = reader.readTree(prepareGenerationInput(input, reader.getFactory()));
+        InputStream generationInput = prepareGenerationInput(input, reader.getFactory());
+        JsonNode node = reader.readTree(generationInput);
         if (node == null || !node.isObject()
                 || !node.path(STRING_RUNTIME_VARIABLE_STRUCT_LIST).isArray()) {
             throw new IOException("Invalid save content");
@@ -162,8 +165,9 @@ class SaveFileContent {
 
         SaveFileContent result = new SaveFileContent();
         result.setSaveTime(node.path(STRING_SAVE_TIME).asLong());
+        BufferRecycler recycler = generationInput instanceof GenerationInput generation ? generation.bufferRecycler() : null;
         for (RuntimeDocument document : documents) {
-            result.runtimeVariableStructList.add(readRuntimeDocument(document.json(), document.type()));
+            result.runtimeVariableStructList.add(readRuntimeDocument(document.json(), document.type(), recycler));
         }
         return result;
     }
@@ -189,6 +193,20 @@ class SaveFileContent {
             super(input);
             // Keep typical large embedded documents in one segment for this parse.
             recycler.releaseCharBuffer(BufferRecycler.CHAR_TEXT_BUFFER, new char[GENERATION_TEXT_BUFFER_CHARS]);
+        }
+
+        @Override
+        public BufferRecycler bufferRecycler() {
+            return recycler;
+        }
+    }
+
+    private static final class RuntimeDocumentInput extends StringReader implements BufferRecycler.Gettable {
+        private final BufferRecycler recycler;
+
+        private RuntimeDocumentInput(String document, BufferRecycler recycler) {
+            super(document);
+            this.recycler = recycler;
         }
 
         @Override
@@ -235,7 +253,16 @@ class SaveFileContent {
 
     static RuntimeVariableStruct readRuntimeDocument(String document, Class<? extends RuntimeVariableStruct> type)
             throws IOException {
-        RuntimeVariableStruct value = RuntimeVariableStruct.runtimeDocumentReader(type).readValue(document);
+        return readRuntimeDocument(document, type, null);
+    }
+
+    private static RuntimeVariableStruct readRuntimeDocument(String document, Class<? extends RuntimeVariableStruct> type,
+            BufferRecycler recycler) throws IOException {
+        var reader = RuntimeVariableStruct.runtimeDocumentReader(type);
+        // Jackson also uses a StringReader for these documents, so keep the same parser and settings.
+        RuntimeVariableStruct value = recycler != null && document.length() > STRING_READER_THRESHOLD_CHARS
+                && reader.getFactory().getInputDecorator() == null
+                ? reader.readValue(new RuntimeDocumentInput(document, recycler)) : reader.readValue(document);
         if (value == null) {
             throw new IOException("Missing runtime variable " + type.getName());
         }
