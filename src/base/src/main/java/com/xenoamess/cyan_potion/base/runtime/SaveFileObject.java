@@ -26,6 +26,7 @@ package com.xenoamess.cyan_potion.base.runtime;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.databind.DeserializationConfig;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.xenoamess.cyan_potion.base.DataCenter;
 import com.xenoamess.cyan_potion.base.GamePerformanceProbe;
@@ -88,6 +89,7 @@ public class SaveFileObject {
     static final String STATUS_FILE_NAME = "status";
     private static final String SLOT_LOCK_FILE_NAME = ".save-slot.lock";
     private static final int VALID_ALTERNATE_GENERATION_MASK = (1 << SAVE_FILE_OBJECT_NUM) - 1;
+    private static volatile StatusReadConfig statusReadConfig;
 
     // Keep a monitor only while an operation owns it or is waiting for it.
     private static final List<SlotMonitor> ACTIVE_SLOT_MONITORS = new ArrayList<>();
@@ -601,15 +603,24 @@ public class SaveFileObject {
         }
     }
 
+    private record StatusReadConfig(DeserializationConfig source, DeserializationConfig strict) {
+    }
+
     private static SaveFileObjectStatus readStatus(Path path) throws IOException {
         long started = GamePerformanceProbe.beginWork();
         try (InputStream input = Files.newInputStream(path)) {
-            SaveFileObjectStatus status = DataCenter.getObjectMapper().readerFor(SaveFileObjectStatus.class)
-                    .with(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
-                    .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS,
-                            DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES)
-                    .without(DeserializationFeature.ACCEPT_FLOAT_AS_INT)
-                    .readValue(input);
+            var reader = DataCenter.getObjectMapper().readerFor(SaveFileObjectStatus.class);
+            var configuration = reader.getConfig();
+            var cached = statusReadConfig;
+            if (cached == null || cached.source() != configuration) {
+                var strict = configuration.with(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
+                        .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS,
+                                DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES)
+                        .without(DeserializationFeature.ACCEPT_FLOAT_AS_INT);
+                cached = new StatusReadConfig(configuration, strict);
+                statusReadConfig = cached;
+            }
+            SaveFileObjectStatus status = reader.with(cached.strict()).readValue(input);
             if (status == null || status.getNowIndex() < -1 || status.getNowIndex() >= SAVE_FILE_OBJECT_NUM
                     || (status.getAlternateGenerationMask() & ~VALID_ALTERNATE_GENERATION_MASK) != 0) {
                 throw new IOException("Invalid rotating save index");
