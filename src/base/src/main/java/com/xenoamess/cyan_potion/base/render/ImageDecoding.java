@@ -59,6 +59,9 @@ public final class ImageDecoding {
         }
         var connection = resource.openConnection();
         if (connection instanceof JarURLConnection jar && "file".equals(jar.getJarFileURL().getProtocol())) {
+            if (jar.getEntryName() == null) {
+                throw new IOException("No JAR entry for image resource " + resourceName);
+            }
             // Closing an uncached entry stream also closes its archive handle.
             connection.setUseCaches(false);
         }

@@ -12,6 +12,7 @@ import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InterruptedIOException;
+import java.net.URI;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.net.URLConnection;
@@ -140,15 +141,7 @@ class PictureTextureTest {
         Path png = packageDirectory.resolve("picture.png");
         int[] pixels = writePicture(png);
         Path archive = directory.resolve("image resources.jar");
-        try (var output = new JarOutputStream(Files.newOutputStream(archive));
-             var contents = Files.list(packageDirectory)) {
-            for (Path input : contents.toList()) {
-                var entry = classes.relativize(input).toString().replace('\\', '/');
-                output.putNextEntry(new JarEntry(entry));
-                Files.copy(input, output);
-                output.closeEntry();
-            }
-        }
+        writeClasspathArchive(classes, packageDirectory, archive);
 
         try (var loader = new URLClassLoader(new URL[]{archive.toUri().toURL()},
                 ClassLoader.getPlatformClassLoader())) {
@@ -159,6 +152,41 @@ class PictureTextureTest {
         }
 
         Files.move(archive, directory.resolve("released resources.jar"));
+    }
+
+    @Test
+    void rejectsAnArchiveRootWithoutKeepingItsFileOpen(@TempDir Path directory) throws Exception {
+        Path classes = directory.resolve("classes");
+        Path packageDirectory = copyClasspathAnchor(classes);
+        Path archive = directory.resolve("root resources.jar");
+        writeClasspathArchive(classes, packageDirectory, archive);
+        URL root = URI.create("jar:" + archive.toUri() + "!/").toURL();
+
+        try (var loader = new URLClassLoader(new URL[]{archive.toUri().toURL()},
+                ClassLoader.getPlatformClassLoader()) {
+            @Override
+            public URL getResource(String name) {
+                return name.endsWith("/archive-root.png") ? root : super.getResource(name);
+            }
+        }) {
+            Class<?> anchor = loader.loadClass(ClasspathAnchor.class.getName());
+            assertEquals(root, anchor.getResource("archive-root.png"));
+            assertThrows(IOException.class, () -> ImageDecoding.readResource(anchor, "archive-root.png"));
+        }
+
+        Files.move(archive, directory.resolve("released root resources.jar"));
+    }
+
+    private static void writeClasspathArchive(Path classes, Path packageDirectory, Path archive) throws IOException {
+        try (var output = new JarOutputStream(Files.newOutputStream(archive));
+             var contents = Files.list(packageDirectory)) {
+            for (Path input : contents.toList()) {
+                var entry = classes.relativize(input).toString().replace('\\', '/');
+                output.putNextEntry(new JarEntry(entry));
+                Files.copy(input, output);
+                output.closeEntry();
+            }
+        }
     }
 
     @Test
