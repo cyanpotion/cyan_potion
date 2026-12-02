@@ -1647,12 +1647,14 @@ class McpServerTest {
             }
         };
         Path session = directory.resolve("session.json");
-        var callers = Executors.newFixedThreadPool(2);
+        var callers = Executors.newFixedThreadPool(3);
         try (var bridge = new AutomationBridge(target, session, 0, Duration.ofSeconds(2))) {
             var first = new McpServer(session);
             var second = new McpServer(session);
+            var stateReader = new McpServer(session);
             initialize(first);
             initialize(second);
+            initialize(stateReader);
             String screenshot = rpc(2, "tools/call", Map.of("name", "engine_screenshot"));
 
             var queued = callers.submit(() -> first.process(screenshot).path("result"));
@@ -1661,9 +1663,10 @@ class McpServerTest {
             assertFalse(bridge.drainBeforeDraw());
 
             var left = callers.submit(() -> first.process(screenshot).path("result"));
+            awaitQueuedJobs(bridge, 1);
+            assertTrue(bridge.drainBeforeDraw());
             var right = callers.submit(() -> second.process(screenshot).path("result"));
             awaitQueuedJobs(bridge, 2);
-            assertTrue(bridge.drainBeforeDraw());
             String drawTimeout = "waiting for frame-end capture after the game thread began drawing";
             assertToolError(left.get(5, TimeUnit.SECONDS), drawTimeout);
             assertToolError(right.get(5, TimeUnit.SECONDS), drawTimeout);
@@ -1680,6 +1683,22 @@ class McpServerTest {
             assertEquals(43, frame.path("presentationFrame").asLong());
             assertEquals(8, frame.path("gameStep").asLong());
             assertEquals(1, captures.get());
+
+            var current = callers.submit(() -> first.process(screenshot).path("result"));
+            awaitQueuedJobs(bridge, 1);
+            assertTrue(bridge.drainBeforeDraw());
+            var status = callers.submit(() -> stateReader.process(rpc(3, "tools/call",
+                    Map.of("name", "engine_status"))).path("result"));
+            awaitQueuedJobs(bridge, 2);
+            var behindStatus = callers.submit(() -> second.process(screenshot).path("result"));
+            awaitQueuedJobs(bridge, 3);
+            bridge.drainAfterDraw(44, 9);
+            assertArrayEquals(png, current.get(5, TimeUnit.SECONDS).at("/content/0/data").binaryValue());
+            assertFalse(status.isDone());
+            assertToolError(behindStatus.get(5, TimeUnit.SECONDS), "before the game thread started capture");
+            bridge.drain();
+            assertFalse(status.get(5, TimeUnit.SECONDS).path("isError").asBoolean());
+            assertEquals(2, captures.get());
         } finally {
             callers.shutdownNow();
         }

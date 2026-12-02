@@ -290,7 +290,14 @@ public final class AutomationBridge implements AutoCloseable {
     }
 
     private synchronized boolean enqueue(Job job) {
-        return !closed && jobs.offer(job);
+        if (closed || !jobs.offer(job)) return false;
+        if (screenshotDraw != null && isScreenshot(job)) {
+            for (Job queued : jobs) {
+                if (!isScreenshot(queued)) return true;
+            }
+            job.draw = screenshotDraw;
+        }
+        return true;
     }
 
     private static boolean isScreenshot(Job job) {
@@ -300,8 +307,12 @@ public final class AutomationBridge implements AutoCloseable {
     private synchronized Job takeJob(DrainMode mode) {
         Job job = closed ? null : jobs.peek();
         if (job == null || (mode == DrainMode.BEFORE_DRAW && isScreenshot(job))
-                || (mode == DrainMode.AFTER_DRAW && !isScreenshot(job))) return null;
+                || (mode == DrainMode.AFTER_DRAW && !isScreenshot(job))) {
+            if (mode == DrainMode.AFTER_DRAW) finishScreenshotDraw();
+            return null;
+        }
         jobs.remove();
+        if (mode == DrainMode.AFTER_DRAW) job.draw = screenshotDraw;
         job.owner = Thread.currentThread();
         job.startedAt = System.nanoTime();
         return job;
@@ -331,11 +342,12 @@ public final class AutomationBridge implements AutoCloseable {
 
     private static void logScreenshotTimeout(Job job, Thread owner, long startedAt, String phase,
                                              BooleanSupplier inProgress) {
-        long queueEnd = job.draw == null ? startedAt : job.draw.startedAt;
-        long queuedMillis = TimeUnit.NANOSECONDS.toMillis(queueEnd - job.queuedAt);
-        String beforePhase = queueEnd == startedAt ? "" : ", waited "
-                + TimeUnit.NANOSECONDS.toMillis(startedAt - queueEnd) + " ms for frame-end capture";
-        long phaseMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAt);
+        long elapsedBeforePhase = Math.max(0, startedAt - job.queuedAt);
+        long queuedNanos = job.draw == null ? elapsedBeforePhase : Math.max(0, job.draw.startedAt - job.queuedAt);
+        long queuedMillis = TimeUnit.NANOSECONDS.toMillis(queuedNanos);
+        String beforePhase = queuedNanos == elapsedBeforePhase ? "" : ", waited "
+                + TimeUnit.NANOSECONDS.toMillis(elapsedBeforePhase - queuedNanos) + " ms for frame-end capture";
+        long phaseMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - job.queuedAt - elapsedBeforePhase);
         String message = "Screenshot timed out on " + owner.getName()
                 + " after queued " + queuedMillis + " ms" + beforePhase + ", " + phase + " " + phaseMillis + " ms";
         StackTraceElement[] stack = inProgress.getAsBoolean() ? owner.getStackTrace() : null;
