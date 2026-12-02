@@ -579,11 +579,17 @@ public class Texture extends NormalResource implements Bindable {
         final int entireWidth = bufferedImage.getWidth();
         final int entireHeight = bufferedImage.getHeight();
         // Subclasses may override the public ARGB crop upload.
-        if (texture.getClass() == Texture.class && bufferedImage.getType() == BufferedImage.TYPE_4BYTE_ABGR
+        int imageType = bufferedImage.getType();
+        if (texture.getClass() == Texture.class
+                && (imageType == BufferedImage.TYPE_4BYTE_ABGR || imageType == BufferedImage.TYPE_3BYTE_BGR)
                 && bufferedImage.getColorModel().getColorSpace().isCS_sRGB()) {
             ByteBuffer pixels = MemoryUtil.memAlloc(rgbaByteCount(entireWidth, entireHeight));
             try {
-                copyAbgrImageAsRgba(bufferedImage, pixels);
+                if (imageType == BufferedImage.TYPE_3BYTE_BGR) {
+                    copyBgrImageAsRgba(bufferedImage, pixels);
+                } else {
+                    copyAbgrImageAsRgba(bufferedImage, pixels);
+                }
                 texture.bake(entireWidth, entireHeight, pixels.flip());
             } finally {
                 MemoryUtil.memFree(pixels);
@@ -596,6 +602,25 @@ public class Texture extends NormalResource implements Bindable {
                 pixelsRaw);
 
         return true;
+    }
+
+    private static void copyBgrImageAsRgba(BufferedImage image, ByteBuffer pixels) {
+        var raster = image.getRaster();
+        int width = image.getWidth();
+        byte[] row = new byte[width * 3];
+        ByteOrder originalOrder = pixels.order();
+        pixels.order(ByteOrder.BIG_ENDIAN);
+        for (int y = 0; y < image.getHeight(); y++) {
+            // The raster returns RGB triples in band order.
+            row = (byte[]) raster.getDataElements(0, y, width, 1, row);
+            for (int i = 0; i < row.length; i += 3) {
+                int red = Byte.toUnsignedInt(row[i]);
+                int green = Byte.toUnsignedInt(row[i + 1]);
+                int blue = Byte.toUnsignedInt(row[i + 2]);
+                pixels.putInt((red << 24) | (green << 16) | (blue << 8) | 255);
+            }
+        }
+        pixels.order(originalOrder);
     }
 
     static void copyAbgrImageAsRgba(BufferedImage image, ByteBuffer pixels) {
