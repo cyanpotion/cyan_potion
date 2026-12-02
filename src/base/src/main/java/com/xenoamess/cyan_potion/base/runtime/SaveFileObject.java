@@ -126,7 +126,7 @@ public class SaveFileObject {
                 }
                 return;
             }
-            try (var monitor = lockSlotInThisProcess();
+            try (var monitor = lockSlotInThisProcess(directory);
                  var channel = openSlotLockForReading();
                  var access = channel == null ? null : channel.lock()) {
                 if (channel != null && channel.writable() && needsStatusInitialization()) {
@@ -166,13 +166,15 @@ public class SaveFileObject {
         }
         local = local.normalize();
         if (path.indexOf('%') >= 0 && Files.notExists(local, LinkOption.NOFOLLOW_LINKS)) {
+            Path decoded;
             try {
-                Path decoded = resolveResourcePath(path);
-                if (hasSaveFiles(decoded)) {
-                    return decoded;
-                }
+                decoded = resolveResourcePath(path);
             } catch (IOException | URISyntaxException | InvalidPathException ignored) {
                 // A valid native path may contain characters rejected by the old URI parser.
+                return local;
+            }
+            if (hasSaveFiles(decoded) && Files.notExists(local, LinkOption.NOFOLLOW_LINKS)) {
+                return decoded;
             }
         }
         return local;
@@ -211,9 +213,9 @@ public class SaveFileObject {
         }
     }
 
-    static boolean hasSaveFiles(Path directory) {
+    static boolean hasSaveFiles(Path directory) throws IOException {
         return Files.isDirectory(directory)
-                && (firstExistingGenerationFile(directory) >= 0 || hasSaveStatus(directory, true));
+                && (firstExistingGenerationFile(directory) >= 0 || hasSaveFilesAfterLock(directory, true));
     }
 
     private static boolean hasSaveStatus(Path directory, boolean includeEmptyStatus) {
@@ -239,10 +241,23 @@ public class SaveFileObject {
         return firstExistingGenerationFile(directory, 0);
     }
 
-    static boolean hasSaveFilesForLegacyUri(Path directory) {
+    static boolean hasSaveFilesForLegacyUri(Path directory) throws IOException {
         return generationExists(directory, 0)
                 || (!Files.notExists(directory, LinkOption.NOFOLLOW_LINKS)
-                && (firstExistingGenerationFile(directory, 1) >= 0 || hasSaveStatus(directory, false)));
+                && (firstExistingGenerationFile(directory, 1) >= 0 || hasSaveFilesAfterLock(directory, false)));
+    }
+
+    private static boolean hasSaveFilesAfterLock(Path directory, boolean includeEmptyStatus) throws IOException {
+        Path lockPath = directory.resolve(SLOT_LOCK_FILE_NAME);
+        if (Files.notExists(lockPath, LinkOption.NOFOLLOW_LINKS)) {
+            return hasSaveStatus(directory, includeEmptyStatus);
+        }
+        // A writer may still be publishing the first generation of an apparently empty legacy slot.
+        try (var monitor = lockSlotInThisProcess(directory);
+             var channel = monitor.lock.getHoldCount() == 1 ? openExistingSlotLock(lockPath) : null;
+             var access = channel == null ? null : channel.lock()) {
+            return hasSaveStatus(directory, includeEmptyStatus) || firstExistingGenerationFile(directory) >= 0;
+        }
     }
 
     private static int firstExistingGenerationFile(Path directory, int firstIndex) {
@@ -296,7 +311,7 @@ public class SaveFileObject {
     }
 
     private PublishedGeneration openPublishedGeneration(boolean requirePublished) throws IOException {
-        try (var monitor = lockSlotInThisProcess()) {
+        try (var monitor = lockSlotInThisProcess(directory)) {
             // A failed indexed load of an old empty slot must leave its on-disk state alone.
             if (requirePublished && Files.notExists(directory.resolve(SLOT_LOCK_FILE_NAME), LinkOption.NOFOLLOW_LINKS)
                     && readStatus(statusPath).getNowIndex() == -1) {
@@ -329,7 +344,7 @@ public class SaveFileObject {
     }
 
     private void recordLastLoadTime() {
-        try (var monitor = lockSlotInThisProcess();
+        try (var monitor = lockSlotInThisProcess(directory);
              var channel = openSlotLockChannel();
              var access = channel.lock()) {
             // A newer generation may have been published while this one was being decoded.
@@ -374,7 +389,7 @@ public class SaveFileObject {
                 }
                 String version = gameVersion();
                 long lockStarted = GamePerformanceProbe.beginWork();
-                try (var monitor = lockSlotInThisProcess();
+                try (var monitor = lockSlotInThisProcess(directory);
                      var channel = openSlotLockChannel();
                      var access = channel.lock()) {
                     GamePerformanceProbe.endWork(GamePerformanceProbe.Work.SAVE_SLOT_LOCK, lockStarted);
@@ -449,13 +464,13 @@ public class SaveFileObject {
         }
     }
 
-    private SlotMonitor lockSlotInThisProcess() {
-        SlotMonitor monitor = reserveSlotMonitor();
+    private static SlotMonitor lockSlotInThisProcess(Path directory) {
+        SlotMonitor monitor = reserveSlotMonitor(directory);
         monitor.lock.lock();
         return monitor;
     }
 
-    private SlotMonitor reserveSlotMonitor() {
+    private static SlotMonitor reserveSlotMonitor(Path directory) {
         long checkedThrough = 0;
         while (true) {
             SlotMonitor[] candidates;
@@ -470,7 +485,7 @@ public class SaveFileObject {
                     }
                     if (active.registration <= checkedThrough) firstUnchecked = index + 1;
                 }
-                if (firstUnchecked == size) return registerSlotMonitor();
+                if (firstUnchecked == size) return registerSlotMonitor(directory);
                 candidates = ACTIVE_SLOT_MONITORS.subList(firstUnchecked, size).toArray(SlotMonitor[]::new);
                 checkedThrough = slotMonitorRegistrations;
             }
@@ -488,7 +503,7 @@ public class SaveFileObject {
         }
     }
 
-    private SlotMonitor registerSlotMonitor() {
+    private static SlotMonitor registerSlotMonitor(Path directory) {
         var monitor = new SlotMonitor(directory, ++slotMonitorRegistrations);
         monitor.users = 1;
         ACTIVE_SLOT_MONITORS.add(monitor);
@@ -533,6 +548,23 @@ public class SaveFileObject {
     private FileChannel openSlotLockChannel() throws IOException {
         return FileChannel.open(directory.resolve(SLOT_LOCK_FILE_NAME), StandardOpenOption.CREATE,
                 StandardOpenOption.WRITE);
+    }
+
+    private static SlotLockChannel openExistingSlotLock(Path lockPath) throws IOException {
+        try {
+            return new SlotLockChannel(FileChannel.open(lockPath, StandardOpenOption.READ), false);
+        } catch (NoSuchFileException absent) {
+            return null;
+        } catch (IOException readFailure) {
+            try {
+                return new SlotLockChannel(FileChannel.open(lockPath, StandardOpenOption.WRITE), true);
+            } catch (NoSuchFileException absent) {
+                return null;
+            } catch (IOException writeFailure) {
+                readFailure.addSuppressed(writeFailure);
+                throw readFailure;
+            }
+        }
     }
 
     private SlotLockChannel openSlotLockForReading() throws IOException {
@@ -601,7 +633,7 @@ public class SaveFileObject {
      * @return a detached snapshot of the published status
      */
     protected SaveFileObjectStatus getSaveFileObjectStatus() {
-        try (var monitor = lockSlotInThisProcess()) {
+        try (var monitor = lockSlotInThisProcess(directory)) {
             return readStatus(statusPath);
         } catch (IOException failure) {
             throw new IllegalStateException("Cannot read save status " + statusPath, failure);
@@ -621,7 +653,7 @@ public class SaveFileObject {
      * @return whether the published file is available
      */
     public boolean exist() {
-        try (var monitor = lockSlotInThisProcess();
+        try (var monitor = lockSlotInThisProcess(directory);
              var channel = openSlotLockForReading();
              var access = channel == null ? null : channel.lock()) {
             Path contentPath = currentGenerationPath(readStatus(statusPath));

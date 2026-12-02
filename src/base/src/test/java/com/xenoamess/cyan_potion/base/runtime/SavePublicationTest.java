@@ -14,6 +14,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.sun.nio.file.ExtendedOpenOption;
 import com.xenoamess.cyan_potion.base.DataCenter;
 import com.xenoamess.cyan_potion.base.GameManager;
+import com.xenoamess.cyan_potion.base.io.AtomicFile;
 import com.xenoamess.cyan_potion.base.setting_file.GameSettings;
 import groovy.lang.GroovyClassLoader;
 import groovy.lang.GroovyObject;
@@ -1996,6 +1997,78 @@ class SavePublicationTest {
         assertEquals(7, readGeneration(root.resolve("winter%20town/0"), 0));
         assertFalse(empty.exist());
         assertEquals(untouched, Files.readString(oldStatus));
+    }
+
+    @Test
+    void decodedUriSelectionWaitsForTheFirstLegacyPublication() throws Exception {
+        Path root = Files.createDirectory(temp.resolve("URI publication"));
+        assertLegacySelectionWaitsForPublication(root.toUri().toString(), "winter%20town",
+                root.resolve("winter town/0"), root.resolve("winter%20town/0"), false);
+    }
+
+    @Test
+    void concatenatedSelectionWaitsForTheFirstLegacyPublication() throws Exception {
+        Path root = Files.createDirectory(temp.resolve("concatenated publication"));
+        assertLegacySelectionWaitsForPublication(root.toString(), "save-test",
+                temp.resolve("concatenated publicationsave-test/0"), root.resolve("save-test/0"), false);
+    }
+
+    @Test
+    void decodedNativeRootSelectionWaitsForTheFirstLegacyPublication() throws Exception {
+        Path literalRoot = Files.createDirectory(temp.resolve("native%20publication"));
+        assertLegacySelectionWaitsForPublication(literalRoot + File.separator, "save-test",
+                temp.resolve("native publication/save-test/0"), literalRoot.resolve("save-test/0"), false);
+    }
+
+    @Test
+    void literalUriSlotCreatedDuringLegacyPublicationTakesPriority() throws Exception {
+        Path root = Files.createDirectory(temp.resolve("URI publication and new slot"));
+        assertLegacySelectionWaitsForPublication(root.toUri().toString(), "winter%20town",
+                root.resolve("winter town/0"), root.resolve("winter%20town/0"), true);
+    }
+
+    private void assertLegacySelectionWaitsForPublication(String root, String gameName, Path legacy,
+                                                         Path configured, boolean createConfigured) throws Exception {
+        open(legacy);
+        Path donor = temp.resolve("published donor");
+        open(donor).save(List.of(new Payload(7)));
+        Path coordination = Files.createDirectory(temp.resolve("legacy publication holder")).toRealPath();
+        Path release = coordination.resolve("release");
+        Process holder = startLockHolder(legacy.resolve(".save-slot.lock"), coordination);
+        var reader = Executors.newSingleThreadExecutor();
+        try (var output = holder.getInputStream()) {
+            awaitLockHolder(coordination.resolve("ready"), holder, output);
+            var readerThread = new AtomicReference<Thread>();
+            var opening = reader.submit(() -> {
+                readerThread.set(Thread.currentThread());
+                return openSaveRoot(root, gameName);
+            });
+            assertThrows(TimeoutException.class, () -> opening.get(1, TimeUnit.SECONDS));
+            awaitFileLock(readerThread);
+            assertTrue(Files.notExists(configured));
+            if (createConfigured) {
+                open(configured.toUri().toString()).save(List.of(new Payload(9)));
+            }
+            Files.copy(donor.resolve("0"), legacy.resolve("0"));
+            AtomicFile.replace(legacy.resolve("status"), stream -> Files.copy(donor.resolve("status"), stream));
+            Files.createFile(release);
+            assertEquals(createConfigured ? 9 : 7, loadValue(opening.get(10, TimeUnit.SECONDS)));
+            if (!createConfigured) {
+                assertTrue(Files.notExists(configured));
+            }
+            assertTrue(holder.waitFor(10, TimeUnit.SECONDS), "Holder did not release the slot");
+            assertEquals(0, holder.exitValue(),
+                    new String(output.readNBytes(WRITER_DIAGNOSTIC_BYTES), StandardCharsets.UTF_8));
+        } finally {
+            try {
+                Files.writeString(release, "");
+                stopWriter(holder);
+            } finally {
+                reader.shutdownNow();
+                assertTrue(reader.awaitTermination(5, TimeUnit.SECONDS));
+            }
+        }
+        assertEquals(7, loadValue(open(legacy)));
     }
 
     @Test
