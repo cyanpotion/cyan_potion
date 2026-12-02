@@ -31,6 +31,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
+import java.util.zip.CRC32;
+import java.util.zip.ZipEntry;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -142,19 +144,26 @@ class PictureTextureTest {
         Path classes = directory.resolve("classes");
         Path packageDirectory = copyClasspathAnchor(classes);
         Path png = packageDirectory.resolve("picture.png");
-        int[] pixels = writePicture(png);
-        Path archive = directory.resolve("image resources.jar");
-        writeClasspathArchive(classes, packageDirectory, archive);
+        int width = 160;
+        int height = 144;
+        int[] pixels = new Random(183).ints(width * height).toArray();
+        var source = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
+        source.setRGB(0, 0, width, height, pixels, 0, width);
+        assertTrue(ImageIO.write(source, "png", png.toFile()));
+        assertTrue(Files.size(png) > 64 * 1024);
 
-        try (var loader = new URLClassLoader(new URL[]{archive.toUri().toURL()},
-                ClassLoader.getPlatformClassLoader())) {
-            Class<?> anchor = loader.loadClass(ClasspathAnchor.class.getName());
-            assertEquals("jar", anchor.getResource("picture.png").getProtocol());
-            BufferedImage image = ImageDecoding.readResource(anchor, "picture.png");
-            assertArrayEquals(pixels, image.getRGB(0, 0, 2, 1, null, 0, 2));
+        for (int method : List.of(ZipEntry.DEFLATED, ZipEntry.STORED)) {
+            Path archive = directory.resolve("image resources " + method + ".jar");
+            writeClasspathArchive(classes, packageDirectory, archive, method);
+            try (var loader = new URLClassLoader(new URL[]{archive.toUri().toURL()},
+                    ClassLoader.getPlatformClassLoader())) {
+                Class<?> anchor = loader.loadClass(ClasspathAnchor.class.getName());
+                assertEquals("jar", anchor.getResource("picture.png").getProtocol());
+                BufferedImage image = ImageDecoding.readResource(anchor, "picture.png");
+                assertArrayEquals(pixels, image.getRGB(0, 0, width, height, null, 0, width));
+            }
+            Files.move(archive, directory.resolve("released resources " + method + ".jar"));
         }
-
-        Files.move(archive, directory.resolve("released resources.jar"));
     }
 
     @Test
@@ -201,7 +210,7 @@ class PictureTextureTest {
         Path classes = directory.resolve("classes");
         Path packageDirectory = copyClasspathAnchor(classes);
         Path archive = directory.resolve("root resources.jar");
-        writeClasspathArchive(classes, packageDirectory, archive);
+        writeClasspathArchive(classes, packageDirectory, archive, ZipEntry.DEFLATED);
         URL root = URI.create("jar:" + archive.toUri() + "!/").toURL();
 
         try (var loader = new URLClassLoader(new URL[]{archive.toUri().toURL()},
@@ -219,13 +228,22 @@ class PictureTextureTest {
         Files.move(archive, directory.resolve("released root resources.jar"));
     }
 
-    private static void writeClasspathArchive(Path classes, Path packageDirectory, Path archive) throws IOException {
+    private static void writeClasspathArchive(Path classes, Path packageDirectory, Path archive, int method)
+            throws IOException {
         try (var output = new JarOutputStream(Files.newOutputStream(archive));
              var contents = Files.list(packageDirectory)) {
             for (Path input : contents.toList()) {
-                var entry = classes.relativize(input).toString().replace('\\', '/');
-                output.putNextEntry(new JarEntry(entry));
-                Files.copy(input, output);
+                var entry = new JarEntry(classes.relativize(input).toString().replace('\\', '/'));
+                byte[] bytes = Files.readAllBytes(input);
+                entry.setMethod(method);
+                if (method == ZipEntry.STORED) {
+                    var checksum = new CRC32();
+                    checksum.update(bytes);
+                    entry.setSize(bytes.length);
+                    entry.setCrc(checksum.getValue());
+                }
+                output.putNextEntry(entry);
+                output.write(bytes);
                 output.closeEntry();
             }
         }

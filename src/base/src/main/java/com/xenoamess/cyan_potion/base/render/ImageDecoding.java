@@ -11,6 +11,7 @@ import javax.imageio.ImageIO;
 import javax.imageio.stream.ImageInputStreamImpl;
 import javax.imageio.stream.MemoryCacheImageInputStream;
 import java.awt.image.BufferedImage;
+import java.io.BufferedInputStream;
 import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.IOException;
@@ -31,10 +32,12 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReferenceArray;
+import java.util.zip.ZipEntry;
 
 /** Decodes image assets using the installed ImageIO readers. */
 public final class ImageDecoding {
     private static final long MAX_MEMORY_CACHE_BYTES = 4L * 1024 * 1024;
+    private static final int ARCHIVE_READ_BUFFER_BYTES = 64 * 1024;
     private static final int BATCH_STALL_SECONDS = 5;
     private static final boolean BATCH_DIAGNOSTICS = Boolean.getBoolean("cyanPotion.imageDecodeDiagnostics");
 
@@ -46,7 +49,8 @@ public final class ImageDecoding {
      * known encoded length use a per-image memory cache. With disk caching enabled, larger
      * local files opened by the JDK's file handler serve as the seekable input and larger
      * JAR entries use a disk cache with 64 KiB blocks.
-     * Other resources use the configured ImageIO cache.
+     * Uncompressed entries in local JARs may buffer reads from the archive. Other
+     * resources use the configured ImageIO cache.
      *
      * @param anchor the class used to resolve the resource
      * @param resourceName the resource name, absolute or relative to the anchor
@@ -59,16 +63,11 @@ public final class ImageDecoding {
             throw new FileNotFoundException(resourceName);
         }
         var connection = resource.openConnection();
-        if (connection instanceof JarURLConnection jar && "file".equals(jar.getJarFileURL().getProtocol())) {
-            if (jar.getEntryName() == null) {
-                throw new IOException("No JAR entry for image resource " + resourceName);
-            }
-            // Closing an uncached entry stream also closes its archive handle.
-            connection.setUseCaches(false);
+        if (connection instanceof JarURLConnection jar) {
+            return readResourceArchive(jar, resourceName);
         }
         try (var input = connection.getInputStream()) {
             long size = connection.getContentLengthLong();
-            if (connection instanceof JarURLConnection) return readArchive(input, size);
             if (size > MAX_MEMORY_CACHE_BYTES && ImageIO.getUseCache()) {
                 File file = localResourceFile(connection);
                 if (file != null) return ImageIO.read(file);
@@ -194,6 +193,27 @@ public final class ImageDecoding {
             throw new IOException("No image reader recognized " + name);
         }
         return image;
+    }
+
+    private static BufferedImage readResourceArchive(JarURLConnection archive, String name) throws IOException {
+        boolean local = "file".equals(archive.getJarFileURL().getProtocol());
+        if (local) {
+            if (archive.getEntryName() == null) {
+                throw new IOException("No JAR entry for image resource " + name);
+            }
+            // Closing an uncached entry stream also closes its archive handle.
+            archive.setUseCaches(false);
+        }
+        try (var input = archive.getInputStream()) {
+            long size = archive.getContentLengthLong();
+            if (local && size >= ARCHIVE_READ_BUFFER_BYTES && size <= MAX_MEMORY_CACHE_BYTES
+                    && archive.getClass().getModule() == JarURLConnection.class.getModule()
+                    && archive.getJarEntry().getMethod() == ZipEntry.STORED) {
+                // Stored entries have no inflater to batch the image reader's small reads.
+                return read(new BufferedInputStream(input, ARCHIVE_READ_BUFFER_BYTES), size);
+            }
+            return readArchive(input, size);
+        }
     }
 
     private static BufferedImage readArchive(InputStream input, long size) throws IOException {
