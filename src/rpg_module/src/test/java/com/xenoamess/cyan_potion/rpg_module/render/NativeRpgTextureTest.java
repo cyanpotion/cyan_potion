@@ -21,7 +21,9 @@ import org.lwjgl.system.MemoryStack;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @EnabledIfEnvironmentVariable(named = "CYAN_POTION_NATIVE_TESTS", matches = "true")
@@ -176,6 +178,7 @@ class NativeRpgTextureTest {
             assertRegularAtlasReadback(RpgAtlasLayoutTest.stockAtlas("rpd_tileset_A5"), TextureUtils.STRING_A5, 1);
             assertRegularAtlasReadback(RpgAtlasLayoutTest.stockAtlas("rpd_tileset_B"), TextureUtils.STRING_B, 2);
             assertRegularAtlasReadback(cAtlas, TextureUtils.STRING_C, 2);
+            assertDoesNotThrow(() -> assertRegularAtlasResize(directory.resolve("resized atlas.png")));
         });
     }
 
@@ -189,6 +192,11 @@ class NativeRpgTextureTest {
             assertTrue(TextureUtils.loadAsTilesetTextures8(tiles.get(0)));
             int firstHandle = tiles.get(0).getGlTexture2DInt();
             Texture reloaded = tiles.get(tiles.size() - 1);
+            Texture another = tiles.get(tiles.size() / 2);
+            reloaded.close();
+            another.close();
+            assertTrue(TextureUtils.loadAsTilesetTextures8(reloaded));
+            assertTrue(another.isInMemory());
             reloaded.close();
             assertTrue(TextureUtils.loadAsTilesetTextures8(reloaded));
             assertEquals(firstHandle, tiles.get(0).getGlTexture2DInt());
@@ -204,6 +212,38 @@ class NativeRpgTextureTest {
             }
             assertEquals(RpgAtlasLayoutTest.regularAtlasChecksum(source, groups), checksum.getValue());
             assertEquals(GL11.GL_NO_ERROR, GL11.glGetError());
+        }
+    }
+
+    private static void assertRegularAtlasResize(Path atlas) throws IOException {
+        int width = 64;
+        int tileSize = width / 16;
+        String type = TextureUtils.STRING_B;
+        String path = atlas.toUri().toString();
+        var original = new BufferedImage(width, tileSize * 2, BufferedImage.TYPE_INT_ARGB);
+        assertTrue(ImageIO.write(original, "png", atlas.toFile()));
+        try (GameManager manager = new GameManager()) {
+            manager.getDataCenter().setGameSettings(new GameSettings(null));
+            var resources = manager.getResourceManager();
+            var tiles = TextureUtils.getTilesetTextures8(resources, type, path, 2);
+            var requested = resources.getResource(ResourceInfo.of(Texture.class, type, path, "1", "15"));
+            assertNotNull(requested);
+            assertTrue(TextureUtils.loadAsTilesetTextures8(requested));
+            int firstHandle = tiles.get(0).getGlTexture2DInt();
+
+            requested.close();
+            assertTrue(ImageIO.write(original.getSubimage(0, 0, width, tileSize), "png", atlas.toFile()));
+            assertTrue(TextureUtils.loadAsTilesetTextures8(requested));
+            assertFalse(requested.isInMemory());
+
+            var expanded = new BufferedImage(width, tileSize * 3, BufferedImage.TYPE_INT_ARGB);
+            assertTrue(ImageIO.write(expanded, "png", atlas.toFile()));
+            assertTrue(TextureUtils.loadAsTilesetTextures8(requested));
+            assertTrue(requested.isInMemory());
+            var newTile = resources.getResource(ResourceInfo.of(Texture.class, type, path, "1", "23"));
+            assertNotNull(newTile);
+            assertTrue(newTile.isInMemory());
+            assertEquals(firstHandle, tiles.get(0).getGlTexture2DInt());
         }
     }
 

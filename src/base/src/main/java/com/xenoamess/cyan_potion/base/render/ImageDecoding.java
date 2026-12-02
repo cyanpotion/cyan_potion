@@ -33,6 +33,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReferenceArray;
+import java.util.function.BiFunction;
 import java.util.zip.ZipEntry;
 
 /** Decodes image assets using the installed ImageIO readers. */
@@ -285,6 +286,25 @@ public final class ImageDecoding {
             throws IOException {
         Objects.checkIndex(column, columns);
         Objects.checkIndex(row, rows);
+        return readLocalPngRegion(content, (imageWidth, imageHeight) -> {
+            int width = imageWidth / columns;
+            int height = imageHeight / rows;
+            return width == 0 || height == 0 ? null : new Rectangle(column * width, row * height, width, height);
+        });
+    }
+
+    /**
+     * Reads a selected region of a local, noninterlaced image with the JDK PNG reader.
+     *
+     * @param content the source file
+     * @param regionForImage selects a nonempty region within the image width and height, or returns null to decline
+     * @return the selected region, or {@code null} if regional decoding is unavailable or declined
+     * @throws IOException if the source cannot be read or decoded
+     */
+    public static BufferedImage readLocalPngRegion(FileContent content,
+                                                   BiFunction<Integer, Integer, Rectangle> regionForImage)
+            throws IOException {
+        Objects.requireNonNull(regionForImage);
         var file = content.getFile();
         if (!"file".equals(file.getName().getScheme())
                 || !file.getFileSystem().hasCapability(Capability.RANDOM_ACCESS_READ)) return null;
@@ -302,11 +322,10 @@ public final class ImageDecoding {
                 if (input.read() != 0) return null;
                 input.seek(0);
                 reader.setInput(input, true, true);
-                int width = reader.getWidth(0) / columns;
-                int height = reader.getHeight(0) / rows;
-                if (width == 0 || height == 0) return null;
+                Rectangle region = regionForImage.apply(reader.getWidth(0), reader.getHeight(0));
+                if (region == null) return null;
                 var parameters = reader.getDefaultReadParam();
-                parameters.setSourceRegion(new Rectangle(column * width, row * height, width, height));
+                parameters.setSourceRegion(region);
                 return reader.read(0, parameters);
             } finally {
                 reader.dispose();

@@ -38,6 +38,7 @@ import org.lwjgl.system.MemoryUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.awt.Rectangle;
 import java.awt.image.BufferedImage;
 import java.io.FileNotFoundException;
 import java.io.IOException;
@@ -193,11 +194,10 @@ public class TextureUtils {
 
     private static boolean tryReloadWalkingFrame(Texture texture, FileObject file, int peopleIndex, int frame,
                                                  boolean singleCharacter) {
-        if (texture.getClass() != Texture.class || texture.isInMemory() || file == null
+        if (texture.getClass() != Texture.class || texture.isInMemory()
                 || frame < 0 || frame >= WALKING_CHARACTER_FRAME_COUNT
                 || (!singleCharacter && (peopleIndex < 0 || peopleIndex >= WALKING_ATLAS_CHARACTER_COUNT))
-                || !"file".equals(file.getName().getScheme())
-                || !file.getName().getBaseName().toLowerCase(Locale.ROOT).endsWith(".png")) {
+                || !isLocalPng(file)) {
             return false;
         }
         var resources = texture.getResourceManager();
@@ -218,13 +218,22 @@ public class TextureUtils {
         }
         if (cell == null) return false;
 
+        uploadAtlasCell(texture, cell);
+        return true;
+    }
+
+    private static boolean isLocalPng(FileObject file) {
+        return file != null && "file".equals(file.getName().getScheme())
+                && file.getName().getBaseName().toLowerCase(Locale.ROOT).endsWith(".png");
+    }
+
+    private static void uploadAtlasCell(Texture texture, BufferedImage cell) {
         int width = cell.getWidth();
         int height = cell.getHeight();
         texture.bake(width, height, width, height, 0, 0, cell.getRGB(0, 0, width, height, null, 0, width));
         if ((texture.getGlTexture2DInt() == -1) == texture.isInMemory()) {
             throw new TextureStateDisorderException(texture);
         }
-        return true;
     }
 
     private static boolean otherWalkingFramesResident(ResourceManager resources, String path, int selected,
@@ -285,7 +294,9 @@ public class TextureUtils {
         }
 
         String atlasPath = resourceInfo.getFileString();
-        BufferedImage bufferedImage = readTilesetAtlas(resourceInfo.getFileObject(), atlasPath);
+        FileObject atlasFile = resourceInfo.getFileObject();
+        if (tryReloadTilesetTile(texture, atlasFile, columnNum)) return true;
+        BufferedImage bufferedImage = readTilesetAtlas(atlasFile, atlasPath);
         final int entireWidth = bufferedImage.getWidth();
         final int entireHeight = bufferedImage.getHeight();
         final int tileSize = tilesetCellSize(entireWidth, entireHeight, columnNum, resourceType, atlasPath);
@@ -331,6 +342,73 @@ public class TextureUtils {
         } finally {
             MemoryUtil.memFree(pixels);
         }
+    }
+
+    private static boolean tryReloadTilesetTile(Texture texture, FileObject file, int columns) {
+        if (texture.getClass() != Texture.class || texture.isInMemory() || !isLocalPng(file)) return false;
+
+        var info = texture.getResourceInfo();
+        String[] values = info.getValues();
+        if (values.length != 2) return false;
+        int group;
+        int index;
+        try {
+            group = Integer.parseInt(values[0]);
+            index = Integer.parseInt(values[1]);
+        } catch (NumberFormatException invalidIndex) {
+            return false;
+        }
+        if (group < 0 || group >= columns || index < 0) return false;
+
+        var resources = texture.getResourceManager();
+        String type = info.getType();
+        String path = info.getFileString();
+        if (resources.getResource(ResourceInfo.of(Texture.class, type, path, Integer.toString(group),
+                Integer.toString(index))) != texture) return false;
+        int residentRows = residentTilesetRows(resources, type, path, columns, group, index);
+        int row = index / 8;
+        if (row >= residentRows) return false;
+
+        BufferedImage cell;
+        try {
+            cell = ImageDecoding.readLocalPngRegion(file.getContent(), (width, height) -> {
+                int size;
+                try {
+                    size = tilesetCellSize(width, height, columns, type, path);
+                } catch (IllegalArgumentException invalidDimensions) {
+                    return null;
+                }
+                int rows = height / size;
+                if (row >= rows || rows > residentRows) return null;
+                return new Rectangle((8 * group + index % 8) * size, row * size, size, size);
+            });
+        } catch (IOException cannotReadCell) {
+            // The whole-atlas path reports the decode error to the caller.
+            return false;
+        }
+        if (cell == null) return false;
+
+        uploadAtlasCell(texture, cell);
+        return true;
+    }
+
+    private static int residentTilesetRows(ResourceManager resources, String type, String path, int columns,
+                                           int requestedGroup, int requestedTile) {
+        int rows = columns == 1 ? Integer.MAX_VALUE / 8 : MAX_B_C_ATLAS_ROWS;
+        for (int group = 0; group < columns; group++) {
+            String key = Integer.toString(group);
+            for (int index = 0; index < rows * 8; index++) {
+                if (group == requestedGroup && index == requestedTile) continue;
+                var sibling = resources.getResource(ResourceInfo.of(Texture.class, type, path, key,
+                        Integer.toString(index)));
+                if (sibling == null) {
+                    rows = index / 8;
+                    break;
+                }
+                if (!sibling.isInMemory()) return 0;
+            }
+        }
+        return rows;
     }
 
     private static BufferedImage readTilesetAtlas(FileObject source, String atlasPath) {
