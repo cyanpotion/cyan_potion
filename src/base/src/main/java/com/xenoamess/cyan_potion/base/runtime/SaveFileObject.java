@@ -251,7 +251,7 @@ public class SaveFileObject {
     private static boolean hasOtherSaveFiles(Path directory, boolean includeEmptyStatus) throws IOException {
         Path lockPath = directory.resolve(SLOT_LOCK_FILE_NAME);
         if (Files.notExists(lockPath, LinkOption.NOFOLLOW_LINKS)) {
-            return firstExistingGenerationFile(directory, 1) >= 0 || hasSaveStatus(directory, includeEmptyStatus);
+            return hasSaveStatus(directory, includeEmptyStatus) || firstExistingGenerationFile(directory, 1) >= 0;
         }
         if (Files.notExists(directory.resolve(STATUS_FILE_NAME), LinkOption.NOFOLLOW_LINKS)
                 && firstExistingGenerationFile(directory, 1) >= 0) {

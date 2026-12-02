@@ -2114,6 +2114,22 @@ class SavePublicationTest {
     }
 
     @Test
+    void unlockedLegacyEmptyStatusStillRecognizesAnAlternateGeneration() throws Exception {
+        Path root = Files.createDirectory(temp.resolve("legacy URI alternate generation"));
+        Path legacy = Files.createDirectories(root.resolve("winter town/0"));
+        Path status = Files.writeString(legacy.resolve("status"), "{\"nowIndex\":-1}");
+        Path alternate = Files.writeString(legacy.resolve("9.alternate"), "orphaned generation");
+
+        assertTrue(SaveFileObject.hasSaveFilesForLegacyUri(legacy));
+        SaveFileObject reopened = openSaveRoot(root.toUri().toString(), "winter%20town");
+
+        assertFalse(reopened.exist());
+        assertTrue(Files.notExists(root.resolve("winter%20town/0")));
+        assertEquals("{\"nowIndex\":-1}", Files.readString(status));
+        assertEquals("orphaned generation", Files.readString(alternate));
+    }
+
+    @Test
     void legacyDecodedGameSlotCanBeRepairedWithoutCreatingALiteralSlot() throws Exception {
         Path root = Files.createDirectory(temp.resolve("legacy URI repair"));
         openSaveRoot(root.toString(), "winter town").save(List.of(new Payload(7)));
