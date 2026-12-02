@@ -36,6 +36,7 @@ import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
+import java.util.Queue;
 import java.util.Random;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
@@ -1439,10 +1440,13 @@ class McpServerTest {
         } finally { owner.shutdownNow(); }
     }
 
-    @Test void commandRunsWhileAnEarlierScreenshotIsEncoding(@TempDir Path directory) throws Exception {
+    @Test void commandRunsWhileSameFrameScreenshotsShareEncoding(@TempDir Path directory) throws Exception {
         Path session = directory.resolve("session.json");
-        var encodingStarted = new CountDownLatch(2);
+        var drawAllowed = new CountDownLatch(1);
+        var encodingStarted = new CountDownLatch(1);
         var allowEncoding = new CountDownLatch(1);
+        var preparations = new AtomicInteger();
+        var encodings = new AtomicInteger();
         var captureThread = new AtomicReference<Thread>();
         var encodeThread = new AtomicReference<Thread>();
         var commandThread = new AtomicReference<Thread>();
@@ -1471,10 +1475,12 @@ class McpServerTest {
 
             @Override public PreparedScreenshot prepareScreenshot() {
                 captureThread.set(Thread.currentThread());
+                preparations.incrementAndGet();
                 var frame = new BufferedImage(1, 1, BufferedImage.TYPE_INT_RGB);
                 frame.setRGB(0, 0, color);
                 return () -> {
                     encodeThread.set(Thread.currentThread());
+                    encodings.incrementAndGet();
                     encodingStarted.countDown();
                     allowEncoding.await();
                     var png = new ByteArrayOutputStream();
@@ -1488,7 +1494,7 @@ class McpServerTest {
         var callers = Executors.newFixedThreadPool(3);
         try (AutomationBridge bridge = new AutomationBridge(target, session, 0)) {
             owner.scheduleAtFixedRate(() -> {
-                if (bridge.drainBeforeDraw()) bridge.drainAfterDraw(42, 7);
+                if (drawAllowed.getCount() == 0 && bridge.drainBeforeDraw()) bridge.drainAfterDraw(42, 7);
             }, 0, 5, TimeUnit.MILLISECONDS);
             var screenshotClient = new McpServer(session);
             var secondScreenshotClient = new McpServer(session);
@@ -1500,6 +1506,8 @@ class McpServerTest {
             var screenshot = callers.submit(() -> screenshotClient.process(capture));
             var secondScreenshot = callers.submit(() -> secondScreenshotClient.process(capture));
             try {
+                awaitQueuedJobs(bridge, 2);
+                drawAllowed.countDown();
                 assertTrue(encodingStarted.await(5, TimeUnit.SECONDS));
                 assertToolError(commandClient.process(capture).path("result"), "Screenshot capacity reached");
                 var command = callers.submit(() -> commandClient.process(rpc(2, "tools/call", Map.of("name", "engine_command",
@@ -1515,6 +1523,8 @@ class McpServerTest {
             }
             JsonNode result = screenshot.get(5, TimeUnit.SECONDS).path("result");
             assertEquals(result, secondScreenshot.get(5, TimeUnit.SECONDS).path("result"));
+            assertEquals(1, preparations.get());
+            assertEquals(1, encodings.get());
             JsonNode frame = result.path("_meta").path("com.xenoamess.cyan-potion/frame");
             assertEquals(42, frame.path("presentationFrame").asLong());
             assertEquals(7, frame.path("gameStep").asLong());
@@ -1538,6 +1548,72 @@ class McpServerTest {
             owner.shutdownNow();
             callers.shutdownNow();
         }
+    }
+
+    @Test void sharedScreenshotFailureIsLimitedToItsFrame(@TempDir Path directory) throws Exception {
+        var bytes = new ByteArrayOutputStream();
+        assertTrue(ImageIO.write(new BufferedImage(1, 1, BufferedImage.TYPE_INT_RGB), "png", bytes));
+        byte[] png = bytes.toByteArray();
+        var encodings = new AtomicInteger();
+        var target = new AutomationTarget() {
+            @Override public JsonNode state() { return null; }
+            @Override public List<Command> commands() { return List.of(); }
+            @Override public JsonNode execute(String command, JsonNode arguments) { return null; }
+            @Override public byte[] screenshot() { throw new UnsupportedOperationException(); }
+            @Override public PreparedScreenshot prepareScreenshot() {
+                return () -> {
+                    if (encodings.incrementAndGet() == 1) throw new IOException("Frame encoding failed");
+                    return png;
+                };
+            }
+        };
+        Path session = directory.resolve("session.json");
+        var callers = Executors.newFixedThreadPool(2);
+        try (var bridge = new AutomationBridge(target, session, 0)) {
+            var first = new McpServer(session);
+            var second = new McpServer(session);
+            initialize(first);
+            initialize(second);
+            String capture = rpc(2, "tools/call", Map.of("name", "engine_screenshot"));
+            var left = callers.submit(() -> first.process(capture).path("result"));
+            var right = callers.submit(() -> second.process(capture).path("result"));
+            awaitQueuedJobs(bridge, 2);
+            bridge.drainAfterDraw(5, 4);
+            assertToolError(left.get(5, TimeUnit.SECONDS), "Frame encoding failed");
+            assertToolError(right.get(5, TimeUnit.SECONDS), "Frame encoding failed");
+            assertEquals(1, encodings.get());
+
+            var next = callers.submit(() -> first.process(capture).path("result"));
+            awaitQueuedJobs(bridge, 1);
+            bridge.drainAfterDraw(6, 4);
+            JsonNode recovered = next.get(5, TimeUnit.SECONDS);
+            assertArrayEquals(png, recovered.at("/content/0/data").binaryValue());
+            assertEquals(6, recovered.path("_meta").path("com.xenoamess.cyan-potion/frame").path("presentationFrame").asLong());
+            assertEquals(2, encodings.get());
+
+            var unnumberedFirst = callers.submit(() -> first.process(capture).path("result"));
+            var unnumberedSecond = callers.submit(() -> second.process(capture).path("result"));
+            awaitQueuedJobs(bridge, 2);
+            bridge.drain();
+            for (var unnumbered : List.of(unnumberedFirst, unnumberedSecond)) {
+                JsonNode image = unnumbered.get(5, TimeUnit.SECONDS);
+                assertArrayEquals(png, image.at("/content/0/data").binaryValue());
+                assertFalse(image.has("_meta"));
+            }
+            assertEquals(4, encodings.get());
+        } finally {
+            callers.shutdownNow();
+        }
+    }
+
+    private static void awaitQueuedJobs(AutomationBridge bridge, int count) throws ReflectiveOperationException {
+        // The test owns the frame clock and waits for HTTP admission before it draws a frame.
+        var field = AutomationBridge.class.getDeclaredField("jobs");
+        field.setAccessible(true);
+        Queue<?> queue = (Queue<?>) field.get(bridge);
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (queue.size() < count && System.nanoTime() < deadline) LockSupport.parkNanos(100_000);
+        assertEquals(count, queue.size(), "HTTP requests did not enter the frame queue");
     }
 
     @Test void captureInterruptionRemainsVisibleToTheFrameOwner(@TempDir Path directory) throws Exception {

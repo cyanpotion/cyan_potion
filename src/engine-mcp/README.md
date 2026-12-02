@@ -16,7 +16,7 @@
 | `engine_screenshot` | 返回 PNG 图像内容 |
 | `engine_events` | 最近 256 次命令及结果，可按 sequence 增量读取 |
 
-游戏线程按队列顺序执行游戏命令和截图取帧。游戏可以通过 `AutomationTarget.prepareScreenshot()` 读回当前帧并交出独立的像素快照。HTTP 工作线程调用 `PreparedScreenshot.encodePng()`，编码期间游戏线程可以处理后续命令。原生快照在拥有图形上下文的线程读回，无窗口快照来自离屏画面。只实现 `screenshot()` 的游戏继续在游戏线程生成 PNG，桥接复制该结果后交由 HTTP 工作线程发送。
+游戏线程按队列顺序执行游戏命令和截图取帧。游戏可以通过 `AutomationTarget.prepareScreenshot()` 读回当前帧并交出独立的像素快照。HTTP 工作线程调用 `PreparedScreenshot.encodePng()`，编码期间游戏线程可以处理后续命令。调用 `drainAfterDraw` 时，同一次帧末处理里的连续截图请求共享取帧和 PNG 编码，各自返回响应。共享的编码结果或错误仅用于这次帧末处理。原生快照在拥有图形上下文的线程读回，无窗口快照来自离屏画面。只实现 `screenshot()` 的游戏继续在游戏线程生成 PNG，桥接复制该结果后交由 HTTP 工作线程发送。
 
 《英雄道途末》和《余烬堤》的原生场景使用 `drainBeforeDraw()` 处理截图之前的请求，在所有组件绘制完成后调用 `drainAfterDraw()` 读取当前帧。截图后的命令仍在队列中。截图结果的 `_meta["com.xenoamess.cyan-potion/frame"]` 提供 `presentationFrame` 和 `gameStep`。最小化时仍能读取状态和执行操作，截图会报告帧缓冲区不可用。
 

@@ -27,6 +27,7 @@ import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
@@ -78,7 +79,7 @@ public final class AutomationBridge implements AutoCloseable {
 
     private record Frame(long presentationFrame, long gameStep) { }
 
-    private record Screenshot(byte[] png, Frame frame) { }
+    private record Screenshot(byte[] png, Frame frame, long encodingNanos) { }
 
     private static final class Job {
         private final JsonNode request;
@@ -191,12 +192,7 @@ public final class AutomationBridge implements AutoCloseable {
             }
             Object response;
             try {
-                long encodingStarted = screenshot ? System.nanoTime() : 0;
                 response = prepared.body();
-                if (screenshot) {
-                    exchange.getResponseHeaders().set(PNG_ENCODING_HEADER,
-                            Long.toString(System.nanoTime() - encodingStarted));
-                }
             } catch (Exception failure) {
                 reply(exchange, 400, Map.of("error", failure.toString()));
                 return;
@@ -217,7 +213,9 @@ public final class AutomationBridge implements AutoCloseable {
             exchange.getResponseHeaders().set("Cyan-Potion-Queue-Nanos", Long.toString(job.startedAt - job.queuedAt));
             exchange.getResponseHeaders().set("Cyan-Potion-Execution-Nanos", Long.toString(job.executionNanos));
             if (screenshot) {
-                replyScreenshot(exchange, (Screenshot) response);
+                var capture = (Screenshot) response;
+                exchange.getResponseHeaders().set(PNG_ENCODING_HEADER, Long.toString(capture.encodingNanos()));
+                replyScreenshot(exchange, capture);
             } else {
                 reply(exchange, 200, response);
             }
@@ -331,17 +329,26 @@ public final class AutomationBridge implements AutoCloseable {
         return isScreenshot(jobs.peek());
     }
 
-    /** Captures consecutive screenshot requests after all layers have drawn, before any later game command. */
+    /** Shares one capture for consecutive screenshot requests after all layers have drawn, before any later command. */
     public void drainAfterDraw(long presentationFrame, long gameStep) {
         drain(DrainMode.AFTER_DRAW, new Frame(presentationFrame, gameStep));
     }
 
     private void drain(DrainMode mode, Frame frame) {
+        PreparedResponse frameScreenshot = null;
         for (int count = 0; count < 128; count++) {
             Job job = takeJob(mode);
             if (job == null) return;
             try {
-                var response = dispatch(job.request, frame);
+                PreparedResponse response;
+                if (frame == null) {
+                    response = dispatch(job.request);
+                } else {
+                    if (frameScreenshot == null) {
+                        frameScreenshot = prepareScreenshot(frame);
+                    }
+                    response = frameScreenshot;
+                }
                 job.executionNanos = System.nanoTime() - job.startedAt;
                 job.result.complete(response);
             } catch (InterruptedException interrupted) {
@@ -354,17 +361,40 @@ public final class AutomationBridge implements AutoCloseable {
         }
     }
 
-    private PreparedResponse dispatch(JsonNode request, Frame frame) throws Exception {
+    private PreparedResponse prepareScreenshot(Frame frame) throws Exception {
+        AutomationTarget.PreparedScreenshot capture = target.prepareScreenshot();
+        if (frame == null) {
+            return () -> encodeScreenshot(capture, null);
+        }
+        // The first HTTP worker to reach this frame encodes it. Other requests await the same bytes.
+        var encoded = new FutureTask<>(() -> encodeScreenshot(capture, frame));
+        return () -> {
+            encoded.run();
+            try {
+                return encoded.get();
+            } catch (ExecutionException failed) {
+                Throwable cause = failed.getCause();
+                if (cause instanceof Exception exception) throw exception;
+                if (cause instanceof Error error) throw error;
+                throw failed;
+            }
+        };
+    }
+
+    private static Screenshot encodeScreenshot(AutomationTarget.PreparedScreenshot capture, Frame frame)
+            throws Exception {
+        long started = System.nanoTime();
+        byte[] png = capture.encodePng();
+        if (!hasPngBoundaries(png)) {
+            throw new IOException("Screenshot encoder did not produce a PNG image");
+        }
+        return new Screenshot(png, frame, System.nanoTime() - started);
+    }
+
+    private PreparedResponse dispatch(JsonNode request) throws Exception {
         String operation = request.path("operation").asText();
         if ("screenshot".equals(operation)) {
-            AutomationTarget.PreparedScreenshot screenshot = target.prepareScreenshot();
-            return () -> {
-                byte[] png = screenshot.encodePng();
-                if (!hasPngBoundaries(png)) {
-                    throw new IOException("Screenshot encoder did not produce a PNG image");
-                }
-                return new Screenshot(png, frame);
-            };
+            return prepareScreenshot(null);
         }
 
         Object response = switch (operation) {

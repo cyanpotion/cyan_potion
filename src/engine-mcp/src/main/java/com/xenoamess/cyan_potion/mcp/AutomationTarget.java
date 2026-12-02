@@ -27,6 +27,7 @@ public interface AutomationTarget {
     /**
      * Captures the current frame on the queue owner for later PNG encoding.
      * An override must hand off detached pixels so the encoder can run without the game state or graphics context.
+     * The bridge can share the result among consecutive requests for the same rendered frame.
      *
      * @return the prepared frame's encoder
      * @throws Exception if the current frame cannot be captured
