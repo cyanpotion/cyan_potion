@@ -39,6 +39,7 @@ import org.lwjgl.system.MemoryUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.awt.Dimension;
 import java.awt.Rectangle;
 import java.awt.image.BufferedImage;
 import java.awt.image.ComponentColorModel;
@@ -628,11 +629,7 @@ public class TextureUtils {
         IllegalArgumentExceptionUtilsx.isAnyNullInParamsThenThrowIllegalArgumentException(image);
 
         int atlasWidth = image.getWidth();
-        int nominalTileSize = atlasWidth / A2_GROUP_COLUMNS / 2;
-        if (!hasCompleteA2Layout(nominalTileSize, image.getHeight())) {
-            throw new IllegalArgumentException("Invalid RPG A2 atlas dimensions " + atlasWidth + " × "
-                    + image.getHeight() + " for " + atlasPath);
-        }
+        int nominalTileSize = requireCompleteA2Layout(atlasWidth, image.getHeight(), atlasPath);
         int[] source = null;
         int quadrantSize = nominalTileSize / 2;
         int tileSize = 2 * quadrantSize;
@@ -689,6 +686,15 @@ public class TextureUtils {
         } finally {
             MemoryUtil.memFree(pixels);
         }
+    }
+
+    private static int requireCompleteA2Layout(int width, int height, String atlasPath) {
+        int nominalTileSize = width / A2_GROUP_COLUMNS / 2;
+        if (!hasCompleteA2Layout(nominalTileSize, height)) {
+            throw new IllegalArgumentException("Invalid RPG A2 atlas dimensions " + width + " × " + height
+                    + " for " + atlasPath);
+        }
+        return nominalTileSize;
     }
 
     private static boolean hasCompleteA2Layout(int nominalTileSize, int height) {
@@ -998,28 +1004,32 @@ public class TextureUtils {
 
 
     /**
-     * Enumerates A2 texture descriptors for an existing atlas.
+     * Enumerates A2 texture descriptors after checking the atlas dimensions.
      *
      * @param resourceManager         a {@link com.xenoamess.cyan_potion.base.memory.ResourceManager} object.
      * @param tilesetTexturesFilepath tilesetTexturesFilepath
      * @return the texture descriptors in group and variant order
-     * @throws IllegalArgumentException if the atlas path cannot be resolved
-     * @throws IllegalStateException if the atlas file is missing or its type cannot be checked
+     * @throws IllegalArgumentException if the atlas path cannot be resolved or its size is invalid
+     * @throws IllegalStateException if the atlas file is missing or its image header cannot be read
      */
     public static List<Texture> getTilesetTexturesA2(ResourceManager resourceManager, String tilesetTexturesFilepath) {
         FileObject atlas = ResourceManager.resolveFile(tilesetTexturesFilepath);
         if (atlas == null) {
             throw new IllegalArgumentException("Cannot resolve RPG A2 tile atlas " + tilesetTexturesFilepath);
         }
+        Dimension size;
         try {
             // A startup retry may follow a repair of the atlas file.
             atlas.refresh();
             if (!atlas.isFile()) {
                 throw new FileNotFoundException(tilesetTexturesFilepath);
             }
+            size = ImageDecoding.readSize(atlas.getContent());
+            if (size == null) throw new IOException("No image reader recognized " + tilesetTexturesFilepath);
         } catch (IOException failure) {
             throw new IllegalStateException("Cannot read RPG A2 tile atlas " + tilesetTexturesFilepath, failure);
         }
+        requireCompleteA2Layout(size.width, size.height, tilesetTexturesFilepath);
 
         List<Texture> textures = new ArrayList<>(A2_GROUP_KEYS.length * A2_VARIANT_KEYS.length);
         String[] keys = new String[2];

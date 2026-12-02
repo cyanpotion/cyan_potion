@@ -231,14 +231,14 @@ class RpgAtlasLayoutTest {
 
     @Test
     void rejectsShortA2AtlasBeforeUploadingAnyGroup(@TempDir Path directory) throws IOException {
-        Path atlas = directory.resolve("short-a2.png");
-        assertTrue(ImageIO.write(new BufferedImage(64, 47, BufferedImage.TYPE_INT_ARGB), "png", atlas.toFile()));
+        Path atlas = writeA2Atlas(directory);
         try (var manager = new GameManager()) {
             var resources = manager.getResourceManager();
             for (Texture descriptor : TextureUtils.getTilesetTexturesA2(resources, atlas.toUri().toString())) {
                 var info = descriptor.getResourceInfo();
                 resources.putResource(info, new CapturingTexture(resources, info, pixels -> {}));
             }
+            assertTrue(ImageIO.write(new BufferedImage(64, 47, BufferedImage.TYPE_INT_ARGB), "png", atlas.toFile()));
             Texture first = new Texture(resources, a2Info(atlas, 0, 0));
 
             assertAll(

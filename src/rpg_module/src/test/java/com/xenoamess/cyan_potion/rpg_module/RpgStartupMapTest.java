@@ -784,6 +784,17 @@ class RpgStartupMapTest {
             assertTrue(descriptors == null || descriptors.keySet().stream()
                     .noneMatch(info -> TextureUtils.STRING_A2.equals(info.getType())));
 
+            var tooShort = new BufferedImage(64, 47, BufferedImage.TYPE_INT_ARGB);
+            assertTrue(ImageIO.write(tooShort, "png", atlas.toFile()));
+            assertAll(
+                    () -> {
+                        var invalid = assertThrows(IllegalArgumentException.class, () -> new World(window));
+                        assertTrue(invalid.getMessage().contains(atlas.toUri().toString()));
+                        assertTrue(invalid.getMessage().contains("64 × 47"));
+                    },
+                    () -> assertTrue(resources.getDefaultResourcesURIMap().get(Texture.class).keySet().stream()
+                            .noneMatch(info -> TextureUtils.STRING_A2.equals(info.getType()))));
+
             var image = new BufferedImage(64, 48, BufferedImage.TYPE_INT_ARGB);
             assertTrue(ImageIO.write(image, "png", atlas.toFile()));
             World world = new World(window);

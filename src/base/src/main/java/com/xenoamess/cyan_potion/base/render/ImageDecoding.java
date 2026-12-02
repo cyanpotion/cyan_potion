@@ -10,6 +10,7 @@ import org.apache.commons.vfs2.util.RandomAccessMode;
 import javax.imageio.ImageIO;
 import javax.imageio.stream.ImageInputStreamImpl;
 import javax.imageio.stream.MemoryCacheImageInputStream;
+import java.awt.Dimension;
 import java.awt.Rectangle;
 import java.awt.image.BufferedImage;
 import java.io.BufferedInputStream;
@@ -268,6 +269,27 @@ public final class ImageDecoding {
             }
         }
         return readStream(content);
+    }
+
+    /**
+     * Reads the first image's dimensions without decoding its pixels.
+     *
+     * @param content the file content supplied by the caller
+     * @return the image dimensions, or {@code null} if no reader recognizes the format
+     * @throws IOException if the input or dimensions cannot be read
+     */
+    public static Dimension readSize(FileContent content) throws IOException {
+        try (var source = content.getInputStream(); var input = new MemoryCacheImageInputStream(source)) {
+            var readers = ImageIO.getImageReaders(input);
+            if (!readers.hasNext()) return null;
+            var reader = readers.next();
+            try {
+                reader.setInput(input, true, true);
+                return new Dimension(reader.getWidth(0), reader.getHeight(0));
+            } finally {
+                reader.dispose();
+            }
+        }
     }
 
     /**
