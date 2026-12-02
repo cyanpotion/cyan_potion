@@ -832,6 +832,36 @@
             </plugin>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-dependency-plugin</artifactId>
+                <version>${maven-dependency-plugin.version}</version>
+                <executions>
+                    <execution>
+                        <id>write-runtime-classpath</id>
+                        <phase>process-classes</phase>
+                        <goals>
+                            <goal>build-classpath</goal>
+                        </goals>
+                        <configuration>
+                            <includeScope>runtime</includeScope>
+                            <outputFile>${project.build.directory}/runtime-classpath.txt</outputFile>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>write-runtime-classpath-input</id>
+                        <phase>process-classes</phase>
+                        <goals>
+                            <goal>build-classpath</goal>
+                        </goals>
+                        <configuration>
+                            <includeScope>runtime</includeScope>
+                            <localRepoProperty>maven-repository</localRepoProperty>
+                            <outputFile>${project.build.directory}/runtime-classpath-input.txt</outputFile>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-antrun-plugin</artifactId>
                 <version>${maven-antrun-plugin.version}</version>
                 <executions>
@@ -863,6 +893,31 @@
                                     </fileset>
                                     <mapper type="glob" from="*" to="${previous.resources}/*"/>
                                 </touch>
+                            </target>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>record-runtime-classpath-inputs</id>
+                        <phase>process-classes</phase>
+                        <goals>
+                            <goal>run</goal>
+                        </goals>
+                        <configuration>
+                            <target>
+                                <pathconvert property="cyan.runtime.workspace" dirsep="/">
+                                    <path location="${maven.multiModuleProjectDirectory}/src"/>
+                                </pathconvert>
+                                <pathconvert property="cyan.runtime.inputs" refid="maven.runtime.classpath"
+                                             pathsep="," dirsep="/" setonempty="false">
+                                    <regexpmapper handledirsep="true"
+                                                  from="^\Q${cyan.runtime.workspace}\E/([^/]+)/target/(classes|[^/]+[.]jar)$"
+                                                  to="\1/target/runtime-classpath*.txt"/>
+                                </pathconvert>
+                                <property name="cyan.runtime.inputs" value="no-workspace-runtime-inputs"/>
+                                <sync todir="${project.build.directory}/runtime-classpath-inputs" overwrite="true">
+                                    <fileset dir="${cyan.runtime.workspace}" includes="${cyan.runtime.inputs}"
+                                             erroronmissingdir="false"/>
+                                </sync>
                             </target>
                         </configuration>
                     </execution>
@@ -986,24 +1041,6 @@
                         </annotationProcessorPath>
                     </annotationProcessorPaths>
                 </configuration>
-            </plugin>
-            <plugin>
-                <groupId>org.apache.maven.plugins</groupId>
-                <artifactId>maven-dependency-plugin</artifactId>
-                <version>${maven-dependency-plugin.version}</version>
-                <executions>
-                    <execution>
-                        <id>write-runtime-classpath</id>
-                        <phase>process-classes</phase>
-                        <goals>
-                            <goal>build-classpath</goal>
-                        </goals>
-                        <configuration>
-                            <includeScope>runtime</includeScope>
-                            <outputFile>${project.build.directory}/runtime-classpath.txt</outputFile>
-                        </configuration>
-                    </execution>
-                </executions>
             </plugin>
             <plugin>
                 <groupId>org.jacoco</groupId>

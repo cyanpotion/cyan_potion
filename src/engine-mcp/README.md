@@ -154,6 +154,6 @@ chess 的接入、启动和测试方法会记录在其模块 README 中。Codex 
 
 物品详情和选料副本带 `quality`，仓库排序可用 `QUALITY`，选料排序可用 `HIGH_QUALITY` 或 `LOW_QUALITY`。就绪成品的品质为 `canal.alchemy.productQuality`，继承窗口也带 `quality`。`menu.detail.restoreAmount` 是所选药剂的实际恢复量，使用时受剩余可恢复资源限制。
 
-Maven 在 `process-classes` 阶段写入各模块的 `target/runtime-classpath.txt`，常规 `test`、`package` 和游戏构建脚本都会执行该阶段。PowerShell 与 Node 启动器从启动模块的清单读取 Maven 选定的运行依赖。更新共享模块依赖后，可以从仓库根目录用 `-pl src/<game-id> -am process-classes` 刷新要启动的游戏及其依赖模块。
+Maven 在 `process-classes` 阶段写入各模块的 `target/runtime-classpath.txt`，常规 `test`、`package` 和游戏构建脚本都会执行该阶段。构建还将参与解析的同仓模块清单记录在 `target/runtime-classpath-inputs`。PowerShell 与 Node 启动器沿用启动模块的依赖选择，并在运行 JVM 前检查记录覆盖的共享模块是否改用了外部依赖。已有手工清单可继续使用。更新共享模块依赖后，可以从仓库根目录用 `-pl src/<game-id> -am process-classes` 刷新要启动的游戏及其依赖模块。
 
 Node 启动器把类路径和 Java 启动故障的诊断写入标准错误。缺少构建产物时会列出所需路径。找不到 Java 时可检查 `JAVA_HOME` 或 `PATH`。
