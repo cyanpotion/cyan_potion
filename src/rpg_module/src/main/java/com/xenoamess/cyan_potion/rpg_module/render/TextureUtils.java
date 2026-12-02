@@ -346,7 +346,7 @@ public class TextureUtils {
     };
 
     private static void uploadA2Group(ResourceManager resources, String atlasPath, String group,
-                                      int[] source, int atlasWidth, int groupOffset, int quadrantSize,
+                                      int[] source, int sourceWidth, int groupOffset, int quadrantSize,
                                       ByteBuffer pixels) {
         int tileSize = quadrantSize * 2;
         for (int variant = 0; variant < A2_QUADRANTS.length; variant++) {
@@ -359,18 +359,18 @@ public class TextureUtils {
                 continue;
             }
             int[] quadrants = A2_QUADRANTS[variant];
-            int topLeft = a2QuadrantOffset(groupOffset, atlasWidth, quadrantSize, quadrants[0]);
-            int topRight = a2QuadrantOffset(groupOffset, atlasWidth, quadrantSize, quadrants[1]);
-            int bottomLeft = a2QuadrantOffset(groupOffset, atlasWidth, quadrantSize, quadrants[2]);
-            int bottomRight = a2QuadrantOffset(groupOffset, atlasWidth, quadrantSize, quadrants[3]);
+            int topLeft = a2QuadrantOffset(groupOffset, sourceWidth, quadrantSize, quadrants[0]);
+            int topRight = a2QuadrantOffset(groupOffset, sourceWidth, quadrantSize, quadrants[1]);
+            int bottomLeft = a2QuadrantOffset(groupOffset, sourceWidth, quadrantSize, quadrants[2]);
+            int bottomRight = a2QuadrantOffset(groupOffset, sourceWidth, quadrantSize, quadrants[3]);
             pixels.clear().order(ByteOrder.BIG_ENDIAN);
             for (int row = 0; row < quadrantSize; row++) {
-                int rowOffset = row * atlasWidth;
+                int rowOffset = row * sourceWidth;
                 appendRgbaRow(pixels, source, topLeft + rowOffset, quadrantSize);
                 appendRgbaRow(pixels, source, topRight + rowOffset, quadrantSize);
             }
             for (int row = 0; row < quadrantSize; row++) {
-                int rowOffset = row * atlasWidth;
+                int rowOffset = row * sourceWidth;
                 appendRgbaRow(pixels, source, bottomLeft + rowOffset, quadrantSize);
                 appendRgbaRow(pixels, source, bottomRight + rowOffset, quadrantSize);
             }
@@ -378,9 +378,9 @@ public class TextureUtils {
         }
     }
 
-    private static int a2QuadrantOffset(int groupOffset, int atlasWidth, int quadrantSize, int number) {
+    private static int a2QuadrantOffset(int groupOffset, int sourceWidth, int quadrantSize, int number) {
         int index = number - 1;
-        return groupOffset + (index / 4) * quadrantSize * atlasWidth + (index % 4) * quadrantSize;
+        return groupOffset + (index / 4) * quadrantSize * sourceWidth + (index % 4) * quadrantSize;
     }
 
     private static void appendRgbaRow(ByteBuffer destination, int[] source, int offset, int length) {
@@ -413,11 +413,14 @@ public class TextureUtils {
         IllegalArgumentExceptionUtilsx.isAnyNullInParamsThenThrowIllegalArgumentException(image);
 
         int atlasWidth = image.getWidth();
-        int[] source = image.getRGB(0, 0, atlasWidth, image.getHeight(), null, 0, atlasWidth);
+        int[] source = null;
         int groupsAcross = 8;
         int nominalTileSize = atlasWidth / groupsAcross / 2;
         int quadrantSize = nominalTileSize / 2;
         int tileSize = 2 * quadrantSize;
+        int groupWidth = 4 * quadrantSize;
+        int groupHeight = 6 * quadrantSize;
+        int sourceWidth = groupWidth;
         ByteBuffer pixels = null;
         try {
             for (int group = 0; group < 32; group++) {
@@ -434,8 +437,19 @@ public class TextureUtils {
                     }
                     int groupX = group % groupsAcross * 2 * nominalTileSize;
                     int groupY = group / groupsAcross * 3 * nominalTileSize;
-                    uploadA2Group(resources, atlasPath, groupIndex, source, atlasWidth,
-                            groupY * atlasWidth + groupX, quadrantSize, pixels);
+                    int groupOffset = 0;
+                    // A single-group reload needs only its own pixels. Later groups share one full snapshot.
+                    if (source == null && groupWidth > 0 && groupY <= image.getHeight() - groupHeight) {
+                        source = image.getRGB(groupX, groupY, groupWidth, groupHeight, null, 0, groupWidth);
+                    } else {
+                        if (sourceWidth != atlasWidth) {
+                            source = image.getRGB(0, 0, atlasWidth, image.getHeight(), null, 0, atlasWidth);
+                            sourceWidth = atlasWidth;
+                        }
+                        groupOffset = groupY * atlasWidth + groupX;
+                    }
+                    uploadA2Group(resources, atlasPath, groupIndex, source, sourceWidth, groupOffset,
+                            quadrantSize, pixels);
                     break;
                 }
             }

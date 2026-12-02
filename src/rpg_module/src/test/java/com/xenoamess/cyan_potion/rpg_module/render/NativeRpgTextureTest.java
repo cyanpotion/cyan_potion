@@ -98,6 +98,11 @@ class NativeRpgTextureTest {
                 ResourceManager resources = manager.getResourceManager();
                 Texture firstTile = resources.fetchResource(Texture.class, RpgAtlasLayoutTest.a2Info(atlas, 0, 0));
                 assertTrue(TextureUtils.loadAsTilesetTexturesA2(firstTile));
+                int firstHandle = firstTile.getGlTexture2DInt();
+                Texture reloaded = resources.fetchResource(Texture.class, RpgAtlasLayoutTest.a2Info(atlas, 21, 17));
+                reloaded.close();
+                assertTrue(TextureUtils.loadAsTilesetTexturesA2(reloaded));
+                assertEquals(firstHandle, firstTile.getGlTexture2DInt());
                 assertEquals(1536, resources.getInMemoryResources().size());
                 assertEquals(98_304L, resources.getTotalMemorySize());
                 CRC32 checksum = new CRC32();
