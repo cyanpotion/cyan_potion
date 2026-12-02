@@ -1,6 +1,8 @@
 package com.xenoamess.cyan_potion.base;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.xenoamess.cyan_potion.base.runtime.RuntimeVariableStruct;
 import com.xenoamess.cyan_potion.base.runtime.SaveFileObject;
 import com.xenoamess.cyan_potion.base.setting_file.GameSettings;
 import org.junit.jupiter.api.Test;
@@ -15,6 +17,7 @@ import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class GamePerformanceProbeTest {
@@ -157,6 +160,54 @@ class GamePerformanceProbeTest {
         }
         var work = frame.path("workMs");
         assertTrue(work.path("SAVE_STAGE_FILE_WRITE").asDouble() < work.path("SAVE_STAGE_WRITE").asDouble());
+    }
+
+    @Test
+    void rejectedSerializationDropsBufferedGenerationBytes(@TempDir Path directory) throws Exception {
+        Path capture = directory.resolve("probe");
+        try (var game = new GameManager()) {
+            var settings = new GameSettings(null);
+            settings.setGameName("save-probe-test");
+            settings.setGameVersion("1");
+            game.getDataCenter().setGameSettings(settings);
+            var slot = new SaveFileObject(game.getSaveManager(), directory.resolve("slot").toString());
+            try (var probe = new GamePerformanceProbe(capture, Thread.currentThread())) {
+                var previous = GamePerformanceProbe.useOnCurrentThread(probe);
+                try {
+                    var failure = assertThrows(IllegalStateException.class,
+                            () -> slot.save(List.of(new ProbeSaveDocument(), new RejectingSaveDocument())));
+                    assertTrue(failure.getCause().getMessage().contains("Rejected save document"));
+                } finally {
+                    GamePerformanceProbe.useOnCurrentThread(previous);
+                }
+            }
+        }
+        Path log = capture.resolve("probe-0.jsonl");
+        assertNotNull(awaitEvent(log, "stop"));
+        var sample = new ObjectMapper().readTree(Files.readAllLines(log).stream()
+                .filter(line -> line.contains("\"type\":\"sample\"")).reduce((first, last) -> last).orElseThrow());
+        var work = sample.path("work");
+        assertEquals(1, work.path("SAVE_STAGE_WRITE").path("count").asInt());
+        assertEquals(0, work.path("SAVE_STAGE_FILE_WRITE").path("count").asInt());
+    }
+
+    static final class ProbeSaveDocument extends RuntimeVariableStruct {
+        public final String text = "serialized before rejection".repeat(128);
+
+        @Override
+        public void loadFrom(Object source) {
+        }
+    }
+
+    static final class RejectingSaveDocument extends RuntimeVariableStruct {
+        @JsonProperty
+        public int getValue() {
+            throw new IllegalArgumentException("Rejected save document");
+        }
+
+        @Override
+        public void loadFrom(Object source) {
+        }
     }
 
     private static String awaitEvent(Path log, String type) throws IOException, InterruptedException {

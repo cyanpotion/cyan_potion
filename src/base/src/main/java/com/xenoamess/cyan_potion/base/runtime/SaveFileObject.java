@@ -25,9 +25,11 @@
 package com.xenoamess.cyan_potion.base.runtime;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.core.JsonGenerator;
 import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.databind.DeserializationConfig;
 import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.SerializationFeature;
 import com.xenoamess.cyan_potion.base.DataCenter;
 import com.xenoamess.cyan_potion.base.GamePerformanceProbe;
 import com.xenoamess.cyan_potion.base.io.AtomicFile;
@@ -387,8 +389,18 @@ public class SaveFileObject {
                 // Serialization can call back into a save. Pick the generation only after it finishes.
                 saveFileContent.setSaveTime(System.currentTimeMillis());
                 long stageStarted = GamePerformanceProbe.beginWork();
-                try (var output = new SaveGenerationOutput(Files.newOutputStream(staged))) {
-                    DataCenter.getObjectMapper().writeValue(output, saveFileContent);
+                var mapper = DataCenter.getObjectMapper();
+                try (var output = new SaveGenerationOutput(Files.newOutputStream(staged));
+                     var generator = mapper.createGenerator(output)) {
+                    try {
+                        // The generator flushes on close after a successful write.
+                        mapper.writer().without(SerializationFeature.FLUSH_AFTER_WRITE_VALUE)
+                                .writeValue(generator, saveFileContent);
+                    } catch (IOException | RuntimeException | Error failure) {
+                        output.discardPendingWrites();
+                        generator.disable(JsonGenerator.Feature.AUTO_CLOSE_JSON_CONTENT);
+                        throw failure;
+                    }
                 } finally {
                     GamePerformanceProbe.endWork(GamePerformanceProbe.Work.SAVE_STAGE_WRITE, stageStarted);
                 }

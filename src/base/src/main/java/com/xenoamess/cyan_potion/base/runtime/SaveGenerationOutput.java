@@ -18,6 +18,7 @@ final class SaveGenerationOutput extends OutputStream {
     private byte[] buffer;
     private int count;
     private boolean failed;
+    private boolean discarded;
 
     SaveGenerationOutput(OutputStream output) {
         this.output = output;
@@ -28,6 +29,7 @@ final class SaveGenerationOutput extends OutputStream {
 
     @Override
     public void write(int value) throws IOException {
+        if (discarded) return;
         checkWritable();
         if (count == buffer.length) flushBuffer();
         buffer[count++] = (byte) value;
@@ -35,6 +37,7 @@ final class SaveGenerationOutput extends OutputStream {
 
     @Override
     public void write(byte[] bytes, int offset, int length) throws IOException {
+        if (discarded) return;
         checkWritable();
         Objects.checkFromIndexSize(offset, length, bytes.length);
         if (length >= buffer.length) {
@@ -68,6 +71,7 @@ final class SaveGenerationOutput extends OutputStream {
 
     @Override
     public void flush() throws IOException {
+        if (discarded) return;
         checkWritable();
         flushBuffer();
         try {
@@ -76,6 +80,12 @@ final class SaveGenerationOutput extends OutputStream {
             failed = true;
             throw failure;
         }
+    }
+
+    void discardPendingWrites() {
+        // Closing the JSON generator can still drain its own buffer into this stream.
+        discarded = true;
+        count = 0;
     }
 
     private void checkWritable() throws IOException {
