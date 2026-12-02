@@ -93,7 +93,7 @@ public class TextEvent implements Event {
     }
 
     /**
-     * Joins encodable code points in list order, skipping empty markers.
+     * Joins Unicode scalar values in list order, skipping empty markers.
      *
      * @param charEvents a {@link java.util.List} object.
      * @return a {@link java.lang.String} object.
@@ -105,13 +105,18 @@ public class TextEvent implements Event {
                 continue;
             }
             int codepoint = event.getCodepoint();
-            if (Character.isValidCodePoint(codepoint)) {
+            if (isUnicodeScalarValue(codepoint)) {
                 stringBuilder.appendCodePoint(codepoint);
             }
         }
         return stringBuilder.toString();
     }
 
+    /** Returns whether this is a Unicode code point outside the UTF-16 surrogate ranges. */
+    public static boolean isUnicodeScalarValue(int codepoint) {
+        return Character.isValidCodePoint(codepoint)
+                && (codepoint < Character.MIN_SURROGATE || codepoint > Character.MAX_SURROGATE);
+    }
 
     /**
      * {@inheritDoc}

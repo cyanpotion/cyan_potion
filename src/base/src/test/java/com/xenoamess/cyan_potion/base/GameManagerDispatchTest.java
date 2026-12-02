@@ -742,7 +742,7 @@ class GameManagerDispatchTest {
     }
 
     @Test
-    void outOfRangeCharactersDoNotInterruptTheEventBatch() {
+    void nonScalarCharactersDoNotInterruptTheEventBatchOrCreateText() {
         try (var manager = new TestGameManager()) {
             List<String> calls = new ArrayList<>();
             var receiver = new TestComponent(manager.getGameWindow());
@@ -762,9 +762,11 @@ class GameManagerDispatchTest {
             manager.poll = () -> {
                 var characters = manager.getCallbackManager().getCharCallback();
                 characters.invoke(0, -1);
+                characters.invoke(0, Character.MIN_HIGH_SURROGATE);
                 manager.eventListAdd(event(calls, "before"));
                 characters.invoke(0, 'a');
                 characters.invoke(0, 0x110000);
+                characters.invoke(0, Character.MAX_LOW_SURROGATE);
                 characters.invoke(0, 0x1f680);
                 manager.eventListAdd(ignored -> {
                     calls.add("ordinary");
@@ -780,14 +782,16 @@ class GameManagerDispatchTest {
             String text = "a\ud83d\ude80";
             assertAll(
                     () -> assertDoesNotThrow(manager::solveEvents),
-                    () -> assertEquals(List.of("char -1", "before", "char 97", "char 1114112", "char 128640",
-                            "text " + text, "ordinary", "char 2147483647", "main-thread", "deferred"), calls),
+                    () -> assertEquals(List.of("char -1", "char 55296", "before", "char 97", "char 1114112",
+                            "char 57343", "char 128640", "text " + text, "ordinary", "char 2147483647",
+                            "main-thread", "deferred"), calls),
                     () -> {
                         manager.solveEvents();
                         assertEquals("follow-up", calls.get(calls.size() - 1));
                     },
                     () -> assertEquals(text, new TextEvent(0, List.of(new CharEvent(0, 'a'),
                             new CharEvent(0, -1), new CharEvent(0, 0x110000),
+                            new CharEvent(0, Character.MIN_SURROGATE), new CharEvent(0, Character.MAX_SURROGATE),
                             new CharEvent(0, 0x1f680))).getContentString()));
         }
     }

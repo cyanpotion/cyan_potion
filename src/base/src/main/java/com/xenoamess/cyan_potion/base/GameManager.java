@@ -1071,7 +1071,7 @@ public class GameManager implements Closeable {
                     if (character instanceof EmptyEvent) {
                         continue;
                     }
-                    if (Character.isValidCodePoint(character.getCodepoint())) {
+                    if (TextEvent.isUnicodeScalarValue(character.getCodepoint())) {
                         if (charEvents == null) {
                             charEvents = new ArrayList<>();
                         }
