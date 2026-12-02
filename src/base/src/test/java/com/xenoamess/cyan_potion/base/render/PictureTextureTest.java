@@ -17,6 +17,7 @@ import javax.imageio.spi.IIORegistry;
 import javax.imageio.spi.ImageReaderSpi;
 import javax.imageio.stream.FileImageInputStream;
 import javax.imageio.stream.ImageInputStream;
+import javax.imageio.stream.MemoryCacheImageInputStream;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.FileNotFoundException;
@@ -386,15 +387,46 @@ class PictureTextureTest {
     }
 
     @Test
-    void largeLocalResourcesKeepTheOriginalStreamForCustomReaders(@TempDir Path directory) throws Exception {
+    void localResourcesKeepTheOriginalStreamForCustomReaders(@TempDir Path directory) throws Exception {
+        verifyCustomReaderInput(directory.resolve("buffered"), 128 * 1024, MemoryCacheImageInputStream.class);
+        verifyCustomReaderInput(directory.resolve("large"), 4 * 1024 * 1024 + 1, FileImageInputStream.class);
+    }
+
+    @Test
+    void bufferedLocalPngKeepsTheCallersInterruptStatus(@TempDir Path directory) throws Exception {
         Path classes = directory.resolve("classes");
         Path resource = copyClasspathAnchor(classes).resolve("picture.png");
-        byte[] bytes = new byte[4 * 1024 * 1024 + 1];
+        int side = 256;
+        int[] pixels = new Random(1984).ints(side * side).toArray();
+        var image = new BufferedImage(side, side, BufferedImage.TYPE_INT_ARGB);
+        image.setRGB(0, 0, side, side, pixels, 0, side);
+        assertTrue(ImageIO.write(image, "png", resource.toFile()));
+        assertTrue(Files.size(resource) >= 128 * 1024);
+        try (var loader = new URLClassLoader(new URL[]{classes.toUri().toURL()},
+                ClassLoader.getPlatformClassLoader())) {
+            Class<?> anchor = loader.loadClass(ClasspathAnchor.class.getName());
+            Thread.currentThread().interrupt();
+            try {
+                var decoded = ImageDecoding.readResource(anchor, "picture.png");
+                assertTrue(Thread.currentThread().isInterrupted());
+                assertArrayEquals(pixels, decoded.getRGB(0, 0, side, side, null, 0, side));
+            } finally {
+                Thread.interrupted();
+            }
+        }
+        Files.move(resource, directory.resolve("released.png"));
+    }
+
+    private static void verifyCustomReaderInput(Path directory, int size,
+                                                Class<? extends ImageInputStream> inputType) throws Exception {
+        Path classes = directory.resolve("classes");
+        Path resource = copyClasspathAnchor(classes).resolve("picture.png");
+        byte[] bytes = new byte[size];
         bytes[0] = 42;
         Files.write(resource, bytes);
 
         var result = new BufferedImage(1, 1, BufferedImage.TYPE_INT_RGB);
-        var reader = new FileTypeReader(result);
+        var reader = new FileTypeReader(result, inputType);
         var registry = IIORegistry.getDefaultInstance();
         boolean previousUseCache = ImageIO.getUseCache();
         try (var loader = new URLClassLoader(new URL[]{classes.toUri().toURL()},
@@ -421,17 +453,23 @@ class PictureTextureTest {
 
     private static final class FileTypeReader extends ImageReaderSpi {
         private final BufferedImage result;
+        private final Class<? extends ImageInputStream> inputType;
 
-        FileTypeReader(BufferedImage result) {
+        FileTypeReader(BufferedImage result, Class<? extends ImageInputStream> inputType) {
             super("test", "1", new String[]{"fixture"}, null, null, ImageReader.class.getName(),
-                    new Class<?>[]{FileImageInputStream.class}, null, false, null, null, null, null,
+                    new Class<?>[]{inputType}, null, false, null, null, null, null,
                     false, null, null, null, null);
             this.result = result;
+            this.inputType = inputType;
         }
 
         @Override public boolean canDecodeInput(Object source) throws IOException {
-            return source.getClass() == FileImageInputStream.class
-                    && ((FileImageInputStream) source).read() == 42;
+            return hasExpectedInput(source) && ((ImageInputStream) source).read() == 42;
+        }
+
+        private boolean hasExpectedInput(Object source) {
+            return inputType.isInstance(source)
+                    && (inputType != FileImageInputStream.class || source.getClass() == inputType);
         }
 
         @Override public ImageReader createReaderInstance(Object extension) {
@@ -446,8 +484,8 @@ class PictureTextureTest {
                 @Override public IIOMetadata getImageMetadata(int index) { return null; }
 
                 @Override public BufferedImage read(int index, ImageReadParam parameters) throws IOException {
-                    assertSame(FileImageInputStream.class, getInput().getClass());
-                    assertEquals(42, ((FileImageInputStream) getInput()).read());
+                    assertTrue(hasExpectedInput(getInput()));
+                    assertEquals(42, ((ImageInputStream) getInput()).read());
                     return result;
                 }
             };

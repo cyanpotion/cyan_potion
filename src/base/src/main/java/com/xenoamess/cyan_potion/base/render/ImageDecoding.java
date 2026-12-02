@@ -46,6 +46,7 @@ import java.util.zip.ZipEntry;
 /** Decodes image assets using the installed ImageIO readers. */
 public final class ImageDecoding {
     private static final long MAX_MEMORY_CACHE_BYTES = 4L * 1024 * 1024;
+    private static final int MIN_SEEKABLE_FILE_BYTES = 128 * 1024;
     private static final int ARCHIVE_READ_BUFFER_BYTES = 64 * 1024;
     private static final int PNG_INTERLACE_OFFSET = 28;
     private static final int BATCH_WORKERS = 2;
@@ -57,7 +58,9 @@ public final class ImageDecoding {
 
     /**
      * Decodes an image using the anchor's resource lookup rules. Resources up to 4 MiB of
-     * known encoded length use a per-image memory cache. With disk caching enabled, larger
+     * known encoded length use a per-image memory cache. For standard local files of at least
+     * 128 KiB within this limit, JDK readers decode through a seekable buffer on the same file.
+     * With disk caching enabled, larger
      * local files opened by the JDK's file handler serve as the seekable input and larger
      * JAR entries use a disk cache with 64 KiB blocks. Uncompressed entries in local JARs
      * may buffer reads from the archive. Other resources use ImageIO's configured cache.
@@ -79,14 +82,38 @@ public final class ImageDecoding {
             return readResourceArchive(jar, resourceName);
         }
         var file = localResourceFile(connection);
+        long fileLength = file == null ? -1 : file.length();
+        if (fileLength >= MIN_SEEKABLE_FILE_BYTES && fileLength <= MAX_MEMORY_CACHE_BYTES && file.isFile()) {
+            return readSeekableLocalResource(file);
+        }
         try (var input = connection.getInputStream()) {
             // The standard file connection uses the file length and also initializes unused headers.
-            long size = file == null ? connection.getContentLengthLong() : file.length();
+            long size = file == null ? connection.getContentLengthLong() : fileLength;
             if (size > MAX_MEMORY_CACHE_BYTES && ImageIO.getUseCache() && file != null) {
                 if (!file.canRead()) throw new IIOException("Can't read input file!");
-                return readOwnedImageInput(ImageIO.createImageInputStream(file), true);
+                var imageInput = ImageIO.createImageInputStream(file);
+                return readOwnedImageInput(imageInput,
+                        imageInput != null && imageInput.getClass() == FileImageInputStream.class
+                                ? (FileImageInputStream) imageInput : null);
             }
             return read(input, size);
+        }
+    }
+
+    private static BufferedImage readSeekableLocalResource(File file) throws IOException {
+        try (var source = new FileImageInputStream(file)) {
+            var input = new BufferedInputStream(new InputStream() {
+                @Override public int read() throws IOException {
+                    return source.read();
+                }
+                @Override public int read(byte[] bytes, int offset, int length) throws IOException {
+                    return source.read(bytes, offset, length);
+                }
+            });
+            long openedLength = source.length();
+            if (openedLength < 0 || openedLength > MAX_MEMORY_CACHE_BYTES) return read(input, openedLength);
+            // Reader detection and any custom reader use the usual memory image input.
+            return readOwnedImageInput(new ImageInput(input), source);
         }
     }
 
@@ -421,10 +448,11 @@ public final class ImageDecoding {
     }
 
     private static BufferedImage readOwnedImageInput(ImageInputStream input) throws IOException {
-        return readOwnedImageInput(input, false);
+        return readOwnedImageInput(input, null);
     }
 
-    private static BufferedImage readOwnedImageInput(ImageInputStream input, boolean bufferLocalFile) throws IOException {
+    private static BufferedImage readOwnedImageInput(ImageInputStream input, FileImageInputStream source)
+            throws IOException {
         if (input == null) throw new IIOException("Can't create an ImageInputStream!");
         ImageReader reader = null;
         boolean decoding = false;
@@ -435,9 +463,8 @@ public final class ImageDecoding {
             reader = readers.next();
             var parameters = reader.getDefaultReadParam();
             // Discover readers on the original stream. Third-party readers may rely on its concrete type.
-            var buffered = bufferLocalFile && input.getClass() == FileImageInputStream.class
-                    && reader.getClass().getModule() == ImageIO.class.getModule()
-                    ? new LocalImageInput((FileImageInputStream) input) : null;
+            var buffered = source != null && reader.getClass().getModule() == ImageIO.class.getModule()
+                    ? new LocalImageInput(input, source) : null;
             try (buffered) {
                 reader.setInput(buffered == null ? input : buffered, true, true);
                 decoding = true;
@@ -509,11 +536,11 @@ public final class ImageDecoding {
             this(blockReader(access), access::length);
         }
 
-        LocalImageInput(FileImageInputStream input) throws IOException {
+        LocalImageInput(ImageInputStream input, FileImageInputStream source) throws IOException {
             this((position, bytes) -> {
-                input.seek(position);
-                return input.read(bytes);
-            }, input::length);
+                source.seek(position);
+                return source.read(bytes);
+            }, source::length);
             seek(input.getStreamPosition());
             flushBefore(input.getFlushedPosition());
             setBitOffset(input.getBitOffset());
