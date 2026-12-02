@@ -77,14 +77,13 @@ public final class ImageDecoding {
         if (connection instanceof JarURLConnection jar) {
             return readResourceArchive(jar, resourceName);
         }
+        var file = localResourceFile(connection);
         try (var input = connection.getInputStream()) {
-            long size = connection.getContentLengthLong();
-            if (size > MAX_MEMORY_CACHE_BYTES && ImageIO.getUseCache()) {
-                File file = localResourceFile(connection);
-                if (file != null) {
-                    if (!file.canRead()) throw new IIOException("Can't read input file!");
-                    return readOwnedImageInput(ImageIO.createImageInputStream(file));
-                }
+            // The standard file connection uses the file length and also initializes unused headers.
+            long size = file == null ? connection.getContentLengthLong() : file.length();
+            if (size > MAX_MEMORY_CACHE_BYTES && ImageIO.getUseCache() && file != null) {
+                if (!file.canRead()) throw new IIOException("Can't read input file!");
+                return readOwnedImageInput(ImageIO.createImageInputStream(file));
             }
             return read(input, size);
         }
