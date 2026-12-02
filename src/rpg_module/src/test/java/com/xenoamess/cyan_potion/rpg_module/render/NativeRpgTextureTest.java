@@ -31,19 +31,24 @@ class NativeRpgTextureTest {
         Path resources = Files.isDirectory(Path.of("resources")) ? Path.of("resources") : Path.of("../../resources");
         Path stockAtlas = resources.resolve("www/img/characters/r2c_male_test.png");
         Path singleAtlas = directory.resolve("!$actor.png");
+        Path opaqueAtlas = directory.resolve("!$opaque-actor.png");
         BufferedImage single = new BufferedImage(15, 28, BufferedImage.TYPE_INT_ARGB);
+        BufferedImage opaque = new BufferedImage(single.getWidth(), single.getHeight(), BufferedImage.TYPE_INT_RGB);
         for (int y = 0; y < single.getHeight(); y++) {
             for (int x = 0; x < single.getWidth(); x++) {
                 int argb = ((17 + 7 * x + 13 * y) & 0xFF) << 24 | (3 + 11 * x) << 16
                         | (7 + 9 * y) << 8 | (x ^ y);
                 single.setRGB(x, y, argb);
+                opaque.setRGB(x, y, argb);
             }
         }
         assertTrue(ImageIO.write(single, "png", singleAtlas.toFile()));
+        assertTrue(ImageIO.write(opaque, "png", opaqueAtlas.toFile()));
         withContext(() -> {
             assertWalkingAtlasReadback(stockAtlas, 8, 0, false);
             assertWalkingAtlasReadback(singleAtlas, 1, 5, false);
             assertWalkingAtlasReadback(singleAtlas, 1, 5, true);
+            assertWalkingAtlasReadback(opaqueAtlas, 1, 5, false);
         });
     }
 

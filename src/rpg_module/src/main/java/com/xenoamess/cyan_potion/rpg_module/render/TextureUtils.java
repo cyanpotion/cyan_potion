@@ -121,6 +121,9 @@ public class TextureUtils {
         final int singleHeight = entireHeight / (singleCharacter ? 4 : 8);
         int characterCount = singleCharacter ? 1 : WALKING_ATLAS_CHARACTER_COUNT;
 
+        var rgbaRaster = bufferedImage.getType() == BufferedImage.TYPE_4BYTE_ABGR
+                && bufferedImage.getColorModel().getColorSpace().isCS_sRGB() ? bufferedImage.getRaster() : null;
+        byte[] frameRgba = null;
         int[] frameArgb = null;
         int[] atlasArgb = null;
         ByteBuffer staging = null;
@@ -147,20 +150,23 @@ public class TextureUtils {
                             if (pixelCount > Integer.MAX_VALUE / Integer.BYTES) {
                                 throw new IllegalArgumentException("Texture region exceeds the RGBA buffer limit");
                             }
-                            if (atlasArgb == null) {
-                                frameArgb = new int[(int) pixelCount];
-                            }
                             staging = MemoryUtil.memAlloc((int) pixelCount * Integer.BYTES);
                         }
                         staging.clear().order(ByteOrder.BIG_ENDIAN);
-                        if (atlasArgb == null) {
-                            bufferedImage.getRGB(frameX, frameY, singleWidth, singleHeight, frameArgb, 0, singleWidth);
-                            appendRgbaRow(staging, frameArgb, 0, frameArgb.length);
-                        } else {
+                        if (atlasArgb != null) {
                             int offset = frameY * entireWidth + frameX;
                             for (int y = 0; y < singleHeight; y++) {
                                 appendRgbaRow(staging, atlasArgb, offset + y * entireWidth, singleWidth);
                             }
+                        } else if (rgbaRaster != null) {
+                            // Raster transfer elements follow RGBA band order, independently of storage order.
+                            frameRgba = (byte[]) rgbaRaster.getDataElements(frameX, frameY, singleWidth, singleHeight,
+                                    frameRgba);
+                            staging.put(frameRgba);
+                        } else {
+                            frameArgb = bufferedImage.getRGB(frameX, frameY, singleWidth, singleHeight, frameArgb, 0,
+                                    singleWidth);
+                            appendRgbaRow(staging, frameArgb, 0, frameArgb.length);
                         }
                         frameTexture.bake(singleWidth, singleHeight, staging.flip().order(ByteOrder.nativeOrder()));
                     } else {
