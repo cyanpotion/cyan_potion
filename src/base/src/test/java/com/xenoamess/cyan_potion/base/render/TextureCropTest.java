@@ -5,6 +5,7 @@ import com.xenoamess.cyan_potion.base.memory.ResourceManager;
 import org.junit.jupiter.api.Test;
 
 import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -41,6 +42,7 @@ class TextureCropTest {
 
         assertEquals(2, texture.width);
         assertEquals(2, texture.height);
+        assertEquals(ByteOrder.nativeOrder(), texture.order);
         assertArrayEquals(new byte[]{
                 0x20, 0x30, 0x40, 0x10,
                 0x60, 0x70, (byte) 0x80, 0x50,
@@ -60,6 +62,7 @@ class TextureCropTest {
     private static final class CapturingTexture extends Texture {
         private int width;
         private int height;
+        private ByteOrder order;
         private byte[] pixels;
 
         private CapturingTexture() {
@@ -70,6 +73,7 @@ class TextureCropTest {
         public synchronized void bake(int width, int height, ByteBuffer rgba) {
             this.width = width;
             this.height = height;
+            order = rgba.order();
             pixels = new byte[rgba.remaining()];
             rgba.get(pixels);
         }

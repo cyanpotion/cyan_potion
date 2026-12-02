@@ -406,18 +406,17 @@ public class Texture extends NormalResource implements Bindable {
             throw new IllegalArgumentException("Texture region must fit inside the source image");
         }
         ByteBuffer byteBuffer = MemoryUtil.memAlloc(rgbaByteCount(singleWidth, singleHeight));
+        ByteOrder originalOrder = byteBuffer.order();
         try {
+            byteBuffer.order(ByteOrder.BIG_ENDIAN);
             for (int y = 0; y < singleHeight; y++) {
                 int rowStart = (startHeight + y) * entireWidth + startWidth;
                 for (int x = 0; x < singleWidth; x++) {
-                    int pixel = pixelsRaw[rowStart + x];
-                    byteBuffer.put((byte) (pixel >>> 16));
-                    byteBuffer.put((byte) (pixel >>> 8));
-                    byteBuffer.put((byte) pixel);
-                    byteBuffer.put((byte) (pixel >>> 24));
+                    // Move alpha to the last byte of the big-endian RGBA word.
+                    byteBuffer.putInt(Integer.rotateLeft(pixelsRaw[rowStart + x], Byte.SIZE));
                 }
             }
-            bake(singleWidth, singleHeight, byteBuffer.flip());
+            bake(singleWidth, singleHeight, byteBuffer.order(originalOrder).flip());
         } finally {
             MemoryUtil.memFree(byteBuffer);
         }
