@@ -891,8 +891,8 @@ public class TextureUtils {
             if (!STRING_A2.equals(info.getType()) || !path.equals(info.getFileString()) || info.getValueCount() != 2) {
                 return false;
             }
-            int group = canonicalIndex(info.getValue(0), A2_GROUP_KEYS);
-            int variant = canonicalIndex(info.getValue(1), A2_VARIANT_KEYS);
+            int group = canonicalIndex(info.getValue(0), A2_GROUP_KEYS.length);
+            int variant = canonicalIndex(info.getValue(1), A2_VARIANT_KEYS.length);
             if (group < 0 || variant < 0) return false;
             if (tile.getClass() != Texture.class) return true;
             state[0]++;
@@ -949,8 +949,8 @@ public class TextureUtils {
         boolean missing = resources.anyRegisteredResourceMatches(Texture.class, (info, tile) -> {
             if (!STRING_A2.equals(info.getType()) || !path.equals(info.getFileString())) return false;
             if (info.getValueCount() != 2) return false;
-            int group = canonicalIndex(info.getValue(0), A2_GROUP_KEYS);
-            if (group < 0 || group == selected || canonicalIndex(info.getValue(1), A2_VARIANT_KEYS) < 0) return false;
+            int group = canonicalIndex(info.getValue(0), A2_GROUP_KEYS.length);
+            if (group < 0 || group == selected || canonicalIndex(info.getValue(1), A2_VARIANT_KEYS.length) < 0) return false;
             if (!tile.isInMemory()) return true;
             found[0]++;
             return false;
@@ -958,13 +958,17 @@ public class TextureUtils {
         return !missing && found[0] == (A2_GROUP_KEYS.length - 1) * A2_VARIANT_KEYS.length;
     }
 
-    private static int canonicalIndex(String key, String[] keys) {
-        try {
-            int index = Integer.parseInt(key);
-            return index >= 0 && index < keys.length && keys[index].equals(key) ? index : -1;
-        } catch (NumberFormatException invalidIndex) {
-            return -1;
+    private static int canonicalIndex(String key, int limit) {
+        // A2 groups and variants use canonical ASCII indices below 100.
+        if (key == null || key.isEmpty() || key.length() > 2) return -1;
+        int index = key.charAt(0) - '0';
+        if (index < 0 || index > 9) return -1;
+        if (key.length() == 2) {
+            int digit = key.charAt(1) - '0';
+            if (index == 0 || digit < 0 || digit > 9) return -1;
+            index = index * 10 + digit;
         }
+        return index < limit ? index : -1;
     }
 
     private static boolean isA2VariantResident(ResourceManager resources, String path, String[] keys) {
