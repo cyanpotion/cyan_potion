@@ -10,6 +10,7 @@ import org.apache.commons.vfs2.util.RandomAccessMode;
 import javax.imageio.ImageIO;
 import javax.imageio.stream.ImageInputStreamImpl;
 import javax.imageio.stream.MemoryCacheImageInputStream;
+import java.awt.Rectangle;
 import java.awt.image.BufferedImage;
 import java.io.BufferedInputStream;
 import java.io.File;
@@ -38,6 +39,7 @@ import java.util.zip.ZipEntry;
 public final class ImageDecoding {
     private static final long MAX_MEMORY_CACHE_BYTES = 4L * 1024 * 1024;
     private static final int ARCHIVE_READ_BUFFER_BYTES = 64 * 1024;
+    private static final int PNG_INTERLACE_OFFSET = 28;
     private static final int BATCH_STALL_SECONDS = 5;
     private static final boolean BATCH_DIAGNOSTICS = Boolean.getBoolean("cyanPotion.imageDecodeDiagnostics");
 
@@ -265,6 +267,51 @@ public final class ImageDecoding {
             }
         }
         return readStream(content);
+    }
+
+    /**
+     * Reads one equal-sized grid cell with the JDK's PNG reader. The cell dimensions use integer
+     * division, so a trailing partial cell at the right or bottom edge is ignored.
+     *
+     * @param content the local source file
+     * @param columns the number of grid columns
+     * @param rows the number of grid rows
+     * @param column the zero-based column of the requested cell
+     * @param row the zero-based row of the requested cell
+     * @return the cell, or {@code null} if the source cannot use regional decoding
+     * @throws IOException if the file cannot be read or decoded
+     */
+    public static BufferedImage readLocalPngCell(FileContent content, int columns, int rows, int column, int row)
+            throws IOException {
+        Objects.checkIndex(column, columns);
+        Objects.checkIndex(row, rows);
+        var file = content.getFile();
+        if (!"file".equals(file.getName().getScheme())
+                || !file.getFileSystem().hasCapability(Capability.RANDOM_ACCESS_READ)) return null;
+
+        try (var access = content.getRandomAccessContent(RandomAccessMode.READ);
+             var input = new LocalImageInput(access)) {
+            var readers = ImageIO.getImageReaders(input);
+            if (!readers.hasNext()) return null;
+            var reader = readers.next();
+            try {
+                if (reader.getClass().getModule() != ImageIO.class.getModule()
+                        || !"png".equalsIgnoreCase(reader.getFormatName())) return null;
+                // With interlacing the region might skip entire passes, including their row filters.
+                input.seek(PNG_INTERLACE_OFFSET);
+                if (input.read() != 0) return null;
+                input.seek(0);
+                reader.setInput(input, true, true);
+                int width = reader.getWidth(0) / columns;
+                int height = reader.getHeight(0) / rows;
+                if (width == 0 || height == 0) return null;
+                var parameters = reader.getDefaultReadParam();
+                parameters.setSourceRegion(new Rectangle(column * width, row * height, width, height));
+                return reader.read(0, parameters);
+            } finally {
+                reader.dispose();
+            }
+        }
     }
 
     private static BufferedImage readStream(FileContent content) throws IOException {

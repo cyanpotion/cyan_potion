@@ -45,6 +45,7 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 
 /**
@@ -102,10 +103,13 @@ public class TextureUtils {
         ResourceInfo<Texture> resourceInfo = texture.getResourceInfo();
 
         final int peopleIndex = Integer.parseInt(resourceInfo.getValues()[0]);
-        //noinspection unused
         final int textureIndex = Integer.parseInt(resourceInfo.getValues()[1]);
 
         FileObject characterFile = resourceInfo.getFileObject();
+        boolean singleCharacter = isSingleCharacterSheet(characterFile);
+        if (tryReloadWalkingFrame(texture, characterFile, peopleIndex, textureIndex, singleCharacter)) {
+            return true;
+        }
         BufferedImage bufferedImage = null;
         try {
             bufferedImage = ImageDecoding.read(characterFile.getContent());
@@ -116,7 +120,6 @@ public class TextureUtils {
         IllegalArgumentExceptionUtilsx.isAnyNullInParamsThenThrowIllegalArgumentException(bufferedImage);
         final int entireWidth = bufferedImage.getWidth();
         final int entireHeight = bufferedImage.getHeight();
-        boolean singleCharacter = isSingleCharacterSheet(characterFile);
         final int singleWidth = entireWidth / (singleCharacter ? 3 : 12);
         final int singleHeight = entireHeight / (singleCharacter ? 4 : 8);
         int characterCount = singleCharacter ? 1 : WALKING_ATLAS_CHARACTER_COUNT;
@@ -186,6 +189,58 @@ public class TextureUtils {
         } finally {
             MemoryUtil.memFree(staging);
         }
+    }
+
+    private static boolean tryReloadWalkingFrame(Texture texture, FileObject file, int peopleIndex, int frame,
+                                                 boolean singleCharacter) {
+        if (texture.getClass() != Texture.class || texture.isInMemory() || file == null
+                || frame < 0 || frame >= WALKING_CHARACTER_FRAME_COUNT
+                || (!singleCharacter && (peopleIndex < 0 || peopleIndex >= WALKING_ATLAS_CHARACTER_COUNT))
+                || !"file".equals(file.getName().getScheme())
+                || !file.getName().getBaseName().toLowerCase(Locale.ROOT).endsWith(".png")) {
+            return false;
+        }
+        var resources = texture.getResourceManager();
+        String path = texture.getResourceInfo().getFileString();
+        var frameInfo = ResourceInfo.of(Texture.class, STRING_CHARACTER, path, Integer.toString(peopleIndex),
+                Integer.toString(frame));
+        if (resources.getResource(frameInfo) != texture
+                || !otherWalkingFramesResident(resources, path, peopleIndex, frame, singleCharacter)) return false;
+
+        int character = singleCharacter ? 0 : peopleIndex;
+        BufferedImage cell;
+        try {
+            cell = ImageDecoding.readLocalPngCell(file.getContent(), singleCharacter ? 3 : 12, singleCharacter ? 4 : 8,
+                    (character % 4) * 3 + frame % 3, (character / 4) * 4 + frame / 3);
+        } catch (IOException cannotReadCell) {
+            // The whole-atlas path reports the decode error to the caller.
+            return false;
+        }
+        if (cell == null) return false;
+
+        int width = cell.getWidth();
+        int height = cell.getHeight();
+        texture.bake(width, height, width, height, 0, 0, cell.getRGB(0, 0, width, height, null, 0, width));
+        if ((texture.getGlTexture2DInt() == -1) == texture.isInMemory()) {
+            throw new TextureStateDisorderException(texture);
+        }
+        return true;
+    }
+
+    private static boolean otherWalkingFramesResident(ResourceManager resources, String path, int selected,
+                                                       int selectedFrame, boolean singleCharacter) {
+        int characters = singleCharacter ? 1 : WALKING_ATLAS_CHARACTER_COUNT;
+        for (int character = 0; character < characters; character++) {
+            int group = singleCharacter ? selected : character;
+            String key = Integer.toString(group);
+            for (int frame = 0; frame < WALKING_CHARACTER_FRAME_COUNT; frame++) {
+                if (group == selected && frame == selectedFrame) continue;
+                var other = resources.getResource(ResourceInfo.of(Texture.class, STRING_CHARACTER, path, key,
+                        Integer.toString(frame)));
+                if (other == null || !other.isInMemory()) return false;
+            }
+        }
+        return true;
     }
 
     private static boolean isSingleCharacterSheet(FileObject characterFile) {

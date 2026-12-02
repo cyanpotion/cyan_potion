@@ -91,6 +91,12 @@ class NativeRpgTextureTest {
             int lastCharacter = characterCount == 1 ? requestedCharacter : characterCount - 1;
             Texture reloaded = resources.fetchResource(Texture.class, TextureUtils.STRING_CHARACTER,
                     path, Integer.toString(lastCharacter), "11");
+            Texture neighbor = resources.fetchResource(Texture.class, TextureUtils.STRING_CHARACTER,
+                    path, Integer.toString(lastCharacter), "10");
+            reloaded.close();
+            neighbor.close();
+            assertTrue(TextureUtils.loadAsWalkingTexture(reloaded));
+            assertTrue(neighbor.isInMemory());
             reloaded.close();
             assertTrue(TextureUtils.loadAsWalkingTexture(reloaded));
             assertEquals(firstHandle, firstFrame.getGlTexture2DInt());

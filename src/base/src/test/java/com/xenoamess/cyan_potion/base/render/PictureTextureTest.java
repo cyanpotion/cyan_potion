@@ -6,7 +6,9 @@ import org.apache.commons.vfs2.VFS;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
+import javax.imageio.ImageWriteParam;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.FileNotFoundException;
@@ -38,6 +40,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
@@ -133,9 +136,53 @@ class PictureTextureTest {
                 assertEquals(height, actual.getHeight());
                 assertArrayEquals(expected.getRGB(0, 0, width, height, null, 0, width),
                         actual.getRGB(0, 0, width, height, null, 0, width));
+                var cell = ImageDecoding.readLocalPngCell(content, 5, 7, 4, 6);
+                if (format.equals("png")) {
+                    int cellWidth = width / 5;
+                    int cellHeight = height / 7;
+                    assertEquals(cellWidth, cell.getWidth());
+                    assertEquals(cellHeight, cell.getHeight());
+                    assertArrayEquals(expected.getRGB(4 * cellWidth, 6 * cellHeight, cellWidth, cellHeight,
+                                    null, 0, cellWidth), cell.getRGB(0, 0, cellWidth, cellHeight, null, 0, cellWidth));
+                } else {
+                    assertNull(cell);
+                }
                 assertFalse(content.isOpen());
                 Files.move(file, directory.resolve("released." + format));
             }
+        }
+    }
+
+    @Test
+    void regionalPngReadReleasesInterlacedAndTruncatedInputs(@TempDir Path directory) throws IOException {
+        var source = new BufferedImage(40, 36, BufferedImage.TYPE_INT_ARGB);
+        int[] pixels = new Random(5089).ints(40 * 36).toArray();
+        source.setRGB(0, 0, 40, 36, pixels, 0, 40);
+        Path interlaced = directory.resolve("interlaced.png");
+        var writer = ImageIO.getImageWritersByFormatName("PNG").next();
+        try (var output = ImageIO.createImageOutputStream(interlaced.toFile())) {
+            writer.setOutput(output);
+            var parameters = writer.getDefaultWriteParam();
+            parameters.setProgressiveMode(ImageWriteParam.MODE_DEFAULT);
+            writer.write(null, new IIOImage(source, null, null), parameters);
+        } finally {
+            writer.dispose();
+        }
+        try (var resource = VFS.getManager().resolveFile(interlaced.toUri().toString())) {
+            var content = resource.getContent();
+            assertNull(ImageDecoding.readLocalPngCell(content, 4, 4, 0, 0));
+            assertFalse(content.isOpen());
+            assertArrayEquals(pixels, ImageDecoding.read(content).getRGB(0, 0, 40, 36, null, 0, 40));
+        }
+
+        Path truncated = directory.resolve("truncated.png");
+        assertTrue(ImageIO.write(source, "PNG", truncated.toFile()));
+        byte[] valid = Files.readAllBytes(truncated);
+        Files.write(truncated, Arrays.copyOf(valid, valid.length / 2));
+        try (var resource = VFS.getManager().resolveFile(truncated.toUri().toString())) {
+            var content = resource.getContent();
+            assertThrows(IOException.class, () -> ImageDecoding.readLocalPngCell(content, 4, 4, 0, 0));
+            assertFalse(content.isOpen());
         }
     }
 
