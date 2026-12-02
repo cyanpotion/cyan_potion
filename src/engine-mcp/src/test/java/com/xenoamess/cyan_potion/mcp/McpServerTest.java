@@ -1551,18 +1551,30 @@ class McpServerTest {
     }
 
     @Test void sharedScreenshotFailureIsLimitedToItsFrame(@TempDir Path directory) throws Exception {
+        assertSharedScreenshotFailureIsLimitedToItsFrame(directory, false);
+    }
+
+    @Test void sharedScreenshotPreparationFailureIsLimitedToItsFrame(@TempDir Path directory) throws Exception {
+        assertSharedScreenshotFailureIsLimitedToItsFrame(directory, true);
+    }
+
+    private static void assertSharedScreenshotFailureIsLimitedToItsFrame(Path directory, boolean failPreparation)
+            throws Exception {
         var bytes = new ByteArrayOutputStream();
         assertTrue(ImageIO.write(new BufferedImage(1, 1, BufferedImage.TYPE_INT_RGB), "png", bytes));
         byte[] png = bytes.toByteArray();
+        var preparations = new AtomicInteger();
         var encodings = new AtomicInteger();
+        String failureMessage = failPreparation ? "Frame preparation failed" : "Frame encoding failed";
         var target = new AutomationTarget() {
             @Override public JsonNode state() { return null; }
             @Override public List<Command> commands() { return List.of(); }
             @Override public JsonNode execute(String command, JsonNode arguments) { return null; }
             @Override public byte[] screenshot() { throw new UnsupportedOperationException(); }
-            @Override public PreparedScreenshot prepareScreenshot() {
+            @Override public PreparedScreenshot prepareScreenshot() throws IOException {
+                if (preparations.incrementAndGet() == 1 && failPreparation) throw new IOException(failureMessage);
                 return () -> {
-                    if (encodings.incrementAndGet() == 1) throw new IOException("Frame encoding failed");
+                    if (encodings.incrementAndGet() == 1 && !failPreparation) throw new IOException(failureMessage);
                     return png;
                 };
             }
@@ -1579,9 +1591,11 @@ class McpServerTest {
             var right = callers.submit(() -> second.process(capture).path("result"));
             awaitQueuedJobs(bridge, 2);
             bridge.drainAfterDraw(5, 4);
-            assertToolError(left.get(5, TimeUnit.SECONDS), "Frame encoding failed");
-            assertToolError(right.get(5, TimeUnit.SECONDS), "Frame encoding failed");
-            assertEquals(1, encodings.get());
+            assertToolError(left.get(5, TimeUnit.SECONDS), failureMessage);
+            assertToolError(right.get(5, TimeUnit.SECONDS), failureMessage);
+            assertEquals(1, preparations.get());
+            int failedEncodings = failPreparation ? 0 : 1;
+            assertEquals(failedEncodings, encodings.get());
 
             var next = callers.submit(() -> first.process(capture).path("result"));
             awaitQueuedJobs(bridge, 1);
@@ -1589,7 +1603,8 @@ class McpServerTest {
             JsonNode recovered = next.get(5, TimeUnit.SECONDS);
             assertArrayEquals(png, recovered.at("/content/0/data").binaryValue());
             assertEquals(6, recovered.path("_meta").path("com.xenoamess.cyan-potion/frame").path("presentationFrame").asLong());
-            assertEquals(2, encodings.get());
+            assertEquals(2, preparations.get());
+            assertEquals(failedEncodings + 1, encodings.get());
 
             var unnumberedFirst = callers.submit(() -> first.process(capture).path("result"));
             var unnumberedSecond = callers.submit(() -> second.process(capture).path("result"));
@@ -1600,7 +1615,8 @@ class McpServerTest {
                 assertArrayEquals(png, image.at("/content/0/data").binaryValue());
                 assertFalse(image.has("_meta"));
             }
-            assertEquals(4, encodings.get());
+            assertEquals(4, preparations.get());
+            assertEquals(failedEncodings + 3, encodings.get());
         } finally {
             callers.shutdownNow();
         }

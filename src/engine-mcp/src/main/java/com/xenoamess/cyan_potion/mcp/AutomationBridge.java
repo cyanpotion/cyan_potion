@@ -388,9 +388,14 @@ public final class AutomationBridge implements AutoCloseable {
 
     private void drain(DrainMode mode, Frame frame) {
         PreparedResponse frameScreenshot = null;
+        Exception framePreparationFailure = null;
         for (int count = 0; count < 128; count++) {
             Job job = takeJob(mode);
             if (job == null) return;
+            if (framePreparationFailure != null) {
+                job.result.completeExceptionally(framePreparationFailure);
+                continue;
+            }
             try {
                 PreparedResponse response;
                 if (frame == null) {
@@ -408,6 +413,7 @@ public final class AutomationBridge implements AutoCloseable {
                 job.result.completeExceptionally(interrupted);
                 return;
             } catch (Exception failure) {
+                if (frame != null) framePreparationFailure = failure;
                 job.result.completeExceptionally(failure);
             }
         }
