@@ -63,6 +63,7 @@ public class TextureUtils {
     private static final int WALKING_ATLAS_CHARACTER_COUNT = 8;
     private static final int WALKING_CHARACTER_FRAME_COUNT = 12;
     private static final int MAX_B_C_ATLAS_ROWS = 16;
+    private static final int A2_GROUP_COLUMNS = 8;
     /**
      * Constant <code>STRING_A5="A5"</code>
      */
@@ -494,13 +495,23 @@ public class TextureUtils {
         {1, 2, 5, 6},
     };
 
+    private static final String[] A2_GROUP_KEYS = indexKeys(A2_GROUP_COLUMNS * 4);
+    private static final String[] A2_VARIANT_KEYS = indexKeys(A2_QUADRANTS.length);
+
+    private static String[] indexKeys(int count) {
+        String[] result = new String[count];
+        for (int index = 0; index < count; index++) result[index] = Integer.toString(index);
+        return result;
+    }
+
     private static void uploadA2Group(ResourceManager resources, String atlasPath, String group,
                                       int[] source, int sourceWidth, int groupOffset, int quadrantSize,
                                       ByteBuffer pixels) {
         int tileSize = quadrantSize * 2;
+        String[] keys = {group, null};
         for (int variant = 0; variant < A2_QUADRANTS.length; variant++) {
-            Texture tile = resources.fetchResource(Texture.class, STRING_A2, atlasPath,
-                    group, Integer.toString(variant));
+            keys[1] = A2_VARIANT_KEYS[variant];
+            Texture tile = resources.fetchResource(Texture.class, STRING_A2, atlasPath, keys);
             if ((tile.getGlTexture2DInt() == -1) == tile.isInMemory()) {
                 throw new TextureStateDisorderException(tile);
             }
@@ -553,9 +564,11 @@ public class TextureUtils {
 
         ResourceInfo<Texture> resourceInfo = texture.getResourceInfo();
         String atlasPath = resourceInfo.getFileString();
+        FileObject atlasFile = resourceInfo.getFileObject();
+        if (tryReloadA2Group(texture, atlasFile, atlasPath)) return true;
         BufferedImage image = null;
         try {
-            image = ImageDecoding.read(resourceInfo.getFileObject().getContent());
+            image = ImageDecoding.read(atlasFile.getContent());
         } catch (IOException failure) {
             LOGGER.error("Cannot read RPG A2 tile atlas {}", atlasPath, failure);
         }
@@ -563,8 +576,7 @@ public class TextureUtils {
 
         int atlasWidth = image.getWidth();
         int[] source = null;
-        int groupsAcross = 8;
-        int nominalTileSize = atlasWidth / groupsAcross / 2;
+        int nominalTileSize = atlasWidth / A2_GROUP_COLUMNS / 2;
         int quadrantSize = nominalTileSize / 2;
         int tileSize = 2 * quadrantSize;
         int groupWidth = 4 * quadrantSize;
@@ -572,11 +584,13 @@ public class TextureUtils {
         int sourceWidth = groupWidth;
         ByteBuffer pixels = null;
         try {
-            for (int group = 0; group < 32; group++) {
-                String groupIndex = Integer.toString(group);
-                for (int variant = 0; variant < A2_QUADRANTS.length; variant++) {
-                    Texture tile = resources.fetchResource(texture.getClass(), STRING_A2, atlasPath,
-                            groupIndex, Integer.toString(variant));
+            String[] keys = new String[2];
+            for (int group = 0; group < A2_GROUP_KEYS.length; group++) {
+                String groupIndex = A2_GROUP_KEYS[group];
+                keys[0] = groupIndex;
+                for (String variantKey : A2_VARIANT_KEYS) {
+                    keys[1] = variantKey;
+                    Texture tile = resources.fetchResource(texture.getClass(), STRING_A2, atlasPath, keys);
                     if (tile.isInMemory()) {
                         continue;
                     }
@@ -584,8 +598,8 @@ public class TextureUtils {
                         int byteCount = Math.multiplyExact(Math.multiplyExact(tileSize, tileSize), Integer.BYTES);
                         pixels = MemoryUtil.memAlloc(byteCount);
                     }
-                    int groupX = group % groupsAcross * 2 * nominalTileSize;
-                    int groupY = group / groupsAcross * 3 * nominalTileSize;
+                    int groupX = group % A2_GROUP_COLUMNS * 2 * nominalTileSize;
+                    int groupY = group / A2_GROUP_COLUMNS * 3 * nominalTileSize;
                     int groupOffset = 0;
                     // A single-group reload needs only its own pixels. Later groups share one full snapshot.
                     if (source == null && groupWidth > 0 && groupY <= image.getHeight() - groupHeight) {
@@ -606,6 +620,94 @@ public class TextureUtils {
         } finally {
             MemoryUtil.memFree(pixels);
         }
+    }
+
+    private static boolean tryReloadA2Group(Texture texture, FileObject file, String path) {
+        if (texture.getClass() != Texture.class || texture.isInMemory() || !isLocalPng(file)) return false;
+
+        String[] values = texture.getResourceInfo().getValues();
+        if (values.length != 2) return false;
+        int group;
+        int variant;
+        try {
+            group = Integer.parseInt(values[0]);
+            variant = Integer.parseInt(values[1]);
+        } catch (NumberFormatException invalidIndex) {
+            return false;
+        }
+        if (group < 0 || group >= A2_GROUP_KEYS.length || variant < 0 || variant >= A2_VARIANT_KEYS.length) {
+            return false;
+        }
+        var resources = texture.getResourceManager();
+        String groupKey = A2_GROUP_KEYS[group];
+        String variantKey = A2_VARIANT_KEYS[variant];
+        if (resources.getResource(ResourceInfo.of(Texture.class, STRING_A2, path, groupKey, variantKey)) != texture
+                || !onlyA2GroupNeedsUpload(resources, path, group, variantKey)) return false;
+
+        BufferedImage cell;
+        try {
+            cell = ImageDecoding.readLocalPngRegion(file.getContent(), (width, height) -> {
+                int nominalTileSize = width / A2_GROUP_COLUMNS / 2;
+                int quadrantSize = nominalTileSize / 2;
+                int x = group % A2_GROUP_COLUMNS * 2 * nominalTileSize;
+                int y = group / A2_GROUP_COLUMNS * 3 * nominalTileSize;
+                int groupWidth = 4 * quadrantSize;
+                int groupHeight = 6 * quadrantSize;
+                if (quadrantSize == 0 || x > width - groupWidth || y > height - groupHeight) return null;
+                return new Rectangle(x, y, groupWidth, groupHeight);
+            });
+        } catch (IOException cannotReadGroup) {
+            // The whole-atlas path reports the decode error to the caller.
+            return false;
+        }
+        if (cell == null) return false;
+
+        int width = cell.getWidth();
+        int quadrantSize = width / 4;
+        int size = 2 * quadrantSize;
+        int byteCount = Math.multiplyExact(Math.multiplyExact(size, size), Integer.BYTES);
+        var pixels = MemoryUtil.memAlloc(byteCount);
+        try {
+            int[] argb = cell.getRGB(0, 0, width, cell.getHeight(), null, 0, width);
+            uploadA2Group(resources, path, groupKey, argb, width, 0, quadrantSize, pixels);
+            return true;
+        } finally {
+            MemoryUtil.memFree(pixels);
+        }
+    }
+
+    private static boolean onlyA2GroupNeedsUpload(ResourceManager resources, String path, int selected,
+                                                  String requestedVariant) {
+        String[] keys = {A2_GROUP_KEYS[selected], null};
+        int requiredResidents = (A2_GROUP_KEYS.length - 1) * A2_VARIANT_KEYS.length;
+        for (String variant : A2_VARIANT_KEYS) {
+            keys[1] = variant;
+            var tile = resources.getResource(ResourceInfo.of(Texture.class, STRING_A2, path, keys));
+            if (tile == null || tile.getClass() != Texture.class) return false;
+            if (tile.isInMemory()) requiredResidents++;
+        }
+        if (resources.usage().residentResources() < requiredResidents) return false;
+
+        for (int group = 0; group < A2_GROUP_KEYS.length; group++) {
+            if (group == selected) continue;
+            keys[0] = A2_GROUP_KEYS[group];
+            keys[1] = requestedVariant;
+            if (!isA2VariantResident(resources, path, keys)) return false;
+        }
+        for (int group = 0; group < A2_GROUP_KEYS.length; group++) {
+            if (group == selected) continue;
+            keys[0] = A2_GROUP_KEYS[group];
+            for (String variant : A2_VARIANT_KEYS) {
+                keys[1] = variant;
+                if (!isA2VariantResident(resources, path, keys)) return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean isA2VariantResident(ResourceManager resources, String path, String[] keys) {
+        var tile = resources.getResource(ResourceInfo.of(Texture.class, STRING_A2, path, keys));
+        return tile != null && tile.isInMemory();
     }
 
 
@@ -663,17 +765,13 @@ public class TextureUtils {
             throw new IllegalStateException("Cannot read RPG A2 tile atlas " + tilesetTexturesFilepath, failure);
         }
 
-        int groupCount = 32;
-        String[] variantKeys = new String[A2_QUADRANTS.length];
-        for (int variant = 0; variant < variantKeys.length; variant++) {
-            variantKeys[variant] = Integer.toString(variant);
-        }
-        List<Texture> textures = new ArrayList<>(groupCount * variantKeys.length);
-        for (int group = 0; group < groupCount; group++) {
-            String groupKey = Integer.toString(group);
-            for (String variantKey : variantKeys) {
-                textures.add(resourceManager.fetchResource(Texture.class, STRING_A2, tilesetTexturesFilepath,
-                        groupKey, variantKey));
+        List<Texture> textures = new ArrayList<>(A2_GROUP_KEYS.length * A2_VARIANT_KEYS.length);
+        String[] keys = new String[2];
+        for (String groupKey : A2_GROUP_KEYS) {
+            keys[0] = groupKey;
+            for (String variantKey : A2_VARIANT_KEYS) {
+                keys[1] = variantKey;
+                textures.add(resourceManager.fetchResource(Texture.class, STRING_A2, tilesetTexturesFilepath, keys));
             }
         }
         return textures;

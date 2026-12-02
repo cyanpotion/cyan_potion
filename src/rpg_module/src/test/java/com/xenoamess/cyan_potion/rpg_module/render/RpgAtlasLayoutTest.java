@@ -330,14 +330,18 @@ class RpgAtlasLayoutTest {
     }
 
     static Path writeA2Atlas(Path directory) throws IOException {
-        BufferedImage image = new BufferedImage(64, 48, BufferedImage.TYPE_INT_ARGB);
+        return writeA2Atlas(directory.resolve("a2.png"), 4);
+    }
+
+    static Path writeA2Atlas(Path atlas, int nominalTileSize) throws IOException {
+        BufferedImage image = new BufferedImage(nominalTileSize * 16, nominalTileSize * 12,
+                BufferedImage.TYPE_INT_ARGB);
         for (int y = 0; y < image.getHeight(); y++) {
             for (int x = 0; x < image.getWidth(); x++) {
                 int color = ((0x40 + y) << 24) | ((x + 1) << 16) | ((y + 1) << 8) | ((x ^ y) + 1);
                 image.setRGB(x, y, color);
             }
         }
-        Path atlas = directory.resolve("a2.png");
         assertTrue(ImageIO.write(image, "png", atlas.toFile()));
         return atlas;
     }

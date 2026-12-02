@@ -7,8 +7,10 @@ import com.xenoamess.cyan_potion.base.render.Texture;
 import com.xenoamess.cyan_potion.base.setting_file.GameSettings;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.zip.CRC32;
 import javax.imageio.ImageIO;
 import org.junit.jupiter.api.Test;
@@ -140,35 +142,55 @@ class NativeRpgTextureTest {
     @Test
     void readsBackEveryA2Variant(@TempDir Path directory) throws IOException {
         Path atlas = RpgAtlasLayoutTest.writeA2Atlas(directory);
+        Path oddAtlas = RpgAtlasLayoutTest.writeA2Atlas(directory.resolve("a2-odd.png"), 5);
         withContext(() -> {
-            try (GameManager manager = new GameManager(); MemoryStack stack = MemoryStack.stackPush()) {
-                ResourceManager resources = manager.getResourceManager();
-                Texture firstTile = resources.fetchResource(Texture.class, RpgAtlasLayoutTest.a2Info(atlas, 0, 0));
-                assertTrue(TextureUtils.loadAsTilesetTexturesA2(firstTile));
-                int firstHandle = firstTile.getGlTexture2DInt();
-                Texture reloaded = resources.fetchResource(Texture.class, RpgAtlasLayoutTest.a2Info(atlas, 21, 17));
-                reloaded.close();
-                assertTrue(TextureUtils.loadAsTilesetTexturesA2(reloaded));
-                assertEquals(firstHandle, firstTile.getGlTexture2DInt());
-                assertEquals(1536, resources.getInMemoryResources().size());
-                assertEquals(98_304L, resources.getTotalMemorySize());
-                CRC32 checksum = new CRC32();
-                var pixels = stack.malloc(64);
-                for (int group = 0; group < 32; group++) {
-                    for (int variant = 0; variant < 48; variant++) {
-                        Texture tile = resources.fetchResource(Texture.class,
-                                RpgAtlasLayoutTest.a2Info(atlas, group, variant));
-                        assertEquals(4, tile.getWidth());
-                        assertEquals(4, tile.getHeight());
-                        GL11.glBindTexture(GL11.GL_TEXTURE_2D, tile.getGlTexture2DInt());
-                        GL11.glGetTexImage(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, pixels);
-                        RpgAtlasLayoutTest.updateChecksum(checksum, pixels);
-                    }
-                }
-                assertEquals(RpgAtlasLayoutTest.A2_RGBA_CHECKSUM, checksum.getValue());
-                assertEquals(GL11.GL_NO_ERROR, GL11.glGetError());
-            }
+            assertEquals(RpgAtlasLayoutTest.A2_RGBA_CHECKSUM, assertA2Reload(atlas));
+            assertA2Reload(oddAtlas);
         });
+    }
+
+    private static long assertA2Reload(Path atlas) {
+        try (GameManager manager = new GameManager(); MemoryStack stack = MemoryStack.stackPush()) {
+            ResourceManager resources = manager.getResourceManager();
+            var tiles = TextureUtils.getTilesetTexturesA2(resources, atlas.toUri().toString());
+            Texture first = tiles.get(0);
+            assertTrue(TextureUtils.loadAsTilesetTexturesA2(first));
+            int firstHandle = first.getGlTexture2DInt();
+            var pixels = stack.malloc(64);
+            long expected = a2Readback(tiles, pixels);
+
+            var group = tiles.subList(21 * 48, 22 * 48);
+            Texture target = group.get(17);
+            group.forEach(Texture::close);
+            assertTrue(TextureUtils.loadAsTilesetTexturesA2(target));
+            assertEquals(expected, a2Readback(tiles, pixels));
+
+            Texture distant = tiles.get(31 * 48 + 47);
+            target.close();
+            distant.close();
+            assertTrue(TextureUtils.loadAsTilesetTexturesA2(target));
+            assertTrue(distant.isInMemory());
+            target.close();
+            assertTrue(TextureUtils.loadAsTilesetTexturesA2(target));
+            assertEquals(expected, a2Readback(tiles, pixels));
+            assertEquals(firstHandle, first.getGlTexture2DInt());
+            assertEquals(1536, resources.getInMemoryResources().size());
+            assertEquals(98_304L, resources.getTotalMemorySize());
+            assertEquals(GL11.GL_NO_ERROR, GL11.glGetError());
+            return expected;
+        }
+    }
+
+    private static long a2Readback(List<Texture> tiles, ByteBuffer pixels) {
+        CRC32 checksum = new CRC32();
+        for (Texture tile : tiles) {
+            assertEquals(4, tile.getWidth());
+            assertEquals(4, tile.getHeight());
+            GL11.glBindTexture(GL11.GL_TEXTURE_2D, tile.getGlTexture2DInt());
+            GL11.glGetTexImage(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, pixels);
+            RpgAtlasLayoutTest.updateChecksum(checksum, pixels);
+        }
+        return checksum.getValue();
     }
 
     @Test
