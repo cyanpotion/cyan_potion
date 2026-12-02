@@ -346,6 +346,7 @@ public final class VideoRecorder implements AutoCloseable {
     private void writeFrames(int width, int height) throws IOException, InterruptedException {
         byte[] raw = new byte[width * height * Integer.BYTES];
         ByteBuffer scaled = ByteBuffer.wrap(raw).order(ByteOrder.nativeOrder());
+        int[] columnOffsets = null;
         long next = 0;
         try (var stream = process.getOutputStream()) {
             while (!stopping || !ready.isEmpty()) {
@@ -356,8 +357,12 @@ public final class VideoRecorder implements AutoCloseable {
                         stream.write(raw);
                         next++;
                     }
-                    if (frame.width == width && frame.height == height) frame.pixels.get(raw);
-                    else fit(frame, scaled, width, height);
+                    if (frame.width == width && frame.height == height) {
+                        frame.pixels.get(raw);
+                    } else {
+                        if (columnOffsets == null) columnOffsets = new int[width];
+                        fit(frame, scaled, width, height, columnOffsets);
+                    }
                     stream.write(raw);
                     next++;
                 } finally {
@@ -367,20 +372,21 @@ public final class VideoRecorder implements AutoCloseable {
         }
     }
 
-    private static void fit(Frame frame, ByteBuffer target, int width, int height) {
+    private static void fit(Frame frame, ByteBuffer target, int width, int height, int[] columnOffsets) {
         Arrays.fill(target.array(), (byte) 0);
         double ratio = Math.min((double) width / frame.width, (double) height / frame.height);
         int fittedWidth = Math.max(1, (int) (frame.width * ratio));
         int fittedHeight = Math.max(1, (int) (frame.height * ratio));
         int left = (width - fittedWidth) / 2;
         int top = (height - fittedHeight) / 2;
+        for (int x = 0; x < fittedWidth; x++) {
+            columnOffsets[x] = (int) ((long) x * frame.width / fittedWidth) * Integer.BYTES;
+        }
         for (int y = 0; y < fittedHeight; y++) {
-            int sourceRow = (int) ((long) y * frame.height / fittedHeight) * frame.width;
-            int targetRow = (top + y) * width + left;
+            int sourceRow = (int) ((long) y * frame.height / fittedHeight) * frame.width * Integer.BYTES;
+            int targetRow = ((top + y) * width + left) * Integer.BYTES;
             for (int x = 0; x < fittedWidth; x++) {
-                int sourceColumn = (int) ((long) x * frame.width / fittedWidth);
-                target.putInt((targetRow + x) * Integer.BYTES,
-                    frame.pixels.getInt((sourceRow + sourceColumn) * Integer.BYTES));
+                target.putInt(targetRow + x * Integer.BYTES, frame.pixels.getInt(sourceRow + columnOffsets[x]));
             }
         }
     }
