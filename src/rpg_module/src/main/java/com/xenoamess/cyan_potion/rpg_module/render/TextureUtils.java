@@ -121,9 +121,8 @@ public class TextureUtils {
         final int singleHeight = entireHeight / (singleCharacter ? 4 : 8);
         int characterCount = singleCharacter ? 1 : WALKING_ATLAS_CHARACTER_COUNT;
 
-        final int[] pixelsRaw = bufferedImage.getRGB(0, 0, entireWidth,
-                entireHeight, null, 0, entireWidth);
-
+        int[] frameArgb = null;
+        int[] atlasArgb = null;
         ByteBuffer staging = null;
         try {
             String atlasPath = resourceInfo.getFileString();
@@ -148,18 +147,29 @@ public class TextureUtils {
                             if (pixelCount > Integer.MAX_VALUE / Integer.BYTES) {
                                 throw new IllegalArgumentException("Texture region exceeds the RGBA buffer limit");
                             }
+                            if (atlasArgb == null) {
+                                frameArgb = new int[(int) pixelCount];
+                            }
                             staging = MemoryUtil.memAlloc((int) pixelCount * Integer.BYTES);
                         }
                         staging.clear().order(ByteOrder.BIG_ENDIAN);
-                        int offset = frameY * entireWidth + frameX;
-                        for (int y = 0; y < singleHeight; y++) {
-                            appendRgbaRow(staging, pixelsRaw, offset + y * entireWidth, singleWidth);
+                        if (atlasArgb == null) {
+                            bufferedImage.getRGB(frameX, frameY, singleWidth, singleHeight, frameArgb, 0, singleWidth);
+                            appendRgbaRow(staging, frameArgb, 0, frameArgb.length);
+                        } else {
+                            int offset = frameY * entireWidth + frameX;
+                            for (int y = 0; y < singleHeight; y++) {
+                                appendRgbaRow(staging, atlasArgb, offset + y * entireWidth, singleWidth);
+                            }
                         }
                         frameTexture.bake(singleWidth, singleHeight, staging.flip().order(ByteOrder.nativeOrder()));
                     } else {
-                        // Honor overrides of the public crop upload.
+                        // Keep one shared atlas for the crop override and all following uploads.
+                        if (atlasArgb == null) {
+                            atlasArgb = bufferedImage.getRGB(0, 0, entireWidth, entireHeight, null, 0, entireWidth);
+                        }
                         frameTexture.bake(singleWidth, singleHeight, entireWidth, entireHeight, frameX, frameY,
-                                pixelsRaw);
+                                atlasArgb);
                     }
                     if ((frameTexture.getGlTexture2DInt() == -1) == frameTexture.isInMemory()) {
                         throw new TextureStateDisorderException(frameTexture);

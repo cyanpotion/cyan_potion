@@ -1,6 +1,7 @@
 package com.xenoamess.cyan_potion.rpg_module.render;
 
 import com.xenoamess.cyan_potion.base.GameManager;
+import com.xenoamess.cyan_potion.base.memory.ResourceInfo;
 import com.xenoamess.cyan_potion.base.memory.ResourceManager;
 import com.xenoamess.cyan_potion.base.render.Texture;
 import com.xenoamess.cyan_potion.base.setting_file.GameSettings;
@@ -40,21 +41,54 @@ class NativeRpgTextureTest {
         }
         assertTrue(ImageIO.write(single, "png", singleAtlas.toFile()));
         withContext(() -> {
-            assertWalkingAtlasReadback(stockAtlas, 8, 0);
-            assertWalkingAtlasReadback(singleAtlas, 1, 5);
+            assertWalkingAtlasReadback(stockAtlas, 8, 0, false);
+            assertWalkingAtlasReadback(singleAtlas, 1, 5, false);
+            assertWalkingAtlasReadback(singleAtlas, 1, 5, true);
         });
     }
 
-    private static void assertWalkingAtlasReadback(Path atlas, int characterCount, int requestedCharacter) {
+    private static void assertWalkingAtlasReadback(Path atlas, int characterCount, int requestedCharacter,
+                                                   boolean customCrop) {
         BufferedImage source = assertDoesNotThrow(() -> ImageIO.read(atlas.toFile()));
         int width = source.getWidth() / (characterCount == 1 ? 3 : 12);
         int height = source.getHeight() / (characterCount == 1 ? 4 : 8);
         String path = atlas.toUri().toString();
         try (GameManager manager = new GameManager(); MemoryStack stack = MemoryStack.stackPush()) {
             ResourceManager resources = manager.getResourceManager();
+            int replacement = 0x8042a575;
+            if (customCrop) {
+                var info = ResourceInfo.of(Texture.class, TextureUtils.STRING_CHARACTER, path,
+                        Integer.toString(requestedCharacter), "1");
+                resources.putResource(info, new Texture(resources, info) {
+                    @Override
+                    public synchronized void bake(int frameWidth, int frameHeight, int sourceWidth, int sourceHeight,
+                                                  int startX, int startY, int[] pixels) {
+                        assertEquals(width, frameWidth);
+                        assertEquals(height, frameHeight);
+                        assertEquals(source.getWidth(), sourceWidth);
+                        assertEquals(source.getHeight(), sourceHeight);
+                        assertEquals(width, startX);
+                        assertEquals(0, startY);
+                        assertEquals(sourceWidth * sourceHeight, pixels.length);
+                        assertEquals(source.getRGB(0, 0), pixels[0]);
+                        pixels[2 * width] = replacement;
+                        super.bake(frameWidth, frameHeight, sourceWidth, sourceHeight, startX, startY, pixels);
+                    }
+                });
+            }
             Texture firstFrame = resources.fetchResource(Texture.class, TextureUtils.STRING_CHARACTER,
                     path, Integer.toString(requestedCharacter), "0");
             assertTrue(TextureUtils.loadAsWalkingTexture(firstFrame));
+            if (customCrop) {
+                source.setRGB(2 * width, 0, replacement);
+            }
+            int firstHandle = firstFrame.getGlTexture2DInt();
+            int lastCharacter = characterCount == 1 ? requestedCharacter : characterCount - 1;
+            Texture reloaded = resources.fetchResource(Texture.class, TextureUtils.STRING_CHARACTER,
+                    path, Integer.toString(lastCharacter), "11");
+            reloaded.close();
+            assertTrue(TextureUtils.loadAsWalkingTexture(reloaded));
+            assertEquals(firstHandle, firstFrame.getGlTexture2DInt());
             assertEquals(characterCount * 12, resources.getInMemoryResources().size());
             assertEquals(characterCount * 12L * width * height * 4, resources.getTotalMemorySize());
             var pixels = stack.malloc(width * height * Integer.BYTES);
