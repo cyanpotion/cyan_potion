@@ -269,15 +269,30 @@ public class Texture extends NormalResource implements Bindable {
         private final Thread owner = Thread.currentThread();
         private final int width;
         private final int height;
+        private final boolean reuseBinding;
         private GLCapabilities capabilities;
         private long context;
         private PixelUnpackState unpack;
         private LegacyColorTransfer transfer;
+        private int lastBinding = -1;
         private boolean closed;
 
         public RgbaUploadBatch(int width, int height) {
+            this(width, height, false);
+        }
+
+        private RgbaUploadBatch(int width, int height, boolean reuseBinding) {
             this.width = width;
             this.height = height;
+            this.reuseBinding = reuseBinding;
+        }
+
+        /**
+         * Opens a batch that also reuses the last successful binding on a compatibility context.
+         * Keep the active texture unit and its 2D binding unchanged by other operations between uploads.
+         */
+        public static RgbaUploadBatch consecutive(int width, int height) {
+            return new RgbaUploadBatch(width, height, true);
         }
 
         /** Uploads tightly packed RGBA bytes from the current position of a direct buffer. */
@@ -303,6 +318,7 @@ public class Texture extends NormalResource implements Bindable {
 
         private PixelUnpackState unpack(GLCapabilities currentCapabilities, long currentContext) {
             if (unpack == null || capabilities != currentCapabilities || context != currentContext) {
+                lastBinding = -1;
                 PixelUnpackState currentUnpack = PixelUnpackState.capture(currentCapabilities, width, false);
                 transfer = LegacyColorTransfer.capture(currentCapabilities);
                 unpack = currentUnpack;
@@ -316,6 +332,7 @@ public class Texture extends NormalResource implements Bindable {
             unpack = null;
             transfer = null;
             capabilities = null;
+            lastBinding = -1;
         }
 
         @Override
@@ -508,12 +525,14 @@ public class Texture extends NormalResource implements Bindable {
         GLCapabilities capabilities = GL.getCapabilities();
         long context = glfwGetCurrentContext();
         requireTextureContext(context, capabilities);
-        int previousBinding = glGetInteger(GL_TEXTURE_BINDING_2D);
+        boolean reuseTransferState = batch != null && LegacyColorTransfer.isSupported(capabilities);
+        boolean reuseBinding = reuseTransferState && batch.reuseBinding;
+        int previousBinding = reuseBinding && batch.lastBinding != -1 && batch.capabilities == capabilities
+                && batch.context == context ? batch.lastBinding : glGetInteger(GL_TEXTURE_BINDING_2D);
         int texture = glGenTextures();
         if (texture == 0) {
             throw new IllegalStateException("Cannot create an OpenGL texture");
         }
-        boolean reuseTransferState = batch != null && LegacyColorTransfer.isSupported(capabilities);
         try (PixelUnpackState unpack = reuseTransferState ? batch.unpack(capabilities, context)
                 : PixelUnpackState.capture(capabilities, width, false);
              LegacyColorTransfer transfer = reuseTransferState ? batch.transfer
@@ -534,6 +553,7 @@ public class Texture extends NormalResource implements Bindable {
             glDeleteTextures(texture);
             throw failure;
         }
+        if (reuseBinding) batch.lastBinding = texture;
         int previous = getGlTexture2DInt();
         setGlTexture2DInt(texture);
         textureContext = new TextureContext(context, context == 0L ? capabilities : null);

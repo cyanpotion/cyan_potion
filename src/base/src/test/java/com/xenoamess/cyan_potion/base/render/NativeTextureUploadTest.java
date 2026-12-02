@@ -175,7 +175,7 @@ class NativeTextureUploadTest {
                 glPixelTransferf(GL_RED_SCALE, 0.5f);
                 ByteBuffer red = stack.bytes((byte) 127, (byte) 0, (byte) 0, (byte) 255);
                 ByteBuffer green = stack.bytes((byte) 0, (byte) 100, (byte) 0, (byte) 255);
-                var uploads = new Texture.RgbaUploadBatch(1, 1);
+                var uploads = Texture.RgbaUploadBatch.consecutive(1, 1);
                 try (uploads) {
                     uploads.bake(first, red);
                     uploads.bake(second, green);
@@ -638,7 +638,7 @@ class NativeTextureUploadTest {
                 try {
                     assertThrows(IllegalStateException.class, () -> texture.bake(rejectedWidth, 1, oversized));
                     assertEquals(GL_INVALID_VALUE, glGetError());
-                    try (var uploads = new Texture.RgbaUploadBatch(rejectedWidth, 1)) {
+                    try (var uploads = Texture.RgbaUploadBatch.consecutive(rejectedWidth, 1)) {
                         assertThrows(IllegalStateException.class, () -> uploads.bake(texture, oversized));
                     }
                 } finally {

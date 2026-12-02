@@ -90,6 +90,8 @@ try-with-resources. It reuses pixel transfer snapshots on compatibility contexts
 color transfer settings untouched between calls. Each built-in
 upload restores those settings before returning and leaves its texture bound. A custom bake uses the normal
 method, after which the batch reads the current settings again.
+`RgbaUploadBatch.consecutive(width, height)` also reuses the last binding on a compatibility context.
+Use it when each upload follows the previous one without other changes to the active unit or its 2D binding.
 [Native framebuffer comparison](../demo/README.md#windows-原生发布验证)
 
 ## Transient resources

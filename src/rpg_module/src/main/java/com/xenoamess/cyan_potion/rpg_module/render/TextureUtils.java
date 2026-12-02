@@ -27,6 +27,7 @@ package com.xenoamess.cyan_potion.rpg_module.render;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.xenoamess.commons.main_thread_only.MainThreadOnly;
 import com.xenoamess.commonx.java.lang.IllegalArgumentExceptionUtilsx;
+import com.xenoamess.cyan_potion.base.GameManager;
 import com.xenoamess.cyan_potion.base.exceptions.TextureStateDisorderException;
 import com.xenoamess.cyan_potion.base.exceptions.URITypeNotDefinedException;
 import com.xenoamess.cyan_potion.base.memory.ResourceInfo;
@@ -511,6 +512,10 @@ public class TextureUtils {
         String[] keys = {group, null};
         boolean uploaded = false;
         boolean supportsBatch = resources.getClass() == ResourceManager.class;
+        if (supportsBatch) {
+            var game = resources.getGameManager();
+            supportsBatch = game == null || game.getClass() == GameManager.class;
+        }
         Texture.RgbaUploadBatch uploads = null;
         try {
             for (int variant = 0; variant < A2_QUADRANTS.length; variant++) {
@@ -551,7 +556,7 @@ public class TextureUtils {
                 if (uploads != null) {
                     uploads.bake(tile, packed);
                 } else if (uploaded) {
-                    uploads = new Texture.RgbaUploadBatch(tileSize, tileSize);
+                    uploads = Texture.RgbaUploadBatch.consecutive(tileSize, tileSize);
                     uploads.bake(tile, packed);
                 } else {
                     tile.bake(tileSize, tileSize, packed);
