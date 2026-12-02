@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
+import java.lang.management.ManagementFactory;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -61,6 +62,60 @@ class GamePerformanceProbeTest {
         assertTrue(event.path("elapsedMs").asDouble() >= 250);
         assertTrue(event.path("stack").toString().contains("GamePerformanceProbeTest"));
         assertNotNull(awaitEvent(log, "stop"), "The watcher did not finish writing the log");
+    }
+
+    @Test
+    void frameSampleKeepsItsDurationsWhenTheGameThreadWrapsTheBuffer(@TempDir Path directory) throws Exception {
+        int window = 2048;
+        try (var probe = new GamePerformanceProbe(directory, Thread.currentThread())) {
+            Object workTimings = probeField(probe, "timing");
+            Thread watcher = (Thread) probeField(probe, "worker");
+            long frame = 1;
+            probe.frame(frame);
+            synchronized (workTimings) {
+                for (int i = 0; i < 7; i++) {
+                    frame += TimeUnit.MILLISECONDS.toNanos(12);
+                    probe.frame(frame);
+                }
+                for (int i = 0; i < window; i++) {
+                    frame += TimeUnit.MILLISECONDS.toNanos(5);
+                    probe.frame(frame);
+                }
+                // Pause the real watcher after it has identified the sample and before it finishes writing.
+                var threads = ManagementFactory.getThreadMXBean();
+                long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(12);
+                while (true) {
+                    var info = threads.getThreadInfo(watcher.getId());
+                    if (info != null && info.getLockOwnerId() == Thread.currentThread().getId()) break;
+                    assertTrue(System.nanoTime() < deadline, "Watcher did not reach the work timings");
+                    Thread.sleep(20);
+                }
+                for (int i = 0; i < window; i++) {
+                    frame += TimeUnit.MILLISECONDS.toNanos(26);
+                    probe.frame(frame);
+                }
+            }
+        }
+
+        var log = directory.resolve("probe-0.jsonl");
+        assertNotNull(awaitEvent(log, "stop"));
+        var samples = Files.readAllLines(log).stream().filter(line -> line.contains("\"type\":\"sample\"")).toList();
+        assertEquals(2, samples.size());
+        var mapper = new ObjectMapper();
+        for (int index = 0; index < samples.size(); index++) {
+            var sample = mapper.readTree(samples.get(index));
+            assertEquals(index == 0 ? window + 7 : window, sample.path("frames").asInt());
+            int expected = index == 0 ? 5 : 26;
+            for (String field : List.of("frameP50Ms", "frameP95Ms", "frameP99Ms", "frameMaxMs")) {
+                assertEquals(expected, sample.path(field).asDouble(), field);
+            }
+        }
+    }
+
+    private static Object probeField(GamePerformanceProbe probe, String name) throws ReflectiveOperationException {
+        var field = GamePerformanceProbe.class.getDeclaredField(name);
+        field.setAccessible(true);
+        return field.get(probe);
     }
 
     @Test

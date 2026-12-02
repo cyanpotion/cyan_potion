@@ -21,6 +21,9 @@ window and framebuffer sizes, content scale, JVM memory, and resource counts. Th
 for frames of 50 ms or more. Stage totals can overlap. For example, a canvas upload can also be part of scene
 drawing. The watcher writes the logs off the game thread and retains a bounded history.
 
+Each sample counts all frame intervals since the previous sample. Its percentiles, maximum frame time and
+count of frames over 50 ms use up to the latest 2,048 intervals from that sample.
+
 The Heroic and Ember Weir scenes report canvas rendering and texture uploads. The probe also reports
 framebuffer readback, presentation, and game save writes when they occur. Heroic records terrain demand loads,
 background prefetch and cancellation. Window recording adds captured frames, drops, peak queue depth and

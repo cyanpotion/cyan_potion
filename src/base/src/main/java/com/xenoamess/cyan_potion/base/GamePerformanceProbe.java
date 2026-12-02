@@ -52,7 +52,8 @@ public final class GamePerformanceProbe implements AutoCloseable {
     private final Thread gameThread;
     private final Path directory;
     private final Thread worker;
-    private final AtomicLongArray frameTimes = new AtomicLongArray(FRAME_WINDOW);
+    // The frame count and its circular buffer are copied as one snapshot.
+    private final long[] frameTimes = new long[FRAME_WINDOW];
     private final AtomicLong worstUpdate = new AtomicLong();
     private final AtomicLong worstDraw = new AtomicLong();
     private final long startedAt = System.nanoTime();
@@ -63,7 +64,7 @@ public final class GamePerformanceProbe implements AutoCloseable {
     private final ArrayBlockingQueue<Map<String, Object>> longFrames = new ArrayBlockingQueue<>(64);
     private final AtomicLong omittedLongFrames = new AtomicLong();
     private volatile boolean running = true;
-    private volatile long publishedFrames;
+    private long publishedFrames;
     private volatile Phase phase = Phase.IDLE;
     private volatile long phaseStarted;
     private volatile Usage resources = new Usage(0, 0, 0);
@@ -156,10 +157,13 @@ public final class GamePerformanceProbe implements AutoCloseable {
 
     void frame(long presentedAt) {
         if (previousFrame != 0) {
-            long count = publishedFrames;
             long elapsed = presentedAt - previousFrame;
-            frameTimes.set((int) (count % FRAME_WINDOW), elapsed);
-            publishedFrames = count + 1;
+            long count;
+            synchronized (frameTimes) {
+                count = publishedFrames;
+                frameTimes[(int) (count % FRAME_WINDOW)] = elapsed;
+                publishedFrames = count + 1;
+            }
             if (elapsed >= LONG_FRAME) {
                 var record = event("longFrame");
                 var work = new LinkedHashMap<String, Double>();
@@ -199,6 +203,7 @@ public final class GamePerformanceProbe implements AutoCloseable {
         try (var log = new RollingLog()) {
             log.write(mapper, event("start"));
             var reportedMilestones = new boolean[MILESTONES.length];
+            var durations = new long[FRAME_WINDOW];
             long sampleAt = System.nanoTime() + SAMPLE_INTERVAL;
             long sampledFrames = 0;
             long stalledStart = 0;
@@ -228,15 +233,13 @@ public final class GamePerformanceProbe implements AutoCloseable {
                     }
                 }
                 if (now >= sampleAt) {
-                    long count = publishedFrames;
-                    log.write(mapper, sample(sampledFrames, count));
-                    sampledFrames = count;
+                    sampledFrames = writeSample(log, mapper, sampledFrames, durations);
                     sampleAt = now + SAMPLE_INTERVAL;
                 }
                 LockSupport.parkNanos(POLL_INTERVAL);
             }
             writePending(log, mapper, reportedMilestones);
-            log.write(mapper, sample(sampledFrames, publishedFrames));
+            writeSample(log, mapper, sampledFrames, durations);
             log.write(mapper, event("stop"));
         } catch (IOException | RuntimeException failure) {
             LOGGER.warn("Performance probe stopped writing to {}", directory, failure);
@@ -261,7 +264,17 @@ public final class GamePerformanceProbe implements AutoCloseable {
         }
     }
 
-    private Map<String, Object> sample(long previous, long count) {
+    private long writeSample(RollingLog log, ObjectMapper mapper, long previous, long[] durations) throws IOException {
+        long count;
+        int size;
+        synchronized (frameTimes) {
+            count = publishedFrames;
+            size = (int) Math.min(count - previous, FRAME_WINDOW);
+            int offset = (int) ((count - size) % FRAME_WINDOW);
+            int firstPart = Math.min(size, FRAME_WINDOW - offset);
+            System.arraycopy(frameTimes, offset, durations, 0, firstPart);
+            System.arraycopy(frameTimes, 0, durations, firstPart, size - firstPart);
+        }
         var result = event("sample");
         result.put("frames", count - previous);
         result.put("updateMaxMs", worstUpdate.getAndSet(0) / 1e6);
@@ -277,19 +290,16 @@ public final class GamePerformanceProbe implements AutoCloseable {
             }
         }
         result.put("work", work);
-        long first = Math.max(previous, count - FRAME_WINDOW);
-        if (count > first) {
-            var times = new long[(int) (count - first)];
+        if (size > 0) {
             int over50ms = 0;
-            for (int i = 0; i < times.length; i++) {
-                times[i] = frameTimes.get((int) ((first + i) % FRAME_WINDOW));
-                if (times[i] >= TimeUnit.MILLISECONDS.toNanos(50)) over50ms++;
+            for (int i = 0; i < size; i++) {
+                if (durations[i] >= LONG_FRAME) over50ms++;
             }
-            Arrays.sort(times);
-            result.put("frameP50Ms", percentile(times, 50));
-            result.put("frameP95Ms", percentile(times, 95));
-            result.put("frameP99Ms", percentile(times, 99));
-            result.put("frameMaxMs", times[times.length - 1] / 1e6);
+            Arrays.sort(durations, 0, size);
+            result.put("frameP50Ms", percentile(durations, size, 50));
+            result.put("frameP95Ms", percentile(durations, size, 95));
+            result.put("frameP99Ms", percentile(durations, size, 99));
+            result.put("frameMaxMs", durations[size - 1] / 1e6);
             result.put("framesOver50Ms", over50ms);
         }
         var memory = ManagementFactory.getMemoryMXBean();
@@ -325,11 +335,12 @@ public final class GamePerformanceProbe implements AutoCloseable {
         result.put("game", gameCounters);
         result.put("window", windowCounters);
         result.put("recording", recordingCounters);
-        return result;
+        log.write(mapper, result);
+        return count;
     }
 
-    private static double percentile(long[] times, int rank) {
-        return times[(times.length * rank - 1) / 100] / 1e6;
+    private static double percentile(long[] times, int size, int rank) {
+        return times[(size * rank - 1) / 100] / 1e6;
     }
 
     private static Map<String, Object> event(String type) {
