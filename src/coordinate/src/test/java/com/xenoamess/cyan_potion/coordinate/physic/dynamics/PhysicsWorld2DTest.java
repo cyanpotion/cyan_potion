@@ -375,6 +375,21 @@ class PhysicsWorld2DTest {
     }
 
     @Test
+    void positionCorrectionUsesExactOverlapWhenRoundedBoundsTie() {
+        var settings = new PhysicsSolverSettings(1, 1, 0, 1, 0, 0);
+        var world = new PhysicsWorld2D(STEP, 0, 0, settings);
+        double wallHalfWidth = Math.nextUp(0.5);
+        var mover = world.createBody(new BodyDefinition(BodyType.DYNAMIC, new ColliderShape.Box(0.5, 0.5),
+                0, 0, 0, 0, 1, PhysicsMaterial.DEFAULT, false));
+        var wall = world.createBody(new BodyDefinition(BodyType.STATIC, new ColliderShape.Box(wallHalfWidth, 0.5),
+                1, 0, 0, 0, 0, PhysicsMaterial.DEFAULT, false));
+
+        assertEquals(1, 0.5 + wallHalfWidth);
+        assertEquals(List.of(new ContactEvent(1, ContactEvent.Type.BEGIN, mover, wall, false)), world.step());
+        assertEquals(-0.8 * (wallHalfWidth - 0.5), world.state(mover).x());
+    }
+
+    @Test
     void supportsAtThePositionToleranceAndCorrectsTheSameDepthAboveTolerance() {
         for (double tolerance : new double[]{0.125, 0.0625}) {
             var settings = new PhysicsSolverSettings(1, 1, tolerance, 1, 0, 0);

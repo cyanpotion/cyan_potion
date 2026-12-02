@@ -149,20 +149,10 @@ final class BodyBroadPhase {
 
         private void set(Body body, int index, boolean transpose) {
             this.index = index;
-            ColliderShape shape = body.definition.shape();
-            double halfWidth;
-            double halfHeight;
-            if (shape instanceof ColliderShape.Box box) {
-                halfWidth = box.halfWidth();
-                halfHeight = box.halfHeight();
-            } else {
-                halfWidth = ((ColliderShape.Circle) shape).radius();
-                halfHeight = halfWidth;
-            }
-            double minX = Math.nextDown(body.nextX - halfWidth);
-            double maxX = Math.nextUp(body.nextX + halfWidth);
-            double minY = Math.nextDown(body.nextY - halfHeight);
-            double maxY = Math.nextUp(body.nextY + halfHeight);
+            double minX = Math.nextDown(body.nextX - body.halfWidth);
+            double maxX = Math.nextUp(body.nextX + body.halfWidth);
+            double minY = Math.nextDown(body.nextY - body.halfHeight);
+            double maxY = Math.nextUp(body.nextY + body.halfHeight);
             // Put the chosen sweep axis first so the pair scan uses a single set of comparisons.
             this.minX = transpose ? minY : minX;
             this.maxX = transpose ? maxY : maxX;

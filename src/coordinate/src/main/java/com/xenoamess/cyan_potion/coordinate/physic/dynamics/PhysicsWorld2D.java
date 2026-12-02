@@ -315,6 +315,8 @@ public final class PhysicsWorld2D {
         final BodyHandle handle;
         final BodyDefinition definition;
         final double inverseMass;
+        final double halfWidth;
+        final double halfHeight;
         private CollisionFilter collisionFilter = CollisionFilter.DEFAULT;
         double nextX;
         double nextY;
@@ -333,6 +335,13 @@ public final class PhysicsWorld2D {
             this.handle = handle;
             this.definition = definition;
             inverseMass = definition.type() == BodyType.DYNAMIC ? 1 / definition.mass() : 0;
+            if (definition.shape() instanceof ColliderShape.Box box) {
+                halfWidth = box.halfWidth();
+                halfHeight = box.halfHeight();
+            } else {
+                halfWidth = ((ColliderShape.Circle) definition.shape()).radius();
+                halfHeight = halfWidth;
+            }
             x = definition.x();
             y = definition.y();
             velocityX = definition.velocityX();

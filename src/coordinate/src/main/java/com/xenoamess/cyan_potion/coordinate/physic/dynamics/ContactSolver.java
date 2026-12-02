@@ -184,10 +184,12 @@ final class ContactSolver {
             List<Body> candidates = movable ? solidBodies : movableBodies;
             for (int second = movable ? first + 1 : nextMovable; second < candidates.size(); second++) {
                 Body b = candidates.get(second);
-                if (!a.allowsContactWith(b)) {
+                // Earlier corrections in this pass may have changed either position.
+                if (separatedOnAxis(a.nextX, b.nextX, a.halfWidth + b.halfWidth)
+                        || separatedOnAxis(a.nextY, b.nextY, a.halfHeight + b.halfHeight)
+                        || !a.allowsContactWith(b)) {
                     continue;
                 }
-                // Earlier corrections in this iteration may have changed this contact.
                 Contact contact = contactBetween(a, b);
                 if (contact != null && contact.depth() > settings.positionTolerance()) {
                     correctPosition(a, b, contact, settings);
@@ -196,6 +198,12 @@ final class ContactSolver {
             }
         }
         return corrected;
+    }
+
+    private static boolean separatedOnAxis(double first, double second, double extent) {
+        double gap = Math.abs(first - second);
+        // A strict difference between finite rounded bounds proves separation before rounding.
+        return gap > extent && Double.isFinite(gap);
     }
 
     private static void correctPosition(Body a, Body b, Contact contact, PhysicsSolverSettings settings) {
