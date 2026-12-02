@@ -8,7 +8,11 @@ import org.junit.jupiter.api.io.TempDir;
 
 import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
+import javax.imageio.ImageReader;
 import javax.imageio.ImageWriteParam;
+import javax.imageio.spi.IIORegistry;
+import javax.imageio.spi.ImageReaderSpi;
+import javax.imageio.stream.ImageInputStream;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.FileNotFoundException;
@@ -25,6 +29,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 import java.util.Random;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
@@ -41,6 +46,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
@@ -329,6 +335,78 @@ class PictureTextureTest {
                 return name.endsWith("/picture.png") ? resource : super.getResource(name);
             }
         };
+    }
+
+    @Test
+    void closesDiskCacheWhenAReaderProbeThrows(@TempDir Path directory) throws Exception {
+        Path classes = directory.resolve("classes");
+        copyClasspathAnchor(classes);
+        Path cache = Files.createDirectory(directory.resolve("cache"));
+        var closed = new AtomicBoolean();
+        URL resource = new URL(null, "picture:stream", new URLStreamHandler() {
+            @Override
+            protected URLConnection openConnection(URL url) {
+                return new URLConnection(url) {
+                    @Override public void connect() { }
+                    @Override public long getContentLengthLong() { return -1; }
+                    @Override public InputStream getInputStream() {
+                        return new ByteArrayInputStream(new byte[]{42}) {
+                            @Override public void close() { closed.set(true); }
+                        };
+                    }
+                };
+            }
+        });
+        var probeFailure = new IllegalStateException("Reader probe failed");
+        var reader = new FailingProbeReader(probeFailure);
+        var registry = IIORegistry.getDefaultInstance();
+        var previousDirectory = ImageIO.getCacheDirectory();
+        boolean previousUseCache = ImageIO.getUseCache();
+        registry.registerServiceProvider(reader, ImageReaderSpi.class);
+        try (var loader = pictureResourceLoader(classes, resource)) {
+            var providers = registry.getServiceProviders(ImageReaderSpi.class, false);
+            while (providers.hasNext()) {
+                var other = providers.next();
+                if (other != reader) registry.setOrdering(ImageReaderSpi.class, reader, other);
+            }
+            ImageIO.setCacheDirectory(cache.toFile());
+            ImageIO.setUseCache(true);
+            Class<?> anchor = loader.loadClass(ClasspathAnchor.class.getName());
+            assertSame(probeFailure, assertThrows(IllegalStateException.class,
+                    () -> ImageDecoding.readResource(anchor, "picture.png")));
+            assertTrue(closed.get());
+            try (var files = Files.list(cache)) {
+                assertEquals(0, files.count());
+            }
+        } finally {
+            registry.deregisterServiceProvider(reader, ImageReaderSpi.class);
+            ImageIO.setCacheDirectory(previousDirectory);
+            ImageIO.setUseCache(previousUseCache);
+        }
+    }
+
+    private static final class FailingProbeReader extends ImageReaderSpi {
+        private final IllegalStateException failure;
+
+        FailingProbeReader(IllegalStateException failure) {
+            super("test", "1", new String[]{"fixture"}, null, null, ImageReader.class.getName(),
+                    new Class<?>[]{ImageInputStream.class}, null, false, null, null, null, null,
+                    false, null, null, null, null);
+            this.failure = failure;
+        }
+
+        @Override public boolean canDecodeInput(Object source) throws IOException {
+            assertEquals(42, ((ImageInputStream) source).read());
+            throw failure;
+        }
+
+        @Override public ImageReader createReaderInstance(Object extension) {
+            throw new AssertionError("Reader creation must follow format detection");
+        }
+
+        @Override public String getDescription(Locale locale) {
+            return "Image reader probe failure fixture";
+        }
     }
 
     @Test

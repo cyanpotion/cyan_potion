@@ -9,6 +9,7 @@ import org.apache.commons.vfs2.util.RandomAccessMode;
 
 import javax.imageio.IIOException;
 import javax.imageio.ImageIO;
+import javax.imageio.ImageReader;
 import javax.imageio.spi.IIORegistry;
 import javax.imageio.spi.ImageInputStreamSpi;
 import javax.imageio.stream.ImageInputStream;
@@ -80,7 +81,10 @@ public final class ImageDecoding {
             long size = connection.getContentLengthLong();
             if (size > MAX_MEMORY_CACHE_BYTES && ImageIO.getUseCache()) {
                 File file = localResourceFile(connection);
-                if (file != null) return ImageIO.read(file);
+                if (file != null) {
+                    if (!file.canRead()) throw new IIOException("Can't read input file!");
+                    return readOwnedImageInput(ImageIO.createImageInputStream(file));
+                }
             }
             return read(input, size);
         }
@@ -239,7 +243,7 @@ public final class ImageDecoding {
         try {
             cache = new BufferedDiskImageInput(input, directory);
         } catch (IOException | SecurityException unavailable) {
-            if (directory == null) return ImageIO.read(input);
+            if (directory == null) return readOwnedImageInput(ImageIO.createImageInputStream(input));
             try {
                 cache = new BufferedDiskImageInput(input, null);
             } catch (IOException | SecurityException fallbackUnavailable) {
@@ -392,16 +396,16 @@ public final class ImageDecoding {
 
     private static BufferedImage read(InputStream input, long size) throws IOException {
         if (size < 0 || size > MAX_MEMORY_CACHE_BYTES) {
-            return readImageIOStream(input);
+            return readOwnedImageInput(createStreamCache(input));
         }
         try (var memory = new ImageInput(input)) {
             return ImageIO.read(memory);
         }
     }
 
-    private static BufferedImage readImageIOStream(InputStream input) throws IOException {
+    private static ImageInputStream createStreamCache(InputStream input) throws IOException {
         File directory = ImageIO.getCacheDirectory();
-        if (directory == null || !ImageIO.getUseCache()) return ImageIO.read(input);
+        if (directory == null || !ImageIO.getUseCache()) return ImageIO.createImageInputStream(input);
 
         var providers = IIORegistry.getDefaultInstance().getServiceProviders(ImageInputStreamSpi.class, true);
         while (providers.hasNext()) {
@@ -409,14 +413,32 @@ public final class ImageDecoding {
             if (!provider.getInputClass().isInstance(input)) continue;
             if (provider.getClass().getModule() == ImageIO.class.getModule()
                     && provider.getInputClass() == InputStream.class) {
-                var cache = createDefaultStreamCache(provider, input, directory);
-                BufferedImage image = ImageIO.read(cache);
-                if (image == null) cache.close();
-                return image;
+                return createDefaultStreamCache(provider, input, directory);
             }
             break;
         }
-        return ImageIO.read(input);
+        return ImageIO.createImageInputStream(input);
+    }
+
+    private static BufferedImage readOwnedImageInput(ImageInputStream input) throws IOException {
+        if (input == null) throw new IIOException("Can't create an ImageInputStream!");
+        ImageReader reader = null;
+        boolean decoding = false;
+        // Own the input during reader discovery and setup, before ImageIO would normally close it.
+        try (input) {
+            var readers = ImageIO.getImageReaders(input);
+            if (!readers.hasNext()) return null;
+            reader = readers.next();
+            var parameters = reader.getDefaultReadParam();
+            reader.setInput(input, true, true);
+            decoding = true;
+            return reader.read(0, parameters);
+        } catch (RuntimeException failure) {
+            if (decoding) throw new IIOException(failure.toString(), failure);
+            throw failure;
+        } finally {
+            if (reader != null) reader.dispose();
+        }
     }
 
     private static ImageInputStream createDefaultStreamCache(ImageInputStreamSpi provider, InputStream input,
