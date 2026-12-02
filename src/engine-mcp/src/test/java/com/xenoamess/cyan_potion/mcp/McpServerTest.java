@@ -1616,6 +1616,59 @@ class McpServerTest {
         assertEquals(count, queue.size(), "HTTP requests did not enter the frame queue");
     }
 
+    @Test void screenshotTimeoutDistinguishesQueueingFromAnAssignedDraw(@TempDir Path directory) throws Exception {
+        var encoded = new ByteArrayOutputStream();
+        assertTrue(ImageIO.write(new BufferedImage(1, 1, BufferedImage.TYPE_INT_RGB), "png", encoded));
+        byte[] png = encoded.toByteArray();
+        var captures = new AtomicInteger();
+        var target = new AutomationTarget() {
+            public JsonNode state() { return null; }
+            public List<Command> commands() { return List.of(); }
+            public JsonNode execute(String name, JsonNode arguments) { return null; }
+            public byte[] screenshot() {
+                captures.incrementAndGet();
+                return png;
+            }
+        };
+        Path session = directory.resolve("session.json");
+        var callers = Executors.newFixedThreadPool(2);
+        try (var bridge = new AutomationBridge(target, session, 0, Duration.ofSeconds(2))) {
+            var first = new McpServer(session);
+            var second = new McpServer(session);
+            initialize(first);
+            initialize(second);
+            String screenshot = rpc(2, "tools/call", Map.of("name", "engine_screenshot"));
+
+            var queued = callers.submit(() -> first.process(screenshot).path("result"));
+            awaitQueuedJobs(bridge, 1);
+            assertToolError(queued.get(5, TimeUnit.SECONDS), "before the game thread started capture");
+            assertFalse(bridge.drainBeforeDraw());
+
+            var left = callers.submit(() -> first.process(screenshot).path("result"));
+            var right = callers.submit(() -> second.process(screenshot).path("result"));
+            awaitQueuedJobs(bridge, 2);
+            assertTrue(bridge.drainBeforeDraw());
+            String drawTimeout = "waiting for frame-end capture after the game thread began drawing";
+            assertToolError(left.get(5, TimeUnit.SECONDS), drawTimeout);
+            assertToolError(right.get(5, TimeUnit.SECONDS), drawTimeout);
+            bridge.drainAfterDraw(42, 7);
+            assertEquals(0, captures.get());
+
+            var retry = callers.submit(() -> first.process(screenshot).path("result"));
+            awaitQueuedJobs(bridge, 1);
+            assertTrue(bridge.drainBeforeDraw());
+            bridge.drainAfterDraw(43, 8);
+            JsonNode recovered = retry.get(5, TimeUnit.SECONDS);
+            assertArrayEquals(png, recovered.at("/content/0/data").binaryValue());
+            JsonNode frame = recovered.at("/_meta/com.xenoamess.cyan-potion~1frame");
+            assertEquals(43, frame.path("presentationFrame").asLong());
+            assertEquals(8, frame.path("gameStep").asLong());
+            assertEquals(1, captures.get());
+        } finally {
+            callers.shutdownNow();
+        }
+    }
+
     @Test void captureInterruptionRemainsVisibleToTheFrameOwner(@TempDir Path directory) throws Exception {
         Path session = directory.resolve("session.json");
         var entered = new CountDownLatch(1);

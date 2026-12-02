@@ -16,6 +16,7 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.security.SecureRandom;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.Arrays;
@@ -32,12 +33,13 @@ import java.util.concurrent.Semaphore;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.function.BooleanSupplier;
 
 /** Loopback-only bridge. The host drains requests on its game/render thread. */
 public final class AutomationBridge implements AutoCloseable {
     private static final System.Logger LOGGER = System.getLogger(AutomationBridge.class.getName());
-    private static final int REQUEST_TIMEOUT_SECONDS = 10;
-    private static final int SCREENSHOT_CAPTURE_TIMEOUT_SECONDS = 20;
+    private static final long REQUEST_TIMEOUT_NANOS = TimeUnit.SECONDS.toNanos(10);
+    private static final Duration SCREENSHOT_CAPTURE_TIMEOUT = Duration.ofSeconds(20);
     public static final ObjectMapper JSON = new ObjectMapper();
     static final String EVENT_STREAM_HEADER = "Cyan-Potion-Event-Stream";
     static final String EVENT_GAP_HEADER = "Cyan-Potion-First-Retained-Event";
@@ -55,6 +57,7 @@ public final class AutomationBridge implements AutoCloseable {
     static final ObjectReader REQUEST_DOCUMENTS = JSON.reader().with(
             DeserializationFeature.FAIL_ON_TRAILING_TOKENS, DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS);
     private final AutomationTarget target;
+    private final long screenshotCaptureTimeoutNanos;
     private final HttpServer server;
     private final java.util.concurrent.ExecutorService workers;
     private final Thread shutdownHook;
@@ -69,6 +72,8 @@ public final class AutomationBridge implements AutoCloseable {
     // Receipts and the request sequence are game-thread owned.
     private final Map<Long, CommandReceipt> receipts = new LinkedHashMap<>();
     private long lastRequestSequence;
+    // Guarded by the bridge monitor together with the draw assigned to queued screenshots.
+    private ScreenshotDraw screenshotDraw;
     private boolean closed;
 
     private enum DrainMode { ALL, BEFORE_DRAW, AFTER_DRAW }
@@ -81,6 +86,12 @@ public final class AutomationBridge implements AutoCloseable {
 
     private record Screenshot(byte[] png, Frame frame, long encodingNanos) { }
 
+    private static final class ScreenshotDraw {
+        private final Thread owner = Thread.currentThread();
+        private final long startedAt = System.nanoTime();
+        private volatile boolean finished;
+    }
+
     private static final class Job {
         private final JsonNode request;
         private final CompletableFuture<PreparedResponse> result = new CompletableFuture<>();
@@ -89,6 +100,7 @@ public final class AutomationBridge implements AutoCloseable {
         private long executionNanos;
         // Guarded by the bridge monitor shared by dequeue and cancellation.
         private Thread owner;
+        private ScreenshotDraw draw;
 
         private Job(JsonNode request) {
             this.request = request;
@@ -111,7 +123,13 @@ public final class AutomationBridge implements AutoCloseable {
     }
 
     public AutomationBridge(AutomationTarget target, Path sessionFile, int port) throws IOException {
+        this(target, sessionFile, port, SCREENSHOT_CAPTURE_TIMEOUT);
+    }
+
+    AutomationBridge(AutomationTarget target, Path sessionFile, int port, Duration screenshotCaptureTimeout)
+            throws IOException {
         this.target = target;
+        screenshotCaptureTimeoutNanos = screenshotCaptureTimeout.toNanos();
         session = new SessionDescriptor(sessionFile);
         byte[] random = new byte[32];
         new SecureRandom().nextBytes(random);
@@ -165,20 +183,15 @@ public final class AutomationBridge implements AutoCloseable {
             if (!enqueue(job)) { reply(exchange, 503, Map.of("error", "Automation queue unavailable")); return; }
             PreparedResponse prepared;
             try {
-                prepared = job.result.get(screenshot ? SCREENSHOT_CAPTURE_TIMEOUT_SECONDS : REQUEST_TIMEOUT_SECONDS,
-                        TimeUnit.SECONDS);
+                prepared = job.result.get(screenshot ? screenshotCaptureTimeoutNanos : REQUEST_TIMEOUT_NANOS,
+                        TimeUnit.NANOSECONDS);
             } catch (TimeoutException timeout) {
-                boolean removed = cancelBeforeStart(job);
                 String message;
                 if (screenshot) {
-                    message = removed ? "Screenshot timed out before the game thread started capture"
-                            : "Screenshot timed out while the game thread prepared the frame";
+                    message = screenshotTimeout(job);
                 } else {
-                    message = removed ? "Request timed out before execution and was removed from the queue"
+                    message = cancelBeforeStart(job) ? "Request timed out before execution and was removed from the queue"
                             : "The game thread already started the request; check engine state or events before retrying";
-                }
-                if (screenshot && !removed) {
-                    logScreenshotTimeout(job);
                 }
                 reply(exchange, 504, Map.of("error", message));
                 return;
@@ -303,14 +316,31 @@ public final class AutomationBridge implements AutoCloseable {
         return true;
     }
 
-    private static void logScreenshotTimeout(Job job) {
-        long queuedMillis = TimeUnit.NANOSECONDS.toMillis(job.startedAt - job.queuedAt);
-        long captureMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - job.startedAt);
-        String message = "Screenshot timed out on " + job.owner.getName()
-                + " after queued " + queuedMillis + " ms, preparing " + captureMillis + " ms";
-        StackTraceElement[] stack = job.result.isDone() ? null : job.owner.getStackTrace();
-        if (stack == null || job.result.isDone()) {
-            LOGGER.log(System.Logger.Level.WARNING, message + " (preparation ended during timeout handling)");
+    private String screenshotTimeout(Job job) {
+        if (!cancelBeforeStart(job)) {
+            logScreenshotTimeout(job, job.owner, job.startedAt, "preparing", () -> !job.result.isDone());
+            return "Screenshot timed out while the game thread prepared the frame";
+        }
+        ScreenshotDraw draw = job.draw;
+        if (draw == null) {
+            return "Screenshot timed out before the game thread started capture";
+        }
+        logScreenshotTimeout(job, draw.owner, draw.startedAt, "awaiting frame-end capture", () -> !draw.finished);
+        return "Screenshot timed out waiting for frame-end capture after the game thread began drawing";
+    }
+
+    private static void logScreenshotTimeout(Job job, Thread owner, long startedAt, String phase,
+                                             BooleanSupplier inProgress) {
+        long queueEnd = job.draw == null ? startedAt : job.draw.startedAt;
+        long queuedMillis = TimeUnit.NANOSECONDS.toMillis(queueEnd - job.queuedAt);
+        String beforePhase = queueEnd == startedAt ? "" : ", waited "
+                + TimeUnit.NANOSECONDS.toMillis(startedAt - queueEnd) + " ms for frame-end capture";
+        long phaseMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAt);
+        String message = "Screenshot timed out on " + owner.getName()
+                + " after queued " + queuedMillis + " ms" + beforePhase + ", " + phase + " " + phaseMillis + " ms";
+        StackTraceElement[] stack = inProgress.getAsBoolean() ? owner.getStackTrace() : null;
+        if (stack == null || !inProgress.getAsBoolean()) {
+            LOGGER.log(System.Logger.Level.WARNING, message + " (phase ended during timeout handling)");
             return;
         }
         var diagnostic = new Throwable("Game thread stack at screenshot timeout");
@@ -326,12 +356,34 @@ public final class AutomationBridge implements AutoCloseable {
     /** Runs queued requests up to the first screenshot, which must observe the upcoming draw. */
     public boolean drainBeforeDraw() {
         drain(DrainMode.BEFORE_DRAW, null);
-        return isScreenshot(jobs.peek());
+        return isScreenshot(jobs.peek()) && markScreenshotDraw();
+    }
+
+    private synchronized boolean markScreenshotDraw() {
+        if (closed || !isScreenshot(jobs.peek())) return false;
+        finishScreenshotDraw();
+        screenshotDraw = new ScreenshotDraw();
+        for (Job job : jobs) {
+            if (!isScreenshot(job)) break;
+            job.draw = screenshotDraw;
+        }
+        return true;
+    }
+
+    private synchronized void finishScreenshotDraw() {
+        if (screenshotDraw != null) {
+            screenshotDraw.finished = true;
+            screenshotDraw = null;
+        }
     }
 
     /** Shares one capture for consecutive screenshot requests after all layers have drawn, before any later command. */
     public void drainAfterDraw(long presentationFrame, long gameStep) {
-        drain(DrainMode.AFTER_DRAW, new Frame(presentationFrame, gameStep));
+        try {
+            drain(DrainMode.AFTER_DRAW, new Frame(presentationFrame, gameStep));
+        } finally {
+            finishScreenshotDraw();
+        }
     }
 
     private void drain(DrainMode mode, Frame frame) {
@@ -519,6 +571,7 @@ public final class AutomationBridge implements AutoCloseable {
                 return;
             }
             closed = true;
+            finishScreenshotDraw();
         }
         // HTTP shutdown can consume an interrupt while waiting for its dispatcher.
         boolean interruptedOnEntry = Thread.interrupted();
