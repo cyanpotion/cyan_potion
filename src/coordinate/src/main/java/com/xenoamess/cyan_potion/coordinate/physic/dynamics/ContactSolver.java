@@ -108,28 +108,37 @@ final class ContactSolver {
         }
     }
 
-    private static void correctPositions(List<Body> solidBodies, List<VelocityRow> joints,
-                                         PhysicsSolverSettings settings, boolean contactNeedsCorrection) {
+    private static void correctPositions(BodyBroadPhase broadPhase, List<Body> solidBodies, List<VelocityRow> joints,
+                                         PhysicsSolverSettings settings, PositionCheck positions) {
         boolean correctedJoint = correctJointPositions(joints, settings.positionCorrectionLimit());
-        // The contact probe used these positions. A joint displacement can invalidate it.
+        boolean contactNeedsCorrection = positions != null && positions.needsCorrection;
         if (!contactNeedsCorrection && !correctedJoint) {
             return;
         }
-        List<Body> movableBodies = new ArrayList<>();
-        for (Body body : solidBodies) {
-            if (body.inverseMass > 0) {
-                movableBodies.add(body);
-            }
-        }
+        List<Body> movableBodies = null;
         for (int iteration = 0; iteration < settings.positionIterations(); iteration++) {
             if (iteration > 0) {
                 correctedJoint = correctJointPositions(joints, settings.positionCorrectionLimit());
             }
-            if (!correctContacts(solidBodies, movableBodies, settings) && !correctedJoint) {
+            // A joint may create penetration after a pass that found none. Probe the new pose first.
+            if (contactNeedsCorrection || (correctedJoint && positions != null
+                    && hasPositionContacts(broadPhase, solidBodies, positions))) {
+                if (movableBodies == null) {
+                    movableBodies = new ArrayList<>();
+                    for (Body body : solidBodies) {
+                        if (body.inverseMass > 0) {
+                            movableBodies.add(body);
+                        }
+                    }
+                }
+                // Once contact corrections begin, later pairs must see the updated positions.
+                contactNeedsCorrection = correctContacts(solidBodies, movableBodies, settings);
+            }
+            if (!contactNeedsCorrection && !correctedJoint) {
                 return;
             }
         }
-        if (!joints.isEmpty()) {
+        if (!joints.isEmpty() && contactNeedsCorrection) {
             // A conflicting joint can keep reintroducing penetration during the coupled passes.
             for (int iteration = 0; iteration < settings.positionIterations(); iteration++) {
                 if (!correctContacts(solidBodies, movableBodies, settings)) {
@@ -137,6 +146,18 @@ final class ContactSolver {
                 }
             }
         }
+    }
+
+    private static boolean hasPositionContacts(BodyBroadPhase broadPhase, List<Body> solidBodies,
+                                               PositionCheck positions) {
+        positions.needsCorrection = false;
+        broadPhase.visitCandidates(solidBodies, ContactSolver::requiresResponse, (a, b) -> {
+            if (!positions.needsCorrection) {
+                Contact contact = contactBetween(a, b);
+                positions.needsCorrection = contact != null && contact.depth() > positions.tolerance;
+            }
+        });
+        return positions.needsCorrection;
     }
 
     private static boolean correctJointPositions(List<VelocityRow> joints, double limit) {
@@ -240,7 +261,7 @@ final class ContactSolver {
             solveVelocities(afterMove.values(), joints, settings.velocityIterations());
             boolean contactNeedsCorrection = positions != null && positions.needsCorrection;
             if (!joints.isEmpty() || contactNeedsCorrection) {
-                correctPositions(solidBodies, joints, settings, contactNeedsCorrection);
+                correctPositions(broadPhase, solidBodies, joints, settings, positions);
             }
             Map<BodyPair, CachedImpulse> impulses = new HashMap<>();
             for (var entry : afterMove.entrySet()) {

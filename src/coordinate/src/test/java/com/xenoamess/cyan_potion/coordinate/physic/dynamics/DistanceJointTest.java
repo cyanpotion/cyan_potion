@@ -103,6 +103,24 @@ class DistanceJointTest {
     }
 
     @Test
+    void jointCorrectionFindsContactsCreatedLaterInTheSamePass() {
+        var settings = new PhysicsSolverSettings(1, 1, 0, 0.25, 0.5, 0.05);
+        var world = new PhysicsWorld2D(STEP, 0, 0, settings);
+        var shape = new ColliderShape.Circle(0.5);
+        var anchor = anchor(world, -5, 0);
+        var first = body(world, BodyType.DYNAMIC, shape, 0, 0, 0, 1, false);
+        var middle = body(world, BodyType.DYNAMIC, shape, 1.03, 0, 0, 1, false);
+        var last = body(world, BodyType.DYNAMIC, shape, 2.05, 0, 0, 1, false);
+        world.createDistanceJoint(anchor, first, 5.4);
+
+        var contacts = world.step();
+
+        assertEquals(2.094032, world.state(last).x(), EPSILON);
+        assertEquals(List.of(new ContactEvent(1, ContactEvent.Type.BEGIN, first, middle, false),
+                new ContactEvent(1, ContactEvent.Type.BEGIN, middle, last, false)), contacts);
+    }
+
+    @Test
     void prioritizesContactWhenTheFloorAndFixedDistanceConflict() {
         PhysicsWorld2D world = new PhysicsWorld2D(STEP, 0, -9.8);
         floor(world);
