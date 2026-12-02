@@ -111,6 +111,11 @@ final class RuntimeDocumentWriteBatch {
         return document;
     }
 
+    RuntimeVariableStruct snapshot(RuntimeVariableStruct value) throws IOException {
+        String document = write(value);
+        return SaveFileContent.readRuntimeDocument(document, value.getClass(), recycler);
+    }
+
     private String writeWithBuffer(RuntimeVariableStruct value) throws JsonProcessingException {
         // Use the same writer class and generator configuration as ObjectWriter.writeValueAsString.
         recycler.releaseCharBuffer(BufferRecycler.CHAR_TEXT_BUFFER, reusableChars);
@@ -256,7 +261,7 @@ class SaveFileContent {
         return readRuntimeDocument(document, type, null);
     }
 
-    private static RuntimeVariableStruct readRuntimeDocument(String document, Class<? extends RuntimeVariableStruct> type,
+    static RuntimeVariableStruct readRuntimeDocument(String document, Class<? extends RuntimeVariableStruct> type,
             BufferRecycler recycler) throws IOException {
         var reader = RuntimeVariableStruct.runtimeDocumentReader(type);
         // Jackson also uses a StringReader for these documents, so keep the same parser and settings.

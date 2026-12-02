@@ -171,8 +171,7 @@ public class RuntimeManager extends SubManager {
         for (int index = 0; index < loaded.size(); index++) {
             RuntimeVariableStruct target = runtimeVariableStructList.get(index);
             try {
-                String document = writer.write(target);
-                snapshots.add(SaveFileContent.readRuntimeDocument(document, target.getClass()));
+                snapshots.add(writer.snapshot(target));
             } catch (IOException failure) {
                 throw new IllegalArgumentException("Cannot capture runtime variable at index " + index, failure);
             }

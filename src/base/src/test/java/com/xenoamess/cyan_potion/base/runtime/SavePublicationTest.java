@@ -1424,11 +1424,13 @@ class SavePublicationTest {
         SaveFileObject current = saves.getCurrentSaveFileObject();
         RuntimeManager runtime = manager.getRuntimeManager();
         String previous = "\u6c34\uD83D\uDD25\n\\\"".repeat(16_384);
+        List<String> previousTexts = List.of(previous + "0", previous + "1", previous.repeat(3) + "2",
+                previous + "3");
         List<TextPayload> live = new ArrayList<>();
         List<RuntimeVariableStruct> incoming = new ArrayList<>();
-        for (int index = 0; index < 3; index++) {
+        for (int index = 0; index < previousTexts.size(); index++) {
             var text = new TextPayload();
-            text.text = previous + index;
+            text.text = previousTexts.get(index);
             text.registerTo(runtime);
             live.add(text);
             var replacement = new TextPayload();
@@ -1451,7 +1453,7 @@ class SavePublicationTest {
         assertThrows(IllegalArgumentException.class, () -> runtime.load(1));
 
         for (int index = 0; index < live.size(); index++) {
-            assertEquals(previous + index, live.get(index).text);
+            assertEquals(previousTexts.get(index), live.get(index).text);
         }
         assertEquals(41, aware.value);
         assertEquals(2, last.value);
@@ -1460,7 +1462,7 @@ class SavePublicationTest {
         rejected.value = 7;
         slot.save(incoming);
         runtime.load(1);
-        assertEquals("new 2", live.get(2).text);
+        assertEquals("new 3", live.get(3).text);
         assertEquals(7, last.value);
         assertEquals(slot.getPath(), saves.getCurrentSaveFileObject().getPath());
     }
