@@ -15,10 +15,19 @@ import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InterruptedIOException;
 import java.net.JarURLConnection;
 import java.net.URISyntaxException;
 import java.net.URL;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executors;
 
 /** Decodes image assets using the installed ImageIO readers. */
 public final class ImageDecoding {
@@ -53,6 +62,67 @@ public final class ImageDecoding {
             }
             return read(input, size);
         }
+    }
+
+    /**
+     * Decodes a set of required classpath images using at most two workers. Names are resolved
+     * as in {@link #readResource(Class, String)}, and the result keeps the first occurrence of each name in
+     * input order. Single-image batches and single-processor JVMs decode on the caller thread.
+     *
+     * @param anchor the class used to resolve the resources
+     * @param resourceNames the resource names, absolute or relative to the anchor
+     * @return the decoded images indexed by their resource names
+     * @throws IOException if a resource is missing, has no reader, or cannot be decoded
+     */
+    public static Map<String, BufferedImage> readResources(Class<?> anchor, List<String> resourceNames)
+            throws IOException {
+        Objects.requireNonNull(anchor);
+        var names = List.copyOf(new LinkedHashSet<>(resourceNames));
+        var images = new LinkedHashMap<String, BufferedImage>();
+        if (names.size() < 2 || Runtime.getRuntime().availableProcessors() < 2) {
+            for (String name : names) {
+                images.put(name, readRequiredResource(anchor, name));
+            }
+            return images;
+        }
+
+        var tasks = new ArrayList<Callable<BufferedImage>>(names.size());
+        for (String name : names) {
+            tasks.add(() -> readRequiredResource(anchor, name));
+        }
+        var executor = Executors.newFixedThreadPool(2, task -> {
+            Thread worker = new Thread(task, "image-decoder");
+            worker.setDaemon(true);
+            return worker;
+        });
+        try {
+            var decoded = executor.invokeAll(tasks);
+            for (int i = 0; i < names.size(); i++) {
+                images.put(names.get(i), decoded.get(i).get());
+            }
+            return images;
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            var failure = new InterruptedIOException("Interrupted while decoding classpath images");
+            failure.initCause(interrupted);
+            throw failure;
+        } catch (ExecutionException failed) {
+            Throwable failure = failed.getCause();
+            if (failure instanceof IOException io) throw io;
+            if (failure instanceof RuntimeException runtime) throw runtime;
+            if (failure instanceof Error error) throw error;
+            throw new IOException("Could not decode classpath images", failure);
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    private static BufferedImage readRequiredResource(Class<?> anchor, String name) throws IOException {
+        BufferedImage image = readResource(anchor, name);
+        if (image == null) {
+            throw new IOException("No image reader recognized " + name);
+        }
+        return image;
     }
 
     private static BufferedImage readArchive(InputStream input, long size) throws IOException {

@@ -8,7 +8,10 @@ import org.junit.jupiter.api.io.TempDir;
 
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
+import java.io.FileNotFoundException;
 import java.io.IOException;
+import java.net.URL;
+import java.net.URLClassLoader;
 import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -18,6 +21,7 @@ import java.util.Random;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class PictureTextureTest {
@@ -116,6 +120,38 @@ class PictureTextureTest {
             }
         }
     }
+
+    @Test
+    void batchDecodesClasspathImagesInOrderAndCanBeRetriedAfterFailure(@TempDir Path directory) throws Exception {
+        Class<?> source = ClasspathAnchor.class;
+        String packagePath = "/" + source.getPackageName().replace('.', '/') + "/";
+        Path packageDirectory = Files.createDirectories(directory.resolve(packagePath.substring(1)));
+        String classFile = source.getName().substring(source.getPackageName().length() + 1) + ".class";
+        try (var bytes = source.getResourceAsStream(classFile)) {
+            Files.copy(bytes, packageDirectory.resolve(classFile));
+        }
+        int[] pixels = writePicture(packageDirectory.resolve("first.png"));
+        writePicture(packageDirectory.resolve("second.png"));
+        Files.writeString(packageDirectory.resolve("unknown.png"), "not an image");
+
+        try (var loader = new URLClassLoader(new URL[]{directory.toUri().toURL()}, ClassLoader.getPlatformClassLoader())) {
+            Class<?> anchor = loader.loadClass(source.getName());
+            String absolute = packagePath + "second.png";
+            assertThrows(FileNotFoundException.class,
+                    () -> ImageDecoding.readResources(anchor, List.of("first.png", "missing.png")));
+            var unsupported = assertThrows(IOException.class,
+                    () -> ImageDecoding.readResources(anchor, List.of(absolute, "unknown.png")));
+            assertTrue(unsupported.getMessage().contains("unknown.png"));
+
+            var images = ImageDecoding.readResources(anchor, List.of(absolute, "first.png", absolute));
+            assertEquals(List.of(absolute, "first.png"), List.copyOf(images.keySet()));
+            for (BufferedImage image : images.values()) {
+                assertArrayEquals(pixels, image.getRGB(0, 0, 2, 1, null, 0, 2));
+            }
+        }
+    }
+
+    private static final class ClasspathAnchor { }
 
     private static int[] writePicture(Path png) throws IOException {
         var image = new BufferedImage(2, 1, BufferedImage.TYPE_4BYTE_ABGR);
