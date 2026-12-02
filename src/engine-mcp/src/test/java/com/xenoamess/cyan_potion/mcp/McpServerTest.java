@@ -879,6 +879,77 @@ class McpServerTest {
         }
     }
 
+    @Test void stalledCommandAndPngBodiesReleaseStdioAfterTheirDeadlines(@TempDir Path directory) throws Exception {
+        var startedBodies = new CountDownLatch(2);
+        var releaseBodies = new CountDownLatch(1);
+        var handlers = Executors.newFixedThreadPool(3);
+        var stdio = Executors.newSingleThreadExecutor();
+        var encoded = new ByteArrayOutputStream();
+        assertTrue(ImageIO.write(new BufferedImage(1, 1, BufferedImage.TYPE_INT_RGB), "png", encoded));
+        byte[] png = encoded.toByteArray();
+        byte[] result = "{\"saved\":true}".getBytes(StandardCharsets.UTF_8);
+        HttpServer bridge = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        try {
+            bridge.setExecutor(handlers);
+            bridge.createContext("/automation", exchange -> {
+                try (exchange) {
+                    String operation = AutomationBridge.JSON.readTree(exchange.getRequestBody()).path("operation").asText();
+                    if (operation.equals("status")) {
+                        exchange.sendResponseHeaders(200, result.length);
+                        exchange.getResponseBody().write(result);
+                        return;
+                    }
+                    boolean screenshot = operation.equals("screenshot");
+                    byte[] body = screenshot ? png : result;
+                    if (screenshot) {
+                        exchange.getResponseHeaders().set("Content-Type", "image/png");
+                    }
+                    exchange.sendResponseHeaders(200, body.length);
+                    var output = exchange.getResponseBody();
+                    output.write(body[0]);
+                    output.flush();
+                    startedBodies.countDown();
+                    if (releaseBodies.await(15, TimeUnit.SECONDS)) {
+                        output.write(body, 1, body.length - 1);
+                    }
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                }
+            });
+            bridge.start();
+            Path session = directory.resolve("session.json");
+            AutomationBridge.JSON.writeValue(session.toFile(), Map.of("url",
+                    "http://127.0.0.1:" + bridge.getAddress().getPort() + "/automation", "token", "test"));
+            Duration deadline = Duration.ofSeconds(2);
+            var server = new McpServer(session, deadline, deadline);
+            initialize(server);
+            String status = rpc(4, "tools/call", Map.of("name", "engine_status"));
+            assertTrue(server.process(status).at("/result/structuredContent/data/saved").asBoolean());
+            String command = rpc(2, "tools/call", Map.of("name", "engine_command",
+                    "arguments", Map.of("name", "save", "arguments", Map.of())));
+            String capture = rpc(3, "tools/call", Map.of("name", "engine_screenshot"));
+
+            var response = stdio.submit(() -> {
+                var bytes = new ByteArrayOutputStream();
+                try (var output = new PrintStream(bytes, true, StandardCharsets.UTF_8)) {
+                    server.runUtf8(new StringReader(command + "\n" + capture + "\n" + status + "\n"), output);
+                }
+                return bytes.toString(StandardCharsets.UTF_8).lines().toList();
+            });
+            assertTrue(startedBodies.await(8, TimeUnit.SECONDS), "Both HTTP responses must start sending their bodies");
+            var replies = response.get(8, TimeUnit.SECONDS);
+            assertEquals(3, replies.size());
+            assertToolError(AutomationBridge.JSON.readTree(replies.get(0)).path("result"), "Command outcome is unknown");
+            assertToolError(AutomationBridge.JSON.readTree(replies.get(1)).path("result"), "Timed out waiting for the engine screenshot");
+            assertTrue(AutomationBridge.JSON.readTree(replies.get(2)).at("/result/structuredContent/data/saved").asBoolean());
+        } finally {
+            releaseBodies.countDown();
+            bridge.stop(0);
+            handlers.shutdownNow();
+            stdio.shutdownNow();
+        }
+    }
+
     @Test void stdioStopsProcessingBufferedCommandsAfterAnOutputFailure(@TempDir Path directory) throws Exception {
         Path session = directory.resolve("session.json");
         AutomationTarget target = new AutomationTarget() {

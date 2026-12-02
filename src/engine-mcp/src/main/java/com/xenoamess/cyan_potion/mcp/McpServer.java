@@ -30,6 +30,9 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 /** MCP stdio transport pinned to the 2025-11-25 handshake protocol. */
 public final class McpServer {
@@ -66,6 +69,8 @@ public final class McpServer {
     private record ToolSpec(String name, Map<String, Object> definition, Set<String> argumentNames) { }
 
     private final Path sessionFile;
+    private final Duration requestTimeout;
+    private final Duration screenshotTimeout;
     private final HttpClient client = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(3))
             .proxy(HttpClient.Builder.NO_PROXY)
@@ -73,7 +78,15 @@ public final class McpServer {
     private boolean initialized;
     private boolean ready;
 
-    public McpServer(Path sessionFile) { this.sessionFile = sessionFile; }
+    public McpServer(Path sessionFile) {
+        this(sessionFile, REQUEST_TIMEOUT, SCREENSHOT_TIMEOUT);
+    }
+
+    McpServer(Path sessionFile, Duration requestTimeout, Duration screenshotTimeout) {
+        this.sessionFile = sessionFile;
+        this.requestTimeout = requestTimeout;
+        this.screenshotTimeout = screenshotTimeout;
+    }
 
     public static void main(String[] args) throws Exception {
         Path session = Path.of(args.length == 0 ? "src/xenoamess_chess/target/automation-session.json" : args[0]);
@@ -410,8 +423,9 @@ public final class McpServer {
         if (!"http".equals(uri.getScheme()) || !"127.0.0.1".equals(uri.getHost()) || !"/automation".equals(uri.getPath())) throw new IllegalArgumentException("Session endpoint must be the local engine bridge");
         String operationName = operation.path("operation").asText();
         boolean screenshot = "screenshot".equals(operationName);
+        Duration timeout = screenshot ? screenshotTimeout : requestTimeout;
         var request = HttpRequest.newBuilder(uri)
-                .timeout(screenshot ? SCREENSHOT_TIMEOUT : REQUEST_TIMEOUT)
+                .timeout(timeout)
                 .header("Content-Type", "application/json")
                 .header("Authorization", "Bearer " + session.path("token").asText())
                 .POST(HttpRequest.BodyPublishers.ofByteArray(AutomationBridge.JSON.writeValueAsBytes(operation)));
@@ -419,7 +433,7 @@ public final class McpServer {
             request.header("Accept", AutomationBridge.PNG_TYPE);
         }
         try {
-            return client.send(request.build(), info -> readBody(info, screenshot && streamBinaryImages));
+            return sendWithinDeadline(request.build(), timeout, screenshot && streamBinaryImages);
         } catch (ConnectException | HttpConnectTimeoutException failure) {
             throw new IOException("Cannot connect to the local engine using session file " + sessionFile
                     + SESSION_RECOVERY + " " + failure, failure);
@@ -432,6 +446,31 @@ public final class McpServer {
                         + failure, failure);
             }
             throw failure;
+        }
+    }
+
+    private HttpResponse<BridgeBody> sendWithinDeadline(HttpRequest request, Duration timeout, boolean bufferPng)
+            throws IOException, InterruptedException {
+        if (Thread.interrupted()) {
+            throw new InterruptedException();
+        }
+        // The HttpRequest timer may stop once the headers arrive. Bound the body subscriber as well.
+        long deadline = System.nanoTime() + timeout.toNanos();
+        var response = client.sendAsync(request, info -> readBody(info, bufferPng));
+        try {
+            return response.get(deadline - System.nanoTime(), TimeUnit.NANOSECONDS);
+        } catch (TimeoutException expired) {
+            response.cancel(true);
+            throw new HttpTimeoutException("Timed out waiting for the complete engine response");
+        } catch (InterruptedException interrupted) {
+            response.cancel(true);
+            throw interrupted;
+        } catch (ExecutionException failed) {
+            Throwable cause = failed.getCause();
+            if (cause instanceof IOException io) throw io;
+            if (cause instanceof RuntimeException runtime) throw runtime;
+            if (cause instanceof Error error) throw error;
+            throw new IOException("Could not receive the engine response", cause);
         }
     }
 
