@@ -214,11 +214,12 @@ class NativeRpgTextureTest {
             assertTrue(TextureUtils.loadAsTilesetTexturesA2(target));
             assertEquals(expected, a2Readback(tiles, pixels));
 
+            Texture oppositeCorner = tiles.get(17);
             Texture distant = tiles.get(31 * 48 + 47);
-            target.close();
+            oppositeCorner.close();
             distant.close();
-            assertTrue(TextureUtils.loadAsTilesetTexturesA2(target));
-            assertTrue(distant.isInMemory());
+            assertTrue(TextureUtils.loadAsTilesetTexturesA2(distant));
+            assertTrue(oppositeCorner.isInMemory());
             assertEquals(expected, a2Readback(tiles, pixels));
 
             Texture adjacent = tiles.get(30 * 48 + 1);

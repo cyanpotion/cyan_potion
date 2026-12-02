@@ -801,8 +801,9 @@ public class TextureUtils {
         var game = resources.getGameManager();
         if (game != null && game.getClass() != GameManager.class) return false;
 
-        int groups = regionalA2Groups(resources, path, null);
-        if (Integer.bitCount(groups) < 2 || (groups & (1 << requestedGroup)) == 0) return false;
+        int requestedMask = 1 << requestedGroup;
+        int groups = regionalA2Groups(resources, path, requestedMask, null);
+        if (Integer.bitCount(groups) < 2 || (groups & requestedMask) == 0) return false;
         var bounds = A2GroupBounds.of(groups);
         int[] tileSize = new int[1];
         BufferedImage region;
@@ -829,7 +830,7 @@ public class TextureUtils {
         }
         // Recheck after decoding and take the ordinary registrations without holding the lock for GPU work.
         synchronized (resources) {
-            if (regionalA2Groups(resources, path, registrations) != groups
+            if (regionalA2Groups(resources, path, requestedMask, registrations) != groups
                     || registrations[requestedGroup][requestedVariant] != texture) return false;
         }
 
@@ -868,7 +869,8 @@ public class TextureUtils {
         }
     }
 
-    private static int regionalA2Groups(ResourceManager resources, String path, Texture[][] registrations) {
+    private static int regionalA2Groups(ResourceManager resources, String path, int requestedMask,
+                                        Texture[][] registrations) {
         int[] state = new int[2];
         boolean unavailable = resources.anyRegisteredResourceMatches(Texture.class, (info, tile) -> {
             if (!STRING_A2.equals(info.getType()) || !path.equals(info.getFileString()) || info.getValueCount() != 2) {
@@ -882,7 +884,9 @@ public class TextureUtils {
             if (registrations != null && registrations[group] != null) registrations[group][variant] = tile;
             if (!tile.isInMemory()) {
                 int groups = state[1] | 1 << group;
-                if (groups != state[1] && A2GroupBounds.of(groups).area() > A2_REGIONAL_GROUP_LIMIT) return true;
+                // The request bounds the region even if its registration appears late in traversal.
+                if (groups != state[1]
+                        && A2GroupBounds.of(groups | requestedMask).area() > A2_REGIONAL_GROUP_LIMIT) return true;
                 state[1] = groups;
             }
             return false;
