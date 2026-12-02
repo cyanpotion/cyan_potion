@@ -70,7 +70,8 @@ continue to route automation commands through its usual controller. Desktop inpu
 backing raster clips drawing to the rectangle. For a moving object, include its previous and current
 footprints so the painter can erase the old pixels.
 
-On the render thread, `uploadTo(texture)` merges touching updates and submits separated regions individually.
+On the render thread, `uploadTo(texture)` merges a pair when its bounding rectangle costs no more pixels than
+two separate uploads. Other regions are submitted individually.
 The ninth separated region collapses the pending set into its bounding rectangle. One temporary direct buffer
 holds the largest region for that submission. The method returns the sum of submitted bytes, or zero for an
 unchanged canvas. First use, replacement storage, or a separate engine texture upload triggers one full refresh.

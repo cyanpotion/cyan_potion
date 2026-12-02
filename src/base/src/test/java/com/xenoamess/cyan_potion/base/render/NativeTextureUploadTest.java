@@ -367,7 +367,7 @@ class NativeTextureUploadTest {
                     g.setColor(Color.RED);
                     g.fillRect(1, 2, 1, 1);
                 });
-                assertEquals(16, canvas.uploadTo(texture));
+                assertEquals(12, canvas.uploadTo(texture));
                 assertEquals(0, canvas.uploadTo(texture));
                 ByteBuffer expected = stack.calloc(64);
                 for (int x = 0; x < 2; x++) {
@@ -458,6 +458,44 @@ class NativeTextureUploadTest {
             } finally {
                 glDeleteBuffers(unpackBuffer);
                 glDeleteTextures(callerTexture);
+            }
+        });
+    }
+
+    @Test
+    void canvasKeepsOverlappingRegionsSeparateWhenTheirBoundsWouldUploadExtraPixels() {
+        withContext(() -> {
+            try (Texture texture = texture(); MemoryStack stack = MemoryStack.stackPush()) {
+                int width = 16;
+                int height = 12;
+                var canvas = new ArgbCanvas(width, height);
+                canvas.uploadTo(texture);
+                var vertical = new Rectangle(2, 0, 2, height);
+                var horizontal = new Rectangle(0, 8, width, 2);
+                canvas.draw(vertical, graphics -> {
+                    graphics.setColor(Color.RED);
+                    graphics.fill(vertical);
+                });
+                canvas.draw(horizontal, graphics -> {
+                    graphics.setColor(Color.BLUE);
+                    graphics.fill(horizontal);
+                });
+
+                assertEquals((2 * height + width * 2) * Integer.BYTES, canvas.uploadTo(texture));
+                assertEquals(0, canvas.uploadTo(texture));
+                ByteBuffer expected = stack.calloc(width * height * Integer.BYTES);
+                for (int y = 0; y < height; y++) {
+                    for (int x = 0; x < width; x++) {
+                        int pixel = (y * width + x) * Integer.BYTES;
+                        if (y == 8 || y == 9) {
+                            expected.put(pixel + 2, (byte) 255).put(pixel + 3, (byte) 255);
+                        } else if (x == 2 || x == 3) {
+                            expected.put(pixel, (byte) 255).put(pixel + 3, (byte) 255);
+                        }
+                    }
+                }
+                texture.bind();
+                assertTexturePixels(width, height, expected, stack);
             }
         });
     }

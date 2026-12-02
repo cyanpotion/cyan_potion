@@ -95,10 +95,10 @@ public final class ArgbCanvas {
     private void markDirty(Rectangle region) {
         for (int index = 0; index < dirty.size(); ) {
             Rectangle other = dirty.get(index);
-            if (touches(region, other)) {
+            if (canMergeWithoutExtraPixels(region, other)) {
                 region = region.union(other);
                 dirty.remove(index);
-                // A merged region can touch a rectangle already visited.
+                // Recheck earlier regions because the merge can change their upload cost.
                 index = 0;
             } else {
                 index++;
@@ -113,8 +113,9 @@ public final class ArgbCanvas {
         dirty.add(region);
     }
 
-    private static boolean touches(Rectangle a, Rectangle b) {
-        return a.x <= b.x + b.width && b.x <= a.x + a.width
-                && a.y <= b.y + b.height && b.y <= a.y + a.height;
+    private static boolean canMergeWithoutExtraPixels(Rectangle a, Rectangle b) {
+        int width = Math.max(a.x + a.width, b.x + b.width) - Math.min(a.x, b.x);
+        int height = Math.max(a.y + a.height, b.y + b.height) - Math.min(a.y, b.y);
+        return (long) width * height <= (long) a.width * a.height + (long) b.width * b.height;
     }
 }
