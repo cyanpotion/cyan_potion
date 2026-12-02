@@ -17,6 +17,7 @@ final class SaveGenerationOutput extends OutputStream {
     private final GamePerformanceProbe probe;
     private byte[] buffer;
     private int count;
+    private boolean failed;
 
     SaveGenerationOutput(OutputStream output) {
         this.output = output;
@@ -27,14 +28,14 @@ final class SaveGenerationOutput extends OutputStream {
 
     @Override
     public void write(int value) throws IOException {
-        checkOpen();
+        checkWritable();
         if (count == buffer.length) flushBuffer();
         buffer[count++] = (byte) value;
     }
 
     @Override
     public void write(byte[] bytes, int offset, int length) throws IOException {
-        checkOpen();
+        checkWritable();
         Objects.checkFromIndexSize(offset, length, bytes.length);
         if (length >= buffer.length) {
             flushBuffer();
@@ -57,6 +58,9 @@ final class SaveGenerationOutput extends OutputStream {
         long started = probe == null ? 0 : System.nanoTime();
         try {
             output.write(bytes, offset, length);
+        } catch (IOException | RuntimeException | Error failure) {
+            failed = true;
+            throw failure;
         } finally {
             if (probe != null) probe.recordWork(GamePerformanceProbe.Work.SAVE_STAGE_FILE_WRITE, started);
         }
@@ -64,20 +68,27 @@ final class SaveGenerationOutput extends OutputStream {
 
     @Override
     public void flush() throws IOException {
-        checkOpen();
+        checkWritable();
         flushBuffer();
-        output.flush();
+        try {
+            output.flush();
+        } catch (IOException | RuntimeException | Error failure) {
+            failed = true;
+            throw failure;
+        }
     }
 
-    private void checkOpen() throws IOException {
+    private void checkWritable() throws IOException {
         if (buffer == null) throw new IOException("Save generation stream is closed");
+        if (failed) throw new IOException("Save generation stream has failed");
     }
 
     @Override
     public void close() throws IOException {
         if (buffer == null) return;
         try (output) {
-            flush();
+            // A failed write may have consumed only part of the buffer.
+            if (!failed) flush();
         } finally {
             byte[] released = buffer;
             buffer = null;

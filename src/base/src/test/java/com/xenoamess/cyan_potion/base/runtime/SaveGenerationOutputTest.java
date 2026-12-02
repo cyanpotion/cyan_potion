@@ -8,6 +8,7 @@ import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -39,6 +40,58 @@ class SaveGenerationOutputTest {
 
         assertArrayEquals(data, storage.toByteArray());
         assertEquals(List.of(8, bufferBytes, 10), batches);
+    }
+
+    @Test
+    void closePreservesTheFailureOfAPartialWrite() {
+        var storage = new ByteArrayOutputStream();
+        var writeFailure = new IOException("Injected partial write");
+        var failing = new OutputStream() {
+            @Override
+            public void write(int value) throws IOException {
+                storage.write(value);
+                throw writeFailure;
+            }
+        };
+
+        var result = assertThrows(IOException.class, () -> {
+            try (var output = new SaveGenerationOutput(failing)) {
+                output.write(new byte[]{10, 11});
+                output.flush();
+            }
+        });
+
+        assertSame(writeFailure, result);
+        assertArrayEquals(new byte[]{10}, storage.toByteArray());
+    }
+
+    @Test
+    void rejectsFurtherIoAfterAnUnderlyingFlushFails() throws IOException {
+        var storage = new ByteArrayOutputStream();
+        var flushes = new AtomicInteger();
+        var flushFailure = new IOException("Injected flush failure");
+        var failing = new OutputStream() {
+            @Override
+            public void write(int value) {
+                storage.write(value);
+            }
+
+            @Override
+            public void flush() throws IOException {
+                flushes.incrementAndGet();
+                throw flushFailure;
+            }
+        };
+
+        try (var output = new SaveGenerationOutput(failing)) {
+            output.write(10);
+            assertSame(flushFailure, assertThrows(IOException.class, output::flush));
+            assertThrows(IOException.class, () -> output.write(11));
+            assertThrows(IOException.class, output::flush);
+        }
+
+        assertArrayEquals(new byte[]{10}, storage.toByteArray());
+        assertEquals(1, flushes.get());
     }
 
     @Test
