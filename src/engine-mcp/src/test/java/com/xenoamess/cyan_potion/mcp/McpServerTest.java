@@ -1551,30 +1551,37 @@ class McpServerTest {
     }
 
     @Test void sharedScreenshotFailureIsLimitedToItsFrame(@TempDir Path directory) throws Exception {
-        assertSharedScreenshotFailureIsLimitedToItsFrame(directory, false);
+        assertSharedScreenshotFailureIsLimitedToItsFrame(directory, null);
     }
 
     @Test void sharedScreenshotPreparationFailureIsLimitedToItsFrame(@TempDir Path directory) throws Exception {
-        assertSharedScreenshotFailureIsLimitedToItsFrame(directory, true);
+        assertSharedScreenshotFailureIsLimitedToItsFrame(directory, new IOException("Frame preparation failed"));
     }
 
-    private static void assertSharedScreenshotFailureIsLimitedToItsFrame(Path directory, boolean failPreparation)
+    @Test void interruptedScreenshotPreparationIsSharedWithinItsFrame(@TempDir Path directory) throws Exception {
+        assertSharedScreenshotFailureIsLimitedToItsFrame(directory,
+                new InterruptedException("Frame preparation interrupted"));
+    }
+
+    private static void assertSharedScreenshotFailureIsLimitedToItsFrame(Path directory, Exception preparationFailure)
             throws Exception {
         var bytes = new ByteArrayOutputStream();
         assertTrue(ImageIO.write(new BufferedImage(1, 1, BufferedImage.TYPE_INT_RGB), "png", bytes));
         byte[] png = bytes.toByteArray();
         var preparations = new AtomicInteger();
         var encodings = new AtomicInteger();
-        String failureMessage = failPreparation ? "Frame preparation failed" : "Frame encoding failed";
+        String failureMessage = preparationFailure == null ? "Frame encoding failed" : preparationFailure.getMessage();
         var target = new AutomationTarget() {
             @Override public JsonNode state() { return null; }
             @Override public List<Command> commands() { return List.of(); }
             @Override public JsonNode execute(String command, JsonNode arguments) { return null; }
             @Override public byte[] screenshot() { throw new UnsupportedOperationException(); }
-            @Override public PreparedScreenshot prepareScreenshot() throws IOException {
-                if (preparations.incrementAndGet() == 1 && failPreparation) throw new IOException(failureMessage);
+            @Override public PreparedScreenshot prepareScreenshot() throws Exception {
+                if (preparations.incrementAndGet() == 1 && preparationFailure != null) throw preparationFailure;
                 return () -> {
-                    if (encodings.incrementAndGet() == 1 && !failPreparation) throw new IOException(failureMessage);
+                    if (encodings.incrementAndGet() == 1 && preparationFailure == null) {
+                        throw new IOException(failureMessage);
+                    }
                     return png;
                 };
             }
@@ -1588,13 +1595,22 @@ class McpServerTest {
             initialize(second);
             String capture = rpc(2, "tools/call", Map.of("name", "engine_screenshot"));
             var left = callers.submit(() -> first.process(capture).path("result"));
+            awaitQueuedJobs(bridge, 1);
             var right = callers.submit(() -> second.process(capture).path("result"));
             awaitQueuedJobs(bridge, 2);
-            bridge.drainAfterDraw(5, 4);
-            assertToolError(left.get(5, TimeUnit.SECONDS), failureMessage);
-            assertToolError(right.get(5, TimeUnit.SECONDS), failureMessage);
+            assertTrue(bridge.drainBeforeDraw());
+            boolean interrupted;
+            try {
+                bridge.drainAfterDraw(5, 4);
+            } finally {
+                interrupted = Thread.interrupted();
+            }
+            assertEquals(preparationFailure instanceof InterruptedException, interrupted);
+            JsonNode failed = left.get(5, TimeUnit.SECONDS);
+            assertToolError(failed, failureMessage);
+            assertEquals(failed, right.get(5, TimeUnit.SECONDS));
             assertEquals(1, preparations.get());
-            int failedEncodings = failPreparation ? 0 : 1;
+            int failedEncodings = preparationFailure == null ? 1 : 0;
             assertEquals(failedEncodings, encodings.get());
 
             var next = callers.submit(() -> first.process(capture).path("result"));

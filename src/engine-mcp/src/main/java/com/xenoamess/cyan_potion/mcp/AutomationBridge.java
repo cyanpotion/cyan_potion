@@ -420,13 +420,13 @@ public final class AutomationBridge implements AutoCloseable {
                 }
                 job.executionNanos = System.nanoTime() - job.startedAt;
                 job.result.complete(response);
-            } catch (InterruptedException interrupted) {
-                Thread.currentThread().interrupt();
-                job.result.completeExceptionally(interrupted);
-                return;
             } catch (Exception failure) {
+                boolean interrupted = failure instanceof InterruptedException;
+                if (interrupted) Thread.currentThread().interrupt();
                 if (frame != null) framePreparationFailure = failure;
                 job.result.completeExceptionally(failure);
+                // Report the failure to the rest of this frame without calling the target again.
+                if (interrupted && frame == null) return;
             }
         }
     }
