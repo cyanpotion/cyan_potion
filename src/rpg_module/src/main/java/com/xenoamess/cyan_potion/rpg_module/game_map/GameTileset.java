@@ -47,6 +47,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BiFunction;
 
 /**
  * <p>GameTileset class.</p>
@@ -69,7 +70,7 @@ public class GameTileset {
     @Getter
     private final Map<Integer, Texture> idTextureMap = new ConcurrentHashMap<>();
 
-    private record RegularAtlas(String type, String uri) {
+    private record Atlas(String type, String uri) {
     }
 
     private static String gameTilesetNameToGameTilesetJsonURI(ResourceManager resourceManager, String tilesetName) {
@@ -86,45 +87,30 @@ public class GameTileset {
 
     private GameTileset(ResourceManager resourceManager,
                         GameTilesetJson gameTilesetJson,
-                        Map<RegularAtlas, List<Texture>> regularAtlases) {
+                        Map<Atlas, List<Texture>> atlases) {
         this.setGameTilesetJson(gameTilesetJson);
         List<String> atlasNames = gameTilesetJson.tilesetNames;
 
-        //TODO Currently can only read blocks in A2,A5,B,C. Seems every
-        // Tileset layer has an own format. Next time might deal with it.
-
-        addRegularAtlas(resourceManager, regularAtlases, atlasNameAt(atlasNames, 5 - 1), TextureUtils.STRING_A5, 1, 1536);
-        addRegularAtlas(resourceManager, regularAtlases, atlasNameAt(atlasNames, 6 - 1), TextureUtils.STRING_B, 2, 0);
-        addRegularAtlas(resourceManager, regularAtlases, atlasNameAt(atlasNames, 7 - 1), TextureUtils.STRING_C, 2, 256);
-
-        {
-            //A2
-            String ts = atlasNameAt(atlasNames, 2 - 1);
-            String gameTilesetJsonURI = gameTilesetNameToGameTilesetJsonURI(resourceManager, ts);
-            LOGGER.debug(gameTilesetJsonURI);
-
-            if (!ts.isEmpty()) {
-                ts = gameTilesetNameToGameTilesetJsonURI(resourceManager, ts);
-                List<Texture> textures = TextureUtils.getTilesetTexturesA2(resourceManager, ts);
-                int ti = 2816;
-                for (Texture au : textures) {
-                    getIdTextureMap().put(ti, au);
-                    ti++;
-                }
-                textures.clear();
-            }
-        }
+        addAtlas(resourceManager, atlases, atlasNameAt(atlasNames, 4), TextureUtils.STRING_A5, 1536,
+                TextureUtils::getTilesetTexturesA5);
+        addAtlas(resourceManager, atlases, atlasNameAt(atlasNames, 5), TextureUtils.STRING_B, 0,
+                TextureUtils::getTilesetTexturesB);
+        addAtlas(resourceManager, atlases, atlasNameAt(atlasNames, 6), TextureUtils.STRING_C, 256,
+                TextureUtils::getTilesetTexturesC);
+        addAtlas(resourceManager, atlases, atlasNameAt(atlasNames, 1), TextureUtils.STRING_A2, 2816,
+                TextureUtils::getTilesetTexturesA2);
     }
 
-    private void addRegularAtlas(ResourceManager resourceManager, Map<RegularAtlas, List<Texture>> regularAtlases,
-                                 String name, String type, int columnGroups, int firstTileId) {
+    private void addAtlas(ResourceManager resourceManager, Map<Atlas, List<Texture>> atlases,
+                          String name, String type, int firstTileId,
+                          BiFunction<ResourceManager, String, List<Texture>> enumerate) {
         if (name.isEmpty()) {
             return;
         }
         String uri = gameTilesetNameToGameTilesetJsonURI(resourceManager, name);
         LOGGER.debug(uri);
-        List<Texture> textures = regularAtlases.computeIfAbsent(new RegularAtlas(type, uri),
-                atlas -> TextureUtils.getTilesetTextures8(resourceManager, atlas.type(), atlas.uri(), columnGroups));
+        List<Texture> textures = atlases.computeIfAbsent(new Atlas(type, uri),
+                atlas -> enumerate.apply(resourceManager, atlas.uri()));
         int tileId = firstTileId;
         for (Texture texture : textures) {
             idTextureMap.put(tileId++, texture);
@@ -163,14 +149,14 @@ public class GameTileset {
             }
         }
 
-        Map<RegularAtlas, List<Texture>> regularAtlases = new HashMap<>();
+        Map<Atlas, List<Texture>> atlases = new HashMap<>();
         ArrayList<GameTileset> gameTilesets = new ArrayList<>();
         for (GameTilesetJson au : gameTilesetJsons) {
             if (au == null) {
                 gameTilesets.add(null);
                 continue;
             }
-            gameTilesets.add(new GameTileset(resourceManager, au, regularAtlases));
+            gameTilesets.add(new GameTileset(resourceManager, au, atlases));
         }
         return gameTilesets;
     }

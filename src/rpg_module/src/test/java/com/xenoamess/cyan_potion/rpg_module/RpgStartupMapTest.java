@@ -8,6 +8,7 @@ import com.xenoamess.cyan_potion.base.GameWindow;
 import com.xenoamess.cyan_potion.base.io.input.key.Key;
 import com.xenoamess.cyan_potion.base.io.input.key.Keymap;
 import com.xenoamess.cyan_potion.base.io.input.keyboard.KeyboardEvent;
+import com.xenoamess.cyan_potion.base.memory.AbstractResource;
 import com.xenoamess.cyan_potion.base.memory.ResourceManager;
 import com.xenoamess.cyan_potion.base.render.Bindable;
 import com.xenoamess.cyan_potion.base.render.Model;
@@ -40,6 +41,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -239,25 +241,46 @@ class RpgStartupMapTest {
     }
 
     @Test
-    void sharesRegularAtlasesWithoutMergingTilesetSlotsOrLaterLoads() throws IOException {
+    void sharesAtlasesWithoutMergingTilesetSlotsOrLaterLoads() throws IOException {
         copyBuiltInMapAssets();
+        Path a2Atlas = root.resolve("www/img/tilesets/shared-a2.png");
+        var completeA2 = new BufferedImage(64, 48, BufferedImage.TYPE_INT_ARGB);
+        assertTrue(ImageIO.write(completeA2, "png", a2Atlas.toFile()));
         Path tilesets = root.resolve("www/data/Tilesets.json");
         var mapper = DataCenter.getObjectMapper();
         var table = (ArrayNode) mapper.readTree(Files.readString(tilesets));
-        var alternateEntry = ((ObjectNode) table.get(1)).deepCopy().put("id", 2);
+        var stockEntry = (ObjectNode) table.get(1);
+        ((ArrayNode) stockEntry.get("tilesetNames")).set(1, mapper.getNodeFactory().textNode("shared-a2"));
+        var alternateEntry = stockEntry.deepCopy().put("id", 2);
         var alternateNames = (ArrayNode) alternateEntry.get("tilesetNames");
         alternateNames.set(6, alternateNames.get(5));
         table.set(2, alternateEntry);
         Files.writeString(tilesets, mapper.writeValueAsString(table));
 
-        try (GameManager manager = new GameManager()) {
+        var a2Lookups = new AtomicInteger();
+        try (GameManager manager = new GameManager() {
+            private final ResourceManager resources = new ResourceManager(this) {
+                @Override
+                public <T extends AbstractResource> T fetchResource(Class<T> resourceClass, String type,
+                                                                    String file, String... values) {
+                    if (TextureUtils.STRING_A2.equals(type)) a2Lookups.incrementAndGet();
+                    return super.fetchResource(resourceClass, type, file, values);
+                }
+            };
+
+            @Override
+            public ResourceManager getResourceManager() {
+                return resources;
+            }
+        }) {
             configureSettingsAndSaves(manager);
             GameWindow window = new GameWindow(manager);
             World world = new World(window);
             var stock = world.getGameMap().getGameTileset();
             var alternate = world.getRpgModuleDataCenter().getGameTileset(2);
             assertNotSame(stock.getIdTextureMap(), alternate.getIdTextureMap());
-            assertEquals(384, stock.getIdTextureMap().size());
+            assertEquals(1920, stock.getIdTextureMap().size());
+            assertEquals(1536, a2Lookups.get());
             for (var entry : stock.getIdTextureMap().entrySet()) {
                 assertSame(entry.getValue(), alternate.getGameTilesetTextureByID(entry.getKey()));
             }
@@ -266,6 +289,16 @@ class RpgStartupMapTest {
             assertNotSame(b, c);
             assertEquals("B", b.getResourceInfo().getType());
             assertEquals("C", c.getResourceInfo().getType());
+            assertArrayEquals(new String[]{"0", "0"}, alternate.getGameTilesetTextureByID(2816)
+                    .getResourceInfo().getValues());
+            assertArrayEquals(new String[]{"31", "47"}, alternate.getGameTilesetTextureByID(4351)
+                    .getResourceInfo().getValues());
+
+            var shortA2 = new BufferedImage(64, 47, BufferedImage.TYPE_INT_ARGB);
+            assertTrue(ImageIO.write(shortA2, "png", a2Atlas.toFile()));
+            var invalid = assertThrows(IllegalArgumentException.class, () -> new World(window));
+            assertTrue(invalid.getMessage().contains(a2Atlas.toUri().toString()));
+            assertEquals(1536, a2Lookups.get());
 
             Files.delete(root.resolve("www/img/tilesets/rpd_tileset_B.png"));
             var error = assertThrows(IllegalStateException.class, () -> new World(window));
