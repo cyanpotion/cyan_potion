@@ -144,12 +144,12 @@ class NativeRpgTextureTest {
         Path atlas = RpgAtlasLayoutTest.writeA2Atlas(directory);
         Path oddAtlas = RpgAtlasLayoutTest.writeA2Atlas(directory.resolve("a2-odd.png"), 5);
         withContext(() -> {
-            assertEquals(RpgAtlasLayoutTest.A2_RGBA_CHECKSUM, assertA2Reload(atlas));
-            assertA2Reload(oddAtlas);
+            assertA2Reload(atlas, RpgAtlasLayoutTest.A2_RGBA_CHECKSUM);
+            assertA2Reload(oddAtlas, 0xEA599B07L);
         });
     }
 
-    private static long assertA2Reload(Path atlas) {
+    private static void assertA2Reload(Path atlas, long expected) {
         try (GameManager manager = new GameManager(); MemoryStack stack = MemoryStack.stackPush()) {
             ResourceManager resources = manager.getResourceManager();
             var tiles = TextureUtils.getTilesetTexturesA2(resources, atlas.toUri().toString());
@@ -157,7 +157,7 @@ class NativeRpgTextureTest {
             assertTrue(TextureUtils.loadAsTilesetTexturesA2(first));
             int firstHandle = first.getGlTexture2DInt();
             var pixels = stack.malloc(64);
-            long expected = a2Readback(tiles, pixels);
+            assertEquals(expected, a2Readback(tiles, pixels));
 
             var group = tiles.subList(21 * 48, 22 * 48);
             Texture target = group.get(17);
@@ -170,6 +170,15 @@ class NativeRpgTextureTest {
             distant.close();
             assertTrue(TextureUtils.loadAsTilesetTexturesA2(target));
             assertTrue(distant.isInMemory());
+            assertEquals(expected, a2Readback(tiles, pixels));
+
+            Texture middle = tiles.get(26 * 48 + 29);
+            target.close();
+            middle.close();
+            distant.close();
+            assertTrue(TextureUtils.loadAsTilesetTexturesA2(target));
+            assertEquals(expected, a2Readback(tiles, pixels));
+
             target.close();
             assertTrue(TextureUtils.loadAsTilesetTexturesA2(target));
             assertA2ReplacementReload(resources, atlas, tiles, target, pixels);
@@ -178,7 +187,6 @@ class NativeRpgTextureTest {
             assertEquals(1536, resources.getInMemoryResources().size());
             assertEquals(98_304L, resources.getTotalMemorySize());
             assertEquals(GL11.GL_NO_ERROR, GL11.glGetError());
-            return expected;
         }
     }
 

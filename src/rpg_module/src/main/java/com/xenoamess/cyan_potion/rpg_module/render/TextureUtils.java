@@ -582,6 +582,7 @@ public class TextureUtils {
         int groupWidth = 4 * quadrantSize;
         int groupHeight = 6 * quadrantSize;
         int sourceWidth = groupWidth;
+        int extractedGroups = 0;
         ByteBuffer pixels = null;
         try {
             String[] keys = new String[2];
@@ -601,12 +602,14 @@ public class TextureUtils {
                     int groupX = group % A2_GROUP_COLUMNS * 2 * nominalTileSize;
                     int groupY = group / A2_GROUP_COLUMNS * 3 * nominalTileSize;
                     int groupOffset = 0;
-                    // A single-group reload needs only its own pixels. Later groups share one full snapshot.
-                    if (source == null && groupWidth > 0 && groupY <= image.getHeight() - groupHeight) {
-                        source = image.getRGB(groupX, groupY, groupWidth, groupHeight, null, 0, groupWidth);
+                    // The first two groups reuse one buffer. Larger reloads share an atlas snapshot.
+                    if (extractedGroups < 2 && sourceWidth == groupWidth && groupWidth > 0
+                            && groupY <= image.getHeight() - groupHeight) {
+                        source = image.getRGB(groupX, groupY, groupWidth, groupHeight, source, 0, groupWidth);
+                        extractedGroups++;
                     } else {
                         if (sourceWidth != atlasWidth) {
-                            source = image.getRGB(0, 0, atlasWidth, image.getHeight(), null, 0, atlasWidth);
+                            source = snapshotA2Argb(image);
                             sourceWidth = atlasWidth;
                         }
                         groupOffset = groupY * atlasWidth + groupX;
@@ -620,6 +623,31 @@ public class TextureUtils {
         } finally {
             MemoryUtil.memFree(pixels);
         }
+    }
+
+    private static int[] snapshotA2Argb(BufferedImage image) {
+        int width = image.getWidth();
+        int height = image.getHeight();
+        if (image.getClass() != BufferedImage.class || image.getType() != BufferedImage.TYPE_4BYTE_ABGR
+                || !image.getColorModel().getColorSpace().isCS_sRGB()) {
+            return image.getRGB(0, 0, width, height, null, 0, width);
+        }
+
+        var raster = image.getRaster();
+        int[] argb = new int[width * height];
+        byte[] rgba = new byte[width * 4];
+        int pixel = 0;
+        for (int y = 0; y < height; y++) {
+            // Raster access returns RGBA in band order regardless of the backing offsets.
+            rgba = (byte[]) raster.getDataElements(0, y, width, 1, rgba);
+            for (int channel = 0; channel < rgba.length; channel += 4) {
+                argb[pixel++] = (Byte.toUnsignedInt(rgba[channel + 3]) << 24)
+                        | (Byte.toUnsignedInt(rgba[channel]) << 16)
+                        | (Byte.toUnsignedInt(rgba[channel + 1]) << 8)
+                        | Byte.toUnsignedInt(rgba[channel + 2]);
+            }
+        }
+        return argb;
     }
 
     private static boolean tryReloadA2Group(Texture texture, FileObject file, String path) {
