@@ -34,6 +34,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.URISyntaxException;
 import java.nio.channels.FileChannel;
+import java.nio.channels.FileLockInterruptionException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystemException;
 import java.nio.file.Files;
@@ -48,7 +49,9 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -424,6 +427,88 @@ class SavePublicationTest {
     }
 
     @Test
+    @EnabledOnOs(OS.WINDOWS)
+    void interruptedSlotWaitsFinishBeforeTheExternalHolderReleases() throws Exception {
+        Path directory = temp.resolve("interruptible save slot");
+        SaveFileObject slot = open(directory);
+        slot.save(List.of(new Payload(7)));
+        Path lock = directory.resolve(".save-slot.lock");
+        String published = Files.readString(directory.resolve("status"));
+        Path coordination = Files.createDirectory(temp.resolve("interruptible lock holder"));
+        Path release = coordination.resolve("release");
+        var workers = Executors.newFixedThreadPool(3);
+        Process holder = startLockHolder(lock, coordination);
+        try (var output = holder.getInputStream()) {
+            awaitLockHolder(coordination.resolve("ready"), holder, output);
+            var writerThread = new AtomicReference<Thread>();
+            var writer = startInterruptedSlotAttempt(workers, writerThread, () -> slot.save(List.of(new Payload(8))));
+            awaitFileLock(writerThread);
+
+            var sameSlotThread = new AtomicReference<Thread>();
+            var sameSlot = startInterruptedSlotAttempt(workers, sameSlotThread, () -> slot.save(List.of(new Payload(9))));
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            while (!waitingForSlotMonitor(sameSlotThread.get()) && System.nanoTime() < deadline) {
+                Thread.sleep(10);
+            }
+            assertTrue(waitingForSlotMonitor(sameSlotThread.get()), "The second save did not reach the held slot monitor");
+
+            interruptSlotAttempt(workers, sameSlotThread, sameSlot);
+            interruptSlotAttempt(workers, writerThread, writer);
+            var openingThread = new AtomicReference<Thread>();
+            var opening = startInterruptedSlotAttempt(workers, openingThread, () -> open(directory));
+            awaitFileLock(openingThread);
+            interruptSlotAttempt(workers, openingThread, opening);
+
+            assertTrue(holder.isAlive());
+            assertTrue(Files.notExists(release));
+            assertEquals(published, Files.readString(directory.resolve("status")));
+            try (var files = Files.list(directory)) {
+                assertTrue(files.noneMatch(file -> file.getFileName().toString().endsWith(".tmp")));
+            }
+            Files.createFile(release);
+            assertTrue(holder.waitFor(10, TimeUnit.SECONDS), "Holder did not release the slot");
+            assertEquals(0, holder.exitValue(), new String(output.readNBytes(WRITER_DIAGNOSTIC_BYTES), StandardCharsets.UTF_8));
+        } finally {
+            try {
+                Files.writeString(release, "");
+                stopWriter(holder);
+            } finally {
+                workers.shutdownNow();
+                assertTrue(workers.awaitTermination(5, TimeUnit.SECONDS));
+            }
+        }
+
+        slot.save(List.of(new Payload(10)));
+        assertEquals(1, slot.getNowIndex());
+        assertEquals(10, loadValue(slot));
+    }
+
+    private static Future<?> startInterruptedSlotAttempt(ExecutorService workers, AtomicReference<Thread> thread,
+                                                         Runnable operation) {
+        return workers.submit(() -> {
+            thread.set(Thread.currentThread());
+            var failure = assertThrows(IllegalStateException.class, operation::run);
+            assertInstanceOf(FileLockInterruptionException.class, failure.getCause());
+            assertTrue(Thread.currentThread().isInterrupted(), "The attempt must preserve the interrupt");
+        });
+    }
+
+    private static void interruptSlotAttempt(ExecutorService workers, AtomicReference<Thread> thread, Future<?> attempt)
+            throws ExecutionException, InterruptedException, TimeoutException {
+        workers.submit(() -> thread.get().interrupt()).get(2, TimeUnit.SECONDS);
+        attempt.get(2, TimeUnit.SECONDS);
+    }
+
+    private static boolean waitingForSlotMonitor(Thread operation) {
+        if (operation == null || operation.getState() != Thread.State.WAITING) return false;
+        for (StackTraceElement frame : operation.getStackTrace()) {
+            if (frame.getMethodName().equals("lockSlotInThisProcess")
+                    && frame.getClassName().equals(SaveFileObject.class.getName())) return true;
+        }
+        return false;
+    }
+
+    @Test
     void concurrentWritesWithHardLinkedSlotLocksWaitForTheExternalHolder() throws Exception {
         Path firstDirectory = temp.resolve("slot 0");
         Path secondDirectory = temp.resolve("slot 1");
@@ -490,8 +575,10 @@ class SavePublicationTest {
         if (operation != null) {
             for (StackTraceElement frame : operation.getStackTrace()) {
                 String owner = frame.getClassName();
-                if (frame.getMethodName().equals("lock") && (owner.equals(FileChannel.class.getName())
-                        || owner.equals(SaveFileObject.class.getName() + "$SlotLockChannel"))) {
+                String method = frame.getMethodName();
+                if ((method.equals("lock") && (owner.equals(FileChannel.class.getName())
+                        || owner.equals(SaveFileObject.class.getName() + "$SlotLockChannel")))
+                        || (method.equals("lockSlotFile") && owner.equals(SaveFileObject.class.getName()))) {
                     return true;
                 }
             }

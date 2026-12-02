@@ -37,6 +37,7 @@ import com.xenoamess.cyan_potion.base.memory.ResourceManager;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.ToString;
+import org.apache.commons.lang3.SystemUtils;
 import org.apache.commons.vfs2.FileObject;
 import org.apache.commons.vfs2.provider.UriParser;
 import org.apache.commons.vfs2.provider.local.LocalFileName;
@@ -49,6 +50,7 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
+import java.nio.channels.FileLockInterruptionException;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.LinkOption;
@@ -60,6 +62,8 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.LockSupport;
 import java.util.concurrent.locks.ReentrantLock;
 
 /**
@@ -90,6 +94,7 @@ public class SaveFileObject {
     public static final int SAVE_FILE_OBJECT_NUM = 10;
     static final String STATUS_FILE_NAME = "status";
     private static final String SLOT_LOCK_FILE_NAME = ".save-slot.lock";
+    private static final long WINDOWS_LOCK_RETRY_NANOS = TimeUnit.MILLISECONDS.toNanos(1);
     private static final int VALID_ALTERNATE_GENERATION_MASK = (1 << SAVE_FILE_OBJECT_NUM) - 1;
     private static volatile StatusReadConfig statusReadConfig;
 
@@ -353,7 +358,7 @@ public class SaveFileObject {
     private void recordLastLoadTime() {
         try (var monitor = lockSlotInThisProcess(directory);
              var channel = openSlotLockChannel();
-             var access = channel.lock()) {
+             var access = lockSlotFile(channel, false)) {
             // A newer generation may have been published while this one was being decoded.
             SaveFileObjectStatus current = readStatus(statusPath);
             current.setLastLoadTime(System.currentTimeMillis());
@@ -408,7 +413,7 @@ public class SaveFileObject {
                 long lockStarted = GamePerformanceProbe.beginWork();
                 try (var monitor = lockSlotInThisProcess(directory);
                      var channel = openSlotLockChannel();
-                     var access = channel.lock()) {
+                     var access = lockSlotFile(channel, false)) {
                     GamePerformanceProbe.endWork(GamePerformanceProbe.Work.SAVE_SLOT_LOCK, lockStarted);
                     lockStarted = 0;
                     publish(staged, version);
@@ -484,9 +489,21 @@ public class SaveFileObject {
         }
     }
 
-    private static SlotMonitor lockSlotInThisProcess(Path directory) {
+    private static SlotMonitor lockSlotInThisProcess(Path directory) throws FileLockInterruptionException {
         SlotMonitor monitor = reserveSlotMonitor(directory);
-        monitor.lock.lock();
+        if (SystemUtils.IS_OS_WINDOWS) {
+            try {
+                monitor.lock.lockInterruptibly();
+            } catch (InterruptedException interrupted) {
+                monitor.releaseReference();
+                Thread.currentThread().interrupt();
+                var failure = new FileLockInterruptionException();
+                failure.initCause(interrupted);
+                throw failure;
+            }
+        } else {
+            monitor.lock.lock();
+        }
         return monitor;
     }
 
@@ -557,12 +574,33 @@ public class SaveFileObject {
         @Override
         public void close() {
             lock.unlock();
+            releaseReference();
+        }
+
+        private void releaseReference() {
             synchronized (ACTIVE_SLOT_MONITORS) {
                 if (--users == 0) {
                     ACTIVE_SLOT_MONITORS.remove(this);
                 }
             }
         }
+    }
+
+    private static FileLock lockSlotFile(FileChannel channel, boolean shared) throws IOException {
+        if (!SystemUtils.IS_OS_WINDOWS) {
+            return channel.lock(0, Long.MAX_VALUE, shared);
+        }
+        // A blocking Windows file lock can also block the thread that interrupts its waiter.
+        while (!Thread.currentThread().isInterrupted()) {
+            FileLock access = channel.tryLock(0, Long.MAX_VALUE, shared);
+            if (access != null) {
+                if (!Thread.currentThread().isInterrupted()) return access;
+                // The enclosing resource closes the channel and releases a lock won during interruption.
+                break;
+            }
+            LockSupport.parkNanos(WINDOWS_LOCK_RETRY_NANOS);
+        }
+        throw new FileLockInterruptionException();
     }
 
     private FileChannel openSlotLockChannel() throws IOException {
@@ -608,7 +646,7 @@ public class SaveFileObject {
 
     private record SlotLockChannel(FileChannel channel, boolean writable) implements AutoCloseable {
         private FileLock lock() throws IOException {
-            return channel.lock(0, Long.MAX_VALUE, !writable);
+            return lockSlotFile(channel, !writable);
         }
 
         @Override

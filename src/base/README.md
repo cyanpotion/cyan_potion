@@ -44,6 +44,9 @@ the rotating save status, report preparation of the directory and temporary file
 and closing the stream (`ATOMIC_FILE_WRITE`) and the final move (`ATOMIC_FILE_MOVE`). These timings appear in
 `workMs` for long frames and in the `work` totals for the run.
 
+On Windows, a thread waiting for a rotating save slot can be interrupted while another thread or process holds
+the lock. Cancelling a save while it waits keeps the published generation readable and discards its staging file.
+
 Screenshot capture reuses one direct readback buffer per window. A framebuffer resize or window close
 releases the buffer. The returned image owns separate pixels and can be encoded on a worker after later captures.
 Use `FramebufferCapture.encodePng(image)` for in-memory lossless PNG encoding of detached RGB or ARGB images.
