@@ -44,6 +44,9 @@ class ResourceInfoTest {
         var fromJson = ResourceInfo.of(json);
         assertSame(descriptor, fromFactory);
         assertSame(descriptor, fromJson);
+        assertEquals(2, descriptor.getValueCount());
+        assertEquals("original", descriptor.getValue(0));
+        assertEquals("second", descriptor.getValue(1));
         assertArrayEquals(new String[]{"original", "second"}, fromFactory.getValues());
         assertArrayEquals(new String[]{"original", "second"}, fromJson.getValues());
     }

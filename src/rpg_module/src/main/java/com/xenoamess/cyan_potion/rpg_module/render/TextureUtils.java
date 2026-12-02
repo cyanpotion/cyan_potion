@@ -502,6 +502,7 @@ public class TextureUtils {
 
     private static final String[] A2_GROUP_KEYS = indexKeys(A2_GROUP_COLUMNS * 4);
     private static final String[] A2_VARIANT_KEYS = indexKeys(A2_QUADRANTS.length);
+    private static final int A2_REGIONAL_GROUP_LIMIT = A2_GROUP_KEYS.length / 4;
 
     private static String[] indexKeys(int count) {
         String[] result = new String[count];
@@ -511,9 +512,9 @@ public class TextureUtils {
 
     private static void uploadA2Group(ResourceManager resources, String atlasPath, String group,
                                       int[] source, ByteBuffer abgr, int sourceWidth, int groupOffset, int quadrantSize,
-                                      ByteBuffer pixels) {
+                                      ByteBuffer pixels, Texture[] registrations) {
         int tileSize = quadrantSize * 2;
-        String[] keys = {group, null};
+        String[] keys = registrations == null ? new String[]{group, null} : null;
         boolean uploaded = false;
         boolean supportsBatch = resources.getClass() == ResourceManager.class;
         if (supportsBatch) {
@@ -523,8 +524,13 @@ public class TextureUtils {
         Texture.RgbaUploadBatch uploads = null;
         try {
             for (int variant = 0; variant < A2_QUADRANTS.length; variant++) {
-                keys[1] = A2_VARIANT_KEYS[variant];
-                Texture tile = resources.fetchResource(Texture.class, STRING_A2, atlasPath, keys);
+                Texture tile;
+                if (registrations == null) {
+                    keys[1] = A2_VARIANT_KEYS[variant];
+                    tile = resources.fetchResource(Texture.class, STRING_A2, atlasPath, keys);
+                } else {
+                    tile = registrations[variant];
+                }
                 boolean canBatch = supportsBatch && tile.getClass() == Texture.class;
                 if (!canBatch) {
                     // Inspecting a subclass can run custom code even when its texture is already resident.
@@ -673,7 +679,7 @@ public class TextureUtils {
                         groupOffset = groupY * atlasWidth + groupX;
                     }
                     uploadA2Group(resources, atlasPath, groupIndex, source, abgr, sourceWidth, groupOffset,
-                            quadrantSize, pixels);
+                            quadrantSize, pixels, null);
                     break;
                 }
             }
@@ -746,8 +752,14 @@ public class TextureUtils {
         var resources = texture.getResourceManager();
         String groupKey = A2_GROUP_KEYS[group];
         String variantKey = A2_VARIANT_KEYS[variant];
-        if (resources.getResource(ResourceInfo.of(Texture.class, STRING_A2, path, groupKey, variantKey)) != texture
-                || !onlyA2GroupNeedsUpload(resources, path, group, variantKey)) return false;
+        if (resources.getResource(ResourceInfo.of(Texture.class, STRING_A2, path, groupKey, variantKey)) != texture) {
+            return false;
+        }
+        var usage = resources.usage();
+        if (usage.residentResources() < (A2_GROUP_KEYS.length - 1) * A2_VARIANT_KEYS.length) return false;
+        if (!onlyA2GroupNeedsUpload(resources, path, group, variantKey, usage)) {
+            return tryReloadA2Region(texture, file, path, group, variant, usage);
+        }
 
         BufferedImage cell;
         try {
@@ -774,20 +786,114 @@ public class TextureUtils {
         var pixels = MemoryUtil.memAlloc(byteCount);
         try {
             int[] argb = cell.getRGB(0, 0, width, cell.getHeight(), null, 0, width);
-            uploadA2Group(resources, path, groupKey, argb, null, width, 0, quadrantSize, pixels);
+            uploadA2Group(resources, path, groupKey, argb, null, width, 0, quadrantSize, pixels, null);
             return true;
         } finally {
             MemoryUtil.memFree(pixels);
         }
     }
 
+    private static boolean tryReloadA2Region(Texture texture, FileObject file, String path, int requestedGroup,
+                                             int requestedVariant, ResourceManager.Usage usage) {
+        var resources = texture.getResourceManager();
+        if (resources.getClass() != ResourceManager.class
+                || usage.registeredResourceKeys() > 2L * A2_GROUP_KEYS.length * A2_VARIANT_KEYS.length) return false;
+        var game = resources.getGameManager();
+        if (game != null && game.getClass() != GameManager.class) return false;
+
+        int groups = regionalA2Groups(resources, path, null);
+        if (Integer.bitCount(groups) < 2 || (groups & (1 << requestedGroup)) == 0) return false;
+        var bounds = A2GroupBounds.of(groups);
+        int[] tileSize = new int[1];
+        BufferedImage region;
+        try {
+            region = ImageDecoding.readLocalPngRegion(file.getContent(), (width, height) -> {
+                int nominal = width / A2_GROUP_COLUMNS / 2;
+                int q = nominal / 2;
+                int x = bounds.left() * 2 * nominal;
+                int y = bounds.top() * 3 * nominal;
+                int right = bounds.right() * 2 * nominal + 4 * q;
+                int bottom = bounds.bottom() * 3 * nominal + 6 * q;
+                if (q == 0 || right > width || bottom > height) return null;
+                tileSize[0] = nominal;
+                return new Rectangle(x, y, right - x, bottom - y);
+            });
+        } catch (IOException cannotReadRegion) {
+            return false;
+        }
+        if (region == null) return false;
+
+        Texture[][] registrations = new Texture[A2_GROUP_KEYS.length][];
+        for (int group = 0; group < registrations.length; group++) {
+            if ((groups & (1 << group)) != 0) registrations[group] = new Texture[A2_VARIANT_KEYS.length];
+        }
+        // Recheck after decoding and take the ordinary registrations without holding the lock for GPU work.
+        synchronized (resources) {
+            if (regionalA2Groups(resources, path, registrations) != groups
+                    || registrations[requestedGroup][requestedVariant] != texture) return false;
+        }
+
+        int nominal = tileSize[0];
+        int quadrantSize = nominal / 2;
+        int width = region.getWidth();
+        ByteBuffer abgr = packedA2Abgr(region);
+        int[] argb = abgr == null ? region.getRGB(0, 0, width, region.getHeight(), null, 0, width) : null;
+        int size = 2 * quadrantSize;
+        var pixels = MemoryUtil.memAlloc(Math.multiplyExact(Math.multiplyExact(size, size), Integer.BYTES));
+        try {
+            for (int group = 0; group < registrations.length; group++) {
+                if (registrations[group] == null) continue;
+                int x = (group % A2_GROUP_COLUMNS - bounds.left()) * 2 * nominal;
+                int y = (group / A2_GROUP_COLUMNS - bounds.top()) * 3 * nominal;
+                uploadA2Group(resources, path, A2_GROUP_KEYS[group], argb, abgr,
+                        width, y * width + x, quadrantSize, pixels, registrations[group]);
+            }
+            return true;
+        } finally {
+            MemoryUtil.memFree(pixels);
+        }
+    }
+
+    private record A2GroupBounds(int left, int top, int right, int bottom) {
+        private static A2GroupBounds of(int groups) {
+            int columns = (groups | groups >>> 8 | groups >>> 16 | groups >>> 24) & 0xff;
+            return new A2GroupBounds(Integer.numberOfTrailingZeros(columns),
+                    Integer.numberOfTrailingZeros(groups) / A2_GROUP_COLUMNS,
+                    31 - Integer.numberOfLeadingZeros(columns),
+                    (31 - Integer.numberOfLeadingZeros(groups)) / A2_GROUP_COLUMNS);
+        }
+
+        private int area() {
+            return (right - left + 1) * (bottom - top + 1);
+        }
+    }
+
+    private static int regionalA2Groups(ResourceManager resources, String path, Texture[][] registrations) {
+        int[] state = new int[2];
+        boolean unavailable = resources.anyRegisteredResourceMatches(Texture.class, (info, tile) -> {
+            if (!STRING_A2.equals(info.getType()) || !path.equals(info.getFileString()) || info.getValueCount() != 2) {
+                return false;
+            }
+            int group = canonicalIndex(info.getValue(0), A2_GROUP_KEYS);
+            int variant = canonicalIndex(info.getValue(1), A2_VARIANT_KEYS);
+            if (group < 0 || variant < 0) return false;
+            if (tile.getClass() != Texture.class) return true;
+            state[0]++;
+            if (registrations != null && registrations[group] != null) registrations[group][variant] = tile;
+            if (!tile.isInMemory()) {
+                int groups = state[1] | 1 << group;
+                if (groups != state[1] && A2GroupBounds.of(groups).area() > A2_REGIONAL_GROUP_LIMIT) return true;
+                state[1] = groups;
+            }
+            return false;
+        });
+        return !unavailable && state[0] == A2_GROUP_KEYS.length * A2_VARIANT_KEYS.length ? state[1] : 0;
+    }
+
     private static boolean onlyA2GroupNeedsUpload(ResourceManager resources, String path, int selected,
-                                                  String requestedVariant) {
-        var usage = resources.usage();
+                                                  String requestedVariant, ResourceManager.Usage usage) {
         int residentCount = usage.residentResources();
         int requiredResidents = (A2_GROUP_KEYS.length - 1) * A2_VARIANT_KEYS.length;
-        if (residentCount < requiredResidents) return false;
-
         String[] keys = {A2_GROUP_KEYS[selected], null};
         for (String variant : A2_VARIANT_KEYS) {
             keys[1] = variant;
@@ -823,10 +929,9 @@ public class TextureUtils {
         int[] found = {0};
         boolean missing = resources.anyRegisteredResourceMatches(Texture.class, (info, tile) -> {
             if (!STRING_A2.equals(info.getType()) || !path.equals(info.getFileString())) return false;
-            String[] keys = info.getValues();
-            if (keys.length != 2) return false;
-            int group = canonicalIndex(keys[0], A2_GROUP_KEYS);
-            if (group < 0 || group == selected || canonicalIndex(keys[1], A2_VARIANT_KEYS) < 0) return false;
+            if (info.getValueCount() != 2) return false;
+            int group = canonicalIndex(info.getValue(0), A2_GROUP_KEYS);
+            if (group < 0 || group == selected || canonicalIndex(info.getValue(1), A2_VARIANT_KEYS) < 0) return false;
             if (!tile.isInMemory()) return true;
             found[0]++;
             return false;

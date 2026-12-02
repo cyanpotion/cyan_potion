@@ -370,6 +370,16 @@ public final class ResourceInfo<T extends AbstractResource> {
         return values.clone();
     }
 
+    /** Returns the number of descriptor arguments. */
+    public int getValueCount() {
+        return values.length;
+    }
+
+    /** Returns one descriptor argument by zero-based index. An argument can be null. */
+    public String getValue(int index) {
+        return values[index];
+    }
+
     /** Resolves the file on first use. Descriptors for generated or in-memory resources need no VFS entry. */
     public FileObject getFileObject() {
         if (!fileResolved) {
