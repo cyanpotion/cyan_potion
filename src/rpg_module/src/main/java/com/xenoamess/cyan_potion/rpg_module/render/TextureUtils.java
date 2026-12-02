@@ -41,11 +41,15 @@ import org.slf4j.LoggerFactory;
 
 import java.awt.Rectangle;
 import java.awt.image.BufferedImage;
+import java.awt.image.ComponentColorModel;
+import java.awt.image.DataBufferByte;
+import java.awt.image.PixelInterleavedSampleModel;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
@@ -506,7 +510,7 @@ public class TextureUtils {
     }
 
     private static void uploadA2Group(ResourceManager resources, String atlasPath, String group,
-                                      int[] source, int sourceWidth, int groupOffset, int quadrantSize,
+                                      int[] source, ByteBuffer abgr, int sourceWidth, int groupOffset, int quadrantSize,
                                       ByteBuffer pixels) {
         int tileSize = quadrantSize * 2;
         String[] keys = {group, null};
@@ -544,13 +548,13 @@ public class TextureUtils {
                 pixels.clear().order(ByteOrder.BIG_ENDIAN);
                 for (int row = 0; row < quadrantSize; row++) {
                     int rowOffset = row * sourceWidth;
-                    appendRgbaRow(pixels, source, topLeft + rowOffset, quadrantSize);
-                    appendRgbaRow(pixels, source, topRight + rowOffset, quadrantSize);
+                    appendA2Row(pixels, source, abgr, topLeft + rowOffset, quadrantSize);
+                    appendA2Row(pixels, source, abgr, topRight + rowOffset, quadrantSize);
                 }
                 for (int row = 0; row < quadrantSize; row++) {
                     int rowOffset = row * sourceWidth;
-                    appendRgbaRow(pixels, source, bottomLeft + rowOffset, quadrantSize);
-                    appendRgbaRow(pixels, source, bottomRight + rowOffset, quadrantSize);
+                    appendA2Row(pixels, source, abgr, bottomLeft + rowOffset, quadrantSize);
+                    appendA2Row(pixels, source, abgr, bottomRight + rowOffset, quadrantSize);
                 }
                 var packed = pixels.flip().order(ByteOrder.nativeOrder());
                 if (uploads != null) {
@@ -565,6 +569,18 @@ public class TextureUtils {
             }
         } finally {
             if (uploads != null) uploads.close();
+        }
+    }
+
+    private static void appendA2Row(ByteBuffer destination, int[] source, ByteBuffer abgr, int offset, int length) {
+        if (abgr == null) {
+            appendRgbaRow(destination, source, offset, length);
+            return;
+        }
+        int start = offset * Integer.BYTES;
+        int end = start + length * Integer.BYTES;
+        for (int pixel = start; pixel < end; pixel += Integer.BYTES) {
+            destination.putInt(abgr.getInt(pixel));
         }
     }
 
@@ -613,6 +629,8 @@ public class TextureUtils {
         int groupHeight = 6 * quadrantSize;
         int sourceWidth = groupWidth;
         int extractedGroups = 0;
+        boolean foundResidentTile = false;
+        ByteBuffer abgr = null;
         ByteBuffer pixels = null;
         try {
             String[] keys = new String[2];
@@ -623,11 +641,21 @@ public class TextureUtils {
                     keys[1] = variantKey;
                     Texture tile = resources.fetchResource(texture.getClass(), STRING_A2, atlasPath, keys);
                     if (tile.isInMemory()) {
+                        foundResidentTile = true;
                         continue;
                     }
                     if (pixels == null) {
                         int byteCount = Math.multiplyExact(Math.multiplyExact(tileSize, tileSize), Integer.BYTES);
                         pixels = MemoryUtil.memAlloc(byteCount);
+                        int lastGroupY = (A2_GROUP_KEYS.length / A2_GROUP_COLUMNS - 1) * 3 * nominalTileSize;
+                        int residentThreshold = (A2_GROUP_KEYS.length - 1) * A2_VARIANT_KEYS.length;
+                        // Dense uploads reuse a preconverted atlas instead of unpacking the same pixels repeatedly.
+                        if (foundResidentTile && texture.getClass() == Texture.class && quadrantSize > 0
+                                && lastGroupY <= image.getHeight() - groupHeight
+                                && resources.usage().residentResources() >= residentThreshold) {
+                            abgr = packedA2Abgr(image);
+                            if (abgr != null) sourceWidth = atlasWidth;
+                        }
                     }
                     int groupX = group % A2_GROUP_COLUMNS * 2 * nominalTileSize;
                     int groupY = group / A2_GROUP_COLUMNS * 3 * nominalTileSize;
@@ -644,7 +672,7 @@ public class TextureUtils {
                         }
                         groupOffset = groupY * atlasWidth + groupX;
                     }
-                    uploadA2Group(resources, atlasPath, groupIndex, source, sourceWidth, groupOffset,
+                    uploadA2Group(resources, atlasPath, groupIndex, source, abgr, sourceWidth, groupOffset,
                             quadrantSize, pixels);
                     break;
                 }
@@ -653,6 +681,25 @@ public class TextureUtils {
         } finally {
             MemoryUtil.memFree(pixels);
         }
+    }
+
+    private static ByteBuffer packedA2Abgr(BufferedImage image) {
+        if (image.getClass() != BufferedImage.class || image.getType() != BufferedImage.TYPE_4BYTE_ABGR
+                || image.getColorModel().getClass() != ComponentColorModel.class
+                || !image.getColorModel().getColorSpace().isCS_sRGB()) return null;
+        var raster = image.getRaster();
+        if (raster.getClass().getModule() != BufferedImage.class.getModule()
+                || !(raster.getSampleModel() instanceof PixelInterleavedSampleModel model)
+                || model.getClass() != PixelInterleavedSampleModel.class
+                || model.getPixelStride() != Integer.BYTES
+                || model.getScanlineStride() != (long) image.getWidth() * Integer.BYTES
+                || !Arrays.equals(model.getBandOffsets(), new int[]{3, 2, 1, 0})
+                || raster.getSampleModelTranslateX() != 0 || raster.getSampleModelTranslateY() != 0
+                || !(raster.getDataBuffer() instanceof DataBufferByte data)
+                || data.getNumBanks() != 1 || data.getOffset() != 0
+                || (long) model.getScanlineStride() * image.getHeight() > data.getSize()) return null;
+        // A little-endian read of the physical ABGR bytes yields the RGBA word the uploader writes.
+        return ByteBuffer.wrap(data.getData()).order(ByteOrder.LITTLE_ENDIAN);
     }
 
     private static int[] snapshotA2Argb(BufferedImage image) {
@@ -727,7 +774,7 @@ public class TextureUtils {
         var pixels = MemoryUtil.memAlloc(byteCount);
         try {
             int[] argb = cell.getRGB(0, 0, width, cell.getHeight(), null, 0, width);
-            uploadA2Group(resources, path, groupKey, argb, width, 0, quadrantSize, pixels);
+            uploadA2Group(resources, path, groupKey, argb, null, width, 0, quadrantSize, pixels);
             return true;
         } finally {
             MemoryUtil.memFree(pixels);

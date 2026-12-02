@@ -228,6 +228,12 @@ class NativeRpgTextureTest {
             assertTrue(TextureUtils.loadAsTilesetTexturesA2(target));
             assertEquals(expected, a2Readback(tiles, pixels));
 
+            for (int groupIndex = 0; groupIndex < 16; groupIndex++) {
+                tiles.get(groupIndex * 48 + 17).close();
+            }
+            assertTrue(TextureUtils.loadAsTilesetTexturesA2(tiles.get(17)));
+            assertEquals(expected, a2Readback(tiles, pixels));
+
             target.close();
             assertTrue(TextureUtils.loadAsTilesetTexturesA2(target));
             assertA2ReplacementReload(resources, atlas, tiles, target, pixels);
