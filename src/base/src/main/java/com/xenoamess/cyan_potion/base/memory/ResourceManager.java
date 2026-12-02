@@ -867,12 +867,15 @@ public class ResourceManager extends SubManager {
         // Usage can change on a loader thread. Sort by the captured timestamps.
         candidates.sort(Comparator.comparingLong(EvictionCandidate::lastUsed));
         for (EvictionCandidate candidate : candidates) {
-            long bytes = getTotalMemorySize();
-            if (bytes <= TOTAL_MEMORY_SIZE_DIST_POINT) {
+            if (getTotalMemorySize() <= TOTAL_MEMORY_SIZE_DIST_POINT) {
                 break;
             }
             AbstractResource resource = candidate.resource();
             synchronized (resource) {
+                long bytes = getTotalMemorySize();
+                if (bytes <= TOTAL_MEMORY_SIZE_DIST_POINT) {
+                    break;
+                }
                 long retentionFrames = bytes <= TOTAL_MEMORY_SIZE_LIMIT_POINT ? 3000 : MIN_RETENTION_FRAMES;
                 if (frame - resource.getLastUsedFrameIndex() >= retentionFrames) {
                     try {

@@ -4,12 +4,14 @@ import com.xenoamess.cyan_potion.base.GameManager;
 import com.xenoamess.cyan_potion.base.visual.Font;
 import org.junit.jupiter.api.Test;
 
+import java.lang.management.ManagementFactory;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
@@ -450,6 +452,42 @@ class ResourceLifecycleTest {
             assertFalse(warm.isInMemory());
             assertTrue(recent.isInMemory());
             assertEquals(6 * gibibyte, manager.getTotalMemorySize());
+        }
+    }
+
+    @Test
+    void evictionKeepsAnOldResourceIfPressureEndsWhileWaitingForItsLock() throws Exception {
+        try (var game = new GameManager()) {
+            var manager = game.getResourceManager();
+            long gibibyte = 1024L * 1024 * 1024;
+            var candidate = new TestResource(game, gibibyte, () -> true);
+            var pressure = new TestResource(game, 8 * gibibyte, () -> true);
+            assertTrue(candidate.load());
+            game.setNowFrameIndex(3000);
+            assertTrue(pressure.load());
+
+            var eviction = new FutureTask<Void>(manager::forceGc, null);
+            var thread = new Thread(eviction, "resource-eviction-test");
+            thread.setDaemon(true);
+            synchronized (candidate) {
+                thread.start();
+                var threads = ManagementFactory.getThreadMXBean();
+                long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+                var blocked = threads.getThreadInfo(thread.getId());
+                while (blocked != null && blocked.getLockOwnerId() != Thread.currentThread().getId()
+                        && System.nanoTime() < deadline) {
+                    Thread.sleep(1);
+                    blocked = threads.getThreadInfo(thread.getId());
+                }
+                assertTrue(blocked != null && blocked.getThreadState() == Thread.State.BLOCKED
+                        && blocked.getLockInfo().getIdentityHashCode() == System.identityHashCode(candidate));
+                pressure.close();
+                assertEquals(gibibyte, manager.getTotalMemorySize());
+            }
+            eviction.get(5, TimeUnit.SECONDS);
+
+            assertTrue(candidate.isInMemory());
+            assertEquals(gibibyte, manager.getTotalMemorySize());
         }
     }
 
