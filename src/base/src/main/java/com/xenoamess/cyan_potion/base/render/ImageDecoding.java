@@ -19,15 +19,15 @@ import java.io.InterruptedIOException;
 import java.net.JarURLConnection;
 import java.net.URISyntaxException;
 import java.net.URL;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.concurrent.Callable;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /** Decodes image assets using the installed ImageIO readers. */
 public final class ImageDecoding {
@@ -68,6 +68,7 @@ public final class ImageDecoding {
      * Decodes a set of required classpath images using at most two workers. Names are resolved
      * as in {@link #readResource(Class, String)}, and the result keeps the first occurrence of each name in
      * input order. Single-image batches and single-processor JVMs decode on the caller thread.
+     * An observed decode failure ends the batch and requests interruption of outstanding workers.
      *
      * @param anchor the class used to resolve the resources
      * @param resourceNames the resource names, absolute or relative to the anchor
@@ -86,22 +87,36 @@ public final class ImageDecoding {
             return images;
         }
 
-        var tasks = new ArrayList<Callable<BufferedImage>>(names.size());
-        for (String name : names) {
-            tasks.add(() -> readRequiredResource(anchor, name));
-        }
+        var decoded = new BufferedImage[names.size()];
+        var remaining = new AtomicInteger(names.size());
+        var completion = new CompletableFuture<Void>();
         var executor = Executors.newFixedThreadPool(2, task -> {
             Thread worker = new Thread(task, "image-decoder");
             worker.setDaemon(true);
             return worker;
         });
         try {
-            var decoded = executor.invokeAll(tasks);
+            for (int i = 0; i < names.size() && !completion.isDone(); i++) {
+                int index = i;
+                executor.execute(() -> {
+                    if (completion.isCompletedExceptionally()) return;
+                    try {
+                        decoded[index] = readRequiredResource(anchor, names.get(index));
+                        if (remaining.decrementAndGet() == 0) {
+                            completion.complete(null);
+                        }
+                    } catch (Throwable failure) {
+                        completion.completeExceptionally(failure);
+                    }
+                });
+            }
+            completion.get();
             for (int i = 0; i < names.size(); i++) {
-                images.put(names.get(i), decoded.get(i).get());
+                images.put(names.get(i), decoded[i]);
             }
             return images;
         } catch (InterruptedException interrupted) {
+            completion.cancel(false);
             Thread.currentThread().interrupt();
             var failure = new InterruptedIOException("Interrupted while decoding classpath images");
             failure.initCause(interrupted);

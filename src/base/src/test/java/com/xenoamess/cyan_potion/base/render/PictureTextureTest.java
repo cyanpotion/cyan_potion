@@ -10,19 +10,29 @@ import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.io.FileNotFoundException;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.InterruptedIOException;
 import java.net.URL;
 import java.net.URLClassLoader;
+import java.net.URLConnection;
+import java.net.URLStreamHandler;
 import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Random;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 class PictureTextureTest {
     @Test
@@ -123,20 +133,14 @@ class PictureTextureTest {
 
     @Test
     void batchDecodesClasspathImagesInOrderAndCanBeRetriedAfterFailure(@TempDir Path directory) throws Exception {
-        Class<?> source = ClasspathAnchor.class;
-        String packagePath = "/" + source.getPackageName().replace('.', '/') + "/";
-        Path packageDirectory = Files.createDirectories(directory.resolve(packagePath.substring(1)));
-        String classFile = source.getName().substring(source.getPackageName().length() + 1) + ".class";
-        try (var bytes = source.getResourceAsStream(classFile)) {
-            Files.copy(bytes, packageDirectory.resolve(classFile));
-        }
+        Path packageDirectory = copyClasspathAnchor(directory);
         int[] pixels = writePicture(packageDirectory.resolve("first.png"));
         writePicture(packageDirectory.resolve("second.png"));
         Files.writeString(packageDirectory.resolve("unknown.png"), "not an image");
 
         try (var loader = new URLClassLoader(new URL[]{directory.toUri().toURL()}, ClassLoader.getPlatformClassLoader())) {
-            Class<?> anchor = loader.loadClass(source.getName());
-            String absolute = packagePath + "second.png";
+            Class<?> anchor = loader.loadClass(ClasspathAnchor.class.getName());
+            String absolute = "/" + anchor.getPackageName().replace('.', '/') + "/second.png";
             assertThrows(FileNotFoundException.class,
                     () -> ImageDecoding.readResources(anchor, List.of("first.png", "missing.png")));
             var unsupported = assertThrows(IOException.class,
@@ -149,6 +153,81 @@ class PictureTextureTest {
                 assertArrayEquals(pixels, image.getRGB(0, 0, 2, 1, null, 0, 2));
             }
         }
+    }
+
+    @Test
+    void batchFailureInterruptsAndClosesAnEarlierBlockedResource(@TempDir Path directory) throws Exception {
+        assumeTrue(Runtime.getRuntime().availableProcessors() >= 2);
+        copyClasspathAnchor(directory);
+        var reading = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var missing = new CountDownLatch(1);
+        var closed = new CountDownLatch(1);
+        var blocked = new URL(null, "fixture:/blocked.png", new URLStreamHandler() {
+            @Override
+            protected URLConnection openConnection(URL url) {
+                return new URLConnection(url) {
+                    @Override public void connect() { }
+                    @Override public long getContentLengthLong() { return 8; }
+                    @Override public InputStream getInputStream() {
+                        return new InputStream() {
+                            @Override public int read() throws IOException {
+                                reading.countDown();
+                                try {
+                                    release.await();
+                                    return -1;
+                                } catch (InterruptedException interrupted) {
+                                    Thread.currentThread().interrupt();
+                                    throw new InterruptedIOException("Image read interrupted");
+                                }
+                            }
+
+                            @Override public void close() {
+                                closed.countDown();
+                            }
+                        };
+                    }
+                };
+            }
+        });
+        var caller = Executors.newSingleThreadExecutor();
+        try (var loader = new URLClassLoader(new URL[]{directory.toUri().toURL()},
+                ClassLoader.getPlatformClassLoader()) {
+            @Override public URL getResource(String name) {
+                if (name.endsWith("/blocked.png")) return blocked;
+                if (name.endsWith("/missing.png")) {
+                    try {
+                        assertTrue(reading.await(5, TimeUnit.SECONDS));
+                        missing.countDown();
+                    } catch (InterruptedException interrupted) {
+                        Thread.currentThread().interrupt();
+                        throw new AssertionError(interrupted);
+                    }
+                    return null;
+                }
+                return super.getResource(name);
+            }
+        }) {
+            Class<?> anchor = loader.loadClass(ClasspathAnchor.class.getName());
+            var batch = caller.submit(() -> ImageDecoding.readResources(anchor, List.of("blocked.png", "missing.png")));
+            assertTrue(missing.await(5, TimeUnit.SECONDS));
+            var failure = assertThrows(ExecutionException.class, () -> batch.get(3, TimeUnit.SECONDS));
+            assertEquals("missing.png", assertInstanceOf(FileNotFoundException.class, failure.getCause()).getMessage());
+            assertTrue(closed.await(5, TimeUnit.SECONDS), "Cancellation must close the blocked input");
+        } finally {
+            release.countDown();
+            caller.shutdownNow();
+        }
+    }
+
+    private static Path copyClasspathAnchor(Path directory) throws IOException {
+        Class<?> source = ClasspathAnchor.class;
+        Path packageDirectory = Files.createDirectories(directory.resolve(source.getPackageName().replace('.', '/')));
+        String classFile = source.getName().substring(source.getPackageName().length() + 1) + ".class";
+        try (var bytes = source.getResourceAsStream(classFile)) {
+            Files.copy(bytes, packageDirectory.resolve(classFile));
+        }
+        return packageDirectory;
     }
 
     private static final class ClasspathAnchor { }
