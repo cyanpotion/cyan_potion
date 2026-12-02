@@ -35,8 +35,9 @@ background prefetch and cancellation. Window recording adds captured frames, dro
 the time from a stop request to publication.
 
 Rotating saves report staging file creation (`SAVE_STAGE_CREATE`), serialization and writing (`SAVE_STAGE_WRITE`),
-successful lock acquisition (`SAVE_SLOT_LOCK`), status reads (`SAVE_STATUS_READ`), generation moves
-(`SAVE_GENERATION_MOVE`) and obsolete generation deletion (`SAVE_GENERATION_DELETE`). Inside `SAVE_STAGE_WRITE`,
+successful and failed lock acquisition (`SAVE_SLOT_LOCK` and `SAVE_SLOT_LOCK_FAILURE`), status reads
+(`SAVE_STATUS_READ`), generation moves (`SAVE_GENERATION_MOVE`) and obsolete generation deletion
+(`SAVE_GENERATION_DELETE`). Inside `SAVE_STAGE_WRITE`,
 `SAVE_STAGE_FILE_WRITE` counts and times individual writes to the staging file after batching. The remaining time
 covers encoding, buffering and the stream lifecycle. Atomic file writes, including
 the rotating save status, report preparation of the directory and temporary file (`ATOMIC_FILE_PREPARE`), writing

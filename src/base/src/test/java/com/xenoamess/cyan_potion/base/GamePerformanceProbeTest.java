@@ -10,12 +10,17 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
 import java.lang.management.ManagementFactory;
+import java.nio.channels.FileChannel;
+import java.nio.channels.OverlappingFileLockException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -160,6 +165,50 @@ class GamePerformanceProbeTest {
         }
         var work = frame.path("workMs");
         assertTrue(work.path("SAVE_STAGE_FILE_WRITE").asDouble() < work.path("SAVE_STAGE_WRITE").asDouble());
+    }
+
+    @Test
+    void recordsFailedSaveLockAcquisitionWithoutCountingAPublication(@TempDir Path directory) throws Exception {
+        Path capture = directory.resolve("probe");
+        Path slotDirectory = directory.resolve("slot");
+        Path status = slotDirectory.resolve("status");
+        try (var game = new GameManager()) {
+            var settings = new GameSettings(null);
+            settings.setGameName("save-probe-test");
+            settings.setGameVersion("1");
+            game.getDataCenter().setGameSettings(settings);
+            var slot = new SaveFileObject(game.getSaveManager(), slotDirectory.toString());
+            slot.save(List.of());
+            byte[] published = Files.readAllBytes(status);
+
+            try (var channel = FileChannel.open(slotDirectory.resolve(".save-slot.lock"), StandardOpenOption.WRITE);
+                 var lock = channel.lock();
+                 var probe = new GamePerformanceProbe(capture, Thread.currentThread())) {
+                var previous = GamePerformanceProbe.useOnCurrentThread(probe);
+                try {
+                    assertThrows(OverlappingFileLockException.class, () -> slot.save(List.of()));
+                } finally {
+                    GamePerformanceProbe.useOnCurrentThread(previous);
+                }
+            }
+            assertArrayEquals(published, Files.readAllBytes(status));
+            try (var files = Files.list(slotDirectory)) {
+                assertFalse(files.anyMatch(file -> file.getFileName().toString().endsWith(".tmp")));
+            }
+            slot.save(List.of());
+            assertTrue(Files.isRegularFile(slotDirectory.resolve("1")));
+        }
+
+        Path log = capture.resolve("probe-0.jsonl");
+        assertNotNull(awaitEvent(log, "stop"));
+        var sample = new ObjectMapper().readTree(Files.readAllLines(log).stream()
+                .filter(line -> line.contains("\"type\":\"sample\"")).reduce((first, last) -> last).orElseThrow());
+        var work = sample.path("work");
+        var failedLock = work.path("SAVE_SLOT_LOCK_FAILURE");
+        assertEquals(1, failedLock.path("count").asInt());
+        assertTrue(failedLock.path("totalMs").asDouble() > 0);
+        assertFalse(work.has("SAVE_SLOT_LOCK"));
+        assertFalse(work.has("SAVE_GENERATION_MOVE"));
     }
 
     @Test

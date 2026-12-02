@@ -410,7 +410,10 @@ public class SaveFileObject {
                      var channel = openSlotLockChannel();
                      var access = channel.lock()) {
                     GamePerformanceProbe.endWork(GamePerformanceProbe.Work.SAVE_SLOT_LOCK, lockStarted);
+                    lockStarted = 0;
                     publish(staged, version);
+                } finally {
+                    GamePerformanceProbe.endWork(GamePerformanceProbe.Work.SAVE_SLOT_LOCK_FAILURE, lockStarted);
                 }
             } catch (IOException | RuntimeException | Error failure) {
                 discard(staged);
