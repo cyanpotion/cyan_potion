@@ -215,7 +215,7 @@ public class SaveFileObject {
 
     static boolean hasSaveFiles(Path directory) throws IOException {
         return Files.isDirectory(directory)
-                && (firstExistingGenerationFile(directory) >= 0 || hasSaveFilesAfterLock(directory, true));
+                && (generationExists(directory, 0) || hasOtherSaveFiles(directory, true));
     }
 
     private static boolean hasSaveStatus(Path directory, boolean includeEmptyStatus) {
@@ -244,13 +244,17 @@ public class SaveFileObject {
     static boolean hasSaveFilesForLegacyUri(Path directory) throws IOException {
         return generationExists(directory, 0)
                 || (!Files.notExists(directory, LinkOption.NOFOLLOW_LINKS)
-                && (firstExistingGenerationFile(directory, 1) >= 0 || hasSaveFilesAfterLock(directory, false)));
+                && hasOtherSaveFiles(directory, false));
     }
 
-    private static boolean hasSaveFilesAfterLock(Path directory, boolean includeEmptyStatus) throws IOException {
+    private static boolean hasOtherSaveFiles(Path directory, boolean includeEmptyStatus) throws IOException {
         Path lockPath = directory.resolve(SLOT_LOCK_FILE_NAME);
         if (Files.notExists(lockPath, LinkOption.NOFOLLOW_LINKS)) {
-            return hasSaveStatus(directory, includeEmptyStatus);
+            return firstExistingGenerationFile(directory, 1) >= 0 || hasSaveStatus(directory, includeEmptyStatus);
+        }
+        if (Files.notExists(directory.resolve(STATUS_FILE_NAME), LinkOption.NOFOLLOW_LINKS)
+                && firstExistingGenerationFile(directory, 1) >= 0) {
+            return true;
         }
         // A writer may still be publishing the first generation of an apparently empty legacy slot.
         try (var monitor = lockSlotInThisProcess(directory);
