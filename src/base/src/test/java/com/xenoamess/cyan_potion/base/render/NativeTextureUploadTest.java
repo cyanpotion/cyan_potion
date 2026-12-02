@@ -622,45 +622,56 @@ class NativeTextureUploadTest {
 
     @Test
     void rejectedReplacementKeepsThePublishedTextureAndItsAccounting() {
-        withContext(() -> {
-            int callerTexture = glGenTextures();
-            int unpackBuffer = glGenBuffers();
-            try (Texture texture = texture(); MemoryStack stack = MemoryStack.stackPush()) {
-                ByteBuffer pixels = stack.bytes((byte) 17, (byte) 34, (byte) 51, (byte) 255);
-                texture.bake(1, 1, pixels);
-                int previousTexture = texture.getGlTexture2DInt();
-                assertEquals(GL_NO_ERROR, glGetError());
-                glBindTexture(GL_TEXTURE_2D, callerTexture);
-                setUnpackState(unpackBuffer);
+        withContext(GLFW_OPENGL_CORE_PROFILE, NativeTextureUploadTest::assertRejectedTextureReplacement);
+    }
 
-                int rejectedWidth = glGetInteger(GL_MAX_TEXTURE_SIZE) + 1;
-                ByteBuffer oversized = MemoryUtil.memAlloc(rejectedWidth * 4);
-                try {
-                    assertThrows(IllegalStateException.class, () -> texture.bake(rejectedWidth, 1, oversized));
+    @Test
+    void rejectedReplacementAlsoKeepsStateInACompatibilityContext() {
+        withContext(GLFW_OPENGL_COMPAT_PROFILE, NativeTextureUploadTest::assertRejectedTextureReplacement);
+    }
+
+    private static void assertRejectedTextureReplacement() {
+        int callerTexture = glGenTextures();
+        int unpackBuffer = glGenBuffers();
+        try (Texture texture = texture(); MemoryStack stack = MemoryStack.stackPush()) {
+            ByteBuffer pixels = stack.bytes((byte) 17, (byte) 34, (byte) 51, (byte) 255);
+            glPixelStorei(GL_UNPACK_ALIGNMENT, 3);
+            texture.bake(1, 1, pixels);
+            assertEquals(GL_INVALID_VALUE, glGetError(), "Successful upload preserves an earlier GL error");
+            int previousTexture = texture.getGlTexture2DInt();
+            glBindTexture(GL_TEXTURE_2D, callerTexture);
+            setUnpackState(unpackBuffer);
+
+            int oversizedDimension = glGetInteger(GL_MAX_TEXTURE_SIZE) + 1;
+            ByteBuffer oversized = MemoryUtil.memAlloc(oversizedDimension * 4);
+            try {
+                for (boolean oversizedHeight : new boolean[]{false, true}) {
+                    int width = oversizedHeight ? 1 : oversizedDimension;
+                    int height = oversizedHeight ? oversizedDimension : 1;
+                    assertThrows(IllegalStateException.class, () -> texture.bake(width, height, oversized));
                     assertEquals(GL_INVALID_VALUE, glGetError());
-                    try (var uploads = Texture.RgbaUploadBatch.consecutive(rejectedWidth, 1)) {
+                    try (var uploads = Texture.RgbaUploadBatch.consecutive(width, height)) {
                         assertThrows(IllegalStateException.class, () -> uploads.bake(texture, oversized));
                     }
-                } finally {
-                    MemoryUtil.memFree(oversized);
+                    assertEquals(GL_INVALID_VALUE, glGetError());
+                    assertUnpackState(unpackBuffer);
+                    assertEquals(callerTexture, glGetInteger(GL_TEXTURE_BINDING_2D));
+                    assertEquals(previousTexture, texture.getGlTexture2DInt());
+                    assertTrue(glIsTexture(previousTexture));
+                    assertTrue(texture.isInMemory());
+                    assertEquals(1, texture.getWidth());
+                    assertEquals(1, texture.getHeight());
+                    assertEquals(4L, texture.getResourceManager().getTotalMemorySize());
                 }
-
-                assertEquals(GL_INVALID_VALUE, glGetError());
-                assertUnpackState(unpackBuffer);
-                assertEquals(callerTexture, glGetInteger(GL_TEXTURE_BINDING_2D));
-                assertEquals(previousTexture, texture.getGlTexture2DInt());
-                assertTrue(glIsTexture(previousTexture));
-                assertTrue(texture.isInMemory());
-                assertEquals(1, texture.getWidth());
-                assertEquals(1, texture.getHeight());
-                assertEquals(4L, texture.getResourceManager().getTotalMemorySize());
-                glBindTexture(GL_TEXTURE_2D, previousTexture);
-                assertTexturePixels(1, 1, pixels, stack);
             } finally {
-                glDeleteBuffers(unpackBuffer);
-                glDeleteTextures(callerTexture);
+                MemoryUtil.memFree(oversized);
             }
-        });
+            glBindTexture(GL_TEXTURE_2D, previousTexture);
+            assertTexturePixels(1, 1, pixels, stack);
+        } finally {
+            glDeleteBuffers(unpackBuffer);
+            glDeleteTextures(callerTexture);
+        }
     }
 
     private static Texture texture() {
