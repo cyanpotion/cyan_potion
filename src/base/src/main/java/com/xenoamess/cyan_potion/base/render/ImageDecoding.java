@@ -27,11 +27,16 @@ import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReferenceArray;
 
 /** Decodes image assets using the installed ImageIO readers. */
 public final class ImageDecoding {
     private static final long MAX_MEMORY_CACHE_BYTES = 4L * 1024 * 1024;
+    private static final int BATCH_STALL_SECONDS = 5;
+    private static final boolean BATCH_DIAGNOSTICS = Boolean.getBoolean("cyanPotion.imageDecodeDiagnostics");
 
     private ImageDecoding() {
     }
@@ -90,6 +95,7 @@ public final class ImageDecoding {
         var decoded = new BufferedImage[names.size()];
         var remaining = new AtomicInteger(names.size());
         var completion = new CompletableFuture<Void>();
+        var activeReaders = BATCH_DIAGNOSTICS ? new AtomicReferenceArray<Thread>(names.size()) : null;
         var executor = Executors.newFixedThreadPool(2, task -> {
             Thread worker = new Thread(task, "image-decoder");
             worker.setDaemon(true);
@@ -100,6 +106,7 @@ public final class ImageDecoding {
                 int index = i;
                 executor.execute(() -> {
                     if (completion.isCompletedExceptionally()) return;
+                    if (activeReaders != null) activeReaders.set(index, Thread.currentThread());
                     try {
                         decoded[index] = readRequiredResource(anchor, names.get(index));
                         if (remaining.decrementAndGet() == 0) {
@@ -107,10 +114,16 @@ public final class ImageDecoding {
                         }
                     } catch (Throwable failure) {
                         completion.completeExceptionally(failure);
+                    } finally {
+                        if (activeReaders != null) activeReaders.set(index, null);
                     }
                 });
             }
-            completion.get();
+            if (activeReaders == null) {
+                completion.get();
+            } else {
+                awaitBatchWithDiagnostics(completion, names, activeReaders);
+            }
             for (int i = 0; i < names.size(); i++) {
                 images.put(names.get(i), decoded[i]);
             }
@@ -129,6 +142,41 @@ public final class ImageDecoding {
             throw new IOException("Could not decode classpath images", failure);
         } finally {
             executor.shutdownNow();
+        }
+    }
+
+    private static void awaitBatchWithDiagnostics(CompletableFuture<Void> completion, List<String> names,
+                                                  AtomicReferenceArray<Thread> activeReaders)
+            throws InterruptedException, ExecutionException {
+        try {
+            completion.get(BATCH_STALL_SECONDS, TimeUnit.SECONDS);
+        } catch (TimeoutException slow) {
+            if (!completion.isDone()) {
+                logSlowBatch(names, activeReaders);
+            }
+            completion.get();
+        }
+    }
+
+    private static void logSlowBatch(List<String> names, AtomicReferenceArray<Thread> activeReaders) {
+        var logger = System.getLogger(ImageDecoding.class.getName());
+        if (!logger.isLoggable(System.Logger.Level.WARNING)) return;
+        for (int i = 0; i < names.size(); i++) {
+            Thread worker = activeReaders.get(i);
+            if (worker == null) continue;
+            String message = "Image decode batch is still waiting after " + BATCH_STALL_SECONDS
+                    + " seconds. Active resource " + names.get(i) + " on " + worker.getName();
+            StackTraceElement[] stack;
+            try {
+                stack = worker.getStackTrace();
+            } catch (SecurityException unavailable) {
+                logger.log(System.Logger.Level.WARNING, message);
+                continue;
+            }
+            if (activeReaders.get(i) != worker || stack.length == 0) continue;
+            var diagnostic = new Throwable("Image decoder stack");
+            diagnostic.setStackTrace(stack);
+            logger.log(System.Logger.Level.WARNING, message, diagnostic);
         }
     }
 

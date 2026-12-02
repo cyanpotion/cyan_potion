@@ -48,6 +48,10 @@ It applies a faster compression setting and uses segmented storage for the encod
 The probe reports total capture (`SCREENSHOT_READBACK`), pixel readback (`SCREENSHOT_PIXELS`) and the
 top-down image copy (`SCREENSHOT_IMAGE_COPY`).
 
+Set `-DcyanPotion.imageDecodeDiagnostics=true` to log the active resource names and worker stacks
+when a parallel classpath image batch is still pending after five seconds. The Silt Canal CI smoke
+step enables this option and preserves the engine log with its other artifacts.
+
 ## Window coordinates
 
 `GameWindow.viewport()` reports the logical canvas, GLFW client area and physical framebuffer extents on
