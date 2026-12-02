@@ -249,6 +249,47 @@ class PictureTextureTest {
     }
 
     @Test
+    void readsLengthlessPictureAfterTheConfiguredCacheDirectoryMoves(@TempDir Path directory) throws Exception {
+        Path classes = directory.resolve("classes");
+        copyClasspathAnchor(classes);
+        Path png = directory.resolve("source.png");
+        int[] pixels = writePicture(png);
+        byte[] encoded = Files.readAllBytes(png);
+        var closed = new AtomicBoolean();
+        URL resource = new URL(null, "picture:stream", new URLStreamHandler() {
+            @Override
+            protected URLConnection openConnection(URL url) {
+                return new URLConnection(url) {
+                    @Override public void connect() { }
+                    @Override public long getContentLengthLong() { return -1; }
+                    @Override public InputStream getInputStream() {
+                        return new ByteArrayInputStream(encoded) {
+                            @Override public void close() { closed.set(true); }
+                        };
+                    }
+                };
+            }
+        });
+
+        var oldDirectory = ImageIO.getCacheDirectory();
+        boolean oldUseCache = ImageIO.getUseCache();
+        Path cache = Files.createDirectory(directory.resolve("configured cache"));
+        try (var loader = pictureResourceLoader(classes, resource)) {
+            ImageIO.setUseCache(true);
+            ImageIO.setCacheDirectory(cache.toFile());
+            Files.move(cache, directory.resolve("moved cache"));
+            Class<?> anchor = loader.loadClass(ClasspathAnchor.class.getName());
+            var image = ImageDecoding.readResource(anchor, "picture.png");
+            assertArrayEquals(pixels, image.getRGB(0, 0, 2, 1, null, 0, 2));
+            assertTrue(closed.get());
+            assertEquals(cache.toFile(), ImageIO.getCacheDirectory());
+        } finally {
+            ImageIO.setCacheDirectory(oldDirectory);
+            ImageIO.setUseCache(oldUseCache);
+        }
+    }
+
+    @Test
     void readsLargeVirtualFileResourcesFromTheirConnection(@TempDir Path directory) throws Exception {
         Path classes = directory.resolve("classes");
         copyClasspathAnchor(classes);
@@ -273,18 +314,21 @@ class PictureTextureTest {
                 };
             }
         });
-        try (var loader = new URLClassLoader(new URL[]{classes.toUri().toURL()},
-                ClassLoader.getPlatformClassLoader()) {
-            @Override public URL getResource(String name) {
-                return name.endsWith("/picture.png") ? resource : super.getResource(name);
-            }
-        }) {
+        try (var loader = pictureResourceLoader(classes, resource)) {
             Class<?> anchor = loader.loadClass(ClasspathAnchor.class.getName());
             BufferedImage image = ImageDecoding.readResource(anchor, "picture.png");
             assertTrue(closed.get());
             assertEquals(2, image.getWidth());
             assertArrayEquals(expected, image.getRGB(0, 0, 2, 1, null, 0, 2));
         }
+    }
+
+    private static URLClassLoader pictureResourceLoader(Path classes, URL resource) throws IOException {
+        return new URLClassLoader(new URL[]{classes.toUri().toURL()}, ClassLoader.getPlatformClassLoader()) {
+            @Override public URL getResource(String name) {
+                return name.endsWith("/picture.png") ? resource : super.getResource(name);
+            }
+        };
     }
 
     @Test

@@ -7,7 +7,11 @@ import org.apache.commons.vfs2.RandomAccessContent;
 import org.apache.commons.vfs2.provider.zip.ZipFileSystem;
 import org.apache.commons.vfs2.util.RandomAccessMode;
 
+import javax.imageio.IIOException;
 import javax.imageio.ImageIO;
+import javax.imageio.spi.IIORegistry;
+import javax.imageio.spi.ImageInputStreamSpi;
+import javax.imageio.stream.ImageInputStream;
 import javax.imageio.stream.ImageInputStreamImpl;
 import javax.imageio.stream.MemoryCacheImageInputStream;
 import java.awt.Dimension;
@@ -53,10 +57,10 @@ public final class ImageDecoding {
      * Decodes an image using the anchor's resource lookup rules. Resources up to 4 MiB of
      * known encoded length use a per-image memory cache. With disk caching enabled, larger
      * local files opened by the JDK's file handler serve as the seekable input and larger
-     * JAR entries use a disk cache with 64 KiB blocks. If the configured ImageIO cache
-     * directory is unavailable, the JAR cache can use the JVM's temporary directory.
-     * Uncompressed entries in local JARs may buffer reads from the archive. Other
-     * resources use the configured ImageIO cache.
+     * JAR entries use a disk cache with 64 KiB blocks. Uncompressed entries in local JARs
+     * may buffer reads from the archive. Other resources use ImageIO's configured cache.
+     * The JAR cache and the JDK's stream cache can use the JVM's temporary directory
+     * when the configured directory is unavailable.
      *
      * @param anchor the class used to resolve the resource
      * @param resourceName the resource name, absolute or relative to the anchor
@@ -388,10 +392,46 @@ public final class ImageDecoding {
 
     private static BufferedImage read(InputStream input, long size) throws IOException {
         if (size < 0 || size > MAX_MEMORY_CACHE_BYTES) {
-            return ImageIO.read(input);
+            return readImageIOStream(input);
         }
         try (var memory = new ImageInput(input)) {
             return ImageIO.read(memory);
+        }
+    }
+
+    private static BufferedImage readImageIOStream(InputStream input) throws IOException {
+        File directory = ImageIO.getCacheDirectory();
+        if (directory == null || !ImageIO.getUseCache()) return ImageIO.read(input);
+
+        var providers = IIORegistry.getDefaultInstance().getServiceProviders(ImageInputStreamSpi.class, true);
+        while (providers.hasNext()) {
+            var provider = providers.next();
+            if (!provider.getInputClass().isInstance(input)) continue;
+            if (provider.getClass().getModule() == ImageIO.class.getModule()
+                    && provider.getInputClass() == InputStream.class) {
+                var cache = createDefaultStreamCache(provider, input, directory);
+                BufferedImage image = ImageIO.read(cache);
+                if (image == null) cache.close();
+                return image;
+            }
+            break;
+        }
+        return ImageIO.read(input);
+    }
+
+    private static ImageInputStream createDefaultStreamCache(ImageInputStreamSpi provider, InputStream input,
+                                                            File directory) throws IOException {
+        // The JDK provider creates the disk cache without reading the source.
+        try {
+            return provider.createInputStreamInstance(input, true, directory);
+        } catch (IOException | IllegalArgumentException | SecurityException unavailable) {
+            try {
+                return provider.createInputStreamInstance(input, true, null);
+            } catch (IOException | IllegalArgumentException | SecurityException fallbackUnavailable) {
+                var failure = new IIOException("Cannot create an image input cache", unavailable);
+                failure.addSuppressed(fallbackUnavailable);
+                throw failure;
+            }
         }
     }
 
