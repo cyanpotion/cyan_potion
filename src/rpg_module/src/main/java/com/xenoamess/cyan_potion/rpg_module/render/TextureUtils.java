@@ -785,7 +785,7 @@ public class TextureUtils {
         int byteCount = Math.multiplyExact(Math.multiplyExact(size, size), Integer.BYTES);
         var pixels = MemoryUtil.memAlloc(byteCount);
         try {
-            int[] argb = cell.getRGB(0, 0, width, cell.getHeight(), null, 0, width);
+            int[] argb = snapshotA2Argb(cell);
             uploadA2Group(resources, path, groupKey, argb, null, width, 0, quadrantSize, pixels, null);
             return true;
         } finally {
