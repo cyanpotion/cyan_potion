@@ -41,6 +41,7 @@ import com.fasterxml.jackson.databind.annotation.JsonSerialize;
 import com.xenoamess.cyan_potion.base.DataCenter;
 import lombok.Data;
 
+import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
@@ -134,11 +135,14 @@ final class RuntimeDocumentWriteBatch {
 @Data
 @JsonSerialize(using = SaveFileContentSerializer.class)
 class SaveFileContent {
+    private static final int LARGE_GENERATION_BYTES = 2 * 1024 * 1024;
+    private static final int GENERATION_TEXT_BUFFER_CHARS = 256 * 1024;
+
     static SaveFileContent readGeneration(InputStream input, Class<?>[] registeredTypes) throws IOException {
-        JsonNode node = DataCenter.getObjectMapper().reader()
+        var reader = DataCenter.getObjectMapper().reader()
                 .with(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
-                .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
-                .readTree(input);
+                .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
+        JsonNode node = reader.readTree(prepareGenerationInput(input, reader.getFactory()));
         if (node == null || !node.isObject()
                 || !node.path(STRING_RUNTIME_VARIABLE_STRUCT_LIST).isArray()) {
             throw new IOException("Invalid save content");
@@ -162,6 +166,35 @@ class SaveFileContent {
             result.runtimeVariableStructList.add(readRuntimeDocument(document.json(), document.type()));
         }
         return result;
+    }
+
+    private static InputStream prepareGenerationInput(InputStream input, JsonFactory factory) {
+        if (input instanceof BufferRecycler.Gettable || factory.getInputDecorator() != null) {
+            return input;
+        }
+        try {
+            if (input.available() >= LARGE_GENERATION_BYTES) {
+                return new GenerationInput(input);
+            }
+        } catch (IOException unavailableSize) {
+            // The size estimate is optional. Let the parser report any read failure.
+        }
+        return input;
+    }
+
+    private static final class GenerationInput extends FilterInputStream implements BufferRecycler.Gettable {
+        private final BufferRecycler recycler = new BufferRecycler();
+
+        private GenerationInput(InputStream input) {
+            super(input);
+            // Keep typical large embedded documents in one segment for this parse.
+            recycler.releaseCharBuffer(BufferRecycler.CHAR_TEXT_BUFFER, new char[GENERATION_TEXT_BUFFER_CHARS]);
+        }
+
+        @Override
+        public BufferRecycler bufferRecycler() {
+            return recycler;
+        }
     }
 
     private record RuntimeDocument(Class<? extends RuntimeVariableStruct> type, String json) {

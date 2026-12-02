@@ -49,6 +49,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
@@ -945,6 +946,45 @@ class SavePublicationTest {
             SavingReadPayload.ON_READ.remove();
         }
         assertEquals(17, readGeneration(independentDirectory, 1));
+    }
+
+    @Test
+    void largeGenerationPreservesLegacyEncodingAndValidatesTheEnvelopeBeforeCallbacks() throws Exception {
+        Path directory = temp.resolve("large legacy generation");
+        SaveFileObject slot = open(directory);
+        String text = "\u6c34\uD83D\uDD25\n\\\"".repeat(24_000);
+        List<RuntimeVariableStruct> documents = new ArrayList<>();
+        documents.add(new SavingReadPayload(7));
+        for (int index = 0; index < 8; index++) {
+            var payload = new TextPayload();
+            payload.text = text + index;
+            documents.add(payload);
+        }
+        slot.save(documents);
+        Path generation = directory.resolve("0");
+        assertTrue(Files.size(generation) >= 2L * 1024 * 1024);
+        var entries = DataCenter.getObjectMapper().readTree(Files.readString(generation))
+                .path(SaveFileContent.STRING_RUNTIME_VARIABLE_STRUCT_LIST);
+        String legacy = "{\"extension\":{\"flags\":[true,null]},\"runtimeVariableStructList\":"
+                + entries + ",\"saveTime\":\"42\"}";
+        var decodes = new AtomicInteger();
+        SavingReadPayload.ON_READ.set(decodes::incrementAndGet);
+        try {
+            Files.writeString(generation, legacy + " {}", StandardCharsets.UTF_16);
+            assertThrows(IllegalStateException.class, slot::load);
+            assertEquals(0, decodes.get());
+
+            Files.writeString(generation, legacy, StandardCharsets.UTF_16);
+            var loaded = slot.load();
+            assertEquals(1, decodes.get());
+            assertEquals(documents.size(), loaded.size());
+            assertEquals(7, ((SavingReadPayload) loaded.get(0)).value);
+            for (int index = 0; index < 8; index++) {
+                assertEquals(text + index, ((TextPayload) loaded.get(index + 1)).text);
+            }
+        } finally {
+            SavingReadPayload.ON_READ.remove();
+        }
     }
 
     @Test
