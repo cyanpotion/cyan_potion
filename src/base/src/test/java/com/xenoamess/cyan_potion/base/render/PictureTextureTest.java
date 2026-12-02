@@ -25,6 +25,8 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.jar.JarEntry;
+import java.util.jar.JarOutputStream;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -129,6 +131,34 @@ class PictureTextureTest {
                 Files.move(file, directory.resolve("released." + format));
             }
         }
+    }
+
+    @Test
+    void releasesClasspathArchiveAfterReadingAndClosingItsLoader(@TempDir Path directory) throws Exception {
+        Path classes = directory.resolve("classes");
+        Path packageDirectory = copyClasspathAnchor(classes);
+        Path png = packageDirectory.resolve("picture.png");
+        int[] pixels = writePicture(png);
+        Path archive = directory.resolve("image resources.jar");
+        try (var output = new JarOutputStream(Files.newOutputStream(archive));
+             var contents = Files.list(packageDirectory)) {
+            for (Path input : contents.toList()) {
+                var entry = classes.relativize(input).toString().replace('\\', '/');
+                output.putNextEntry(new JarEntry(entry));
+                Files.copy(input, output);
+                output.closeEntry();
+            }
+        }
+
+        try (var loader = new URLClassLoader(new URL[]{archive.toUri().toURL()},
+                ClassLoader.getPlatformClassLoader())) {
+            Class<?> anchor = loader.loadClass(ClasspathAnchor.class.getName());
+            assertEquals("jar", anchor.getResource("picture.png").getProtocol());
+            BufferedImage image = ImageDecoding.readResource(anchor, "picture.png");
+            assertArrayEquals(pixels, image.getRGB(0, 0, 2, 1, null, 0, 2));
+        }
+
+        Files.move(archive, directory.resolve("released resources.jar"));
     }
 
     @Test

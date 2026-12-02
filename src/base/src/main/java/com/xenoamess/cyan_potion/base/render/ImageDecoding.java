@@ -58,6 +58,10 @@ public final class ImageDecoding {
             throw new FileNotFoundException(resourceName);
         }
         var connection = resource.openConnection();
+        if (connection instanceof JarURLConnection jar && "file".equals(jar.getJarFileURL().getProtocol())) {
+            // Closing an uncached entry stream also closes its archive handle.
+            connection.setUseCaches(false);
+        }
         try (var input = connection.getInputStream()) {
             long size = connection.getContentLengthLong();
             if (connection instanceof JarURLConnection) return readArchive(input, size);
