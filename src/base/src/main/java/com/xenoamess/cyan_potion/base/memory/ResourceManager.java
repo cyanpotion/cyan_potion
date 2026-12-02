@@ -46,11 +46,13 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.lang.reflect.InvocationTargetException;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -738,26 +740,68 @@ public class ResourceManager extends SubManager {
     }
 
     /**
-     * <p>closeMap.</p>
+     * Closes values in a nested map in iteration order, with children before their containing entries.
+     * A map already on the current path is skipped.
      *
-     * @param mapToClose mapToClose
+     * @param mapToClose the root map whose values are to be closed
      */
-    public static void closeMap(Map mapToClose) {
+    public static void closeMap(Map<?, ?> mapToClose) {
         if (mapToClose == null) {
             return;
         }
-        for (Object object : mapToClose.values()) {
-            if (object instanceof Map) {
-                closeMap((Map) object);
+        var values = mapToClose.values().iterator();
+        while (values.hasNext()) {
+            Object value = values.next();
+            if (value instanceof Map<?, ?> nested) {
+                closeNestedMaps(mapToClose, values, nested);
+                return;
             }
-            if (object instanceof Closeable) {
-                try {
-                    ((Closeable) object).close();
-                } catch (Exception e) {
-                    LOGGER.error("close fails:{}", object, e);
+            closeMapValue(value);
+        }
+    }
+
+    private static void closeNestedMaps(Map<?, ?> root, Iterator<?> remaining, Map<?, ?> firstNested) {
+        Set<Map<?, ?>> activeMaps = Collections.newSetFromMap(new IdentityHashMap<>());
+        var pending = new ArrayDeque<MapCloseFrame>();
+        activeMaps.add(root);
+        pending.push(new MapCloseFrame(root, remaining));
+        if (activeMaps.add(firstNested)) {
+            pending.push(new MapCloseFrame(firstNested, firstNested.values().iterator()));
+        }
+        while (!pending.isEmpty()) {
+            MapCloseFrame frame = pending.peek();
+            Object value;
+            if (frame.values().hasNext()) {
+                value = frame.values().next();
+                if (value instanceof Map<?, ?> nested) {
+                    if (activeMaps.add(nested)) {
+                        pending.push(new MapCloseFrame(nested, nested.values().iterator()));
+                    }
+                    continue;
                 }
+            } else {
+                pending.pop();
+                activeMaps.remove(frame.map());
+                if (pending.isEmpty()) {
+                    break;
+                }
+                value = frame.map();
+            }
+            closeMapValue(value);
+        }
+    }
+
+    private static void closeMapValue(Object value) {
+        if (value instanceof Closeable closeable) {
+            try {
+                closeable.close();
+            } catch (Exception failure) {
+                LOGGER.error("close fails:{}", value, failure);
             }
         }
+    }
+
+    private record MapCloseFrame(Map<?, ?> map, Iterator<?> values) {
     }
 
     /**

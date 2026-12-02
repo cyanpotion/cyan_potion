@@ -35,11 +35,16 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.io.Closeable;
+import java.io.IOException;
 import java.lang.ref.ReferenceQueue;
 import java.lang.ref.WeakReference;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -58,6 +63,53 @@ import static org.junit.jupiter.api.Assertions.*;
  * @version 0.167.4
  */
 public class ResourceManagerTest {
+
+    @Test
+    void closesValuesAroundCyclesAndPreservesNestedCloseOrder() {
+        var closed = new ArrayList<String>();
+        class ClosingMap extends LinkedHashMap<String, Object> implements Closeable {
+            private final String name;
+
+            ClosingMap(String name) {
+                this.name = name;
+            }
+
+            @Override
+            public void close() {
+                closed.add(name);
+            }
+        }
+        var root = new ClosingMap("root");
+        var child = new ClosingMap("child");
+        root.put("self", root);
+        root.put("first", child);
+        child.put("parent", root);
+        child.put("value", (Closeable) () -> closed.add("value"));
+        root.put("alias", child);
+        root.put("failure", (Closeable) () -> { throw new IOException("Injected close failure"); });
+        root.put("last", (Closeable) () -> closed.add("last"));
+
+        ResourceManager.closeMap(root);
+
+        assertEquals(List.of("value", "child", "value", "child", "last"), closed);
+    }
+
+    @Test
+    void closesValuesBeneathDeeplyNestedMaps() {
+        Map<String, Object> root = new LinkedHashMap<>();
+        Map<String, Object> leaf = root;
+        for (int depth = 0; depth < 25_000; depth++) {
+            Map<String, Object> nested = new LinkedHashMap<>();
+            leaf.put("next", nested);
+            leaf = nested;
+        }
+        var closed = new AtomicInteger();
+        leaf.put("value", (Closeable) closed::incrementAndGet);
+
+        ResourceManager.closeMap(root);
+
+        assertEquals(1, closed.get());
+    }
 
     @Test
     void textureLimitIsUnknownBeforeTheOwnerHasAnOpenGlContext() {
