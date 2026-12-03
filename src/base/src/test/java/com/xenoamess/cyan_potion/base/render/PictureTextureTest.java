@@ -415,6 +415,26 @@ class PictureTextureTest {
     }
 
     @Test
+    void localDimensionsKeepCustomReaderPrecedence(@TempDir Path directory) throws IOException {
+        Path png = directory.resolve("custom-dimensions.png");
+        assertTrue(ImageIO.write(new BufferedImage(17, 13, BufferedImage.TYPE_INT_RGB), "png", png.toFile()));
+        var decoder = new FileTypeReader(new BufferedImage(1, 1, BufferedImage.TYPE_INT_RGB),
+                MemoryCacheImageInputStream.class, 0x89);
+        var registry = IIORegistry.getDefaultInstance();
+        try (var file = ResourceManager.resolveFile(png.toUri().toString())) {
+            var content = file.getContent();
+            assertEquals(new Dimension(17, 13), ImageDecoding.readSize(content));
+            try {
+                registerFirstReader(registry, decoder);
+                assertEquals(new Dimension(1, 1), ImageDecoding.readSize(content));
+            } finally {
+                registry.deregisterServiceProvider(decoder, ImageReaderSpi.class);
+            }
+            assertEquals(new Dimension(17, 13), ImageDecoding.readSize(content));
+        }
+    }
+
+    @Test
     void bufferedLocalPngKeepsTheCallersInterruptStatus(@TempDir Path directory) throws Exception {
         Path classes = directory.resolve("classes");
         Path resource = copyClasspathAnchor(classes).resolve("picture.png");
@@ -476,17 +496,23 @@ class PictureTextureTest {
     private static final class FileTypeReader extends ImageReaderSpi {
         private final BufferedImage result;
         private final Class<? extends ImageInputStream> inputType;
+        private final int signature;
 
         FileTypeReader(BufferedImage result, Class<? extends ImageInputStream> inputType) {
+            this(result, inputType, 42);
+        }
+
+        FileTypeReader(BufferedImage result, Class<? extends ImageInputStream> inputType, int signature) {
             super("test", "1", new String[]{"fixture"}, null, null, ImageReader.class.getName(),
                     new Class<?>[]{inputType}, null, false, null, null, null, null,
                     false, null, null, null, null);
             this.result = result;
             this.inputType = inputType;
+            this.signature = signature;
         }
 
         @Override public boolean canDecodeInput(Object source) throws IOException {
-            return hasExpectedInput(source) && ((ImageInputStream) source).read() == 42;
+            return hasExpectedInput(source) && ((ImageInputStream) source).read() == signature;
         }
 
         private boolean hasExpectedInput(Object source) {
@@ -507,7 +533,7 @@ class PictureTextureTest {
 
                 @Override public BufferedImage read(int index, ImageReadParam parameters) throws IOException {
                     assertTrue(hasExpectedInput(getInput()));
-                    assertEquals(42, ((ImageInputStream) getInput()).read());
+                    assertEquals(signature, ((ImageInputStream) getInput()).read());
                     return result;
                 }
             };

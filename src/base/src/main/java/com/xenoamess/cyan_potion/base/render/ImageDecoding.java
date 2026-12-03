@@ -12,6 +12,7 @@ import javax.imageio.ImageIO;
 import javax.imageio.ImageReader;
 import javax.imageio.spi.IIORegistry;
 import javax.imageio.spi.ImageInputStreamSpi;
+import javax.imageio.spi.ImageReaderSpi;
 import javax.imageio.stream.FileImageInputStream;
 import javax.imageio.stream.ImageInputStream;
 import javax.imageio.stream.ImageInputStreamImpl;
@@ -306,7 +307,7 @@ public final class ImageDecoding {
      * @throws IOException if the file cannot be read or decoded
      */
     public static BufferedImage read(FileContent content) throws IOException {
-        var access = openLocalRandomAccess(content);
+        var access = supportsLocalRandomAccess(content) ? openRandomAccess(content) : null;
         if (access == null) return readStream(content);
         try (access; var input = new LocalImageInput(access)) {
             return ImageIO.read(input);
@@ -321,7 +322,9 @@ public final class ImageDecoding {
      * @throws IOException if the input or dimensions cannot be read
      */
     public static Dimension readSize(FileContent content) throws IOException {
-        var access = openLocalRandomAccess(content);
+        // Third-party readers can depend on the stream type during format detection.
+        var access = supportsLocalRandomAccess(content) && !hasCustomImageReaders()
+                ? openRandomAccess(content) : null;
         if (access != null) {
             try (access; var input = new LocalImageInput(access, HEADER_READ_BUFFER_BYTES)) {
                 return readSize(input);
@@ -332,15 +335,26 @@ public final class ImageDecoding {
         }
     }
 
-    private static RandomAccessContent openLocalRandomAccess(FileContent content) {
+    private static boolean supportsLocalRandomAccess(FileContent content) {
         var file = content.getFile();
-        if (!"file".equals(file.getName().getScheme())
-                || !file.getFileSystem().hasCapability(Capability.RANDOM_ACCESS_READ)) return null;
+        return "file".equals(file.getName().getScheme())
+                && file.getFileSystem().hasCapability(Capability.RANDOM_ACCESS_READ);
+    }
+
+    private static RandomAccessContent openRandomAccess(FileContent content) {
         try {
             return content.getRandomAccessContent(RandomAccessMode.READ);
         } catch (FileSystemException unavailable) {
             return null;
         }
+    }
+
+    private static boolean hasCustomImageReaders() {
+        var providers = IIORegistry.getDefaultInstance().getServiceProviders(ImageReaderSpi.class, false);
+        while (providers.hasNext()) {
+            if (providers.next().getClass().getModule() != ImageIO.class.getModule()) return true;
+        }
+        return false;
     }
 
     private static Dimension readSize(ImageInputStream input) throws IOException {
@@ -390,9 +404,7 @@ public final class ImageDecoding {
                                                    BiFunction<Integer, Integer, Rectangle> regionForImage)
             throws IOException {
         Objects.requireNonNull(regionForImage);
-        var file = content.getFile();
-        if (!"file".equals(file.getName().getScheme())
-                || !file.getFileSystem().hasCapability(Capability.RANDOM_ACCESS_READ)) return null;
+        if (!supportsLocalRandomAccess(content)) return null;
 
         try (var access = content.getRandomAccessContent(RandomAccessMode.READ);
              var input = new LocalImageInput(access)) {
