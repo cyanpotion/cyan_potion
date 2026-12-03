@@ -26,6 +26,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.channels.FileChannel;
+import java.nio.channels.FileLockInterruptionException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -513,6 +514,89 @@ class McpServerTest {
             assertTrue(interruptPreserved, "Closing the bridge must preserve the interrupt flag");
         } finally {
             closer.shutdownNow();
+        }
+    }
+
+    @Test void interruptedStartupReturnsBeforeTheSessionDirectoryIsUnlocked(@TempDir Path directory)
+            throws Exception {
+        Path session = directory.resolve("session.json");
+        Path other = directory.resolve("other-session.json");
+        try (var live = new AutomationBridge(targetWithValue(12), session, 0)) {
+            String original = Files.readString(session);
+            Process holder = javaFixture(SessionDirectoryLockHolder.class, directory)
+                    .redirectError(ProcessBuilder.Redirect.DISCARD).start();
+            var interrupter = Executors.newSingleThreadExecutor();
+            try (var ready = holder.inputReader(); var release = holder.getOutputStream()) {
+                var readyLine = interrupter.submit(ready::readLine);
+                assertEquals("locked", readyLine.get(10, TimeUnit.SECONDS));
+                var first = startupOnThread(session);
+                awaitSessionLock(first.thread(), true);
+                var second = startupOnThread(other);
+                awaitSessionLock(second.thread(), false);
+
+                interrupter.submit(second.thread()::interrupt).get(2, TimeUnit.SECONDS);
+                assertTrue(second.interrupted().get(2, TimeUnit.SECONDS));
+                interrupter.submit(first.thread()::interrupt).get(2, TimeUnit.SECONDS);
+                assertTrue(first.interrupted().get(2, TimeUnit.SECONDS));
+                assertTrue(holder.isAlive());
+                assertEquals(original, Files.readString(session));
+                assertFalse(Files.exists(other));
+
+                release.write(1);
+                release.flush();
+                assertTrue(holder.waitFor(5, TimeUnit.SECONDS));
+                assertEquals(0, holder.exitValue());
+                try (var retry = new AutomationBridge(targetWithValue(34), session, 0)) {
+                    assertLiveValue(retry, session, 34);
+                }
+                assertFalse(Files.exists(session));
+            } finally {
+                if (holder.isAlive()) holder.destroyForcibly();
+                interrupter.shutdownNow();
+            }
+        }
+    }
+
+    private record Startup(Thread thread, FutureTask<Boolean> interrupted) { }
+
+    private static Startup startupOnThread(Path session) {
+        var attempt = new FutureTask<>(() -> {
+            try (var bridge = new AutomationBridge(targetWithValue(0), session, 0)) {
+                return false;
+            } catch (FileLockInterruptionException expected) {
+                return Thread.currentThread().isInterrupted();
+            }
+        });
+        var thread = new Thread(attempt, "test-automation-startup");
+        thread.setDaemon(true);
+        thread.start();
+        return new Startup(thread, attempt);
+    }
+
+    private static void awaitSessionLock(Thread thread, boolean fileWait) {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (System.nanoTime() < deadline) {
+            for (var frame : thread.getStackTrace()) {
+                String type = frame.getClassName();
+                String method = frame.getMethodName();
+                if (fileWait && ("lockDirectoryFile".equals(method)
+                        || ("sun.nio.ch.FileChannelImpl".equals(type) && "lock".equals(method)))) return;
+                if (!fileWait && SessionDescriptor.class.getName().equals(type)
+                        && "withDirectoryLock".equals(method)) return;
+            }
+            LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(1));
+        }
+        fail("Startup did not wait for the session directory lock");
+    }
+
+    public static final class SessionDirectoryLockHolder {
+        public static void main(String[] args) throws IOException {
+            Path lock = Path.of(args[0]).resolve(".cyan-potion-sessions.lock");
+            try (var channel = FileChannel.open(lock, StandardOpenOption.WRITE); var ignored = channel.lock()) {
+                System.out.println("locked");
+                System.out.flush();
+                System.in.read();
+            }
         }
     }
 

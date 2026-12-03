@@ -2,8 +2,11 @@ package com.xenoamess.cyan_potion.mcp;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
+import java.io.File;
 import java.io.IOException;
 import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
+import java.nio.channels.FileLockInterruptionException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
@@ -11,18 +14,25 @@ import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.util.Arrays;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.LockSupport;
+import java.util.concurrent.locks.ReentrantLock;
 
 /** Coordinates publication and ownership checks across bridges using the same directory. */
 final class SessionDescriptor {
     private static final String LOCK_NAME = ".cyan-potion-sessions.lock";
-    private static final Object[] DIRECTORY_MONITORS = new Object[64];
+    private static final ReentrantLock[] DIRECTORY_MONITORS = new ReentrantLock[64];
+    private static final long WINDOWS_FAST_WAIT_NANOS = TimeUnit.MILLISECONDS.toNanos(64);
+    private static final long WINDOWS_FAST_RETRY_NANOS = TimeUnit.MILLISECONDS.toNanos(1);
+    private static final long WINDOWS_SLOW_RETRY_NANOS = TimeUnit.MILLISECONDS.toNanos(8);
 
     static {
-        Arrays.setAll(DIRECTORY_MONITORS, ignored -> new Object());
+        Arrays.setAll(DIRECTORY_MONITORS, ignored -> new ReentrantLock(true));
     }
 
     private final Path directory;
     private final Path file;
+    private volatile boolean published;
 
     SessionDescriptor(Path configuredPath) throws IOException {
         Path absolute = validatePath(configuredPath);
@@ -59,6 +69,7 @@ final class SessionDescriptor {
             try {
                 AutomationBridge.JSON.writeValue(temporary.toFile(), contents);
                 Files.move(temporary, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                published = true;
             } catch (IOException | RuntimeException | Error failure) {
                 try {
                     Files.deleteIfExists(temporary);
@@ -71,6 +82,8 @@ final class SessionDescriptor {
     }
 
     void removeIfOwned(String token) throws IOException {
+        // Startup can fail before publishing. Its cleanup has no descriptor to remove.
+        if (!published) return;
         withDirectoryLock(() -> {
             if (!Files.exists(file)) {
                 return;
@@ -84,14 +97,41 @@ final class SessionDescriptor {
 
     private void withDirectoryLock(FileOperation operation) throws IOException {
         // FileChannel does not wait for overlapping locks from the same JVM.
-        Object monitor = DIRECTORY_MONITORS[Math.floorMod(directory.hashCode(), DIRECTORY_MONITORS.length)];
-        synchronized (monitor) {
-            try (FileChannel channel = FileChannel.open(directory.resolve(LOCK_NAME),
-                    StandardOpenOption.CREATE, StandardOpenOption.WRITE);
-                 var ignored = channel.lock()) {
-                operation.run();
-            }
+        var monitor = DIRECTORY_MONITORS[Math.floorMod(directory.hashCode(), DIRECTORY_MONITORS.length)];
+        try {
+            monitor.lockInterruptibly();
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            var failure = new FileLockInterruptionException();
+            failure.initCause(interrupted);
+            throw failure;
         }
+        try (FileChannel channel = FileChannel.open(directory.resolve(LOCK_NAME),
+                StandardOpenOption.CREATE, StandardOpenOption.WRITE);
+             var ignored = lockDirectoryFile(channel)) {
+            operation.run();
+        } finally {
+            monitor.unlock();
+        }
+    }
+
+    private static FileLock lockDirectoryFile(FileChannel channel) throws IOException {
+        if (File.separatorChar != '\\') {
+            return channel.lock();
+        }
+        // On Windows a pending blocking file lock can also block the caller of Thread.interrupt().
+        long started = System.nanoTime();
+        while (!Thread.currentThread().isInterrupted()) {
+            FileLock access = channel.tryLock();
+            if (access != null) {
+                if (!Thread.currentThread().isInterrupted()) return access;
+                // The enclosing resource releases the lock with its channel.
+                break;
+            }
+            LockSupport.parkNanos(System.nanoTime() - started < WINDOWS_FAST_WAIT_NANOS
+                    ? WINDOWS_FAST_RETRY_NANOS : WINDOWS_SLOW_RETRY_NANOS);
+        }
+        throw new FileLockInterruptionException();
     }
 
     @FunctionalInterface
