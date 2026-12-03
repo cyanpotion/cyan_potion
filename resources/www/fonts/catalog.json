@@ -1,0 +1,248 @@
+[
+  {
+    "id": "source-han-sans",
+    "name": "思源黑体",
+    "file": "SourceHanSans-Normal.ttc",
+    "aliases": [
+      "Source Han Sans"
+    ],
+    "sample": "汉字与版图"
+  },
+  {
+    "id": "source-han-serif",
+    "name": "思源宋体",
+    "file": "SourceHanSerifSC-Regular.otf",
+    "aliases": [
+      "Source Han Serif"
+    ],
+    "sample": "汉字与版图"
+  },
+  {
+    "id": "source-han-serif-cn",
+    "name": "思源宋体 CN",
+    "file": "SourceHanSerifCN-Regular.otf",
+    "aliases": [
+      "Source Han Serif CN"
+    ],
+    "sample": "汉字与版图"
+  },
+  {
+    "id": "lxgw-wenkai",
+    "name": "霞鹜文楷",
+    "file": "LXGWWenKai-Regular.ttf",
+    "aliases": [
+      "LXGW WenKai"
+    ],
+    "sample": "汉字与版图"
+  },
+  {
+    "id": "lxgw-wenkai-gb",
+    "name": "霞鹜文楷 GB",
+    "file": "LXGWWenKaiGB-Regular.ttf",
+    "aliases": [
+      "LXGW WenKai GB"
+    ],
+    "sample": "汉字与版图"
+  },
+  {
+    "id": "lxgw-wenkai-tc",
+    "name": "霞鶩文楷 TC",
+    "file": "LXGWWenKaiTC-Regular.ttf",
+    "aliases": [
+      "LXGW WenKai TC"
+    ],
+    "sample": "漢字與版圖"
+  },
+  {
+    "id": "zhuque-fangsong",
+    "name": "朱雀仿宋",
+    "file": "ZhuqueFangsong-Regular.ttf",
+    "aliases": [
+      "Zhuque Fangsong"
+    ],
+    "sample": "汉字与版图"
+  },
+  {
+    "id": "sarasa-gothic",
+    "name": "更纱黑体",
+    "file": "SarasaUiSC-Regular.ttf",
+    "aliases": [
+      "Sarasa Gothic"
+    ],
+    "sample": "汉字与版图"
+  },
+  {
+    "id": "glow-sans",
+    "name": "未来荧黑",
+    "file": "GlowSansSC-Normal-Regular.otf",
+    "aliases": [
+      "Glow Sans"
+    ],
+    "sample": "汉字与版图"
+  },
+  {
+    "id": "chiron-hei-hk",
+    "name": "昭源黑體",
+    "file": "ChironHeiHK-R.ttf",
+    "aliases": [
+      "Chiron Hei HK"
+    ],
+    "sample": "漢字與版圖"
+  },
+  {
+    "id": "genyo-gothic",
+    "name": "源樣圓體",
+    "file": "GenYoGothic2TW-R.otf",
+    "aliases": [
+      "GenYoGothic"
+    ],
+    "sample": "漢字與版圖"
+  },
+  {
+    "id": "genryu-min",
+    "name": "源流明體",
+    "file": "GenRyuMin2TW-R.otf",
+    "aliases": [
+      "GenRyuMin"
+    ],
+    "sample": "漢字與版圖"
+  },
+  {
+    "id": "iansui",
+    "name": "芫荽",
+    "file": "Iansui-Regular.ttf",
+    "aliases": [
+      "Iansui"
+    ],
+    "sample": "漢字與版圖"
+  },
+  {
+    "id": "yozai",
+    "name": "悠哉字体",
+    "file": "Yozai-Regular.ttf",
+    "aliases": [
+      "Yozai"
+    ],
+    "sample": "汉字与版图"
+  },
+  {
+    "id": "smiley-sans",
+    "name": "得意黑",
+    "file": "SmileySans-Oblique.ttf",
+    "aliases": [
+      "Smiley Sans"
+    ],
+    "sample": "汉字与版图"
+  },
+  {
+    "id": "zcool-qingke-huangyou",
+    "name": "站酷庆科黄油体",
+    "file": "ZCOOLQingKeHuangYou-Regular.ttf",
+    "aliases": [
+      "ZCOOL QingKe HuangYou"
+    ],
+    "sample": "汉字与版图"
+  },
+  {
+    "id": "zcool-xiaowei",
+    "name": "站酷小薇体",
+    "file": "ZCOOLXiaoWei-Regular.ttf",
+    "aliases": [
+      "ZCOOL XiaoWei"
+    ],
+    "sample": "汉字与版图"
+  },
+  {
+    "id": "ma-shan-zheng",
+    "name": "马善政毛笔楷书",
+    "file": "MaShanZheng-Regular.ttf",
+    "aliases": [
+      "Ma Shan Zheng"
+    ],
+    "sample": "汉字与版图"
+  },
+  {
+    "id": "long-cang",
+    "name": "龙藏体",
+    "file": "LongCang-Regular.ttf",
+    "aliases": [
+      "Long Cang"
+    ],
+    "sample": "汉字与版图"
+  },
+  {
+    "id": "zhi-mang-xing",
+    "name": "志莽行书",
+    "file": "ZhiMangXing-Regular.ttf",
+    "aliases": [
+      "Zhi Mang Xing"
+    ],
+    "sample": "汉字与版图"
+  },
+  {
+    "id": "maple-mono-cn",
+    "name": "Maple Mono CN",
+    "file": "MapleMono-CN-Regular.ttf",
+    "aliases": [
+      "Maple Mono CN"
+    ],
+    "sample": "汉字与版图"
+  },
+  {
+    "id": "ark-pixel",
+    "name": "方舟像素字体",
+    "file": "ark-pixel-12px-proportional-zh_hans.ttf",
+    "aliases": [
+      "Ark Pixel"
+    ],
+    "sample": "汉字与版图"
+  },
+  {
+    "id": "fusion-pixel",
+    "name": "缝合像素字体",
+    "file": "fusion-pixel-12px-proportional-zh_hans.ttf",
+    "aliases": [
+      "Fusion Pixel"
+    ],
+    "sample": "汉字与版图"
+  },
+  {
+    "id": "plangothic-p1",
+    "name": "遍黑体 P1",
+    "file": "PlangothicP1-Regular.ttf",
+    "aliases": [
+      "Plangothic P1",
+      "Plangothic"
+    ],
+    "sample": "𠮷𠀀𪚥"
+  },
+  {
+    "id": "plangothic-p2",
+    "name": "遍黑体 P2",
+    "file": "PlangothicP2-Regular.ttf",
+    "aliases": [
+      "Plangothic P2"
+    ],
+    "sample": "𰀀𰀁𰀂"
+  },
+  {
+    "id": "noto-sans-cjk",
+    "name": "Noto Sans CJK SC",
+    "file": "NotoSansCJKsc-Regular.otf",
+    "aliases": [
+      "Noto Sans CJK",
+      "Noto Sans CJK SC"
+    ],
+    "sample": "汉字与版图"
+  },
+  {
+    "id": "noto-serif-cjk",
+    "name": "Noto Serif CJK SC",
+    "file": "NotoSerifCJKsc-Regular.otf",
+    "aliases": [
+      "Noto Serif CJK",
+      "Noto Serif CJK SC"
+    ],
+    "sample": "汉字与版图"
+  }
+]

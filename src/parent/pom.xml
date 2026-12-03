@@ -72,7 +72,7 @@
     </repositories>
 
     <properties>
-        <source.repository.url>https://github.com/xenoamess-s-civilization/xenoamess-s-civilization</source.repository.url>
+        <source.repository.url>https://github.com/cyanpotion/cyan_potion</source.repository.url>
         <module.license.directory>${project.basedir}</module.license.directory>
         <maven.compiler.encoding>UTF-8</maven.compiler.encoding>
         <project.build.sourceEncoding>${maven.compiler.encoding}

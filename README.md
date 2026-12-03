@@ -11,6 +11,25 @@ and have no way to exclude it.
 
 A lightweight 2d game engine in java.
 
+Building and integrating Cyan Potion
+------------------------------------
+
+Use the latest Eclipse Temurin 25 for builds and tests. Set JAVA_HOME to that installation
+before launching the Maven wrapper. Run the engine and demo reactor with the optional
+Spine module using:
+
+    ./mvnw --batch-mode -Pspine -Djava.awt.headless=true clean verify
+
+Use mvnw.cmd on Windows. The desktop rendering tests require a native interactive session
+and should be run separately from the headless build.
+
+This repository is the source of truth for the shared engine modules. Make engine fixes here
+first. Keep the existing module paths under src/ and use a real Git merge to bring a verified
+upstream commit into Civilization. The downstream sync guide documents the audited paths and
+the verification command.
+
+[Downstream sync guide](https://github.com/xenoamess-s-civilization/xenoamess-s-civilization/blob/master/docs/engine-upstream-sync.md)
+
 Introduction
 ----------
 After a long period of hesitation, I managed to convince myself to open source most parts of it, yes, even MIT instead of GNU.

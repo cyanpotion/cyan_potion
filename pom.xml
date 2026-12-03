@@ -60,12 +60,21 @@
         <module>src/coordinate</module>
         <module>src/rpg_module</module>
         <module>src/demo</module>
+        <module>src/engine-mcp</module>
+        <module>src/engine-3d</module>
+        <module>src/engine-live2d</module>
     </modules>
     <properties>
         <maven-deploy-plugin.version>3.2.0</maven-deploy-plugin.version>
         <maven-gpg-plugin.version>3.2.8</maven-gpg-plugin.version>
     </properties>
     <profiles>
+        <profile>
+            <id>spine</id>
+            <modules>
+                <module>src/engine-spine</module>
+            </modules>
+        </profile>
         <profile>
             <id>ossrh</id>
             <!-- GPG mvn clean deploy -P release -Dgpg.passphrase=YourPassphase -->
@@ -95,14 +104,6 @@
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-wrapper-plugin</artifactId>
                 <version>3.3.4</version>
-                <executions>
-                    <execution>
-                        <goals>
-                            <goal>wrapper</goal>
-                        </goals>
-                        <phase>generate-resources</phase>
-                    </execution>
-                </executions>
             </plugin>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>

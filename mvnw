@@ -108,11 +108,12 @@ trim() {
 scriptDir="$(dirname "$0")"
 scriptName="$(basename "$0")"
 
-# parse distributionUrl and optional distributionSha256Sum, requires .mvn/wrapper/maven-wrapper.properties
-while IFS="=" read -r key value; do
+# parse distributionUrl and optional archive checksums, requires .mvn/wrapper/maven-wrapper.properties
+while IFS="=" read -r key value || [ -n "${key-}" ]; do
   case "${key-}" in
   distributionUrl) distributionUrl=$(trim "${value-}") ;;
   distributionSha256Sum) distributionSha256Sum=$(trim "${value-}") ;;
+  distributionTarGzSha256Sum) distributionTarGzSha256Sum=$(trim "${value-}") ;;
   esac
 done <"$scriptDir/.mvn/wrapper/maven-wrapper.properties"
 [ -n "${distributionUrl-}" ] || die "cannot read distributionUrl property in $scriptDir/.mvn/wrapper/maven-wrapper.properties"
@@ -161,8 +162,14 @@ case "${distributionUrl-}" in
 esac
 
 # prepare tmp dir
+TMP_INSTALL_DIR=
 if TMP_DOWNLOAD_DIR="$(mktemp -d)" && [ -d "$TMP_DOWNLOAD_DIR" ]; then
-  clean() { rm -rf -- "$TMP_DOWNLOAD_DIR"; }
+  clean() {
+    rm -rf -- "$TMP_DOWNLOAD_DIR"
+    if [ -n "$TMP_INSTALL_DIR" ]; then
+      rm -rf -- "$TMP_INSTALL_DIR"
+    fi
+  }
   trap clean HUP INT TERM EXIT
 else
   die "cannot create temp dir"
@@ -172,14 +179,15 @@ mkdir -p -- "${MAVEN_HOME%/*}"
 
 # Download and Install Apache Maven
 verbose "Couldn't find MAVEN_HOME, downloading and installing it ..."
-verbose "Downloading from: $distributionUrl"
-verbose "Downloading to: $TMP_DOWNLOAD_DIR/$distributionUrlName"
 
 # select .zip or .tar.gz
 if ! command -v unzip >/dev/null; then
   distributionUrl="${distributionUrl%.zip}.tar.gz"
   distributionUrlName="${distributionUrl##*/}"
+  distributionSha256Sum="${distributionTarGzSha256Sum:-${distributionSha256Sum-}}"
 fi
+verbose "Downloading from: $distributionUrl"
+verbose "Downloading to: $TMP_DOWNLOAD_DIR/$distributionUrlName"
 
 # verbose opt
 __MVNW_QUIET_WGET=--quiet __MVNW_QUIET_CURL=--silent __MVNW_QUIET_UNZIP=-q __MVNW_QUIET_TAR=''
@@ -215,11 +223,11 @@ elif set_java_home; then
 	  }
 	}
 	END
-  # For Cygwin/MinGW, switch paths to Windows format before running javac and java
+  # Convert only the file arguments for the Windows JDK.
   verbose " - Compiling Downloader.java ..."
-  "$(native_path "$JAVACCMD")" "$(native_path "$javaSource")" || die "Failed to compile Downloader.java"
+  "$JAVACCMD" "$(native_path "$javaSource")" || die "Failed to compile Downloader.java"
   verbose " - Running Downloader.java ..."
-  "$(native_path "$JAVACMD")" -cp "$(native_path "$TMP_DOWNLOAD_DIR")" Downloader "$distributionUrl" "$(native_path "$targetZip")"
+  "$JAVACMD" -cp "$(native_path "$TMP_DOWNLOAD_DIR")" Downloader "$distributionUrl" "$(native_path "$targetZip")"
 fi
 
 # If specified, validate the SHA-256 sum of the Maven distribution zip file
@@ -244,7 +252,7 @@ if [ -n "${distributionSha256Sum-}" ]; then
   fi
   if [ $distributionSha256Result = false ]; then
     echo "Error: Failed to validate Maven distribution SHA-256, your Maven distribution might be compromised." >&2
-    echo "If you updated your Maven version, you need to update the specified distributionSha256Sum property." >&2
+    echo "If you changed the Maven version, update the SHA-256 checksum for $distributionUrlName." >&2
     exit 1
   fi
 fi
@@ -289,7 +297,13 @@ fi
 
 verbose "Found extracted Maven distribution directory: $actualDistributionDir"
 printf %s\\n "$distributionUrl" >"$TMP_DOWNLOAD_DIR/$actualDistributionDir/mvnw.url"
-mv -- "$TMP_DOWNLOAD_DIR/$actualDistributionDir" "$MAVEN_HOME" || [ -d "$MAVEN_HOME" ] || die "fail to move MAVEN_HOME"
+# Stage on the cache filesystem so the final move publishes by rename.
+TMP_INSTALL_DIR="$(mktemp -d "${MAVEN_HOME%/*}/.mvnw-install.XXXXXX")" || die "cannot create Maven install staging directory"
+stagedHome="$TMP_INSTALL_DIR/${MAVEN_HOME##*/}"
+mv -- "$TMP_DOWNLOAD_DIR/$actualDistributionDir" "$stagedHome" || die "fail to stage MAVEN_HOME"
+if ! moveError="$(mv -- "$stagedHome" "${MAVEN_HOME%/*}" 2>&1)" && [ ! -f "$MAVEN_HOME/bin/$MVN_CMD" ]; then
+  die "fail to move MAVEN_HOME: $moveError"
+fi
 
 clean || :
 exec_maven "$@"
