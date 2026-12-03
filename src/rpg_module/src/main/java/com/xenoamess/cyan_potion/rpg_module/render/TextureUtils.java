@@ -330,14 +330,14 @@ public class TextureUtils {
         try {
             for (int group = 0; group < columnNum; group++) {
                 int groupX = group * (entireWidth / columnNum);
-                String groupIndex = Integer.toString(group);
+                String groupIndex = regularTileKey(group);
                 for (int row = 0; row < rows; row++) {
                     for (int column = 0; column < 8; column++) {
                         int tileIndex = row * 8 + column;
                         Texture tile = group == requestedGroup && tileIndex == requestedTile
                                 ? texture
                                 : resources.fetchResource(Texture.class, resourceType, atlasPath,
-                                        groupIndex, Integer.toString(tileIndex));
+                                        groupIndex, regularTileKey(tileIndex));
                         if (resources.getGameManager().getDataCenter().getGameSettings().isDebug()
                                 && tile.getResourceInfo().equals(resourceInfo) && tile != texture) {
                             throw new IllegalStateException("Multiple textures share one RPG tile descriptor " + resourceInfo);
@@ -377,8 +377,8 @@ public class TextureUtils {
         var resources = texture.getResourceManager();
         String type = info.getType();
         String path = info.getFileString();
-        if (resources.getResource(ResourceInfo.of(Texture.class, type, path, Integer.toString(group),
-                Integer.toString(index))) != texture) return false;
+        if (resources.getResource(ResourceInfo.of(Texture.class, type, path, regularTileKey(group),
+                regularTileKey(index))) != texture) return false;
         int residentRows = residentTilesetRows(resources, type, path, columns, group, index);
         int row = index / 8;
         if (row >= residentRows) return false;
@@ -410,11 +410,11 @@ public class TextureUtils {
                                            int requestedGroup, int requestedTile) {
         int rows = columns == 1 ? Integer.MAX_VALUE / 8 : MAX_B_C_ATLAS_ROWS;
         for (int group = 0; group < columns; group++) {
-            String key = Integer.toString(group);
+            String key = regularTileKey(group);
             for (int index = 0; index < rows * 8; index++) {
                 if (group == requestedGroup && index == requestedTile) continue;
                 var sibling = resources.getResource(ResourceInfo.of(Texture.class, type, path, key,
-                        Integer.toString(index)));
+                        regularTileKey(index)));
                 if (sibling == null) {
                     rows = index / 8;
                     break;
@@ -508,6 +508,7 @@ public class TextureUtils {
         {1, 2, 5, 6},
     };
 
+    private static final String[] REGULAR_TILE_KEYS = indexKeys(MAX_B_C_ATLAS_ROWS * 8);
     private static final String[] A2_GROUP_KEYS = indexKeys(A2_GROUP_COLUMNS * 4);
     private static final String[] A2_VARIANT_KEYS = indexKeys(A2_QUADRANTS.length);
     private static final int A2_REGIONAL_GROUP_LIMIT = A2_GROUP_KEYS.length / 4;
@@ -516,6 +517,10 @@ public class TextureUtils {
         String[] result = new String[count];
         for (int index = 0; index < count; index++) result[index] = Integer.toString(index);
         return result;
+    }
+
+    private static String regularTileKey(int index) {
+        return index < REGULAR_TILE_KEYS.length ? REGULAR_TILE_KEYS[index] : Integer.toString(index);
     }
 
     private static void uploadA2Group(ResourceManager resources, String atlasPath, String group,
@@ -1125,31 +1130,22 @@ public class TextureUtils {
      */
     public static List<Texture> getTilesetTextures8(ResourceManager resourceManager, String resourceType, String
             tilesetTexturesFilepath, int columnNum) {
-        final List<Texture> res = new ArrayList<>();
-
         BufferedImage bufferedImage = readTilesetAtlas(ResourceManager.resolveFile(tilesetTexturesFilepath),
                 tilesetTexturesFilepath);
-        final int entireHeight = bufferedImage.getHeight();
-        final int cellSize = tilesetCellSize(bufferedImage.getWidth(), entireHeight, columnNum, resourceType,
+        int height = bufferedImage.getHeight();
+        int cellSize = tilesetCellSize(bufferedImage.getWidth(), height, columnNum, resourceType,
                 tilesetTexturesFilepath);
-        final int rows = entireHeight / cellSize;
+        int tilesPerGroup = Math.multiplyExact(height / cellSize, 8);
+        var tiles = new ArrayList<Texture>(Math.multiplyExact(tilesPerGroup, columnNum));
 
-        for (int k = 0; k < columnNum; k++) {
-            for (int i = 0; i < rows; i++) {
-                for (int j = 0; j < 8; j++) {
-                    res.add(
-                            resourceManager.fetchResource(
-                                    Texture.class,
-                                    resourceType,
-                                    tilesetTexturesFilepath,
-                                    Integer.toString(k),
-                                    Integer.toString(i * 8 + j)
-                            )
-                    );
-                }
+        for (int group = 0; group < columnNum; group++) {
+            String groupKey = regularTileKey(group);
+            for (int tile = 0; tile < tilesPerGroup; tile++) {
+                tiles.add(resourceManager.fetchResource(Texture.class, resourceType, tilesetTexturesFilepath,
+                        groupKey, regularTileKey(tile)));
             }
         }
-        return res;
+        return tiles;
     }
 
 }

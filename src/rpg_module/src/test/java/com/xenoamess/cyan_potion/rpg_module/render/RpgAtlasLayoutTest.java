@@ -42,6 +42,27 @@ class RpgAtlasLayoutTest {
     static final long A2_RGBA_CHECKSUM = 0x2B5622F8L;
 
     @Test
+    void registersTallA5AtlasInOrderAcrossTheCommonTileKeyRange(@TempDir Path directory) throws IOException {
+        Path atlas = directory.resolve("tall-a5.png");
+        var image = new BufferedImage(32, 68, BufferedImage.TYPE_INT_ARGB);
+        assertTrue(ImageIO.write(image, "png", atlas.toFile()));
+        String path = atlas.toUri().toString();
+        try (var resources = new ResourceManager(null)) {
+            var tiles = TextureUtils.getTilesetTexturesA5(resources, path);
+            assertEquals(136, tiles.size());
+            for (int index = 0; index < tiles.size(); index++) {
+                var descriptor = tiles.get(index).getResourceInfo();
+                assertEquals("0", descriptor.getValue(0));
+                assertEquals(Integer.toString(index), descriptor.getValue(1));
+            }
+            var again = TextureUtils.getTilesetTexturesA5(resources, path);
+            assertSame(tiles.get(127), again.get(127));
+            assertSame(tiles.get(128), again.get(128));
+            assertSame(tiles.get(135), again.get(135));
+        }
+    }
+
+    @Test
     void rejectsIncompleteTileGridsBeforeAnyUpload(@TempDir Path directory) throws IOException {
         try (var manager = new GameManager()) {
             int[][] dimensions = {{8, 8}, {33, 60}, {32, 7}};
