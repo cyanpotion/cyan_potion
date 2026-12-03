@@ -5,6 +5,10 @@ import com.xenoamess.cyan_potion.base.memory.ResourceInfo;
 import com.xenoamess.cyan_potion.base.memory.ResourceManager;
 import com.xenoamess.cyan_potion.base.render.Texture;
 import com.xenoamess.cyan_potion.base.setting_file.GameSettings;
+import org.apache.commons.vfs2.FileObject;
+import org.apache.commons.vfs2.FileSystemException;
+import org.apache.commons.vfs2.FileSystemOptions;
+import org.apache.commons.vfs2.provider.ram.RamFileProvider;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.lwjgl.system.Configuration;
@@ -64,6 +68,50 @@ class RpgAtlasLayoutTest {
             assertTrue(failure.getMessage().contains("missing.png"));
             assertNotNull(failure.getCause());
             assertTrue(manager.getResourceManager().getInMemoryResources().isEmpty());
+        }
+    }
+
+    @Test
+    void unresolvedAtlasesKeepTheirLoadAndRegistrationRetryable() throws FileSystemException {
+        String scheme = "cyan-potion-rpg-asset-recovery";
+        var available = new AtomicBoolean();
+        ResourceManager.getFILE_SYSTEM_MANAGER().addProvider(scheme, new RamFileProvider() {
+            @Override
+            public FileObject findFile(FileObject base, String uri, FileSystemOptions options)
+                    throws FileSystemException {
+                if (!available.get()) {
+                    throw new FileSystemException("Transient RPG atlas test failure");
+                }
+                return super.findFile(base, uri, options);
+            }
+        });
+        String root = scheme + ":///";
+        String singleCharacter = root + "$enumerated.png";
+        try (var resources = new ResourceManager(null)) {
+            resources.putResourceLoader(Texture.class, TextureUtils.STRING_CHARACTER, TextureUtils::loadAsWalkingTexture);
+            resources.putResourceLoader(Texture.class, TextureUtils.STRING_A2, TextureUtils::loadAsTilesetTexturesA2);
+            resources.putResourceLoader(Texture.class, TextureUtils.STRING_A5, TextureUtils::loadAsTilesetTextures8);
+            var walking = resources.fetchResource(Texture.class, TextureUtils.STRING_CHARACTER, root + "$actor.png",
+                    "0", "0");
+            var a2 = resources.fetchResource(Texture.class, TextureUtils.STRING_A2, root + "a2.png", "0", "0");
+            var a5 = resources.fetchResource(Texture.class, TextureUtils.STRING_A5, root + "a5.png", "0", "0");
+            assertAll(
+                    () -> assertFalse(walking.load()),
+                    () -> assertFalse(a2.load()),
+                    () -> assertFalse(a5.load()),
+                    () -> {
+                        var failure = assertThrows(IllegalArgumentException.class,
+                                () -> TextureUtils.getWalkingTextures(resources, singleCharacter));
+                        assertTrue(failure.getMessage().contains(singleCharacter));
+                    },
+                    () -> assertEquals(3, resources.usage().registeredResourceKeys()),
+                    () -> assertTrue(resources.getInMemoryResources().isEmpty()));
+
+            available.set(true);
+            var groups = TextureUtils.getWalkingTextures(resources, singleCharacter);
+            assertEquals(1, groups.size());
+            assertEquals(12, groups.get(0).size());
+            assertEquals(15, resources.usage().registeredResourceKeys());
         }
     }
 

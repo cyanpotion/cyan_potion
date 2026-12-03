@@ -668,9 +668,13 @@ public class Texture extends NormalResource implements Bindable {
         ResourceInfo<Texture> resourceInfo = texture.getResourceInfo();
         assert (resourceInfo.getType().equals(STRING_PICTURE));
 
+        var file = resourceInfo.getFileObject();
+        if (file == null) {
+            return false;
+        }
         BufferedImage bufferedImage;
         try {
-            bufferedImage = ImageDecoding.read(resourceInfo.getFileObject().getContent());
+            bufferedImage = ImageDecoding.read(file.getContent());
         } catch (IOException e) {
             LOGGER.error("Cannot read picture texture: {}", resourceInfo, e);
             return false;
@@ -794,7 +798,11 @@ public class Texture extends NormalResource implements Bindable {
             return false;
         }
 
-        try (InputStream inputStream = resourceInfo.getFileObject().getContent().getInputStream()) {
+        var file = resourceInfo.getFileObject();
+        if (file == null) {
+            return false;
+        }
+        try (InputStream inputStream = file.getContent().getInputStream()) {
             BufferedImageTranscoder transcoder = new BufferedImageTranscoder(targetWidth, targetHeight);
             TranscoderInput input = new TranscoderInput(inputStream);
             transcoder.transcode(input, null);

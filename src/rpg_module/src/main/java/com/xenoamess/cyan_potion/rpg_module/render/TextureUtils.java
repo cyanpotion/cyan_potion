@@ -114,6 +114,9 @@ public class TextureUtils {
         final int textureIndex = Integer.parseInt(resourceInfo.getValues()[1]);
 
         FileObject characterFile = resourceInfo.getFileObject();
+        if (characterFile == null) {
+            return false;
+        }
         boolean singleCharacter = isSingleCharacterSheet(characterFile);
         if (tryReloadWalkingFrame(texture, characterFile, peopleIndex, textureIndex, singleCharacter)) {
             return true;
@@ -260,9 +263,6 @@ public class TextureUtils {
     }
 
     private static boolean isSingleCharacterSheet(FileObject characterFile) {
-        if (characterFile == null) {
-            return false;
-        }
         String fileName = characterFile.getName().getBaseName();
         int marker = 0;
         while (marker < fileName.length() && fileName.charAt(marker) == '!') {
@@ -302,6 +302,9 @@ public class TextureUtils {
 
         String atlasPath = resourceInfo.getFileString();
         FileObject atlasFile = resourceInfo.getFileObject();
+        if (atlasFile == null) {
+            return false;
+        }
         if (tryReloadTilesetTile(texture, atlasFile, columnNum)) return true;
         BufferedImage bufferedImage = readTilesetAtlas(atlasFile, atlasPath);
         final int entireWidth = bufferedImage.getWidth();
@@ -619,6 +622,9 @@ public class TextureUtils {
         ResourceInfo<Texture> resourceInfo = texture.getResourceInfo();
         String atlasPath = resourceInfo.getFileString();
         FileObject atlasFile = resourceInfo.getFileObject();
+        if (atlasFile == null) {
+            return false;
+        }
         if (tryReloadA2Group(texture, atlasFile, atlasPath)) return true;
         BufferedImage image = null;
         try {
@@ -983,10 +989,14 @@ public class TextureUtils {
      * @param resourceManager         the registry for the texture descriptors
      * @param walkingTexturesFilepath the atlas path or VFS URI
      * @return one group for a single-character atlas, or eight groups for a regular atlas
+     * @throws IllegalArgumentException if the atlas path cannot be resolved
      */
     public static List<List<Texture>> getWalkingTextures(ResourceManager resourceManager,
                                                          String walkingTexturesFilepath) {
         FileObject characterFile = ResourceManager.resolveFile(walkingTexturesFilepath);
+        if (characterFile == null) {
+            throw new IllegalArgumentException("Cannot resolve RPG character sheet " + walkingTexturesFilepath);
+        }
         int groupCount = isSingleCharacterSheet(characterFile) ? 1 : WALKING_ATLAS_CHARACTER_COUNT;
         List<List<Texture>> characters = new ArrayList<>(groupCount);
         for (int character = 0; character < groupCount; character++) {

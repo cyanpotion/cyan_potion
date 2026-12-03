@@ -282,6 +282,9 @@ public class WaveData extends NormalResource {
         }
 
         FileObject resourceFileObject = resourceInfo.getFileObject();
+        if (resourceFileObject == null) {
+            return false;
+        }
 
         com.xenoamess.cyan_potion.base.modified_sources.org.newdawn.slick.openal.WaveData slickWaveData;
         try (InputStream inputStream = new BufferedInputStream(resourceFileObject.getContent().getInputStream())) {
