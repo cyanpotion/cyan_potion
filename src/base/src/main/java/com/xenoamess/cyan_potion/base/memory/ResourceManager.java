@@ -44,6 +44,7 @@ import java.io.Closeable;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.lang.reflect.Constructor;
 import java.lang.reflect.InvocationTargetException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
@@ -79,6 +80,17 @@ public class ResourceManager extends SubManager {
     @JsonIgnore
     private static final transient Logger LOGGER =
             LoggerFactory.getLogger(ResourceManager.class);
+
+    private static final ClassValue<Constructor<?>> RESOURCE_CONSTRUCTORS = new ClassValue<>() {
+        @Override
+        protected Constructor<?> computeValue(Class<?> type) {
+            try {
+                return type.getDeclaredConstructor(ResourceManager.class, ResourceInfo.class);
+            } catch (NoSuchMethodException missing) {
+                return null;
+            }
+        }
+    };
 
     private volatile long maxTextureSize;
 
@@ -596,8 +608,12 @@ public class ResourceManager extends SubManager {
         }
 
         try {
-            resource = tClass.getDeclaredConstructor(ResourceManager.class, resourceInfo.getClass())
-                    .newInstance(this, resourceInfo);
+            var constructor = RESOURCE_CONSTRUCTORS.get(tClass);
+            if (constructor == null) {
+                // Preserve the reflective diagnostic for an unsupported resource class.
+                constructor = tClass.getDeclaredConstructor(ResourceManager.class, ResourceInfo.class);
+            }
+            resource = tClass.cast(constructor.newInstance(this, resourceInfo));
         } catch (NoSuchMethodException | IllegalAccessException | InstantiationException | InvocationTargetException e) {
             LOGGER.debug("ResourceManager.fetchResource(Class<T> tClass, ResourceInfo resourceInfo)" +
                     " fails:{},{}", tClass, resourceInfo, e);
