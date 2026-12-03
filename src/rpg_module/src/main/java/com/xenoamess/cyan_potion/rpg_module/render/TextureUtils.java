@@ -100,6 +100,7 @@ public class TextureUtils {
      *
      * @param texture a {@link com.xenoamess.cyan_potion.base.render.Texture} object.
      * @return a boolean.
+     * @throws IllegalArgumentException if the descriptor does not select a frame in the atlas
      */
     @MainThreadOnly
     public static boolean loadAsWalkingTexture(Texture texture) {
@@ -110,14 +111,19 @@ public class TextureUtils {
 
         ResourceInfo<Texture> resourceInfo = texture.getResourceInfo();
 
-        final int peopleIndex = Integer.parseInt(resourceInfo.getValues()[0]);
-        final int textureIndex = Integer.parseInt(resourceInfo.getValues()[1]);
+        requireAtlasSelectionArguments(resourceInfo);
+        int textureIndex = canonicalIndex(resourceInfo.getValue(1), WALKING_CHARACTER_FRAME_COUNT);
+        if (textureIndex < 0) throw invalidAtlasSelection(resourceInfo);
 
         FileObject characterFile = resourceInfo.getFileObject();
         if (characterFile == null) {
             return false;
         }
         boolean singleCharacter = isSingleCharacterSheet(characterFile);
+        // A single-character sheet uses the requested character key for its one group of frames.
+        int peopleIndex = singleCharacter ? parseAtlasIndex(resourceInfo, 0)
+                : canonicalIndex(resourceInfo.getValue(0), WALKING_ATLAS_CHARACTER_COUNT);
+        if (!singleCharacter && peopleIndex < 0) throw invalidAtlasSelection(resourceInfo);
         if (tryReloadWalkingFrame(texture, characterFile, peopleIndex, textureIndex, singleCharacter)) {
             return true;
         }
@@ -204,10 +210,7 @@ public class TextureUtils {
 
     private static boolean tryReloadWalkingFrame(Texture texture, FileObject file, int peopleIndex, int frame,
                                                  boolean singleCharacter) {
-        if (texture.getClass() != Texture.class || texture.isInMemory()
-                || frame < 0 || frame >= WALKING_CHARACTER_FRAME_COUNT
-                || (!singleCharacter && (peopleIndex < 0 || peopleIndex >= WALKING_ATLAS_CHARACTER_COUNT))
-                || !isLocalPng(file)) {
+        if (texture.getClass() != Texture.class || texture.isInMemory() || !isLocalPng(file)) {
             return false;
         }
         var resources = texture.getResourceManager();
@@ -276,7 +279,8 @@ public class TextureUtils {
      * <p>loadAsTilesetTextures8.</p>
      *
      * @param texture a {@link com.xenoamess.cyan_potion.base.render.Texture} object.
-     * @return a boolean.
+     * @return whether the tile loaded. A row absent from the current image can be retried after a resize
+     * @throws IllegalArgumentException if the descriptor has malformed indices or an unknown column group
      */
     @MainThreadOnly
     public static boolean loadAsTilesetTextures8(Texture texture) {
@@ -300,17 +304,23 @@ public class TextureUtils {
                 throw new URITypeNotDefinedException(texture.getResourceInfo());
         }
 
+        requireAtlasSelectionArguments(resourceInfo);
+        int requestedGroup = canonicalIndex(resourceInfo.getValue(0), columnNum);
+        int requestedTile = parseAtlasIndex(resourceInfo, 1);
+        if (requestedGroup < 0 || requestedTile < 0) throw invalidAtlasSelection(resourceInfo);
+
         String atlasPath = resourceInfo.getFileString();
         FileObject atlasFile = resourceInfo.getFileObject();
         if (atlasFile == null) {
             return false;
         }
-        if (tryReloadTilesetTile(texture, atlasFile, columnNum)) return true;
+        if (tryReloadTilesetTile(texture, atlasFile, columnNum, requestedGroup, requestedTile)) return true;
         BufferedImage bufferedImage = readTilesetAtlas(atlasFile, atlasPath);
         final int entireWidth = bufferedImage.getWidth();
         final int entireHeight = bufferedImage.getHeight();
         final int tileSize = tilesetCellSize(entireWidth, entireHeight, columnNum, resourceType, atlasPath);
         final int rows = entireHeight / tileSize;
+        if (requestedTile / 8 >= rows) return false;
 
         int[] argb = null;
         ByteBuffer pixels = null;
@@ -354,22 +364,10 @@ public class TextureUtils {
         }
     }
 
-    private static boolean tryReloadTilesetTile(Texture texture, FileObject file, int columns) {
+    private static boolean tryReloadTilesetTile(Texture texture, FileObject file, int columns, int group, int index) {
         if (texture.getClass() != Texture.class || texture.isInMemory() || !isLocalPng(file)) return false;
 
         var info = texture.getResourceInfo();
-        String[] values = info.getValues();
-        if (values.length != 2) return false;
-        int group;
-        int index;
-        try {
-            group = Integer.parseInt(values[0]);
-            index = Integer.parseInt(values[1]);
-        } catch (NumberFormatException invalidIndex) {
-            return false;
-        }
-        if (group < 0 || group >= columns || index < 0) return false;
-
         var resources = texture.getResourceManager();
         String type = info.getType();
         String path = info.getFileString();
@@ -610,7 +608,7 @@ public class TextureUtils {
      *
      * @param texture a {@link com.xenoamess.cyan_potion.base.render.Texture} object.
      * @return a boolean.
-     * @throws IllegalArgumentException if the atlas is too small for the A2 layout
+     * @throws IllegalArgumentException if the atlas is too small or the descriptor selects an unknown variant
      */
     @MainThreadOnly
     public static boolean loadAsTilesetTexturesA2(Texture texture) {
@@ -620,12 +618,17 @@ public class TextureUtils {
         }
 
         ResourceInfo<Texture> resourceInfo = texture.getResourceInfo();
+        requireAtlasSelectionArguments(resourceInfo);
+        int requestedGroup = canonicalIndex(resourceInfo.getValue(0), A2_GROUP_KEYS.length);
+        int requestedVariant = canonicalIndex(resourceInfo.getValue(1), A2_VARIANT_KEYS.length);
+        if (requestedGroup < 0 || requestedVariant < 0) throw invalidAtlasSelection(resourceInfo);
+
         String atlasPath = resourceInfo.getFileString();
         FileObject atlasFile = resourceInfo.getFileObject();
         if (atlasFile == null) {
             return false;
         }
-        if (tryReloadA2Group(texture, atlasFile, atlasPath)) return true;
+        if (tryReloadA2Group(texture, atlasFile, atlasPath, requestedGroup, requestedVariant)) return true;
         BufferedImage image = null;
         try {
             image = ImageDecoding.read(atlasFile.getContent());
@@ -754,22 +757,9 @@ public class TextureUtils {
         return argb;
     }
 
-    private static boolean tryReloadA2Group(Texture texture, FileObject file, String path) {
+    private static boolean tryReloadA2Group(Texture texture, FileObject file, String path, int group, int variant) {
         if (texture.getClass() != Texture.class || texture.isInMemory() || !isLocalPng(file)) return false;
 
-        String[] values = texture.getResourceInfo().getValues();
-        if (values.length != 2) return false;
-        int group;
-        int variant;
-        try {
-            group = Integer.parseInt(values[0]);
-            variant = Integer.parseInt(values[1]);
-        } catch (NumberFormatException invalidIndex) {
-            return false;
-        }
-        if (group < 0 || group >= A2_GROUP_KEYS.length || variant < 0 || variant >= A2_VARIANT_KEYS.length) {
-            return false;
-        }
         var resources = texture.getResourceManager();
         String groupKey = A2_GROUP_KEYS[group];
         String variantKey = A2_VARIANT_KEYS[variant];
@@ -964,8 +954,28 @@ public class TextureUtils {
         return !missing && found[0] == (A2_GROUP_KEYS.length - 1) * A2_VARIANT_KEYS.length;
     }
 
+    private static void requireAtlasSelectionArguments(ResourceInfo<?> descriptor) {
+        if (descriptor.getValueCount() != 2) throw invalidAtlasSelection(descriptor);
+    }
+
+    private static IllegalArgumentException invalidAtlasSelection(ResourceInfo<?> descriptor) {
+        return new IllegalArgumentException("Invalid RPG atlas selection for " + descriptor);
+    }
+
+    private static int parseAtlasIndex(ResourceInfo<?> descriptor, int argument) {
+        String key = descriptor.getValue(argument);
+        int index;
+        try {
+            index = Integer.parseInt(key);
+        } catch (NumberFormatException invalidIndex) {
+            throw invalidAtlasSelection(descriptor);
+        }
+        if (!Integer.toString(index).equals(key)) throw invalidAtlasSelection(descriptor);
+        return index;
+    }
+
     private static int canonicalIndex(String key, int limit) {
-        // A2 groups and variants use canonical ASCII indices below 100.
+        // Fixed atlas groups, frames, and A2 variants have canonical ASCII indices below 100.
         if (key == null || key.isEmpty() || key.length() > 2) return -1;
         int index = key.charAt(0) - '0';
         if (index < 0 || index > 9) return -1;

@@ -5,12 +5,14 @@ import com.xenoamess.cyan_potion.base.memory.ResourceInfo;
 import com.xenoamess.cyan_potion.base.memory.ResourceManager;
 import com.xenoamess.cyan_potion.base.render.Texture;
 import com.xenoamess.cyan_potion.base.setting_file.GameSettings;
+import com.xenoamess.cyan_potion.rpg_module.plugins.CodePlugins;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.function.Consumer;
 import java.util.zip.CRC32;
 import javax.imageio.ImageIO;
 import org.junit.jupiter.api.Test;
@@ -33,6 +35,56 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 @EnabledIfEnvironmentVariable(named = "CYAN_POTION_NATIVE_TESTS", matches = "true")
 class NativeRpgTextureTest {
+    @Test
+    void rejectsInvalidAtlasRequestsBeforeUploadingOrRegisteringSiblings(@TempDir Path directory) throws IOException {
+        Path walking = directory.resolve("walking.png");
+        Path single = directory.resolve("$single.png");
+        Path a2 = RpgAtlasLayoutTest.writeA2Atlas(directory);
+        Path a5 = directory.resolve("a5.png");
+        Path bc = directory.resolve("tiles.png");
+        assertTrue(ImageIO.write(new BufferedImage(12, 8, BufferedImage.TYPE_INT_ARGB), "png", walking.toFile()));
+        assertTrue(ImageIO.write(new BufferedImage(3, 4, BufferedImage.TYPE_INT_ARGB), "png", single.toFile()));
+        assertTrue(ImageIO.write(new BufferedImage(16, 2, BufferedImage.TYPE_INT_ARGB), "png", a5.toFile()));
+        assertTrue(ImageIO.write(new BufferedImage(32, 2, BufferedImage.TYPE_INT_ARGB), "png", bc.toFile()));
+
+        withContext(() -> assertAll(
+                () -> assertInvalidAtlasRequest(walking, TextureUtils.STRING_CHARACTER, "8", "0"),
+                () -> assertInvalidAtlasRequest(walking, TextureUtils.STRING_CHARACTER, "0", "12"),
+                () -> assertInvalidAtlasRequest(walking, TextureUtils.STRING_CHARACTER, "0"),
+                () -> assertInvalidAtlasRequest(single, TextureUtils.STRING_CHARACTER, "05", "0"),
+                () -> assertInvalidAtlasRequest(a2, TextureUtils.STRING_A2, "32", "0"),
+                () -> assertInvalidAtlasRequest(a2, TextureUtils.STRING_A2, "0", "48"),
+                () -> assertInvalidAtlasRequest(a2, TextureUtils.STRING_A2, "00", "0"),
+                () -> assertInvalidAtlasRequest(a5, TextureUtils.STRING_A5, "1", "0"),
+                () -> assertUnavailableAtlasRequest(bc, TextureUtils.STRING_B,
+                        texture -> assertFalse(texture.load()), "0", "8"),
+                () -> assertInvalidAtlasRequest(bc, TextureUtils.STRING_C, "0", "invalid")));
+    }
+
+    private static void assertInvalidAtlasRequest(Path atlas, String type, String... selection) {
+        assertUnavailableAtlasRequest(atlas, type, texture -> {
+            var invalid = assertThrows(IllegalArgumentException.class, texture::load);
+            assertTrue(invalid.getMessage().contains(atlas.getFileName().toString()));
+        }, selection);
+    }
+
+    private static void assertUnavailableAtlasRequest(Path atlas, String type, Consumer<Texture> attempt,
+                                                      String... selection) {
+        try (var manager = new GameManager()) {
+            manager.getDataCenter().setGameSettings(new GameSettings(null));
+            CodePlugins.PLUGIN_RPG_MODULE_TEXTURE_LOADERS.apply(manager);
+            var resources = manager.getResourceManager();
+            var descriptor = ResourceInfo.of(Texture.class, type, atlas.toUri().toString(), selection);
+            var texture = resources.fetchResource(descriptor);
+            var expectedUsage = resources.usage();
+            assertAll(descriptor.toString(),
+                    () -> attempt.accept(texture),
+                    () -> assertFalse(texture.isInMemory()),
+                    () -> assertEquals(-1, texture.getGlTexture2DInt()),
+                    () -> assertEquals(expectedUsage, resources.usage()));
+        }
+    }
+
     @Test
     void uploadsTheWalkingAtlasOnTheContextOwner(@TempDir Path directory) throws IOException {
         Path resources = Files.isDirectory(Path.of("resources")) ? Path.of("resources") : Path.of("../../resources");
@@ -383,6 +435,7 @@ class NativeRpgTextureTest {
         assertTrue(ImageIO.write(original, "png", atlas.toFile()));
         try (GameManager manager = new GameManager()) {
             manager.getDataCenter().setGameSettings(new GameSettings(null));
+            CodePlugins.PLUGIN_RPG_MODULE_TEXTURE_LOADERS.apply(manager);
             var resources = manager.getResourceManager();
             var tiles = TextureUtils.getTilesetTextures8(resources, type, path, 2);
             var requested = resources.getResource(ResourceInfo.of(Texture.class, type, path, "1", "15"));
@@ -392,12 +445,14 @@ class NativeRpgTextureTest {
 
             requested.close();
             assertTrue(ImageIO.write(original.getSubimage(0, 0, width, tileSize), "png", atlas.toFile()));
-            assertTrue(TextureUtils.loadAsTilesetTextures8(requested));
+            var remaining = resources.usage();
+            assertFalse(requested.load());
             assertFalse(requested.isInMemory());
+            assertEquals(remaining, resources.usage());
 
             var expanded = new BufferedImage(width, tileSize * 3, BufferedImage.TYPE_INT_ARGB);
             assertTrue(ImageIO.write(expanded, "png", atlas.toFile()));
-            assertTrue(TextureUtils.loadAsTilesetTextures8(requested));
+            assertTrue(requested.load());
             assertTrue(requested.isInMemory());
             var newTile = resources.getResource(ResourceInfo.of(Texture.class, type, path, "1", "23"));
             assertNotNull(newTile);
