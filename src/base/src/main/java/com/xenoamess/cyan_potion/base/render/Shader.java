@@ -25,6 +25,7 @@
 package com.xenoamess.cyan_potion.base.render;
 
 import com.xenoamess.cyan_potion.base.GameManager;
+import com.xenoamess.cyan_potion.base.io.VfsInputStreams;
 import com.xenoamess.cyan_potion.base.memory.ResourceManager;
 import lombok.EqualsAndHashCode;
 import lombok.Getter;
@@ -171,7 +172,7 @@ public class Shader implements Closeable {
         if (shader == null) {
             throw new IllegalStateException("Failed to resolve " + stage + " shader " + path);
         }
-        try (shader; InputStream input = shader.getContent().getInputStream()) {
+        try (shader; InputStream input = VfsInputStreams.open(shader)) {
             return new String(input.readAllBytes(), StandardCharsets.UTF_8);
         } catch (IOException failure) {
             throw new IllegalStateException("Failed to read " + stage + " shader " + path, failure);

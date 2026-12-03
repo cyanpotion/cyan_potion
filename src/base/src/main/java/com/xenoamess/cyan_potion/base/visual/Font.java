@@ -31,6 +31,7 @@ import com.xenoamess.commons.primitive.collections.lists.array_lists.IntArrayLis
 import com.xenoamess.commons.primitive.iterators.IntIterator;
 import com.xenoamess.cyan_potion.base.GameManager;
 import com.xenoamess.cyan_potion.base.GameWindow;
+import com.xenoamess.cyan_potion.base.io.VfsInputStreams;
 import com.xenoamess.cyan_potion.base.memory.NormalResource;
 import com.xenoamess.cyan_potion.base.memory.ResourceInfo;
 import com.xenoamess.cyan_potion.base.memory.ResourceManager;
@@ -578,7 +579,7 @@ public class Font extends NormalResource {
         ByteBuffer font = MemoryUtil.memAlloc(initialFontBufferSize(content));
         boolean complete = false;
         try {
-            try (InputStream input = content.getInputStream()) {
+            try (InputStream input = VfsInputStreams.open(content, fileObject.getFileSystem())) {
                 byte[] block = new byte[FONT_READ_BLOCK_SIZE];
                 int read;
                 while ((read = input.read(block)) != -1) {

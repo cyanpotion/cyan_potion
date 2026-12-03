@@ -1,5 +1,7 @@
 package com.xenoamess.cyan_potion.base.render;
 
+import com.xenoamess.cyan_potion.base.io.VfsInputStreams;
+
 import org.apache.commons.vfs2.Capability;
 import org.apache.commons.vfs2.FileContent;
 import org.apache.commons.vfs2.FileSystemException;
@@ -381,7 +383,7 @@ public final class ImageDecoding {
                 return readSize(input, null);
             }
         }
-        try (var source = content.getInputStream()) {
+        try (var source = VfsInputStreams.open(content, content.getFile().getFileSystem())) {
             var tracked = new ImageSource(source);
             try (var input = new MemoryCacheImageInputStream(tracked)) {
                 return readSize(input, tracked);
@@ -507,7 +509,8 @@ public final class ImageDecoding {
     private static <T> T readStream(FileContent content, ImageRead<T> decode, boolean validation)
             throws IOException {
         var file = content.getFile();
-        boolean archive = file.getFileSystem() instanceof ZipFileSystem;
+        var fileSystem = file.getFileSystem();
+        boolean archive = fileSystem instanceof ZipFileSystem;
         long size = -1;
         if (archive || "file".equals(file.getName().getScheme())) {
             try {
@@ -516,7 +519,7 @@ public final class ImageDecoding {
                 // A provider may allow reading the stream without reporting its size.
             }
         }
-        try (var input = content.getInputStream()) {
+        try (var input = VfsInputStreams.open(content, fileSystem)) {
             if (archive && validation && size >= MIN_SEEKABLE_FILE_BYTES && size <= MAX_MEMORY_CACHE_BYTES
                     && !hasCustomImageReaders() && isDefaultStreamCacheProvider(firstStreamCacheProvider(input))) {
                 return readOwnedImageInput(new PooledArchiveImageInput(input), decode);

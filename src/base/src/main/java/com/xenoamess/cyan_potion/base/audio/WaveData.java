@@ -30,6 +30,7 @@ import com.xenoamess.commons.main_thread_only.MainThreadOnly;
 import com.xenoamess.cyan_potion.base.GameManager;
 import com.xenoamess.cyan_potion.base.exceptions.FailedToOpenOggVorbisFileException;
 import com.xenoamess.cyan_potion.base.exceptions.UnexpectedBufferClassTypeException;
+import com.xenoamess.cyan_potion.base.io.VfsInputStreams;
 import com.xenoamess.cyan_potion.base.memory.NormalResource;
 import com.xenoamess.cyan_potion.base.memory.ResourceInUseException;
 import com.xenoamess.cyan_potion.base.memory.ResourceInfo;
@@ -287,7 +288,7 @@ public class WaveData extends NormalResource {
         }
 
         com.xenoamess.cyan_potion.base.modified_sources.org.newdawn.slick.openal.WaveData slickWaveData;
-        try (InputStream inputStream = new BufferedInputStream(resourceFileObject.getContent().getInputStream())) {
+        try (InputStream inputStream = new BufferedInputStream(VfsInputStreams.open(resourceFileObject))) {
             slickWaveData = com.xenoamess.cyan_potion.base.modified_sources.org.newdawn.slick.openal.WaveData
                     .create(inputStream);
         } catch (IOException failure) {

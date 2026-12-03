@@ -29,6 +29,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.xenoamess.cyan_potion.base.DataCenter;
+import com.xenoamess.cyan_potion.base.io.VfsInputStreams;
 import com.xenoamess.cyan_potion.base.memory.ResourceManager;
 import com.xenoamess.cyan_potion.base.render.Texture;
 import com.xenoamess.cyan_potion.rpg_module.event_unit.EventUnit;
@@ -154,7 +155,7 @@ public class GameMap {
         if (gameMapInfosFile == null) {
             throw new IllegalStateException("Cannot resolve RPG MapInfos.json location");
         }
-        try (InputStream inputStream = gameMapInfosFile.getContent().getInputStream()) {
+        try (InputStream inputStream = VfsInputStreams.open(gameMapInfosFile)) {
             List<GameMapInfoJson> rows = objectMapper.readerFor(new TypeReference<List<GameMapInfoJson>>() {})
                     .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).readValue(inputStream);
             if (rows == null) {

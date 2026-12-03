@@ -2,6 +2,7 @@ package com.xenoamess.cyan_potion.base.visual;
 
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.xenoamess.cyan_potion.base.DataCenter;
+import com.xenoamess.cyan_potion.base.io.VfsInputStreams;
 import com.xenoamess.cyan_potion.base.memory.ResourceManager;
 import org.apache.commons.vfs2.FileObject;
 
@@ -53,7 +54,7 @@ public final class FontLibrary {
         if (file == null) {
             throw new IllegalStateException("Cannot resolve font catalog " + path);
         }
-        try (InputStream input = file.getContent().getInputStream()) {
+        try (InputStream input = VfsInputStreams.open(file)) {
             Entry[] list = DataCenter.getObjectMapper().readerFor(Entry[].class)
                     .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).readValue(input);
             if (list == null || list.length == 0) {

@@ -26,6 +26,7 @@ package com.xenoamess.cyan_potion.base.memory;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.xenoamess.cyan_potion.base.GameManager;
+import com.xenoamess.cyan_potion.base.io.VfsInputStreams;
 import com.xenoamess.cyan_potion.base.SubManager;
 import lombok.EqualsAndHashCode;
 import lombok.Getter;
@@ -174,7 +175,7 @@ public class ResourceManager extends SubManager {
         if (fileObject == null) {
             return result;
         }
-        try (InputStream inputStream = fileObject.getContent().getInputStream()) {
+        try (InputStream inputStream = VfsInputStreams.open(fileObject)) {
             result = IOUtils.toString(inputStream, StandardCharsets.UTF_8);
         } catch (IOException e) {
             LOGGER.error("loadString(FileObject fileObject) fails: {}", fileObject, e);

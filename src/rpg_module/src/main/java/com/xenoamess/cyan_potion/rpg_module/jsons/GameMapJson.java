@@ -33,6 +33,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import com.fasterxml.jackson.databind.deser.std.NumberDeserializers;
 import com.xenoamess.commons.primitive.collections.lists.array_lists.IntArrayList;
+import com.xenoamess.cyan_potion.base.io.VfsInputStreams;
+
 import lombok.Data;
 import org.apache.commons.vfs2.FileObject;
 
@@ -151,7 +153,7 @@ public class GameMapJson implements Serializable {
         if (gameMapFileObject == null) {
             throw new IllegalStateException("Cannot resolve RPG map location");
         }
-        try (InputStream inputStream = gameMapFileObject.getContent().getInputStream()) {
+        try (InputStream inputStream = VfsInputStreams.open(gameMapFileObject)) {
             GameMapJson map = objectMapper.readerFor(GameMapJson.class)
                     .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).readValue(inputStream);
             if (map == null) {

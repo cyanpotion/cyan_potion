@@ -28,6 +28,8 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.xenoamess.commons.primitive.collections.lists.array_lists.IntArrayList;
+import com.xenoamess.cyan_potion.base.io.VfsInputStreams;
+
 import lombok.Data;
 import org.apache.commons.vfs2.FileObject;
 
@@ -68,7 +70,7 @@ public class GameTilesetJson implements Serializable {
         if (gameTileSetsFileObject == null) {
             throw new IllegalStateException("Cannot resolve RPG Tilesets.json location");
         }
-        try (InputStream inputStream = gameTileSetsFileObject.getContent().getInputStream()) {
+        try (InputStream inputStream = VfsInputStreams.open(gameTileSetsFileObject)) {
             List<GameTilesetJson> rows = objectMapper.readerFor(new TypeReference<List<GameTilesetJson>>() {})
                     .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).readValue(inputStream);
             if (rows == null) {

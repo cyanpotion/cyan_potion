@@ -29,6 +29,7 @@ import com.xenoamess.commons.main_thread_only.MainThreadOnly;
 import com.xenoamess.commonx.java.lang.IllegalArgumentExceptionUtilsx;
 import com.xenoamess.cyan_potion.base.GameManager;
 import com.xenoamess.cyan_potion.base.exceptions.TextureStateDisorderException;
+import com.xenoamess.cyan_potion.base.io.VfsInputStreams;
 import com.xenoamess.cyan_potion.base.memory.NormalResource;
 import com.xenoamess.cyan_potion.base.memory.ResourceInfo;
 import com.xenoamess.cyan_potion.base.memory.ResourceManager;
@@ -802,7 +803,7 @@ public class Texture extends NormalResource implements Bindable {
         if (file == null) {
             return false;
         }
-        try (InputStream inputStream = file.getContent().getInputStream()) {
+        try (InputStream inputStream = VfsInputStreams.open(file)) {
             BufferedImageTranscoder transcoder = new BufferedImageTranscoder(targetWidth, targetHeight);
             TranscoderInput input = new TranscoderInput(inputStream);
             transcoder.transcode(input, null);
