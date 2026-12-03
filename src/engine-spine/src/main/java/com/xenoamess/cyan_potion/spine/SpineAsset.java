@@ -1,0 +1,67 @@
+package com.xenoamess.cyan_potion.spine;
+
+import com.badlogic.gdx.files.FileHandle;
+import com.badlogic.gdx.graphics.Texture;
+import com.badlogic.gdx.graphics.g2d.TextureAtlas;
+import com.badlogic.gdx.graphics.g2d.TextureRegion;
+import com.esotericsoftware.spine.SkeletonData;
+
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+
+/** Shared skeleton data with atlas pages owned by a Spine renderer on the game thread. */
+public final class SpineAsset implements AutoCloseable {
+    private final SpineRenderer owner;
+    private final TextureAtlas atlas;
+    private final SkeletonData data;
+    private final boolean premultipliedAlpha;
+    private final List<Texture> additionalTextures = new ArrayList<>();
+
+    SpineAsset(SpineRenderer owner, TextureAtlas atlas, SkeletonData data, boolean premultipliedAlpha) {
+        this.owner = owner;
+        this.atlas = atlas;
+        this.data = data;
+        this.premultipliedAlpha = premultipliedAlpha;
+    }
+
+    /** @return shared skeleton data and the animations and skins defined by the export */
+    public SkeletonData data() {
+        return data;
+    }
+
+    /** @return an independent playback instance backed by this asset */
+    public SpinePlayback newPlayback() {
+        return new SpinePlayback(data);
+    }
+
+    /**
+     * Loads a standalone image for a replacement attachment with the same alpha convention as the atlas.
+     *
+     * @param path image path
+     * @return a texture region, released when this asset closes
+     */
+    public TextureRegion loadRegion(Path path) {
+        return owner.withAsset(this, () -> {
+            Texture texture = new Texture(new FileHandle(path.toFile()));
+            additionalTextures.add(texture);
+            texture.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
+            return new TextureRegion(texture);
+        });
+    }
+
+    boolean premultipliedAlpha() {
+        return premultipliedAlpha;
+    }
+
+    void dispose() {
+        additionalTextures.forEach(Texture::dispose);
+        atlas.dispose();
+    }
+
+    /** Releases atlas pages and replacement images on the owning game thread. */
+    @Override
+    public void close() {
+        owner.release(this);
+    }
+}

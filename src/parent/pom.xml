@@ -61,7 +61,7 @@
         <!--        </repository>-->
         <repository>
             <id>central</id>
-            <url>https://repo1.maven.org/maven2/</url>
+            <url>https://repo.maven.apache.org/maven2/</url>
         </repository>
         <!--        <repository>-->
         <!--            <id>jitpack.io</id>-->
@@ -75,9 +75,12 @@
         </project.build.sourceEncoding>
         <project.reporting.outputEncoding>${maven.compiler.encoding}
         </project.reporting.outputEncoding>
-        <java.version>8</java.version>
+        <!-- Keep Java 17 as the minimum runtime. -->
+        <java.version>17</java.version>
         <maven.compiler.source>${java.version}</maven.compiler.source>
         <maven.compiler.target>${java.version}</maven.compiler.target>
+        <!-- Toolchain for multi-JDK support -->
+        <maven.toolchain.version>${java.version}</maven.toolchain.version>
         <!---->
         <!---->
         <!--libraries versions-->
@@ -103,6 +106,7 @@
         <Jamepad.version>1.3.2</Jamepad.version>
         <lombok.version>1.18.48</lombok.version>
         <httpcore.version>4.4.16</httpcore.version>
+        <groovy.version>4.0.33</groovy.version>
         <batik.version>1.20</batik.version>
         <!---->
         <!---->
@@ -396,6 +400,19 @@
             </dependency>
             <!--test end-->
 
+            <!--groovy start-->
+            <dependency>
+                <groupId>org.apache.groovy</groupId>
+                <artifactId>groovy</artifactId>
+                <version>${groovy.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.groovy</groupId>
+                <artifactId>groovy-jsr223</artifactId>
+                <version>${groovy.version}</version>
+            </dependency>
+            <!--groovy end-->
+
             <!--annotation start-->
             <dependency>
                 <!--licensed under https://creativecommons.org/licenses/by/2.5/-->
@@ -606,7 +623,7 @@
                 <artifactId>httpcore</artifactId>
                 <version>${httpcore.version}</version>
             </dependency>
-            
+
             <!-- Apache Batik for SVG rendering -->
             <dependency>
                 <groupId>org.apache.xmlgraphics</groupId>
@@ -855,6 +872,8 @@
                     </includes>
                 </configuration>
             </plugin>
+            <!-- Disabled animal-sniffer as project now uses JDK 17 -->
+            <!--
             <plugin>
                 <groupId>org.codehaus.mojo</groupId>
                 <artifactId>animal-sniffer-maven-plugin</artifactId>
@@ -870,11 +889,12 @@
                 <configuration>
                     <signature>
                         <groupId>org.codehaus.mojo.signature</groupId>
-                        <artifactId>java18</artifactId>
+                        <artifactId>java17</artifactId>
                         <version>1.0</version>
                     </signature>
                 </configuration>
             </plugin>
+            -->
         </plugins>
     </build>
     <reporting>

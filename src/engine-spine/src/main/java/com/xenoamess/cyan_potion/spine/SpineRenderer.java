@@ -1,0 +1,140 @@
+package com.xenoamess.cyan_potion.spine;
+
+import com.badlogic.gdx.files.FileHandle;
+import com.badlogic.gdx.graphics.g2d.TextureAtlas;
+import com.badlogic.gdx.math.Matrix4;
+import com.esotericsoftware.spine.SkeletonRenderer;
+import com.esotericsoftware.spine.utils.TwoColorPolygonBatch;
+import com.xenoamess.cyan_potion.base.GameWindow;
+
+import java.nio.file.Path;
+import java.util.LinkedHashSet;
+import java.util.Set;
+import java.util.function.Supplier;
+
+import static org.lwjgl.opengl.GL14.GL_FUNC_ADD;
+import static org.lwjgl.opengl.GL14.glBlendEquation;
+
+/** Draws Spine 4.2 skeletons in the existing engine window. */
+public final class SpineRenderer implements AutoCloseable {
+    private final GameWindow window;
+    private final SpineGlContext context;
+    private final TwoColorPolygonBatch batch;
+    private final SkeletonRenderer renderer = new SkeletonRenderer();
+    private final Matrix4 projection = new Matrix4();
+    private final Set<SpineAsset> assets = new LinkedHashSet<>();
+    private boolean closed;
+
+    /**
+     * Allocates the rendering batch for the engine window on its current OpenGL thread.
+     *
+     * @param window the running engine window with an OpenGL 3.0+ context
+     */
+    public SpineRenderer(GameWindow window) {
+        this.window = window;
+        context = new SpineGlContext(window);
+        batch = context.use(TwoColorPolygonBatch::new);
+    }
+
+    /**
+     * Loads a Spine 4.2 export and the image pages referenced in its atlas.
+     *
+     * @param skeletonPath path to the binary or JSON skeleton
+     * @param atlasPath path to the matching atlas
+     * @param scale import scale applied to skeleton coordinates
+     * @param premultipliedAlpha whether the atlas pixels already contain premultiplied alpha
+     * @return an asset that can be shared by independent playback instances
+     */
+    public SpineAsset load(Path skeletonPath, Path atlasPath, float scale, boolean premultipliedAlpha) {
+        return use(() -> {
+            var atlasFile = new FileHandle(atlasPath.toFile());
+            var atlasData = new TextureAtlas.TextureAtlasData(atlasFile, atlasFile.parent(), false);
+            TextureAtlas atlas = new TextureAtlas();
+            try {
+                atlas.load(atlasData);
+                var data = SpineData.read(new FileHandle(skeletonPath.toFile()), atlas, scale);
+                SpineAsset asset = new SpineAsset(this, atlas, data, premultipliedAlpha);
+                assets.add(asset);
+                return asset;
+            } catch (RuntimeException | Error failure) {
+                atlas.dispose();
+                throw failure;
+            }
+        });
+    }
+
+    /**
+     * Draws the current pose in logical window coordinates measured from the bottom left.
+     *
+     * @param asset the loaded atlas and skeleton data
+     * @param playback the current pose of one instance of that asset
+     * @return the number of batch draw calls issued
+     */
+    public int draw(SpineAsset asset, SpinePlayback playback) {
+        return withAsset(asset, () -> {
+            if (asset.data() != playback.skeleton().getData()) {
+                throw new IllegalArgumentException("The playback belongs to a different Spine asset");
+            }
+            projection.setToOrtho2D(0, 0, window.getLogicWindowWidth(), window.getLogicWindowHeight());
+            batch.setProjectionMatrix(projection);
+            renderer.setPremultipliedAlpha(asset.premultipliedAlpha());
+            glBlendEquation(GL_FUNC_ADD);
+            int before = batch.totalRenderCalls;
+            batch.begin();
+            try {
+                renderer.draw(batch, playback.skeleton());
+            } finally {
+                batch.end();
+            }
+            return batch.totalRenderCalls - before;
+        });
+    }
+
+    private <T> T use(Supplier<T> operation) {
+        if (closed) {
+            throw new IllegalStateException("The Spine renderer is closed");
+        }
+        return context.use(operation);
+    }
+
+    <T> T withAsset(SpineAsset asset, Supplier<T> operation) {
+        return use(() -> {
+            if (!assets.contains(asset)) {
+                throw new IllegalStateException("The Spine asset is closed or belongs to a different renderer");
+            }
+            return operation.get();
+        });
+    }
+
+    void release(SpineAsset asset) {
+        if (!closed) {
+            context.use(() -> {
+                if (assets.remove(asset)) {
+                    asset.dispose();
+                }
+                return null;
+            });
+        }
+    }
+
+    /** Releases the renderer and any remaining assets on the OpenGL thread. */
+    @Override
+    public void close() {
+        if (!closed) {
+            context.use(() -> {
+                try {
+                    assets.forEach(SpineAsset::dispose);
+                } finally {
+                    assets.clear();
+                    closed = true;
+                    try {
+                        batch.dispose();
+                    } finally {
+                        context.clearManagedResources();
+                    }
+                }
+                return null;
+            });
+        }
+    }
+}

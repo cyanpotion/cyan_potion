@@ -1,0 +1,131 @@
+package com.xenoamess.cyan_potion.spine;
+
+import com.badlogic.gdx.Application;
+import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.Graphics;
+import com.badlogic.gdx.backends.lwjgl3.Lwjgl3GL31;
+import com.badlogic.gdx.graphics.GL20;
+import com.badlogic.gdx.graphics.GL30;
+import com.badlogic.gdx.graphics.GL31;
+import com.badlogic.gdx.graphics.GL32;
+import com.badlogic.gdx.graphics.Mesh;
+import com.badlogic.gdx.graphics.Texture;
+import com.badlogic.gdx.graphics.glutils.ShaderProgram;
+import com.badlogic.gdx.utils.GdxNativesLoader;
+import com.xenoamess.cyan_potion.base.GameWindow;
+import org.lwjgl.opengl.GL;
+
+import java.lang.reflect.Proxy;
+import java.util.function.Supplier;
+
+import static org.lwjgl.glfw.GLFW.glfwExtensionSupported;
+import static org.lwjgl.glfw.GLFW.glfwGetCurrentContext;
+import static org.lwjgl.opengl.GL30.*;
+
+final class SpineGlContext {
+    private final Thread owner = Thread.currentThread();
+    private final long context = glfwGetCurrentContext();
+    private final GdxBindings bindings;
+
+    SpineGlContext(GameWindow window) {
+        if (context == 0 || context != window.getWindow() || !GL.getCapabilities().OpenGL30) {
+            throw new IllegalStateException("Spine requires the engine window's current OpenGL 3.0+ context");
+        }
+        GdxNativesLoader.load();
+        var gl = new Lwjgl3GL31();
+        bindings = new GdxBindings(application(), graphics(window), gl, gl, gl, null, null);
+    }
+
+    <T> T use(Supplier<T> operation) {
+        if (Thread.currentThread() != owner || glfwGetCurrentContext() != context) {
+            throw new IllegalStateException("Use Spine on the owning game thread with its OpenGL context current");
+        }
+        synchronized (Gdx.class) {
+            GdxBindings previous = GdxBindings.current();
+            GlState state = GlState.capture();
+            try {
+                bindings.install();
+                return operation.get();
+            } finally {
+                previous.install();
+                state.restore();
+            }
+        }
+    }
+
+    void clearManagedResources() {
+        Mesh.clearAllMeshes(bindings.app());
+        Texture.clearAllTextures(bindings.app());
+        ShaderProgram.clearAllShaderPrograms(bindings.app());
+    }
+
+    private static Application application() {
+        // libGDX uses this identity to track the GPU resources it creates for the window.
+        return (Application) Proxy.newProxyInstance(Application.class.getClassLoader(),
+            new Class<?>[]{Application.class}, (proxy, method, args) -> switch (method.getName()) {
+                case "getType" -> Application.ApplicationType.Desktop;
+                case "hashCode" -> System.identityHashCode(proxy);
+                case "equals" -> proxy == args[0];
+                default -> throw new UnsupportedOperationException(method.getName());
+            });
+    }
+
+    private static Graphics graphics(GameWindow window) {
+        return (Graphics) Proxy.newProxyInstance(Graphics.class.getClassLoader(),
+            new Class<?>[]{Graphics.class}, (proxy, method, args) -> switch (method.getName()) {
+                case "getWidth", "getBackBufferWidth" -> window.getRealWindowWidth();
+                case "getHeight", "getBackBufferHeight" -> window.getRealWindowHeight();
+                case "isGL30Available" -> true;
+                case "supportsExtension" -> glfwExtensionSupported((String) args[0]);
+                default -> throw new UnsupportedOperationException(method.getName());
+            });
+    }
+
+    private record GdxBindings(Application app, Graphics graphics, GL20 gl, GL20 gl20, GL30 gl30, GL31 gl31, GL32 gl32) {
+        static GdxBindings current() {
+            return new GdxBindings(Gdx.app, Gdx.graphics, Gdx.gl, Gdx.gl20, Gdx.gl30, Gdx.gl31, Gdx.gl32);
+        }
+
+        void install() {
+            Gdx.app = app;
+            Gdx.graphics = graphics;
+            Gdx.gl = gl;
+            Gdx.gl20 = gl20;
+            Gdx.gl30 = gl30;
+            Gdx.gl31 = gl31;
+            Gdx.gl32 = gl32;
+        }
+    }
+
+    private record GlState(int activeTexture, int texture, int program, int vao, int arrayBuffer, int unpackAlignment,
+                           boolean blending, boolean depthMask, int srcRgb, int dstRgb, int srcAlpha, int dstAlpha,
+                           int equationRgb, int equationAlpha) {
+        static GlState capture() {
+            int activeTexture = glGetInteger(GL_ACTIVE_TEXTURE);
+            glActiveTexture(GL_TEXTURE0);
+            return new GlState(activeTexture, glGetInteger(GL_TEXTURE_BINDING_2D), glGetInteger(GL_CURRENT_PROGRAM),
+                glGetInteger(GL_VERTEX_ARRAY_BINDING), glGetInteger(GL_ARRAY_BUFFER_BINDING),
+                glGetInteger(GL_UNPACK_ALIGNMENT), glIsEnabled(GL_BLEND), glGetBoolean(GL_DEPTH_WRITEMASK),
+                glGetInteger(GL_BLEND_SRC_RGB), glGetInteger(GL_BLEND_DST_RGB), glGetInteger(GL_BLEND_SRC_ALPHA),
+                glGetInteger(GL_BLEND_DST_ALPHA), glGetInteger(GL_BLEND_EQUATION_RGB), glGetInteger(GL_BLEND_EQUATION_ALPHA));
+        }
+
+        void restore() {
+            glActiveTexture(GL_TEXTURE0);
+            glBindTexture(GL_TEXTURE_2D, texture);
+            glActiveTexture(activeTexture);
+            glUseProgram(program);
+            glBindVertexArray(vao);
+            glBindBuffer(GL_ARRAY_BUFFER, arrayBuffer);
+            glPixelStorei(GL_UNPACK_ALIGNMENT, unpackAlignment);
+            glDepthMask(depthMask);
+            glBlendFuncSeparate(srcRgb, dstRgb, srcAlpha, dstAlpha);
+            glBlendEquationSeparate(equationRgb, equationAlpha);
+            if (blending) {
+                glEnable(GL_BLEND);
+            } else {
+                glDisable(GL_BLEND);
+            }
+        }
+    }
+}

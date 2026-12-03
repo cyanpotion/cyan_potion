@@ -540,10 +540,12 @@ public class GameManager implements Closeable {
         } catch (Error error) {
             LOGGER.error("error when close", error);
         }
-        try {
-            this.getConsoleTalkThreadManager().close();
-        } catch (Error error) {
-            LOGGER.error("error when close", error);
+        if (this.getConsoleTalkThreadManager() != null) {
+            try {
+                this.getConsoleTalkThreadManager().close();
+            } catch (Error error) {
+                LOGGER.error("error when close", error);
+            }
         }
         try {
             this.getDataCenter().close();

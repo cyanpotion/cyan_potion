@@ -31,6 +31,7 @@ import com.xenoamess.cyan_potion.base.game_window_components.AbstractGameWindowC
 import com.xenoamess.cyan_potion.base.game_window_components.Drawer;
 import com.xenoamess.cyan_potion.base.game_window_components.DrawerBuilder;
 import com.xenoamess.cyan_potion.base.game_window_components.DrawerInterface;
+import com.xenoamess.cyan_potion.base.game_window_components.GameWindowComponentTreeNode;
 import com.xenoamess.cyan_potion.base.game_window_components.Updater;
 import com.xenoamess.cyan_potion.base.game_window_components.UpdaterBuilder;
 import com.xenoamess.cyan_potion.base.game_window_components.UpdaterInterface;
@@ -38,6 +39,8 @@ import com.xenoamess.cyan_potion.base.io.input.key.Keymap;
 import com.xenoamess.cyan_potion.base.io.input.mouse.MouseButtonEvent;
 import lombok.EqualsAndHashCode;
 import lombok.ToString;
+import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 import org.lwjgl.glfw.GLFW;
 
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -740,8 +743,9 @@ public abstract class AbstractControllableGameWindowComponent extends AbstractGa
     /**
      * {@inheritDoc}
      */
+    @Nullable
     @Override
-    public Event process(Event event) {
+    public Event process(@Nullable Event event) {
         if (!this.isActive()) {
             return event;
         }
@@ -789,7 +793,7 @@ public abstract class AbstractControllableGameWindowComponent extends AbstractGa
      * @return a boolean.
      */
     public boolean isVisible() {
-        return visible.get();
+        return this.isAlive() && visible.get();
     }
 
     /**
@@ -799,7 +803,14 @@ public abstract class AbstractControllableGameWindowComponent extends AbstractGa
      */
     @SuppressWarnings("unused")
     public void setVisible(boolean visible) {
+        if (!this.isAlive()) {
+            return;
+        }
         this.visible.set(visible);
+        GameWindowComponentTreeNode node = this.getGameWindowComponentTreeNode();
+        if (node != null) {
+            node.setVisible(visible);
+        }
     }
 
 
