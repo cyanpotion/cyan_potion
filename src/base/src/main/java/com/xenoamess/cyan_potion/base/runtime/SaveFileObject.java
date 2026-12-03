@@ -386,27 +386,29 @@ public class SaveFileObject {
         }
         try {
             long createStarted = GamePerformanceProbe.beginWork();
-            Path staged;
+            AtomicFile.StagedOutput staged;
             try {
-                staged = Files.createTempFile(directory, ".cyan-potion-", ".tmp");
+                staged = AtomicFile.openTemporary(directory);
             } finally {
                 GamePerformanceProbe.endWork(GamePerformanceProbe.Work.SAVE_STAGE_CREATE, createStarted);
             }
             try {
                 // Serialization can call back into a save. Pick the generation only after it finishes.
-                saveFileContent.setSaveTime(System.currentTimeMillis());
                 long stageStarted = GamePerformanceProbe.beginWork();
-                var mapper = DataCenter.getObjectMapper();
-                try (var output = new SaveGenerationOutput(Files.newOutputStream(staged));
-                     var generator = mapper.createGenerator(output)) {
-                    try {
-                        // The generator flushes on close after a successful write.
-                        mapper.writer().without(SerializationFeature.FLUSH_AFTER_WRITE_VALUE)
-                                .writeValue(generator, saveFileContent);
-                    } catch (IOException | RuntimeException | Error failure) {
-                        output.discardPendingWrites();
-                        generator.disable(JsonGenerator.Feature.AUTO_CLOSE_JSON_CONTENT);
-                        throw failure;
+                try (var stream = staged.stream()) {
+                    saveFileContent.setSaveTime(System.currentTimeMillis());
+                    var mapper = DataCenter.getObjectMapper();
+                    try (var output = new SaveGenerationOutput(stream);
+                         var generator = mapper.createGenerator(output)) {
+                        try {
+                            // The generator flushes on close after a successful write.
+                            mapper.writer().without(SerializationFeature.FLUSH_AFTER_WRITE_VALUE)
+                                    .writeValue(generator, saveFileContent);
+                        } catch (IOException | RuntimeException | Error failure) {
+                            output.discardPendingWrites();
+                            generator.disable(JsonGenerator.Feature.AUTO_CLOSE_JSON_CONTENT);
+                            throw failure;
+                        }
                     }
                 } finally {
                     GamePerformanceProbe.endWork(GamePerformanceProbe.Work.SAVE_STAGE_WRITE, stageStarted);
@@ -418,12 +420,12 @@ public class SaveFileObject {
                      var access = lockSlotFile(channel, false)) {
                     GamePerformanceProbe.endWork(GamePerformanceProbe.Work.SAVE_SLOT_LOCK, lockStarted);
                     lockStarted = 0;
-                    publish(staged, version);
+                    publish(staged.path(), version);
                 } finally {
                     GamePerformanceProbe.endWork(GamePerformanceProbe.Work.SAVE_SLOT_LOCK_FAILURE, lockStarted);
                 }
             } catch (IOException | RuntimeException | Error failure) {
-                discard(staged);
+                discard(staged.path());
                 throw failure;
             }
         } catch (IOException failure) {

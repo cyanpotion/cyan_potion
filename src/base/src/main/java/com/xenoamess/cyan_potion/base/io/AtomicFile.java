@@ -80,7 +80,15 @@ public final class AtomicFile {
         }
     }
 
-    private static StagedOutput openTemporary(Path directory) throws IOException {
+    /**
+     * Creates and opens a temporary file in an existing directory.
+     * The caller closes the returned stream and publishes or removes the file.
+     *
+     * @param directory the directory for the temporary file
+     * @return the temporary file path and its open stream
+     * @throws IOException if the file cannot be created and opened
+     */
+    public static StagedOutput openTemporary(Path directory) throws IOException {
         var fileSystem = directory.getFileSystem();
         // Match the default JDK temporary-file permissions on POSIX systems.
         FileAttribute<?>[] attributes = fileSystem == FileSystems.getDefault()
@@ -96,6 +104,7 @@ public final class AtomicFile {
         }
     }
 
-    private record StagedOutput(Path path, OutputStream stream) {
+    /** The path and open stream of a newly created temporary file. */
+    public record StagedOutput(Path path, OutputStream stream) {
     }
 }
