@@ -14,6 +14,7 @@ import javax.imageio.ImageTypeSpecifier;
 import javax.imageio.ImageWriteParam;
 import javax.imageio.metadata.IIOMetadata;
 import javax.imageio.spi.IIORegistry;
+import javax.imageio.spi.ImageInputStreamSpi;
 import javax.imageio.spi.ImageReaderSpi;
 import javax.imageio.stream.FileImageInputStream;
 import javax.imageio.stream.ImageInputStream;
@@ -21,6 +22,7 @@ import javax.imageio.stream.MemoryCacheImageInputStream;
 import java.awt.Dimension;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
+import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
@@ -33,6 +35,7 @@ import java.net.URLStreamHandler;
 import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.Arrays;
 import java.util.Iterator;
 import java.util.List;
@@ -391,7 +394,7 @@ class PictureTextureTest {
         var previousDirectory = ImageIO.getCacheDirectory();
         boolean previousUseCache = ImageIO.getUseCache();
         try (var loader = pictureResourceLoader(classes, resource)) {
-            registerFirstReader(registry, reader);
+            registerFirstProvider(registry, reader, ImageReaderSpi.class);
             ImageIO.setCacheDirectory(cache.toFile());
             ImageIO.setUseCache(true);
             Class<?> anchor = loader.loadClass(ClasspathAnchor.class.getName());
@@ -415,6 +418,51 @@ class PictureTextureTest {
     }
 
     @Test
+    void letsTheImageInputProviderOpenLargeLocalResources(@TempDir Path directory) throws Exception {
+        Path classes = directory.resolve("classes");
+        Path resource = copyClasspathAnchor(classes).resolve("picture.png");
+        try (var output = Files.newByteChannel(resource, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)) {
+            output.write(ByteBuffer.wrap(new byte[]{42}));
+            output.position(4L * 1024 * 1024);
+            output.write(ByteBuffer.wrap(new byte[]{0}));
+        }
+        Path stagedImage = directory.resolve("provider-picture.png");
+        var result = new BufferedImage(1, 1, BufferedImage.TYPE_INT_RGB);
+        var reader = new FileTypeReader(result, FileImageInputStream.class);
+        var streamOpened = new AtomicBoolean();
+        var streams = new ImageInputStreamSpi("test", "1", File.class) {
+            @Override public String getDescription(Locale locale) { return "Local file stream fixture"; }
+
+            @Override public ImageInputStream createInputStreamInstance(Object input, boolean useCache, File cacheDir)
+                    throws IOException {
+                Path source = ((File) input).toPath();
+                if (!Files.isSameFile(resource, source)) return new FileImageInputStream(source.toFile());
+                // A second read handle must not prevent the provider from moving its own input.
+                Files.move(source, stagedImage);
+                Files.move(stagedImage, source);
+                streamOpened.set(true);
+                return new FileImageInputStream(source.toFile());
+            }
+        };
+        var registry = IIORegistry.getDefaultInstance();
+        boolean previousUseCache = ImageIO.getUseCache();
+        try (var loader = new URLClassLoader(new URL[]{classes.toUri().toURL()},
+                ClassLoader.getPlatformClassLoader())) {
+            registerFirstProvider(registry, streams, ImageInputStreamSpi.class);
+            registerFirstProvider(registry, reader, ImageReaderSpi.class);
+            ImageIO.setUseCache(true);
+            Class<?> anchor = loader.loadClass(ClasspathAnchor.class.getName());
+            assertSame(result, ImageDecoding.readResource(anchor, "picture.png"));
+            assertTrue(streamOpened.get());
+            Files.move(resource, stagedImage);
+        } finally {
+            registry.deregisterServiceProvider(reader, ImageReaderSpi.class);
+            registry.deregisterServiceProvider(streams, ImageInputStreamSpi.class);
+            ImageIO.setUseCache(previousUseCache);
+        }
+    }
+
+    @Test
     void localDimensionsKeepCustomReaderPrecedence(@TempDir Path directory) throws IOException {
         Path png = directory.resolve("custom-dimensions.png");
         assertTrue(ImageIO.write(new BufferedImage(17, 13, BufferedImage.TYPE_INT_RGB), "png", png.toFile()));
@@ -425,7 +473,7 @@ class PictureTextureTest {
             var content = file.getContent();
             assertEquals(new Dimension(17, 13), ImageDecoding.readSize(content));
             try {
-                registerFirstReader(registry, decoder);
+                registerFirstProvider(registry, decoder, ImageReaderSpi.class);
                 assertEquals(new Dimension(1, 1), ImageDecoding.readSize(content));
             } finally {
                 registry.deregisterServiceProvider(decoder, ImageReaderSpi.class);
@@ -473,7 +521,7 @@ class PictureTextureTest {
         boolean previousUseCache = ImageIO.getUseCache();
         try (var loader = new URLClassLoader(new URL[]{classes.toUri().toURL()},
                 ClassLoader.getPlatformClassLoader())) {
-            registerFirstReader(registry, reader);
+            registerFirstProvider(registry, reader, ImageReaderSpi.class);
             ImageIO.setUseCache(true);
             Class<?> anchor = loader.loadClass(ClasspathAnchor.class.getName());
             assertSame(result, ImageDecoding.readResource(anchor, "picture.png"));
@@ -484,12 +532,12 @@ class PictureTextureTest {
         Files.move(resource, directory.resolve("released.png"));
     }
 
-    private static void registerFirstReader(IIORegistry registry, ImageReaderSpi reader) {
-        registry.registerServiceProvider(reader, ImageReaderSpi.class);
-        var providers = registry.getServiceProviders(ImageReaderSpi.class, false);
+    private static <T> void registerFirstProvider(IIORegistry registry, T provider, Class<T> category) {
+        registry.registerServiceProvider(provider, category);
+        var providers = registry.getServiceProviders(category, false);
         while (providers.hasNext()) {
             var other = providers.next();
-            if (other != reader) registry.setOrdering(ImageReaderSpi.class, reader, other);
+            if (other != provider) registry.setOrdering(category, provider, other);
         }
     }
 

@@ -88,16 +88,17 @@ public final class ImageDecoding {
         if (fileLength >= MIN_SEEKABLE_FILE_BYTES && fileLength <= MAX_MEMORY_CACHE_BYTES && file.isFile()) {
             return readSeekableLocalResource(file);
         }
+        if (file != null && fileLength > MAX_MEMORY_CACHE_BYTES && ImageIO.getUseCache()) {
+            // The selected ImageIO provider owns the only input opened for this file.
+            if (!file.canRead()) throw new IIOException("Can't read input file!");
+            var imageInput = ImageIO.createImageInputStream(file);
+            return readOwnedImageInput(imageInput,
+                    imageInput != null && imageInput.getClass() == FileImageInputStream.class
+                            ? (FileImageInputStream) imageInput : null);
+        }
         try (var input = connection.getInputStream()) {
             // The standard file connection uses the file length and also initializes unused headers.
             long size = file == null ? connection.getContentLengthLong() : fileLength;
-            if (size > MAX_MEMORY_CACHE_BYTES && ImageIO.getUseCache() && file != null) {
-                if (!file.canRead()) throw new IIOException("Can't read input file!");
-                var imageInput = ImageIO.createImageInputStream(file);
-                return readOwnedImageInput(imageInput,
-                        imageInput != null && imageInput.getClass() == FileImageInputStream.class
-                                ? (FileImageInputStream) imageInput : null);
-            }
             return read(input, size);
         }
     }
