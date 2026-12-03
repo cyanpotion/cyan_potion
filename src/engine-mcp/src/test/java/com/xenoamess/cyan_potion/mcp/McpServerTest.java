@@ -47,6 +47,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.LockSupport;
+import java.util.function.Consumer;
 import javax.imageio.ImageIO;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledOnOs;
@@ -1662,6 +1663,71 @@ class McpServerTest {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
         while (queue.size() < count && System.nanoTime() < deadline) LockSupport.parkNanos(100_000);
         assertEquals(count, queue.size(), "HTTP requests did not enter the frame queue");
+    }
+
+    @Test void expiredScreenshotsCannotStartWhileHttpCancellationWaits(@TempDir Path directory) throws Exception {
+        assertAll(
+                () -> assertExpiredScreenshotSkipped(directory.resolve("headless.json"), false, AutomationBridge::drain),
+                () -> assertExpiredScreenshotSkipped(directory.resolve("before-draw.json"), false,
+                        bridge -> assertFalse(bridge.drainBeforeDraw(), "Expired request prompted a draw")),
+                () -> assertExpiredScreenshotSkipped(directory.resolve("after-draw.json"), true,
+                        bridge -> bridge.drainAfterDraw(42, 7)));
+    }
+
+    private static void assertExpiredScreenshotSkipped(Path session, boolean assignedDraw,
+                                                        Consumer<AutomationBridge> drain) throws Exception {
+        var encoded = new ByteArrayOutputStream();
+        assertTrue(ImageIO.write(new BufferedImage(1, 1, BufferedImage.TYPE_INT_RGB), "png", encoded));
+        byte[] png = encoded.toByteArray();
+        var captures = new AtomicInteger();
+        var target = new AutomationTarget() {
+            public JsonNode state() { return null; }
+            public List<Command> commands() { return List.of(); }
+            public JsonNode execute(String name, JsonNode arguments) { return null; }
+            public byte[] screenshot() {
+                captures.incrementAndGet();
+                return png;
+            }
+        };
+        var caller = Executors.newSingleThreadExecutor();
+        try (var bridge = new AutomationBridge(target, session, 0, Duration.ofSeconds(2))) {
+            var client = HttpClient.newHttpClient();
+            var request = caller.submit(() -> requestScreenshot(client, session));
+            awaitQueuedJobs(bridge, 1);
+            if (assignedDraw) assertTrue(bridge.drainBeforeDraw());
+            synchronized (bridge) {
+                // Let the game thread reach the queue after the HTTP deadline but before timeout cleanup can enter.
+                long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+                while (!screenshotTimeoutIsWaitingForMonitor()) {
+                    assertTrue(System.nanoTime() < deadline, "HTTP worker did not reach timeout cancellation");
+                    LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(5));
+                }
+                drain.accept(bridge);
+                assertEquals(0, captures.get(), "Capture started after its deadline");
+            }
+            var expired = request.get(5, TimeUnit.SECONDS);
+            assertEquals(504, expired.statusCode());
+            assertTrue(expired.body().contains(assignedDraw
+                    ? "waiting for frame-end capture" : "before the game thread started capture"));
+
+            var retry = caller.submit(() -> requestScreenshot(client, session));
+            awaitQueuedJobs(bridge, 1);
+            bridge.drain();
+            var recovered = retry.get(5, TimeUnit.SECONDS);
+            assertEquals(200, recovered.statusCode());
+            assertArrayEquals(png, AutomationBridge.JSON.readTree(recovered.body()).path("data").binaryValue());
+            assertEquals(1, captures.get());
+        } finally {
+            caller.shutdownNow();
+        }
+    }
+
+    private static boolean screenshotTimeoutIsWaitingForMonitor() {
+        return Thread.getAllStackTraces().entrySet().stream().anyMatch(entry ->
+                entry.getKey().getState() == Thread.State.BLOCKED
+                        && Arrays.stream(entry.getValue()).anyMatch(frame ->
+                                frame.getClassName().equals(AutomationBridge.class.getName())
+                                        && frame.getMethodName().equals("screenshotTimeout")));
     }
 
     @Test void screenshotTimeoutDistinguishesQueueingFromAnAssignedDraw(@TempDir Path directory) throws Exception {

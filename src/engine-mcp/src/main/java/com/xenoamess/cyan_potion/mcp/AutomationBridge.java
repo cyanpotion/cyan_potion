@@ -90,23 +90,35 @@ public final class AutomationBridge implements AutoCloseable {
 
     private static final class ScreenshotDraw {
         private final Thread owner = Thread.currentThread();
-        private final long startedAt = System.nanoTime();
+        private final long startedAt;
         private volatile Job preparation;
         private volatile boolean finished;
+
+        private ScreenshotDraw(long startedAt) {
+            this.startedAt = startedAt;
+        }
     }
 
     private static final class Job {
         private final JsonNode request;
         private final CompletableFuture<PreparedResponse> result = new CompletableFuture<>();
+        private final boolean screenshot;
         private final long queuedAt = System.nanoTime();
+        private final long deadline;
         private long startedAt;
         private long executionNanos;
         // Guarded by the bridge monitor shared by dequeue and cancellation.
         private Thread owner;
         private ScreenshotDraw draw;
 
-        private Job(JsonNode request) {
+        private Job(JsonNode request, long screenshotCaptureTimeoutNanos) {
             this.request = request;
+            screenshot = "screenshot".equals(request.path("operation").asText());
+            deadline = queuedAt + (screenshot ? screenshotCaptureTimeoutNanos : REQUEST_TIMEOUT_NANOS);
+        }
+
+        private long remainingNanos(long now) {
+            return deadline - now;
         }
     }
 
@@ -178,7 +190,7 @@ public final class AutomationBridge implements AutoCloseable {
             if (request == null || !request.isObject() || !request.path("operation").isTextual()) {
                 reply(exchange, 400, Map.of("error", "An operation is required")); return;
             }
-            Job job = new Job(request);
+            Job job = new Job(request, screenshotCaptureTimeoutNanos);
             if (isScreenshot(job)) {
                 screenshot = screenshotSlots.tryAcquire();
                 if (!screenshot) { reply(exchange, 503, Map.of("error", "Screenshot capacity reached")); return; }
@@ -186,8 +198,7 @@ public final class AutomationBridge implements AutoCloseable {
             if (!enqueue(job)) { reply(exchange, 503, Map.of("error", "Automation queue unavailable")); return; }
             PreparedResponse prepared;
             try {
-                prepared = job.result.get(screenshot ? screenshotCaptureTimeoutNanos : REQUEST_TIMEOUT_NANOS,
-                        TimeUnit.NANOSECONDS);
+                prepared = job.result.get(job.remainingNanos(System.nanoTime()), TimeUnit.NANOSECONDS);
             } catch (TimeoutException timeout) {
                 String message;
                 if (screenshot) {
@@ -325,7 +336,7 @@ public final class AutomationBridge implements AutoCloseable {
 
     private synchronized boolean enqueue(Job job) {
         if (closed || !jobs.offer(job)) return false;
-        if (screenshotDraw != null && isScreenshot(job)) {
+        if (screenshotDraw != null && isScreenshot(job) && job.remainingNanos(System.nanoTime()) > 0) {
             for (Job queued : jobs) {
                 if (!isScreenshot(queued)) return true;
             }
@@ -335,22 +346,34 @@ public final class AutomationBridge implements AutoCloseable {
     }
 
     private static boolean isScreenshot(Job job) {
-        return job != null && "screenshot".equals(job.request.path("operation").asText());
+        return job != null && job.screenshot;
     }
 
     private synchronized Job takeJob(DrainMode mode) {
-        Job job = closed ? null : jobs.peek();
+        long now = System.nanoTime();
+        Job job = peekUnexpiredJob(now);
         if (job == null || (mode == DrainMode.BEFORE_DRAW && isScreenshot(job))
                 || (mode == DrainMode.AFTER_DRAW && !isScreenshot(job))) {
             if (mode == DrainMode.AFTER_DRAW) finishScreenshotDraw();
             return null;
         }
-        if (mode == DrainMode.AFTER_DRAW && screenshotDraw == null) markScreenshotDraw();
+        if (mode == DrainMode.AFTER_DRAW && screenshotDraw == null) startScreenshotDraw(now);
         jobs.remove();
         job.draw = mode == DrainMode.AFTER_DRAW ? screenshotDraw : null;
         job.owner = Thread.currentThread();
-        job.startedAt = System.nanoTime();
+        job.startedAt = now;
         if (job.draw != null && job.draw.preparation == null) job.draw.preparation = job;
+        return job;
+    }
+
+    // The bridge monitor protects the queue. The waiting HTTP worker reports the timeout.
+    private Job peekUnexpiredJob(long now) {
+        if (closed) return null;
+        Job job = jobs.peek();
+        while (job != null && job.remainingNanos(now) <= 0) {
+            jobs.remove();
+            job = jobs.peek();
+        }
         return job;
     }
 
@@ -415,14 +438,19 @@ public final class AutomationBridge implements AutoCloseable {
     }
 
     private synchronized boolean markScreenshotDraw() {
-        if (closed || !isScreenshot(jobs.peek())) return false;
+        long now = System.nanoTime();
+        if (!isScreenshot(peekUnexpiredJob(now))) return false;
+        startScreenshotDraw(now);
+        return true;
+    }
+
+    private void startScreenshotDraw(long now) {
         finishScreenshotDraw();
-        screenshotDraw = new ScreenshotDraw();
+        screenshotDraw = new ScreenshotDraw(now);
         for (Job job : jobs) {
             if (!isScreenshot(job)) break;
-            job.draw = screenshotDraw;
+            if (job.remainingNanos(now) > 0) job.draw = screenshotDraw;
         }
-        return true;
     }
 
     private synchronized void finishScreenshotDraw() {
