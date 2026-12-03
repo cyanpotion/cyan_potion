@@ -140,6 +140,7 @@ public class TextureUtils {
         final int singleWidth = entireWidth / (singleCharacter ? 3 : 12);
         final int singleHeight = entireHeight / (singleCharacter ? 4 : 8);
         int characterCount = singleCharacter ? 1 : WALKING_ATLAS_CHARACTER_COUNT;
+        int requestedCharacter = singleCharacter ? 0 : peopleIndex;
 
         var rgbaRaster = bufferedImage.getType() == BufferedImage.TYPE_4BYTE_ABGR
                 && bufferedImage.getColorModel().getColorSpace().isCS_sRGB() ? bufferedImage.getRaster() : null;
@@ -154,8 +155,10 @@ public class TextureUtils {
                 int startPosY = (character / 4) * singleHeight * 4;
                 String group = Integer.toString(singleCharacter ? peopleIndex : character);
                 for (int frame = 0; frame < WALKING_CHARACTER_FRAME_COUNT; frame++) {
-                    Texture frameTexture = resources.fetchResource(texture.getClass(), STRING_CHARACTER,
-                            atlasPath, group, Integer.toString(frame));
+                    Texture frameTexture = character == requestedCharacter && frame == textureIndex
+                            ? texture
+                            : resources.fetchResource(resourceInfo.getResourceClass(), STRING_CHARACTER,
+                                    atlasPath, group, Integer.toString(frame));
                     if (frameTexture.isInMemory()) {
                         continue;
                     }
@@ -202,7 +205,7 @@ public class TextureUtils {
                     }
                 }
             }
-            return true;
+            return texture.isInMemory();
         } finally {
             MemoryUtil.memFree(staging);
         }
@@ -330,8 +333,11 @@ public class TextureUtils {
                 String groupIndex = Integer.toString(group);
                 for (int row = 0; row < rows; row++) {
                     for (int column = 0; column < 8; column++) {
-                        Texture tile = resources.fetchResource(Texture.class, resourceType, atlasPath,
-                                groupIndex, Integer.toString(row * 8 + column));
+                        int tileIndex = row * 8 + column;
+                        Texture tile = group == requestedGroup && tileIndex == requestedTile
+                                ? texture
+                                : resources.fetchResource(Texture.class, resourceType, atlasPath,
+                                        groupIndex, Integer.toString(tileIndex));
                         if (resources.getGameManager().getDataCenter().getGameSettings().isDebug()
                                 && tile.getResourceInfo().equals(resourceInfo) && tile != texture) {
                             throw new IllegalStateException("Multiple textures share one RPG tile descriptor " + resourceInfo);
@@ -358,7 +364,7 @@ public class TextureUtils {
                     }
                 }
             }
-            return true;
+            return texture.isInMemory();
         } finally {
             MemoryUtil.memFree(pixels);
         }
@@ -514,7 +520,8 @@ public class TextureUtils {
 
     private static void uploadA2Group(ResourceManager resources, String atlasPath, String group,
                                       int[] source, ByteBuffer abgr, int sourceWidth, int groupOffset, int quadrantSize,
-                                      ByteBuffer pixels, Texture[] registrations) {
+                                      ByteBuffer pixels, Texture[] registrations, int requestedVariant,
+                                      Texture requestedTexture) {
         int tileSize = quadrantSize * 2;
         String[] keys = registrations == null ? new String[]{group, null} : null;
         boolean uploaded = false;
@@ -527,11 +534,13 @@ public class TextureUtils {
         try {
             for (int variant = 0; variant < A2_QUADRANTS.length; variant++) {
                 Texture tile;
-                if (registrations == null) {
+                if (registrations != null) {
+                    tile = registrations[variant];
+                } else if (variant == requestedVariant) {
+                    tile = requestedTexture;
+                } else {
                     keys[1] = A2_VARIANT_KEYS[variant];
                     tile = resources.fetchResource(Texture.class, STRING_A2, atlasPath, keys);
-                } else {
-                    tile = registrations[variant];
                 }
                 boolean canBatch = supportsBatch && tile.getClass() == Texture.class;
                 if (!canBatch) {
@@ -653,10 +662,12 @@ public class TextureUtils {
             String[] keys = new String[2];
             for (int group = 0; group < A2_GROUP_KEYS.length; group++) {
                 String groupIndex = A2_GROUP_KEYS[group];
+                int targetVariant = group == requestedGroup ? requestedVariant : -1;
                 keys[0] = groupIndex;
-                for (String variantKey : A2_VARIANT_KEYS) {
-                    keys[1] = variantKey;
-                    Texture tile = resources.fetchResource(texture.getClass(), STRING_A2, atlasPath, keys);
+                for (int variant = 0; variant < A2_VARIANT_KEYS.length; variant++) {
+                    keys[1] = A2_VARIANT_KEYS[variant];
+                    Texture tile = variant == targetVariant ? texture
+                            : resources.fetchResource(Texture.class, STRING_A2, atlasPath, keys);
                     if (tile.isInMemory()) {
                         foundResidentTile = true;
                         continue;
@@ -687,11 +698,11 @@ public class TextureUtils {
                         groupOffset = groupY * atlasWidth + groupX;
                     }
                     uploadA2Group(resources, atlasPath, groupIndex, source, abgr, sourceWidth, groupOffset,
-                            quadrantSize, pixels, null);
+                            quadrantSize, pixels, null, targetVariant, texture);
                     break;
                 }
             }
-            return true;
+            return texture.isInMemory();
         } finally {
             MemoryUtil.memFree(pixels);
         }
@@ -797,7 +808,7 @@ public class TextureUtils {
         var pixels = MemoryUtil.memAlloc(byteCount);
         try {
             int[] argb = snapshotA2Argb(cell);
-            uploadA2Group(resources, path, groupKey, argb, null, width, 0, quadrantSize, pixels, null);
+            uploadA2Group(resources, path, groupKey, argb, null, width, 0, quadrantSize, pixels, null, variant, texture);
             return true;
         } finally {
             MemoryUtil.memFree(pixels);
@@ -858,7 +869,7 @@ public class TextureUtils {
                 int x = (group % A2_GROUP_COLUMNS - bounds.left()) * 2 * nominal;
                 int y = (group / A2_GROUP_COLUMNS - bounds.top()) * 3 * nominal;
                 uploadA2Group(resources, path, A2_GROUP_KEYS[group], argb, abgr,
-                        width, y * width + x, quadrantSize, pixels, registrations[group]);
+                        width, y * width + x, quadrantSize, pixels, registrations[group], -1, null);
             }
             return true;
         } finally {

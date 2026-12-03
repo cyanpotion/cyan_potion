@@ -191,7 +191,7 @@ class RpgAtlasLayoutTest {
             }
             var requestedInfo = ResourceInfo.of(Texture.class, TextureUtils.STRING_CHARACTER, atlasPath, "6", "7");
             Texture requested = resources.fetchResource(Texture.class, requestedInfo);
-            assertTrue(TextureUtils.loadAsWalkingTexture(new Texture(resources, requestedInfo)));
+            assertTrue(TextureUtils.loadAsWalkingTexture(requested));
             Set<String> expectedGroups = singleCharacter ? Set.of("6") : Set.of("0", "1", "2", "3", "4", "5", "6", "7");
             long expectedChecksum = walkingAtlasChecksum(image, frameSize, characterCount);
             assertAll(atlas.getFileName().toString(),
@@ -320,7 +320,7 @@ class RpgAtlasLayoutTest {
                 }
             }
 
-            assertTrue(TextureUtils.loadAsTilesetTexturesA2(new Texture(resources, a2Info(atlas, 0, 0))));
+            assertTrue(TextureUtils.loadAsTilesetTexturesA2(resources.fetchResource(a2Info(atlas, 0, 0))));
             assertEquals(1536, resources.getInMemoryResources().size());
             assertEquals(A2_RGBA_CHECKSUM, checksum.getValue());
             assertEquals(1, staging.size());
@@ -341,7 +341,7 @@ class RpgAtlasLayoutTest {
             }));
 
             assertSame(failure, assertThrows(IllegalStateException.class,
-                    () -> TextureUtils.loadAsTilesetTexturesA2(new Texture(resources, info))));
+                    () -> TextureUtils.loadAsTilesetTexturesA2(resources.fetchResource(info))));
             assertTrue(resources.getInMemoryResources().isEmpty());
             assertStagingReleased(staging.get(), "A2 staging allocation after upload failure");
         }

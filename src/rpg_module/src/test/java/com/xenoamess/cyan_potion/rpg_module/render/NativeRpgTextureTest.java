@@ -29,12 +29,73 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 @EnabledIfEnvironmentVariable(named = "CYAN_POTION_NATIVE_TESTS", matches = "true")
 class NativeRpgTextureTest {
+    @Test
+    void reloadsTheRequestedAtlasInstanceAfterReplacingItsRegistration(@TempDir Path directory) throws IOException {
+        Path walking = directory.resolve("walking.png");
+        Path a2 = RpgAtlasLayoutTest.writeA2Atlas(directory);
+        Path tiles = directory.resolve("tiles.png");
+        var walkingImage = new BufferedImage(24, 16, BufferedImage.TYPE_INT_ARGB);
+        var tilesImage = new BufferedImage(32, 4, BufferedImage.TYPE_INT_ARGB);
+        walkingImage.setRGB(8, 4, 0x8042A575);
+        tilesImage.setRGB(18, 2, 0x705290CB);
+        assertTrue(ImageIO.write(walkingImage, "png", walking.toFile()));
+        assertTrue(ImageIO.write(tilesImage, "png", tiles.toFile()));
+
+        withContext(() -> assertAll(
+                () -> assertAtlasInstanceReload(walking, TextureUtils.STRING_CHARACTER, "1", "7"),
+                () -> assertAtlasInstanceReload(a2, TextureUtils.STRING_A2, "0", "5"),
+                () -> assertAtlasInstanceReload(tiles, TextureUtils.STRING_B, "1", "9")));
+    }
+
+    private static void assertAtlasInstanceReload(Path atlas, String type, String group, String variant) {
+        try (var manager = new GameManager()) {
+            manager.getDataCenter().setGameSettings(new GameSettings(null));
+            CodePlugins.PLUGIN_RPG_MODULE_TEXTURE_LOADERS.apply(manager);
+            var resources = manager.getResourceManager();
+            var descriptor = ResourceInfo.of(Texture.class, type, atlas.toUri().toString(), group, variant);
+            var original = resources.fetchResource(descriptor);
+            var replacement = new Texture(resources, descriptor) { };
+            resources.putResource(descriptor, replacement);
+
+            assertAll(type,
+                    () -> {
+                        assertTrue(original.load());
+                        assertAll(
+                                () -> assertTrue(GL11.glIsTexture(original.getGlTexture2DInt()), "Original GPU texture"),
+                                () -> assertFalse(replacement.isInMemory(), "Replacement remains unloaded"),
+                                () -> assertSame(replacement, resources.getResource(descriptor)));
+                    },
+                    () -> {
+                        replacement.close();
+                        assertTrue(replacement.load(), "The registered subclass can load its own texture");
+                        assertTrue(GL11.glIsTexture(replacement.getGlTexture2DInt()), "Replacement GPU texture");
+                        assertNotEquals(original.getGlTexture2DInt(), replacement.getGlTexture2DInt());
+                        assertEquals(textureChecksum(original), textureChecksum(replacement));
+                        assertSame(replacement, resources.getResource(descriptor));
+                    });
+        }
+    }
+
+    private static long textureChecksum(Texture texture) {
+        try (var stack = MemoryStack.stackPush()) {
+            int handle = texture.getGlTexture2DInt();
+            assertTrue(GL11.glIsTexture(handle));
+            ByteBuffer pixels = stack.malloc(texture.getWidth() * texture.getHeight() * Integer.BYTES);
+            GL11.glBindTexture(GL11.GL_TEXTURE_2D, handle);
+            GL11.glGetTexImage(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, pixels);
+            var checksum = new CRC32();
+            RpgAtlasLayoutTest.updateChecksum(checksum, pixels);
+            return checksum.getValue();
+        }
+    }
+
     @Test
     void rejectsInvalidAtlasRequestsBeforeUploadingOrRegisteringSiblings(@TempDir Path directory) throws IOException {
         Path walking = directory.resolve("walking.png");
