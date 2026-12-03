@@ -10,6 +10,7 @@ import com.fasterxml.jackson.databind.node.NullNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import java.io.BufferedOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.InetSocketAddress;
@@ -48,6 +49,7 @@ public final class AutomationBridge implements AutoCloseable {
     static final String PRESENTATION_FRAME_HEADER = "Cyan-Potion-Presentation-Frame";
     static final String GAME_STEP_HEADER = "Cyan-Potion-Game-Step";
     static final String PNG_TYPE = "image/png";
+    private static final int JSON_SCREENSHOT_BUFFER_BYTES = 32 * 1024;
     private static final int HISTORY_LIMIT = 256;
     // PNG signature followed by the length and type of the first IHDR chunk.
     private static final byte[] PNG_HEADER_PREFIX = HexFormat.of().parseHex("89504e470d0a1a0a0000000d49484452");
@@ -289,8 +291,13 @@ public final class AutomationBridge implements AutoCloseable {
         byte[] png = screenshot.png();
         long base64Length = 4L * ((png.length + 2L) / 3L);
         // The prefix is ASCII. The generator adds two Base64 quotes and the final brace.
-        exchange.sendResponseHeaders(200, prefix.length() + base64Length + 3);
-        try (var json = JSON.getFactory().createGenerator(exchange.getResponseBody())) {
+        long contentLength = prefix.length() + base64Length + 3;
+        exchange.sendResponseHeaders(200, contentLength);
+        var body = exchange.getResponseBody();
+        if (contentLength > JSON_SCREENSHOT_BUFFER_BYTES) {
+            body = new BufferedOutputStream(body, JSON_SCREENSHOT_BUFFER_BYTES);
+        }
+        try (var json = JSON.getFactory().createGenerator(body)) {
             json.writeRaw(prefix);
             json.writeBinary(png);
             json.writeRaw('}');
