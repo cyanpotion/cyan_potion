@@ -6,6 +6,7 @@ import org.apache.commons.vfs2.VFS;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import javax.imageio.IIOException;
 import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
 import javax.imageio.ImageReadParam;
@@ -766,6 +767,35 @@ class PictureTextureTest {
                 output.write(bytes);
                 output.closeEntry();
             }
+        }
+    }
+
+    @Test
+    void classpathDecodeReportsTheDamagedImageAndCanRetry(@TempDir Path directory) throws Exception {
+        Path packageDirectory = copyClasspathAnchor(directory);
+        writePicture(packageDirectory.resolve("first.png"));
+        Path damaged = packageDirectory.resolve("damaged.png");
+        int[] pixels = writePicture(damaged);
+        byte[] encoded = Files.readAllBytes(damaged);
+        Files.write(damaged, Arrays.copyOf(encoded, 40));
+
+        try (var loader = new URLClassLoader(new URL[]{directory.toUri().toURL()},
+                ClassLoader.getPlatformClassLoader())) {
+            var anchor = loader.loadClass(ClasspathAnchor.class.getName());
+            var failure = assertThrows(IIOException.class, () -> ImageDecoding.readResource(anchor, "damaged.png"));
+            assertTrue(failure.getMessage().contains("damaged.png"));
+            var cause = assertInstanceOf(IIOException.class, failure.getCause());
+            assertTrue(failure.getMessage().contains(cause.getMessage()));
+
+            var names = List.of("first.png", "damaged.png");
+            var batchFailure = assertThrows(IIOException.class, () -> ImageDecoding.readResources(anchor, names));
+            assertTrue(batchFailure.getMessage().contains("damaged.png"));
+            assertInstanceOf(IIOException.class, batchFailure.getCause());
+
+            Files.write(damaged, encoded);
+            var images = ImageDecoding.readResources(anchor, names);
+            assertEquals(names, List.copyOf(images.keySet()));
+            assertArrayEquals(pixels, images.get("damaged.png").getRGB(0, 0, 2, 1, null, 0, 2));
         }
     }
 

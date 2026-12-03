@@ -72,14 +72,26 @@ public final class ImageDecoding {
      * @param anchor the class used to resolve the resource
      * @param resourceName the resource name, absolute or relative to the anchor
      * @return the decoded image, or {@code null} if no reader recognizes the format
-     * @throws IOException if the resource is unavailable or decoding fails
+     * @throws FileNotFoundException if the resource is missing
+     * @throws InterruptedIOException if reading the resource is interrupted
+     * @throws IOException if reading or decoding fails, with the resource name and original cause
      */
     public static BufferedImage readResource(Class<?> anchor, String resourceName) throws IOException {
         var resource = anchor.getResource(resourceName);
         if (resource == null) {
             throw new FileNotFoundException(resourceName);
         }
-        var connection = resource.openConnection();
+        try {
+            return readClasspathConnection(resource.openConnection(), resourceName);
+        } catch (FileNotFoundException | InterruptedIOException failure) {
+            throw failure;
+        } catch (IOException failure) {
+            throw new IIOException("Cannot read classpath image " + resourceName + " (" + failure + ")", failure);
+        }
+    }
+
+    private static BufferedImage readClasspathConnection(URLConnection connection, String resourceName)
+            throws IOException {
         if (connection instanceof JarURLConnection jar) {
             return readResourceArchive(jar, resourceName);
         }
