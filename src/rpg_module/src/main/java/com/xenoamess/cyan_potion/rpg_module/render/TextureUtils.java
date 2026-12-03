@@ -34,6 +34,7 @@ import com.xenoamess.cyan_potion.base.memory.ResourceInfo;
 import com.xenoamess.cyan_potion.base.memory.ResourceManager;
 import com.xenoamess.cyan_potion.base.render.ImageDecoding;
 import com.xenoamess.cyan_potion.base.render.Texture;
+import org.apache.commons.vfs2.FileContent;
 import org.apache.commons.vfs2.FileObject;
 import org.lwjgl.system.MemoryUtil;
 import org.slf4j.Logger;
@@ -318,7 +319,7 @@ public class TextureUtils {
             return false;
         }
         if (tryReloadTilesetTile(texture, atlasFile, columnNum, requestedGroup, requestedTile)) return true;
-        BufferedImage bufferedImage = readTilesetAtlas(atlasFile, atlasPath);
+        BufferedImage bufferedImage = readTilesetAtlas(atlasFile, atlasPath, ImageDecoding::read);
         final int entireWidth = bufferedImage.getWidth();
         final int entireHeight = bufferedImage.getHeight();
         final int tileSize = tilesetCellSize(entireWidth, entireHeight, columnNum, resourceType, atlasPath);
@@ -425,13 +426,18 @@ public class TextureUtils {
         return rows;
     }
 
-    private static BufferedImage readTilesetAtlas(FileObject source, String atlasPath) {
+    @FunctionalInterface
+    private interface TilesetRead<T> {
+        T read(FileContent content) throws IOException;
+    }
+
+    private static <T> T readTilesetAtlas(FileObject source, String atlasPath, TilesetRead<T> decode) {
         if (source == null) {
             throw new IllegalArgumentException("Cannot resolve RPG tile atlas " + atlasPath);
         }
-        BufferedImage image;
+        T image;
         try {
-            image = ImageDecoding.read(source.getContent());
+            image = decode.read(source.getContent());
         } catch (IOException failure) {
             throw new IllegalStateException("Cannot read RPG tile atlas " + atlasPath, failure);
         }
@@ -1130,12 +1136,11 @@ public class TextureUtils {
      */
     public static List<Texture> getTilesetTextures8(ResourceManager resourceManager, String resourceType, String
             tilesetTexturesFilepath, int columnNum) {
-        BufferedImage bufferedImage = readTilesetAtlas(ResourceManager.resolveFile(tilesetTexturesFilepath),
+        Dimension size = readTilesetAtlas(ResourceManager.resolveFile(tilesetTexturesFilepath),
+                tilesetTexturesFilepath, ImageDecoding::readValidatedSize);
+        int cellSize = tilesetCellSize(size.width, size.height, columnNum, resourceType,
                 tilesetTexturesFilepath);
-        int height = bufferedImage.getHeight();
-        int cellSize = tilesetCellSize(bufferedImage.getWidth(), height, columnNum, resourceType,
-                tilesetTexturesFilepath);
-        int tilesPerGroup = Math.multiplyExact(height / cellSize, 8);
+        int tilesPerGroup = Math.multiplyExact(size.height / cellSize, 8);
         var tiles = new ArrayList<Texture>(Math.multiplyExact(tilesPerGroup, columnNum));
 
         for (int group = 0; group < columnNum; group++) {

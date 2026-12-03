@@ -54,6 +54,8 @@ public final class ImageDecoding {
     private static final int HEADER_READ_BUFFER_BYTES = 512;
     private static final int PNG_BIT_DEPTH_OFFSET = 24;
     private static final int PNG_INTERLACE_OFFSET = 28;
+    private static final int PNG_RGB = 2;
+    private static final int PNG_RGBA = 6;
     private static final int BATCH_WORKERS = 2;
     private static final int BATCH_STALL_SECONDS = 5;
     private static final boolean BATCH_DIAGNOSTICS = Boolean.getBoolean("cyanPotion.imageDecodeDiagnostics");
@@ -109,7 +111,7 @@ public final class ImageDecoding {
             var imageInput = ImageIO.createImageInputStream(file);
             return readOwnedImageInput(imageInput,
                     imageInput != null && imageInput.getClass() == FileImageInputStream.class
-                            ? (FileImageInputStream) imageInput : null);
+                            ? (FileImageInputStream) imageInput : null, ImageDecoding::readWholeImage);
         }
         try (var input = connection.getInputStream()) {
             // The standard file connection uses the file length and also initializes unused headers.
@@ -131,7 +133,7 @@ public final class ImageDecoding {
             long openedLength = source.length();
             if (openedLength < 0 || openedLength > MAX_MEMORY_CACHE_BYTES) return read(input, openedLength);
             // Reader detection and any custom reader use the usual memory image input.
-            return readOwnedImageInput(new ImageInput(input), source);
+            return readOwnedImageInput(new ImageInput(input), source, ImageDecoding::readWholeImage);
         }
     }
 
@@ -289,22 +291,22 @@ public final class ImageDecoding {
                 // Stored entries have no inflater to batch the image reader's small reads.
                 return read(new BufferedInputStream(input, ARCHIVE_READ_BUFFER_BYTES), size);
             }
-            return readArchive(input, size);
+            return readArchive(input, size, ImageDecoding::readWholeImage);
         }
     }
 
-    private static BufferedImage readArchive(InputStream input, long size) throws IOException {
-        if (size <= MAX_MEMORY_CACHE_BYTES || !ImageIO.getUseCache()) return read(input, size);
+    private static <T> T readArchive(InputStream input, long size, ImageRead<T> decode) throws IOException {
+        if (size <= MAX_MEMORY_CACHE_BYTES || !ImageIO.getUseCache()) return read(input, size, decode);
         // Installed readers can require the input created by the stock or a custom stream provider.
         if (hasCustomImageReaders() || !isDefaultStreamCacheProvider(firstStreamCacheProvider(input))) {
-            return read(input, size);
+            return read(input, size, decode);
         }
         var directory = ImageIO.getCacheDirectory();
         BufferedDiskImageInput cache;
         try {
             cache = new BufferedDiskImageInput(input, directory);
         } catch (IOException | SecurityException unavailable) {
-            if (directory == null) return readOwnedImageInput(ImageIO.createImageInputStream(input));
+            if (directory == null) return readOwnedImageInput(ImageIO.createImageInputStream(input), decode);
             try {
                 cache = new BufferedDiskImageInput(input, null);
             } catch (IOException | SecurityException fallbackUnavailable) {
@@ -312,7 +314,7 @@ public final class ImageDecoding {
                 throw unavailable;
             }
         }
-        return readOwnedImageInput(cache);
+        return readOwnedImageInput(cache, decode);
     }
 
     private static File localResourceFile(URLConnection connection) {
@@ -337,10 +339,27 @@ public final class ImageDecoding {
      * @throws IOException if the file cannot be read or decoded
      */
     public static BufferedImage read(FileContent content) throws IOException {
+        return read(content, ImageDecoding::readWholeImage);
+    }
+
+    /**
+     * Reads dimensions after checking that the selected reader can decode the image's pixel data.
+     * For ordinary noninterlaced eight-bit RGB and RGBA PNGs, the JDK reader decodes every source row
+     * while keeping just one column. Other formats and custom providers use their normal image read.
+     *
+     * @param content the file content supplied by the caller
+     * @return the validated dimensions, or {@code null} if no reader recognizes the format
+     * @throws IOException if the input cannot be read or decoded
+     */
+    public static Dimension readValidatedSize(FileContent content) throws IOException {
+        return read(content, ImageDecoding::readDecodedSize);
+    }
+
+    private static <T> T read(FileContent content, ImageRead<T> decode) throws IOException {
         var access = supportsBufferedLocalRead(content) ? openRandomAccess(content) : null;
-        if (access == null) return readStream(content);
+        if (access == null) return readStream(content, decode);
         try (access) {
-            return readOwnedImageInput(new LocalImageInput(access));
+            return readOwnedImageInput(new LocalImageInput(access), decode);
         }
     }
 
@@ -474,7 +493,7 @@ public final class ImageDecoding {
         }
     }
 
-    private static BufferedImage readStream(FileContent content) throws IOException {
+    private static <T> T readStream(FileContent content, ImageRead<T> decode) throws IOException {
         var file = content.getFile();
         boolean archive = file.getFileSystem() instanceof ZipFileSystem;
         long size = -1;
@@ -486,15 +505,19 @@ public final class ImageDecoding {
             }
         }
         try (var input = content.getInputStream()) {
-            return archive ? readArchive(input, size) : read(input, size);
+            return archive ? readArchive(input, size, decode) : read(input, size, decode);
         }
     }
 
     private static BufferedImage read(InputStream input, long size) throws IOException {
+        return read(input, size, ImageDecoding::readWholeImage);
+    }
+
+    private static <T> T read(InputStream input, long size, ImageRead<T> decode) throws IOException {
         if (size < 0 || size > MAX_MEMORY_CACHE_BYTES) {
-            return readOwnedImageInput(createStreamCache(input));
+            return readOwnedImageInput(createStreamCache(input), decode);
         }
-        return readOwnedImageInput(new ImageInput(input));
+        return readOwnedImageInput(new ImageInput(input), decode);
     }
 
     private static ImageInputStream createStreamCache(InputStream input) throws IOException {
@@ -519,12 +542,17 @@ public final class ImageDecoding {
                 && provider.getInputClass() == InputStream.class;
     }
 
-    private static BufferedImage readOwnedImageInput(ImageInputStream input) throws IOException {
-        return readOwnedImageInput(input, null);
+    @FunctionalInterface
+    private interface ImageRead<T> {
+        T read(ImageReader reader, ImageInputStream input, ImageReadParam parameters) throws IOException;
     }
 
-    private static BufferedImage readOwnedImageInput(ImageInputStream input, FileImageInputStream source)
-            throws IOException {
+    private static <T> T readOwnedImageInput(ImageInputStream input, ImageRead<T> decode) throws IOException {
+        return readOwnedImageInput(input, null, decode);
+    }
+
+    private static <T> T readOwnedImageInput(ImageInputStream input, FileImageInputStream source,
+                                            ImageRead<T> decode) throws IOException {
         if (input == null) throw new IIOException("Can't create an ImageInputStream!");
         // Close the input before disposing the reader, including when discovery or setup fails.
         try (var cleanup = new ReaderCleanup()) {
@@ -541,7 +569,7 @@ public final class ImageDecoding {
                     var readerInput = buffered == null ? input : buffered;
                     reader.setInput(readerInput, true, true);
                     decoding = true;
-                    return readWholeImage(reader, readerInput, parameters);
+                    return decode.read(reader, readerInput, parameters);
                 }
             } catch (RuntimeException failure) {
                 if (decoding) throw new IIOException(failure.toString(), failure);
@@ -550,9 +578,25 @@ public final class ImageDecoding {
         }
     }
 
+    private static Dimension readDecodedSize(ImageReader reader, ImageInputStream input, ImageReadParam parameters)
+            throws IOException {
+        if (isJdkPngReader(reader) && supportsPngHeaderProbe(input)) {
+            int color = nonInterlacedPngColorType8(input);
+            if (color == PNG_RGB || color == PNG_RGBA) {
+                var size = new Dimension(reader.getWidth(0), reader.getHeight(0));
+                // A full-height strip keeps every row in the single PNG pass, including its filter check.
+                parameters.setSourceRegion(new Rectangle(0, 0, 1, size.height));
+                reader.read(0, parameters);
+                return size;
+            }
+        }
+        var image = reader.read(0, parameters);
+        return image == null ? null : new Dimension(image.getWidth(), image.getHeight());
+    }
+
     private static BufferedImage readWholeImage(ImageReader reader, ImageInputStream input, ImageReadParam parameters)
             throws IOException {
-        if (!isJdkPngReader(reader) || !supportsPngHeaderProbe(input) || !isNonInterlacedRgba8(input)) {
+        if (!isJdkPngReader(reader) || !supportsPngHeaderProbe(input) || nonInterlacedPngColorType8(input) != PNG_RGBA) {
             return reader.read(0, parameters);
         }
 
@@ -587,13 +631,14 @@ public final class ImageDecoding {
                 || input instanceof ImageInput || input instanceof LocalImageInput || input instanceof BufferedDiskImageInput;
     }
 
-    private static boolean isNonInterlacedRgba8(ImageInputStream input) throws IOException {
+    private static int nonInterlacedPngColorType8(ImageInputStream input) throws IOException {
         input.mark();
         try {
             input.skipBytes(PNG_BIT_DEPTH_OFFSET);
-            // IHDR bit depth, color type (RGBA), compression method, filter method and interlace method.
-            return input.read() == 8 && input.read() == 6 && input.read() == 0
-                    && input.read() == 0 && input.read() == 0;
+            int depth = input.read();
+            int color = input.read();
+            // The remaining IHDR fields are the compression, filter and interlace methods.
+            return depth == 8 && input.read() == 0 && input.read() == 0 && input.read() == 0 ? color : -1;
         } finally {
             input.reset();
         }

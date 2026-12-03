@@ -21,9 +21,11 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
+import java.util.Random;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
@@ -59,6 +61,26 @@ class RpgAtlasLayoutTest {
             assertSame(tiles.get(127), again.get(127));
             assertSame(tiles.get(128), again.get(128));
             assertSame(tiles.get(135), again.get(135));
+        }
+    }
+
+    @Test
+    void rejectsA5WithATruncatedPixelBodyBeforeRegisteringAndRetriesAfterRepair(@TempDir Path directory)
+            throws IOException {
+        int width = 64;
+        int height = 136;
+        Path atlas = directory.resolve("damaged-a5.png");
+        var image = new BufferedImage(width, height, BufferedImage.TYPE_4BYTE_ABGR);
+        image.setRGB(0, 0, width, height, new Random(104).ints(width * height).toArray(), 0, width);
+        assertTrue(ImageIO.write(image, "png", atlas.toFile()));
+        byte[] complete = Files.readAllBytes(atlas);
+        Files.write(atlas, Arrays.copyOf(complete, complete.length * 9 / 10));
+        String path = atlas.toUri().toString();
+        try (var resources = new ResourceManager(null)) {
+            assertThrows(IllegalStateException.class, () -> TextureUtils.getTilesetTexturesA5(resources, path));
+            assertEquals(0, resources.usage().registeredResourceKeys());
+            Files.write(atlas, complete);
+            assertEquals(136, TextureUtils.getTilesetTexturesA5(resources, path).size());
         }
     }
 

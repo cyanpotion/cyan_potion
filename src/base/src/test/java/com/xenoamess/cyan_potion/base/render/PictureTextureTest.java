@@ -172,6 +172,7 @@ class PictureTextureTest {
 
             try (var resource = VFS.getManager().resolveFile(file.toUri().toString())) {
                 var content = resource.getContent();
+                assertEquals(new Dimension(width, height), ImageDecoding.readValidatedSize(content));
                 var actual = ImageDecoding.read(content);
                 assertEquals(width, actual.getWidth());
                 assertEquals(height, actual.getHeight());
@@ -213,6 +214,7 @@ class PictureTextureTest {
         }
         try (var resource = VFS.getManager().resolveFile(interlaced.toUri().toString())) {
             var content = resource.getContent();
+            assertEquals(new Dimension(40, 36), ImageDecoding.readValidatedSize(content));
             assertNull(ImageDecoding.readLocalPngCell(content, 4, 4, 0, 0));
             assertFalse(content.isOpen());
             assertArrayEquals(pixels, ImageDecoding.read(content).getRGB(0, 0, 40, 36, null, 0, 40));
@@ -598,12 +600,14 @@ class PictureTextureTest {
         try (var file = ResourceManager.resolveFile(png.toUri().toString())) {
             var content = file.getContent();
             assertEquals(new Dimension(17, 13), ImageDecoding.readSize(content));
+            assertEquals(new Dimension(17, 13), ImageDecoding.readValidatedSize(content));
             assertEquals(17, ImageDecoding.read(content).getWidth());
             assertEquals(17, ImageDecoding.readLocalPngCell(content, 1, 1, 0, 0).getWidth());
             try {
                 registerFirstProvider(registry, decoder, ImageReaderSpi.class);
                 assertAll(
                         () -> assertEquals(new Dimension(1, 1), ImageDecoding.readSize(content)),
+                        () -> assertEquals(new Dimension(1, 1), ImageDecoding.readValidatedSize(content)),
                         () -> assertSame(customImage, ImageDecoding.read(content)),
                         () -> assertNull(ImageDecoding.readLocalPngCell(content, 1, 1, 0, 0)));
             } finally {
