@@ -309,9 +309,7 @@ public final class ImageDecoding {
                 throw unavailable;
             }
         }
-        try (var stream = cache) {
-            return ImageIO.read(stream);
-        }
+        return readOwnedImageInput(cache);
     }
 
     private static File localResourceFile(URLConnection connection) {
@@ -338,8 +336,8 @@ public final class ImageDecoding {
     public static BufferedImage read(FileContent content) throws IOException {
         var access = supportsBufferedLocalRead(content) ? openRandomAccess(content) : null;
         if (access == null) return readStream(content);
-        try (access; var input = new LocalImageInput(access)) {
-            return ImageIO.read(input);
+        try (access) {
+            return readOwnedImageInput(new LocalImageInput(access));
         }
     }
 
@@ -407,12 +405,10 @@ public final class ImageDecoding {
     private static Dimension readSize(ImageInputStream input) throws IOException {
         var readers = ImageIO.getImageReaders(input);
         if (!readers.hasNext()) return null;
-        var reader = readers.next();
-        try {
+        try (var cleanup = new ReaderCleanup()) {
+            var reader = cleanup.track(readers.next());
             reader.setInput(input, true, true);
             return new Dimension(reader.getWidth(0), reader.getHeight(0));
-        } finally {
-            reader.dispose();
         }
     }
 
@@ -458,8 +454,8 @@ public final class ImageDecoding {
              var input = new LocalImageInput(access)) {
             var readers = ImageIO.getImageReaders(input);
             if (!readers.hasNext()) return null;
-            var reader = readers.next();
-            try {
+            try (var cleanup = new ReaderCleanup()) {
+                var reader = cleanup.track(readers.next());
                 if (reader.getClass().getModule() != ImageIO.class.getModule()
                         || !"png".equalsIgnoreCase(reader.getFormatName())) return null;
                 // With interlacing the region might skip entire passes, including their row filters.
@@ -472,8 +468,6 @@ public final class ImageDecoding {
                 var parameters = reader.getDefaultReadParam();
                 parameters.setSourceRegion(region);
                 return reader.read(0, parameters);
-            } finally {
-                reader.dispose();
             }
         }
     }
@@ -498,9 +492,7 @@ public final class ImageDecoding {
         if (size < 0 || size > MAX_MEMORY_CACHE_BYTES) {
             return readOwnedImageInput(createStreamCache(input));
         }
-        try (var memory = new ImageInput(input)) {
-            return ImageIO.read(memory);
-        }
+        return readOwnedImageInput(new ImageInput(input));
     }
 
     private static ImageInputStream createStreamCache(InputStream input) throws IOException {
@@ -532,26 +524,39 @@ public final class ImageDecoding {
     private static BufferedImage readOwnedImageInput(ImageInputStream input, FileImageInputStream source)
             throws IOException {
         if (input == null) throw new IIOException("Can't create an ImageInputStream!");
-        ImageReader reader = null;
-        boolean decoding = false;
-        // Own the input during reader discovery and setup, before ImageIO would normally close it.
-        try (input) {
-            var readers = ImageIO.getImageReaders(input);
-            if (!readers.hasNext()) return null;
-            reader = readers.next();
-            var parameters = reader.getDefaultReadParam();
-            // Discover readers on the original stream. Third-party readers may rely on its concrete type.
-            var buffered = source != null && reader.getClass().getModule() == ImageIO.class.getModule()
-                    ? new LocalImageInput(input, source) : null;
-            try (buffered) {
-                reader.setInput(buffered == null ? input : buffered, true, true);
-                decoding = true;
-                return reader.read(0, parameters);
+        // Close the input before disposing the reader, including when discovery or setup fails.
+        try (var cleanup = new ReaderCleanup()) {
+            boolean decoding = false;
+            try (input) {
+                var readers = ImageIO.getImageReaders(input);
+                if (!readers.hasNext()) return null;
+                var reader = cleanup.track(readers.next());
+                var parameters = reader.getDefaultReadParam();
+                // Discover readers on the original stream. Third-party readers may rely on its concrete type.
+                var buffered = source != null && reader.getClass().getModule() == ImageIO.class.getModule()
+                        ? new LocalImageInput(input, source) : null;
+                try (buffered) {
+                    reader.setInput(buffered == null ? input : buffered, true, true);
+                    decoding = true;
+                    return reader.read(0, parameters);
+                }
+            } catch (RuntimeException failure) {
+                if (decoding) throw new IIOException(failure.toString(), failure);
+                throw failure;
             }
-        } catch (RuntimeException failure) {
-            if (decoding) throw new IIOException(failure.toString(), failure);
-            throw failure;
-        } finally {
+        }
+    }
+
+    private static final class ReaderCleanup implements AutoCloseable {
+        private ImageReader reader;
+
+        ImageReader track(ImageReader selected) {
+            reader = selected;
+            return selected;
+        }
+
+        @Override
+        public void close() {
             if (reader != null) reader.dispose();
         }
     }
@@ -572,7 +577,7 @@ public final class ImageDecoding {
         }
     }
 
-    // ImageIO closes recognized streams. The caller still owns cleanup for unsupported formats.
+    // Guard repeated close calls if an installed reader closes the stream itself.
     private static final class ImageInput extends MemoryCacheImageInputStream {
         private boolean closed;
 

@@ -474,6 +474,68 @@ class PictureTextureTest {
     }
 
     @Test
+    void preservesDecodeErrorsWhenTheReaderAlsoFailsToDispose(@TempDir Path directory) throws Exception {
+        Path packageDirectory = copyClasspathAnchor(directory);
+        Path picture = packageDirectory.resolve("picture.png");
+        Files.write(picture, new byte[]{42});
+        Path cache = Files.createDirectory(directory.resolve("cache"));
+        var decodingFailure = new IIOException("Fixture pixels cannot be decoded");
+        var disposalFailure = new IllegalStateException("Fixture reader disposal failed");
+        var reader = new FailingReadReader(decodingFailure, disposalFailure);
+        var registry = IIORegistry.getDefaultInstance();
+        File previousDirectory = ImageIO.getCacheDirectory();
+        boolean previousUseCache = ImageIO.getUseCache();
+        try (var loader = new URLClassLoader(new URL[]{directory.toUri().toURL()},
+                ClassLoader.getPlatformClassLoader())) {
+            registerFirstProvider(registry, reader, ImageReaderSpi.class);
+            ImageIO.setCacheDirectory(cache.toFile());
+            ImageIO.setUseCache(true);
+            Class<?> anchor = loader.loadClass(ClasspathAnchor.class.getName());
+            assertAll(
+                    () -> assertSame(decodingFailure, assertThrows(IIOException.class,
+                            () -> ImageDecoding.readResource(anchor, "picture.png")).getCause()),
+                    () -> {
+                        extendBeyondMemoryCache(picture);
+                        assertSame(decodingFailure, assertThrows(IIOException.class,
+                                () -> ImageDecoding.readResource(anchor, "picture.png")).getCause());
+                    },
+                    () -> {
+                        try (var source = VFS.getManager().resolveFile(picture.toUri().toString())) {
+                            assertSame(decodingFailure, assertThrows(IIOException.class,
+                                    () -> ImageDecoding.readSize(source.getContent())));
+                        }
+                    },
+                    () -> {
+                        URL stream = new URL(null, "picture:unknown-length", new URLStreamHandler() {
+                            @Override protected URLConnection openConnection(URL url) {
+                                return new URLConnection(url) {
+                                    @Override public void connect() { }
+                                    @Override public InputStream getInputStream() {
+                                        return new ByteArrayInputStream(new byte[]{42});
+                                    }
+                                };
+                            }
+                        });
+                        try (var streamLoader = pictureResourceLoader(directory, stream)) {
+                            Class<?> streamAnchor = streamLoader.loadClass(ClasspathAnchor.class.getName());
+                            assertSame(decodingFailure, assertThrows(IIOException.class,
+                                    () -> ImageDecoding.readResource(streamAnchor, "picture.png")).getCause());
+                        }
+                    });
+            assertArrayEquals(new Throwable[]{disposalFailure, disposalFailure, disposalFailure, disposalFailure},
+                    decodingFailure.getSuppressed());
+            assertTrue(reader.usedDiskCache);
+            try (var files = Files.list(cache)) {
+                assertEquals(0, files.count());
+            }
+        } finally {
+            registry.deregisterServiceProvider(reader, ImageReaderSpi.class);
+            ImageIO.setCacheDirectory(previousDirectory);
+            ImageIO.setUseCache(previousUseCache);
+        }
+    }
+
+    @Test
     void localResourcesKeepTheOriginalStreamForCustomReaders(@TempDir Path directory) throws Exception {
         verifyCustomReaderInput(directory.resolve("buffered"), 128 * 1024, MemoryCacheImageInputStream.class);
         verifyCustomReaderInput(directory.resolve("large"), 4 * 1024 * 1024 + 1, FileImageInputStream.class);
@@ -699,6 +761,46 @@ class PictureTextureTest {
 
         @Override public String getDescription(Locale locale) {
             return "Concrete file stream reader fixture";
+        }
+    }
+
+    private static final class FailingReadReader extends ImageReaderSpi {
+        private final IOException readFailure;
+        private final RuntimeException disposalFailure;
+        private boolean usedDiskCache;
+
+        FailingReadReader(IOException readFailure, RuntimeException disposalFailure) {
+            super("test", "1", new String[]{"fixture"}, null, null, ImageReader.class.getName(),
+                    new Class<?>[]{ImageInputStream.class}, null, false, null, null, null, null,
+                    false, null, null, null, null);
+            this.readFailure = readFailure;
+            this.disposalFailure = disposalFailure;
+        }
+
+        @Override public boolean canDecodeInput(Object source) throws IOException {
+            return ((ImageInputStream) source).read() == 42;
+        }
+
+        @Override public ImageReader createReaderInstance(Object extension) {
+            return new ImageReader(this) {
+                @Override public int getNumImages(boolean allowSearch) { return 1; }
+                @Override public int getWidth(int index) throws IOException { throw readFailure; }
+                @Override public int getHeight(int index) { return 1; }
+                @Override public Iterator<ImageTypeSpecifier> getImageTypes(int index) {
+                    return List.<ImageTypeSpecifier>of().iterator();
+                }
+                @Override public IIOMetadata getStreamMetadata() { return null; }
+                @Override public IIOMetadata getImageMetadata(int index) { return null; }
+                @Override public BufferedImage read(int index, ImageReadParam parameters) throws IOException {
+                    if (getInput() instanceof FileCacheImageInputStream) usedDiskCache = true;
+                    throw readFailure;
+                }
+                @Override public void dispose() { throw disposalFailure; }
+            };
+        }
+
+        @Override public String getDescription(Locale locale) {
+            return "Simultaneous image read and disposal failure fixture";
         }
     }
 
