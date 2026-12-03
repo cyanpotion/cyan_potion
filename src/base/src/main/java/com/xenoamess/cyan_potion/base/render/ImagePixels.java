@@ -39,26 +39,44 @@ public final class ImagePixels {
             return new Rectangle(x, y, width, height);
         }
 
-        Raster alpha = alphaRaster8Bit(image);
-        if (alpha != null && alpha.getTransferType() == DataBuffer.TYPE_BYTE) {
-            return byteAlphaBounds(alpha, x, y, width, height, minimumAlpha);
-        }
-
+        Raster alpha = null;
+        Raster packed = null;
         IndexColorModel palette = null;
         Raster indexed = null;
-        if (alpha == null && image.getClass() == BufferedImage.class
-                && (image.getType() == BufferedImage.TYPE_BYTE_INDEXED || image.getType() == BufferedImage.TYPE_BYTE_BINARY)
-                && image.getColorModel().getClass() == IndexColorModel.class) {
-            palette = (IndexColorModel) image.getColorModel();
-            indexed = image.getRaster();
+        if (image.getClass() == BufferedImage.class) {
+            var colorModel = image.getColorModel();
+            switch (image.getType()) {
+                case BufferedImage.TYPE_INT_ARGB, BufferedImage.TYPE_INT_ARGB_PRE -> {
+                    if (colorModel.getClass() == DirectColorModel.class) packed = image.getRaster();
+                }
+                case BufferedImage.TYPE_4BYTE_ABGR, BufferedImage.TYPE_4BYTE_ABGR_PRE -> {
+                    if (colorModel.getClass() == ComponentColorModel.class) {
+                        alpha = image.getAlphaRaster();
+                        if (alpha != null && alpha.getTransferType() == DataBuffer.TYPE_BYTE) {
+                            return byteAlphaBounds(alpha, x, y, width, height, minimumAlpha);
+                        }
+                    }
+                }
+                case BufferedImage.TYPE_BYTE_INDEXED, BufferedImage.TYPE_BYTE_BINARY -> {
+                    if (colorModel.getClass() == IndexColorModel.class) {
+                        palette = (IndexColorModel) colorModel;
+                        indexed = image.getRaster();
+                    }
+                }
+                default -> { }
+            }
         }
+        // A packed ARGB row retains alpha in the high byte.
+        int alphaShift = packed == null ? 0 : 24;
         int[] samples = new int[width];
         int left = width;
         int right = -1;
         int top = height;
         int bottom = -1;
         for (int row = 0; row < height; row++) {
-            if (alpha != null) {
+            if (packed != null) {
+                packed.getDataElements(x, y + row, width, 1, samples);
+            } else if (alpha != null) {
                 alpha.getSamples(x, y + row, width, 1, 0, samples);
             } else if (palette != null) {
                 indexed.getSamples(x, y + row, width, 1, 0, samples);
@@ -71,11 +89,11 @@ public final class ImagePixels {
                 }
             }
             int first = 0;
-            while (first < width && samples[first] < minimumAlpha) first++;
+            while (first < width && (samples[first] >>> alphaShift) < minimumAlpha) first++;
             if (first == width) continue;
 
             int last = width - 1;
-            while (samples[last] < minimumAlpha) last--;
+            while ((samples[last] >>> alphaShift) < minimumAlpha) last--;
             left = Math.min(left, first);
             right = Math.max(right, last);
             top = Math.min(top, row);
@@ -126,17 +144,5 @@ public final class ImagePixels {
             if (alpha.getSample(x, y, 0) >= minimumAlpha) return x;
         }
         return limit;
-    }
-
-    private static Raster alphaRaster8Bit(BufferedImage image) {
-        if (image.getClass() != BufferedImage.class) return null;
-        // These built-in formats store the same eight-bit alpha that getRGB returns.
-        return switch (image.getType()) {
-            case BufferedImage.TYPE_INT_ARGB, BufferedImage.TYPE_INT_ARGB_PRE ->
-                    image.getColorModel().getClass() == DirectColorModel.class ? image.getAlphaRaster() : null;
-            case BufferedImage.TYPE_4BYTE_ABGR, BufferedImage.TYPE_4BYTE_ABGR_PRE ->
-                    image.getColorModel().getClass() == ComponentColorModel.class ? image.getAlphaRaster() : null;
-            default -> null;
-        };
     }
 }

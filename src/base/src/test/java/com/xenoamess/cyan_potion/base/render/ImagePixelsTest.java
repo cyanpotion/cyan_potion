@@ -32,7 +32,7 @@ class ImagePixelsTest {
                 new BufferedImage(wide, wide.createCompatibleWritableRaster(17, 11), false, null));
 
         for (BufferedImage image : images) {
-            int[] alphas = {1, 39, 40, 79, 80, 128, 254, 255};
+            int[] alphas = {1, 39, 40, 79, 80, 127, 128, 129, 254, 255};
             for (int y = 1; y < 9; y++) {
                 for (int x = 2; x < 15; x++) {
                     int alpha = alphas[(x + y) % alphas.length];
@@ -84,7 +84,7 @@ class ImagePixelsTest {
     }
 
     private static void checkAgainstArgb(BufferedImage image, Rectangle region) {
-        for (int threshold : new int[]{0, 1, 40, 80, 129, 255}) {
+        for (int threshold : new int[]{0, 1, 40, 80, 127, 128, 129, 255}) {
             int left = region.x + region.width;
             int right = -1;
             int top = region.y + region.height;
