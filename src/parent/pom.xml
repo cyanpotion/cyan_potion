@@ -905,12 +905,13 @@
                         <configuration>
                             <target>
                                 <pathconvert property="cyan.runtime.workspace" dirsep="/">
-                                    <path location="${maven.multiModuleProjectDirectory}/src"/>
+                                    <path location="${maven.multiModuleProjectDirectory}"/>
                                 </pathconvert>
+                                <!-- Preserve paths relative to the reactor root, including embedded reactors. -->
                                 <pathconvert property="cyan.runtime.inputs" refid="maven.runtime.classpath"
                                              pathsep="," dirsep="/" setonempty="false">
                                     <regexpmapper handledirsep="true"
-                                                  from="^\Q${cyan.runtime.workspace}\E/([^/]+)/target/(classes|[^/]+[.]jar)$"
+                                                  from="^\Q${cyan.runtime.workspace}\E/((?:[^/]+/)*src/[^/]+)/target/(classes|[^/]+[.]jar)$"
                                                   to="\1/target/runtime-classpath*.txt"/>
                                 </pathconvert>
                                 <property name="cyan.runtime.inputs" value="no-workspace-runtime-inputs"/>
