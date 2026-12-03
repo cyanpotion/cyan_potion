@@ -11,10 +11,13 @@ import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
 import javax.imageio.ImageTypeSpecifier;
 import javax.imageio.ImageWriteParam;
+import javax.imageio.ImageWriter;
+import javax.imageio.stream.ImageOutputStream;
 import javax.imageio.stream.MemoryCacheImageOutputStream;
 import java.awt.image.BufferedImage;
 import java.awt.image.DataBufferInt;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.nio.IntBuffer;
 
 import static org.lwjgl.opengl.EXTFramebufferBlit.GL_READ_FRAMEBUFFER_BINDING_EXT;
@@ -63,28 +66,69 @@ public final class FramebufferCapture implements AutoCloseable {
 
     /** Encodes a detached image as lossless PNG. May be called off the render thread. */
     public static byte[] encodePng(BufferedImage image) throws IOException {
-        var bytes = UnsynchronizedByteArrayOutputStream.builder().get();
         var writers = ImageIO.getImageWriters(ImageTypeSpecifier.createFromRenderedImage(image), "png");
         if (!writers.hasNext()) {
             throw new IOException("No PNG encoder available");
         }
         var writer = writers.next();
-        try (var output = new MemoryCacheImageOutputStream(bytes)) {
-            writer.setOutput(output);
-            var parameters = writer.getDefaultWriteParam();
-            if (parameters.canWriteCompressed()) {
-                parameters.setCompressionMode(ImageWriteParam.MODE_EXPLICIT);
-                String[] types = parameters.getCompressionTypes();
-                if (types != null && types.length > 0) {
-                    parameters.setCompressionType(types[0]);
+        try {
+            if (writer.getClass().getModule() == ImageIO.class.getModule()) {
+                try (var output = new PngOutput()) {
+                    writePng(image, writer, output);
+                    return output.toByteArray();
                 }
-                parameters.setCompressionQuality(PNG_COMPRESSION_QUALITY);
             }
-            writer.write(null, new IIOImage(image, null, null), parameters);
+            var bytes = UnsynchronizedByteArrayOutputStream.builder().get();
+            try (var output = new MemoryCacheImageOutputStream(bytes)) {
+                writePng(image, writer, output);
+            }
+            return bytes.toByteArray();
         } finally {
             writer.dispose();
         }
-        return bytes.toByteArray();
+    }
+
+    private static void writePng(BufferedImage image, ImageWriter writer, ImageOutputStream output)
+            throws IOException {
+        writer.setOutput(output);
+        var parameters = writer.getDefaultWriteParam();
+        if (parameters.canWriteCompressed()) {
+            parameters.setCompressionMode(ImageWriteParam.MODE_EXPLICIT);
+            String[] types = parameters.getCompressionTypes();
+            if (types != null && types.length > 0) {
+                parameters.setCompressionType(types[0]);
+            }
+            parameters.setCompressionQuality(PNG_COMPRESSION_QUALITY);
+        }
+        writer.write(null, new IIOImage(image, null, null), parameters);
+    }
+
+    private static final class PngOutput extends MemoryCacheImageOutputStream {
+        private PngOutput() {
+            super(OutputStream.nullOutputStream());
+        }
+
+        @Override
+        public void flushBefore(long position) throws IOException {
+            if (position < flushedPos || position > getStreamPosition()) {
+                throw new IndexOutOfBoundsException("PNG flush position is outside the written data");
+            }
+            // Keep the flushed bytes in one cache until the writer returns.
+            flushedPos = position;
+        }
+
+        private byte[] toByteArray() throws IOException {
+            long previousFlushedPosition = flushedPos;
+            try {
+                flushedPos = 0;
+                seek(0);
+                byte[] png = new byte[Math.toIntExact(length())];
+                readFully(png);
+                return png;
+            } finally {
+                flushedPos = previousFlushedPosition;
+            }
+        }
     }
 
     /** Reads a detached image using this window's reusable scratch storage. */
