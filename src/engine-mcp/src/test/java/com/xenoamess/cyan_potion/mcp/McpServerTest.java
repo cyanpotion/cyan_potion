@@ -1720,6 +1720,119 @@ class McpServerTest {
         }
     }
 
+    @Test void sharedScreenshotTimeoutReportsInProgressPreparation(@TempDir Path directory) throws Exception {
+        var target = new BlockingScreenshotTarget();
+        Path session = directory.resolve("session.json");
+        var callers = Executors.newFixedThreadPool(2);
+        var renderer = Executors.newSingleThreadExecutor();
+        try (var bridge = new AutomationBridge(target, session, 0, Duration.ofSeconds(2))) {
+            var client = HttpClient.newHttpClient();
+            var first = callers.submit(() -> requestScreenshot(client, session));
+            awaitQueuedJobs(bridge, 1);
+            var draw = renderer.submit(() -> {
+                assertTrue(bridge.drainBeforeDraw());
+                bridge.drainAfterDraw(42, 7);
+            });
+            try {
+                assertTrue(target.preparationStarted.await(5, TimeUnit.SECONDS));
+                var second = callers.submit(() -> requestScreenshot(client, session));
+                awaitQueuedJobs(bridge, 1);
+                var left = first.get(5, TimeUnit.SECONDS);
+                var right = second.get(5, TimeUnit.SECONDS);
+                assertEquals(504, left.statusCode());
+                assertEquals(504, right.statusCode());
+                assertTrue(left.body().contains("game thread prepared the frame"), left.body());
+                assertTrue(right.body().contains("game thread prepared the shared frame"), right.body());
+            } finally {
+                target.allowPreparation.countDown();
+            }
+            draw.get(5, TimeUnit.SECONDS);
+            assertEquals(1, target.preparations.get());
+
+            var retry = callers.submit(() -> requestScreenshot(client, session));
+            awaitQueuedJobs(bridge, 1);
+            bridge.drainAfterDraw(43, 8);
+            var recovered = retry.get(5, TimeUnit.SECONDS);
+            assertEquals(200, recovered.statusCode());
+            assertEquals(43, AutomationBridge.JSON.readTree(recovered.body()).at("/frame/presentationFrame").asLong());
+            assertEquals(2, target.preparations.get());
+        } finally {
+            renderer.shutdownNow();
+            callers.shutdownNow();
+        }
+    }
+
+    @Test void sharedScreenshotTimingIncludesPreparationAfterAdmission(@TempDir Path directory) throws Exception {
+        var target = new BlockingScreenshotTarget();
+        Path session = directory.resolve("session.json");
+        var callers = Executors.newFixedThreadPool(2);
+        var renderer = Executors.newSingleThreadExecutor();
+        try (var bridge = new AutomationBridge(target, session, 0)) {
+            var client = HttpClient.newHttpClient();
+            var first = callers.submit(() -> requestScreenshot(client, session));
+            awaitQueuedJobs(bridge, 1);
+            var draw = renderer.submit(() -> bridge.drainAfterDraw(42, 7));
+            Future<HttpResponse<String>> second;
+            long observedSharedWait;
+            try {
+                assertTrue(target.preparationStarted.await(5, TimeUnit.SECONDS));
+                second = callers.submit(() -> requestScreenshot(client, session));
+                awaitQueuedJobs(bridge, 1);
+                long waiting = System.nanoTime();
+                TimeUnit.MILLISECONDS.sleep(100);
+                observedSharedWait = System.nanoTime() - waiting;
+            } finally {
+                target.allowPreparation.countDown();
+            }
+            draw.get(5, TimeUnit.SECONDS);
+            var left = first.get(5, TimeUnit.SECONDS);
+            var right = second.get(5, TimeUnit.SECONDS);
+            assertEquals(200, left.statusCode());
+            assertEquals(200, right.statusCode());
+            assertEquals(left.body(), right.body());
+            long queued = right.headers().firstValueAsLong("Cyan-Potion-Queue-Nanos").orElseThrow();
+            long preparation = right.headers().firstValueAsLong("Cyan-Potion-Execution-Nanos").orElseThrow();
+            assertAll(() -> assertEquals(0, queued),
+                    () -> assertTrue(preparation >= observedSharedWait,
+                            () -> "Preparation " + preparation + " ns missed an observed wait of " + observedSharedWait + " ns"));
+            assertEquals(1, target.preparations.get());
+        } finally {
+            renderer.shutdownNow();
+            callers.shutdownNow();
+        }
+    }
+
+    private static HttpResponse<String> requestScreenshot(HttpClient client, Path session)
+            throws IOException, InterruptedException {
+        return postLoopback(client, loopbackRequest(session), "{\"operation\":\"screenshot\"}");
+    }
+
+    private static final class BlockingScreenshotTarget implements AutomationTarget {
+        private final CountDownLatch preparationStarted = new CountDownLatch(1);
+        private final CountDownLatch allowPreparation = new CountDownLatch(1);
+        private final AtomicInteger preparations = new AtomicInteger();
+        private final byte[] png;
+
+        private BlockingScreenshotTarget() throws IOException {
+            var encoded = new ByteArrayOutputStream();
+            assertTrue(ImageIO.write(new BufferedImage(1, 1, BufferedImage.TYPE_INT_RGB), "png", encoded));
+            png = encoded.toByteArray();
+        }
+
+        @Override public JsonNode state() { return null; }
+        @Override public List<Command> commands() { return List.of(); }
+        @Override public JsonNode execute(String name, JsonNode arguments) { return null; }
+        @Override public byte[] screenshot() { throw new UnsupportedOperationException(); }
+
+        @Override public PreparedScreenshot prepareScreenshot() throws InterruptedException {
+            if (preparations.incrementAndGet() == 1) {
+                preparationStarted.countDown();
+                allowPreparation.await();
+            }
+            return () -> png;
+        }
+    }
+
     @Test void captureInterruptionRemainsVisibleToTheFrameOwner(@TempDir Path directory) throws Exception {
         Path session = directory.resolve("session.json");
         var entered = new CountDownLatch(1);

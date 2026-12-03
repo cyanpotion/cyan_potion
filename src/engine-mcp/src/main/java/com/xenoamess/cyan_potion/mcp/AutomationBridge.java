@@ -89,6 +89,7 @@ public final class AutomationBridge implements AutoCloseable {
     private static final class ScreenshotDraw {
         private final Thread owner = Thread.currentThread();
         private final long startedAt = System.nanoTime();
+        private volatile Job preparation;
         private volatile boolean finished;
     }
 
@@ -223,8 +224,7 @@ public final class AutomationBridge implements AutoCloseable {
                 }
                 response = history;
             }
-            exchange.getResponseHeaders().set("Cyan-Potion-Queue-Nanos", Long.toString(job.startedAt - job.queuedAt));
-            exchange.getResponseHeaders().set("Cyan-Potion-Execution-Nanos", Long.toString(job.executionNanos));
+            setTimingHeaders(exchange, job);
             if (screenshot) {
                 var capture = (Screenshot) response;
                 exchange.getResponseHeaders().set(PNG_ENCODING_HEADER, Long.toString(capture.encodingNanos()));
@@ -238,6 +238,23 @@ public final class AutomationBridge implements AutoCloseable {
             if (screenshot) screenshotSlots.release();
             exchange.close();
         }
+    }
+
+    private static void setTimingHeaders(HttpExchange exchange, Job job) {
+        long queued = job.startedAt - job.queuedAt;
+        long execution = job.executionNanos;
+        Job shared = job.draw == null ? null : job.draw.preparation;
+        if (shared != null && shared != job) {
+            long untilStart = shared.startedAt - job.queuedAt;
+            long untilEnd = untilStart + shared.executionNanos;
+            if (untilEnd > 0) {
+                queued = Math.max(0, untilStart);
+                execution = untilEnd - queued;
+            }
+        }
+        var headers = exchange.getResponseHeaders();
+        headers.set("Cyan-Potion-Queue-Nanos", Long.toString(queued));
+        headers.set("Cyan-Potion-Execution-Nanos", Long.toString(execution));
     }
 
     private static void reply(HttpExchange exchange, int status, Object value) throws IOException {
@@ -311,10 +328,12 @@ public final class AutomationBridge implements AutoCloseable {
             if (mode == DrainMode.AFTER_DRAW) finishScreenshotDraw();
             return null;
         }
+        if (mode == DrainMode.AFTER_DRAW && screenshotDraw == null) markScreenshotDraw();
         jobs.remove();
-        if (mode == DrainMode.AFTER_DRAW) job.draw = screenshotDraw;
+        job.draw = mode == DrainMode.AFTER_DRAW ? screenshotDraw : null;
         job.owner = Thread.currentThread();
         job.startedAt = System.nanoTime();
+        if (job.draw != null && job.draw.preparation == null) job.draw.preparation = job;
         return job;
     }
 
@@ -328,6 +347,7 @@ public final class AutomationBridge implements AutoCloseable {
     }
 
     private String screenshotTimeout(Job job) {
+        long timedOutAt = System.nanoTime();
         if (!cancelBeforeStart(job)) {
             logScreenshotTimeout(job, job.owner, job.startedAt, "preparing", () -> !job.result.isDone());
             return "Screenshot timed out while the game thread prepared the frame";
@@ -335,6 +355,12 @@ public final class AutomationBridge implements AutoCloseable {
         ScreenshotDraw draw = job.draw;
         if (draw == null) {
             return "Screenshot timed out before the game thread started capture";
+        }
+        Job shared = draw.preparation;
+        if (shared != null && timedOutAt - shared.startedAt >= 0) {
+            logScreenshotTimeout(job, shared.owner, shared.startedAt, "preparing shared frame",
+                    () -> !shared.result.isDone());
+            return "Screenshot timed out while the game thread prepared the shared frame";
         }
         logScreenshotTimeout(job, draw.owner, draw.startedAt, "awaiting frame-end capture", () -> !draw.finished);
         return "Screenshot timed out waiting for frame-end capture after the game thread began drawing";
