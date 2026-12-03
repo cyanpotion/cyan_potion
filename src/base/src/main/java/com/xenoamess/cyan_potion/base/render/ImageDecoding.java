@@ -9,6 +9,7 @@ import org.apache.commons.vfs2.util.RandomAccessMode;
 
 import javax.imageio.IIOException;
 import javax.imageio.ImageIO;
+import javax.imageio.ImageReadParam;
 import javax.imageio.ImageReader;
 import javax.imageio.spi.IIORegistry;
 import javax.imageio.spi.ImageInputStreamSpi;
@@ -20,6 +21,7 @@ import javax.imageio.stream.MemoryCacheImageInputStream;
 import java.awt.Dimension;
 import java.awt.Rectangle;
 import java.awt.image.BufferedImage;
+import java.awt.image.Raster;
 import java.io.BufferedInputStream;
 import java.io.File;
 import java.io.FileNotFoundException;
@@ -50,6 +52,7 @@ public final class ImageDecoding {
     private static final int MIN_SEEKABLE_FILE_BYTES = 128 * 1024;
     private static final int ARCHIVE_READ_BUFFER_BYTES = 64 * 1024;
     private static final int HEADER_READ_BUFFER_BYTES = 512;
+    private static final int PNG_BIT_DEPTH_OFFSET = 24;
     private static final int PNG_INTERLACE_OFFSET = 28;
     private static final int BATCH_WORKERS = 2;
     private static final int BATCH_STALL_SECONDS = 5;
@@ -456,8 +459,7 @@ public final class ImageDecoding {
             if (!readers.hasNext()) return null;
             try (var cleanup = new ReaderCleanup()) {
                 var reader = cleanup.track(readers.next());
-                if (reader.getClass().getModule() != ImageIO.class.getModule()
-                        || !"png".equalsIgnoreCase(reader.getFormatName())) return null;
+                if (!isJdkPngReader(reader)) return null;
                 // With interlacing the region might skip entire passes, including their row filters.
                 input.seek(PNG_INTERLACE_OFFSET);
                 if (input.read() != 0) return null;
@@ -536,14 +538,64 @@ public final class ImageDecoding {
                 var buffered = source != null && reader.getClass().getModule() == ImageIO.class.getModule()
                         ? new LocalImageInput(input, source) : null;
                 try (buffered) {
-                    reader.setInput(buffered == null ? input : buffered, true, true);
+                    var readerInput = buffered == null ? input : buffered;
+                    reader.setInput(readerInput, true, true);
                     decoding = true;
-                    return reader.read(0, parameters);
+                    return readWholeImage(reader, readerInput, parameters);
                 }
             } catch (RuntimeException failure) {
                 if (decoding) throw new IIOException(failure.toString(), failure);
                 throw failure;
             }
+        }
+    }
+
+    private static BufferedImage readWholeImage(ImageReader reader, ImageInputStream input, ImageReadParam parameters)
+            throws IOException {
+        if (!isJdkPngReader(reader) || !supportsPngHeaderProbe(input) || !isNonInterlacedRgba8(input)) {
+            return reader.read(0, parameters);
+        }
+
+        var imageType = reader.getImageTypes(0).next();
+        if (imageType.getBufferedImageType() != BufferedImage.TYPE_4BYTE_ABGR) return reader.read(0, parameters);
+
+        int width = reader.getWidth(0);
+        int height = reader.getHeight(0);
+        var image = imageType.createBufferedImage(width, height);
+        var raster = image.getRaster();
+        // The PNG reader writes RGBA scanlines directly when both rasters have that band order.
+        // Decode into a second view of the same storage, then restore ABGR order with a reusable row.
+        var rgba = Raster.createInterleavedRaster(raster.getDataBuffer(), width, height,
+                width * 4, 4, new int[]{0, 1, 2, 3}, null);
+        parameters.setDestination(new BufferedImage(image.getColorModel(), rgba, image.isAlphaPremultiplied(), null));
+        reader.read(0, parameters);
+        byte[] row = new byte[width * 4];
+        for (int y = 0; y < height; y++) {
+            rgba.getDataElements(0, y, width, 1, row);
+            raster.setDataElements(0, y, width, 1, row);
+        }
+        return image;
+    }
+
+    private static boolean isJdkPngReader(ImageReader reader) throws IOException {
+        return reader.getClass().getModule() == ImageIO.class.getModule()
+                && "png".equalsIgnoreCase(reader.getFormatName());
+    }
+
+    private static boolean supportsPngHeaderProbe(ImageInputStream input) {
+        return input.getClass().getModule() == ImageIO.class.getModule()
+                || input instanceof ImageInput || input instanceof LocalImageInput || input instanceof BufferedDiskImageInput;
+    }
+
+    private static boolean isNonInterlacedRgba8(ImageInputStream input) throws IOException {
+        input.mark();
+        try {
+            input.skipBytes(PNG_BIT_DEPTH_OFFSET);
+            // IHDR bit depth, color type (RGBA), compression method, filter method and interlace method.
+            return input.read() == 8 && input.read() == 6 && input.read() == 0
+                    && input.read() == 0 && input.read() == 0;
+        } finally {
+            input.reset();
         }
     }
 

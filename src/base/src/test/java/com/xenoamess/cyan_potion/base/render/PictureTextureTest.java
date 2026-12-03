@@ -157,7 +157,7 @@ class PictureTextureTest {
 
     @Test
     void localPicturesDecodeAcrossBufferBoundariesAndReleaseTheFile(@TempDir Path directory) throws IOException {
-        int width = 384;
+        int width = 385;
         int height = 384;
         var random = new Random(42);
         int[] pixels = random.ints(width * height).toArray();
@@ -175,6 +175,8 @@ class PictureTextureTest {
                 var actual = ImageDecoding.read(content);
                 assertEquals(width, actual.getWidth());
                 assertEquals(height, actual.getHeight());
+                assertEquals(expected.getType(), actual.getType());
+                assertEquals(expected.getColorModel(), actual.getColorModel());
                 assertArrayEquals(expected.getRGB(0, 0, width, height, null, 0, width),
                         actual.getRGB(0, 0, width, height, null, 0, width));
                 var cell = ImageDecoding.readLocalPngCell(content, 5, 7, 4, 6);
