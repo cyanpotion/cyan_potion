@@ -50,6 +50,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.lang.ref.ReferenceQueue;
 import java.lang.ref.WeakReference;
 import java.util.Arrays;
@@ -245,16 +246,19 @@ public final class ResourceInfo<T extends AbstractResource> {
         this.fileString = fileObjectString;
         this.values = values;
 
-        String toStringLocal = null;
         try {
-            toStringLocal = getObjectMapper().writeValueAsString(this);
-        } catch (JsonProcessingException e) {
-            LOGGER.error("toString() fails, {},{}", this.getResourceClass(), this.getValues(), e);
+            this.toString = getObjectMapper().writeValueAsString(this);
+        } catch (JsonProcessingException failure) {
+            throw new UncheckedIOException("Cannot serialize resource descriptor for " + resourceClass.getName(), failure);
         }
-        this.toString = toStringLocal;
     }
 
 
+    /**
+     * Returns the shared descriptor for the given resource and loader arguments.
+     *
+     * @throws UncheckedIOException if the descriptor cannot be serialized
+     */
     @SuppressWarnings("unchecked")
     public static <T extends AbstractResource> ResourceInfo<T> of(
             Class<T> resourceClass,
@@ -347,7 +351,7 @@ public final class ResourceInfo<T extends AbstractResource> {
                 reader = reader.withAttribute(ResourceInfoDeserializer.REQUESTED_RESOURCE_CLASS, requestedClass);
             }
             return reader.readValue(json);
-        } catch (JsonProcessingException e) {
+        } catch (JsonProcessingException | UncheckedIOException e) {
             LOGGER.error("getResourceJson(String json) fails, {}", json, e);
             return null;
         }

@@ -1,12 +1,15 @@
 package com.xenoamess.cyan_potion.base.memory;
 
 import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.core.StreamWriteConstraints;
+import com.fasterxml.jackson.core.exc.StreamConstraintsException;
 import com.xenoamess.cyan_potion.base.audio.WaveData;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.lang.ref.ReferenceQueue;
 import java.lang.ref.WeakReference;
 import java.nio.file.Files;
@@ -23,6 +26,7 @@ import static com.xenoamess.cyan_potion.base.DataCenter.getObjectMapper;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
@@ -70,6 +74,41 @@ class ResourceInfoTest {
 
         assertNull(ResourceInfo.of(singleQuoted));
         assertSame(descriptor, ResourceInfo.of(descriptor.toString()));
+    }
+
+    @Test
+    void descriptorSerializationFailureAllowsRetryAfterConfigurationRecovers() throws IOException {
+        var mapper = getObjectMapper();
+        var factory = mapper.getFactory();
+        var original = factory.streamWriteConstraints();
+        String directPath = "descriptor-write-retry.ogg";
+        String jsonPath = "descriptor-json-retry.ogg";
+        String json = mapper.writeValueAsString(List.of(WaveData.class.getName(), "test", jsonPath, "cue"));
+        try (var manager = new ResourceManager(null)) {
+            try {
+                factory.setStreamWriteConstraints(StreamWriteConstraints.builder().maxNestingDepth(0).build());
+                assertAll(
+                        () -> {
+                            var failure = assertThrows(UncheckedIOException.class,
+                                    () -> manager.fetchResource(WaveData.class, "test", directPath, "cue"));
+                            assertInstanceOf(StreamConstraintsException.class, failure.getCause());
+                        },
+                        () -> assertNull(ResourceInfo.of(json)),
+                        () -> assertEquals(0, manager.usage().registeredResourceKeys()));
+            } finally {
+                factory.setStreamWriteConstraints(original);
+            }
+
+            var direct = manager.fetchResource(WaveData.class, "test", directPath, "cue");
+            assertNotNull(direct);
+            assertNotNull(direct.getResourceInfo().toString());
+            assertSame(direct, manager.fetchResource(WaveData.class, "test", directPath, "cue"));
+            var decoded = manager.fetchResource(WaveData.class, json);
+            assertNotNull(decoded);
+            assertEquals(json, decoded.getResourceInfo().toString());
+            assertSame(decoded, manager.getResource(WaveData.class, json));
+            assertEquals(2, manager.usage().registeredResourceKeys());
+        }
     }
 
     @Test
