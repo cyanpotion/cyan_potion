@@ -4,6 +4,10 @@ import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.core.StreamWriteConstraints;
 import com.fasterxml.jackson.core.exc.StreamConstraintsException;
 import com.xenoamess.cyan_potion.base.audio.WaveData;
+import org.apache.commons.vfs2.FileObject;
+import org.apache.commons.vfs2.FileSystemException;
+import org.apache.commons.vfs2.FileSystemOptions;
+import org.apache.commons.vfs2.provider.ram.RamFileProvider;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.junit.jupiter.api.io.TempDir;
@@ -12,6 +16,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.lang.ref.ReferenceQueue;
 import java.lang.ref.WeakReference;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -21,6 +26,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static com.xenoamess.cyan_potion.base.DataCenter.getObjectMapper;
 import static org.junit.jupiter.api.Assertions.assertAll;
@@ -127,6 +133,47 @@ class ResourceInfoTest {
         assertNotNull(resolved);
         assertEquals("file contents", ResourceManager.loadString(resolved));
         assertSame(resolved, descriptor.getFileObject());
+    }
+
+    @Test
+    void descriptorsRetryFailedVfsResolutionAndShareTheRecoveredFile() throws Exception {
+        String scheme = "cyan-potion-descriptor-retry";
+        var attempts = new AtomicInteger();
+        ResourceManager.getFILE_SYSTEM_MANAGER().addProvider(scheme, new RamFileProvider() {
+            @Override
+            public FileObject findFile(FileObject base, String uri, FileSystemOptions options)
+                    throws FileSystemException {
+                if (attempts.incrementAndGet() == 1) {
+                    throw new FileSystemException("Transient descriptor test failure");
+                }
+                return super.findFile(base, uri, options);
+            }
+        });
+        var descriptor = ResourceInfo.of(WaveData.class, "test", scheme + ":///cue.ogg");
+        assertEquals(0, attempts.get());
+        assertNull(descriptor.getFileObject());
+
+        var executor = Executors.newFixedThreadPool(4);
+        try {
+            var readers = new ArrayList<Future<FileObject>>();
+            for (int i = 0; i < 4; i++) {
+                readers.add(executor.submit(descriptor::getFileObject));
+            }
+            try (var file = readers.get(0).get(5, TimeUnit.SECONDS)) {
+                assertNotNull(file);
+                for (var reader : readers) {
+                    assertSame(file, reader.get(5, TimeUnit.SECONDS));
+                }
+                try (var out = file.getContent().getOutputStream()) {
+                    out.write("available".getBytes(StandardCharsets.UTF_8));
+                }
+                assertEquals("available", ResourceManager.loadString(file));
+                assertSame(file, descriptor.getFileObject());
+                assertEquals(2, attempts.get());
+            }
+        } finally {
+            executor.shutdownNow();
+        }
     }
 
     @Test

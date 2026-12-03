@@ -221,8 +221,7 @@ public final class ResourceInfo<T extends AbstractResource> {
     @Getter
     private final String fileString;
 
-    private FileObject fileObject;
-    private volatile boolean fileResolved;
+    private volatile FileObject fileObject;
 
     private final String[] values;
 
@@ -411,16 +410,18 @@ public final class ResourceInfo<T extends AbstractResource> {
         return values[index];
     }
 
-    /** Resolves the file on first use. Descriptors for generated or in-memory resources need no VFS entry. */
+    /** Resolves the file on demand and retains the successful result. A failed lookup can be retried. */
     public FileObject getFileObject() {
-        if (!fileResolved) {
+        FileObject resolved = fileObject;
+        if (resolved == null) {
             synchronized (this) {
-                if (!fileResolved) {
-                    fileObject = ResourceManager.resolveFile(fileString);
-                    fileResolved = true;
+                resolved = fileObject;
+                if (resolved == null) {
+                    resolved = ResourceManager.resolveFile(fileString);
+                    fileObject = resolved;
                 }
             }
         }
-        return fileObject;
+        return resolved;
     }
 }
