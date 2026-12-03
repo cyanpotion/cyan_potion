@@ -305,14 +305,14 @@ public final class ImageDecoding {
 
     /**
      * Decodes a VFS image and releases the input opened for the read.
-     * Local providers that support random access use the original file as seekable input.
+     * With the JDK's standard ImageIO providers, eligible local files use a bounded seek buffer.
      *
      * @param content the file content supplied by the caller
      * @return the decoded image, or {@code null} if no reader recognizes the format
      * @throws IOException if the file cannot be read or decoded
      */
     public static BufferedImage read(FileContent content) throws IOException {
-        var access = supportsLocalRandomAccess(content) ? openRandomAccess(content) : null;
+        var access = supportsBufferedLocalRead(content) ? openRandomAccess(content) : null;
         if (access == null) return readStream(content);
         try (access; var input = new LocalImageInput(access)) {
             return ImageIO.read(input);
@@ -344,6 +344,24 @@ public final class ImageDecoding {
         var file = content.getFile();
         return "file".equals(file.getName().getScheme())
                 && file.getFileSystem().hasCapability(Capability.RANDOM_ACCESS_READ);
+    }
+
+    private static boolean supportsBufferedLocalRead(FileContent content) {
+        return supportsLocalRandomAccess(content) && !hasCustomImageReaders() && hasDefaultLocalStreamProvider();
+    }
+
+    private static boolean hasDefaultLocalStreamProvider() {
+        var providers = IIORegistry.getDefaultInstance().getServiceProviders(ImageInputStreamSpi.class, true);
+        while (providers.hasNext()) {
+            var provider = providers.next();
+            var type = provider.getInputClass();
+            // A VFS stream may be a subclass of InputStream and implement additional interfaces.
+            if (type.isAssignableFrom(InputStream.class) || InputStream.class.isAssignableFrom(type)
+                    || type.isInterface()) {
+                return isDefaultStreamCacheProvider(provider);
+            }
+        }
+        return false;
     }
 
     private static RandomAccessContent openRandomAccess(FileContent content) {
@@ -399,6 +417,7 @@ public final class ImageDecoding {
 
     /**
      * Reads a selected region of a local, noninterlaced image with the JDK PNG reader.
+     * A possible custom ImageIO provider defers decoding to the whole-image path.
      *
      * @param content the source file
      * @param regionForImage selects a nonempty region within the image width and height, or returns null to decline
@@ -409,7 +428,7 @@ public final class ImageDecoding {
                                                    BiFunction<Integer, Integer, Rectangle> regionForImage)
             throws IOException {
         Objects.requireNonNull(regionForImage);
-        if (!supportsLocalRandomAccess(content)) return null;
+        if (!supportsBufferedLocalRead(content)) return null;
 
         try (var access = content.getRandomAccessContent(RandomAccessMode.READ);
              var input = new LocalImageInput(access)) {

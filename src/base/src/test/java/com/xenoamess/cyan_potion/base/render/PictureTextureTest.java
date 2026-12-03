@@ -293,10 +293,7 @@ class PictureTextureTest {
         Path packageDirectory = copyClasspathAnchor(classes);
         Path resource = packageDirectory.resolve("picture.png");
         int[] pixels = writePicture(resource);
-        try (var output = Files.newByteChannel(resource, StandardOpenOption.WRITE)) {
-            output.position(4L * 1024 * 1024);
-            output.write(ByteBuffer.wrap(new byte[]{0}));
-        }
+        extendBeyondMemoryCache(resource);
         Path archive = directory.resolve("image providers.jar");
         writeClasspathArchive(classes, packageDirectory, archive, ZipEntry.DEFLATED);
         String entry = classes.relativize(resource).toString().replace('\\', '/');
@@ -526,22 +523,70 @@ class PictureTextureTest {
     }
 
     @Test
-    void localDimensionsKeepCustomReaderPrecedence(@TempDir Path directory) throws IOException {
+    void localImagePathsKeepCustomReaderPrecedence(@TempDir Path directory) throws IOException {
         Path png = directory.resolve("custom-dimensions.png");
         assertTrue(ImageIO.write(new BufferedImage(17, 13, BufferedImage.TYPE_INT_RGB), "png", png.toFile()));
-        var decoder = new FileTypeReader(new BufferedImage(1, 1, BufferedImage.TYPE_INT_RGB),
-                MemoryCacheImageInputStream.class, 0x89);
+        var customImage = new BufferedImage(1, 1, BufferedImage.TYPE_INT_RGB);
+        var decoder = new FileTypeReader(customImage, MemoryCacheImageInputStream.class, 0x89);
         var registry = IIORegistry.getDefaultInstance();
         try (var file = ResourceManager.resolveFile(png.toUri().toString())) {
             var content = file.getContent();
             assertEquals(new Dimension(17, 13), ImageDecoding.readSize(content));
+            assertEquals(17, ImageDecoding.read(content).getWidth());
+            assertEquals(17, ImageDecoding.readLocalPngCell(content, 1, 1, 0, 0).getWidth());
             try {
                 registerFirstProvider(registry, decoder, ImageReaderSpi.class);
-                assertEquals(new Dimension(1, 1), ImageDecoding.readSize(content));
+                assertAll(
+                        () -> assertEquals(new Dimension(1, 1), ImageDecoding.readSize(content)),
+                        () -> assertSame(customImage, ImageDecoding.read(content)),
+                        () -> assertNull(ImageDecoding.readLocalPngCell(content, 1, 1, 0, 0)));
             } finally {
                 registry.deregisterServiceProvider(decoder, ImageReaderSpi.class);
             }
             assertEquals(new Dimension(17, 13), ImageDecoding.readSize(content));
+            assertEquals(17, ImageDecoding.read(content).getWidth());
+            assertEquals(17, ImageDecoding.readLocalPngCell(content, 1, 1, 0, 0).getWidth());
+        }
+    }
+
+    @Test
+    void largeLocalVfsImagesHonorCustomStreamProviders(@TempDir Path directory) throws IOException {
+        Path png = directory.resolve("local-vfs-provider.png");
+        int[] pixels = writePicture(png);
+        extendBeyondMemoryCache(png);
+        var opened = new AtomicBoolean();
+        var streamProvider = new ImageInputStreamSpi("test", "1", InputStream.class) {
+            @Override public String getDescription(Locale locale) { return "Local VFS stream fixture"; }
+
+            @Override public ImageInputStream createInputStreamInstance(Object input, boolean useCache, File cacheDir) {
+                opened.set(true);
+                return new MemoryCacheImageInputStream((InputStream) input);
+            }
+        };
+        var registry = IIORegistry.getDefaultInstance();
+        try (var file = ResourceManager.resolveFile(png.toUri().toString())) {
+            var content = file.getContent();
+            registerFirstProvider(registry, streamProvider, ImageInputStreamSpi.class);
+            try {
+                assertAll(
+                        () -> {
+                            var image = ImageDecoding.read(content);
+                            assertArrayEquals(pixels, image.getRGB(0, 0, 2, 1, null, 0, 2));
+                            assertTrue(opened.get());
+                        },
+                        () -> assertNull(ImageDecoding.readLocalPngCell(content, 1, 1, 0, 0)));
+            } finally {
+                registry.deregisterServiceProvider(streamProvider, ImageInputStreamSpi.class);
+            }
+            var cell = ImageDecoding.readLocalPngCell(content, 1, 1, 0, 0);
+            assertArrayEquals(pixels, cell.getRGB(0, 0, 2, 1, null, 0, 2));
+        }
+    }
+
+    private static void extendBeyondMemoryCache(Path png) throws IOException {
+        try (var output = Files.newByteChannel(png, StandardOpenOption.WRITE)) {
+            output.position(4L * 1024 * 1024);
+            output.write(ByteBuffer.wrap(new byte[]{0}));
         }
     }
 
