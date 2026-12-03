@@ -279,11 +279,21 @@ public final class AutomationBridge implements AutoCloseable {
             return;
         }
         headers.set("Content-Type", "application/json; charset=utf-8");
-        exchange.sendResponseHeaders(200, 0);
-        var value = screenshot.frame() == null ? Map.of("mimeType", PNG_TYPE, "data", screenshot.png())
-                : Map.of("mimeType", PNG_TYPE, "data", screenshot.png(), "frame", screenshot.frame());
-        try {
-            JSON.writeValue(exchange.getResponseBody(), value);
+        Frame frame = screenshot.frame();
+        String prefix = "{\"mimeType\":\"" + PNG_TYPE + "\"";
+        if (frame != null) {
+            prefix += ",\"frame\":{\"presentationFrame\":" + frame.presentationFrame()
+                    + ",\"gameStep\":" + frame.gameStep() + "}";
+        }
+        prefix += ",\"data\":";
+        byte[] png = screenshot.png();
+        long base64Length = 4L * ((png.length + 2L) / 3L);
+        // The prefix is ASCII. The generator adds two Base64 quotes and the final brace.
+        exchange.sendResponseHeaders(200, prefix.length() + base64Length + 3);
+        try (var json = JSON.getFactory().createGenerator(exchange.getResponseBody())) {
+            json.writeRaw(prefix);
+            json.writeBinary(png);
+            json.writeRaw('}');
         } catch (JsonProcessingException failure) {
             // A streamed response has already committed its headers.
             throw new IOException("Could not serialize the screenshot response", failure);

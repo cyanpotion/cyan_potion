@@ -1388,7 +1388,12 @@ class McpServerTest {
             var http = HttpClient.newHttpClient();
             var timing = postLoopback(http, loopbackRequest(session), "{\"operation\":\"screenshot\"}");
             assertEquals(200, timing.statusCode());
-            assertArrayEquals(png, AutomationBridge.JSON.readTree(timing.body()).path("data").binaryValue());
+            assertEquals(timing.body().getBytes(StandardCharsets.UTF_8).length,
+                    timing.headers().firstValueAsLong("Content-Length").orElseThrow());
+            var json = AutomationBridge.JSON.readTree(timing.body());
+            assertEquals("image/png", json.path("mimeType").asText());
+            assertArrayEquals(png, json.path("data").binaryValue());
+            assertFalse(json.has("frame"));
             assertTrue(timing.headers().firstValueAsLong(AutomationBridge.PNG_ENCODING_HEADER).orElseThrow() >= 0);
             var status = postLoopback(http, loopbackRequest(session), "{\"operation\":\"status\"}");
             assertTrue(status.headers().firstValue(AutomationBridge.PNG_ENCODING_HEADER).isEmpty());
@@ -1416,6 +1421,11 @@ class McpServerTest {
                     .path("result").at("/content/0");
             assertEquals("image/png", largeImage.path("mimeType").asText());
             assertArrayEquals(largePng, largeImage.path("data").binaryValue());
+            var largeJson = postLoopback(http, loopbackRequest(session), "{\"operation\":\"screenshot\"}");
+            assertEquals(200, largeJson.statusCode());
+            assertEquals(largeJson.body().getBytes(StandardCharsets.UTF_8).length,
+                    largeJson.headers().firstValueAsLong("Content-Length").orElseThrow());
+            assertArrayEquals(largePng, AutomationBridge.JSON.readTree(largeJson.body()).path("data").binaryValue());
 
             byte[] wrongFirstChunk = png.clone();
             wrongFirstChunk[13] = 'X';
@@ -1536,8 +1546,14 @@ class McpServerTest {
 
             var legacy = postLoopback(HttpClient.newHttpClient(), loopbackRequest(session),
                     "{\"operation\":\"screenshot\"}");
-            var legacyFrame = AutomationBridge.JSON.readTree(legacy.body()).path("frame");
+            assertEquals(200, legacy.statusCode());
+            assertEquals(legacy.body().getBytes(StandardCharsets.UTF_8).length,
+                    legacy.headers().firstValueAsLong("Content-Length").orElseThrow());
+            var legacyImage = AutomationBridge.JSON.readTree(legacy.body());
+            var legacyFrame = legacyImage.path("frame");
             assertEquals(AutomationBridge.JSON.readTree(frame.toString()), legacyFrame);
+            assertEquals(updatedColor, ImageIO.read(new ByteArrayInputStream(
+                    legacyImage.path("data").binaryValue())).getRGB(0, 0));
             var output = new StringWriter();
             screenshotClient.run(new BufferedReader(new StringReader(capture)), new PrintWriter(output));
             var stdioResult = AutomationBridge.JSON.readTree(output.toString()).path("result");
