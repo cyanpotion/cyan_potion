@@ -268,6 +268,10 @@ public final class ImageDecoding {
 
     private static BufferedImage readArchive(InputStream input, long size) throws IOException {
         if (size <= MAX_MEMORY_CACHE_BYTES || !ImageIO.getUseCache()) return read(input, size);
+        // Installed readers can require the input created by the stock or a custom stream provider.
+        if (hasCustomImageReaders() || !isDefaultStreamCacheProvider(firstStreamCacheProvider(input))) {
+            return read(input, size);
+        }
         var directory = ImageIO.getCacheDirectory();
         BufferedDiskImageInput cache;
         try {
@@ -459,18 +463,23 @@ public final class ImageDecoding {
     private static ImageInputStream createStreamCache(InputStream input) throws IOException {
         File directory = ImageIO.getCacheDirectory();
         if (directory == null || !ImageIO.getUseCache()) return ImageIO.createImageInputStream(input);
+        var provider = firstStreamCacheProvider(input);
+        return isDefaultStreamCacheProvider(provider) ? createDefaultStreamCache(provider, input, directory)
+                : ImageIO.createImageInputStream(input);
+    }
 
+    private static ImageInputStreamSpi firstStreamCacheProvider(InputStream input) {
         var providers = IIORegistry.getDefaultInstance().getServiceProviders(ImageInputStreamSpi.class, true);
         while (providers.hasNext()) {
             var provider = providers.next();
-            if (!provider.getInputClass().isInstance(input)) continue;
-            if (provider.getClass().getModule() == ImageIO.class.getModule()
-                    && provider.getInputClass() == InputStream.class) {
-                return createDefaultStreamCache(provider, input, directory);
-            }
-            break;
+            if (provider.getInputClass().isInstance(input)) return provider;
         }
-        return ImageIO.createImageInputStream(input);
+        return null;
+    }
+
+    private static boolean isDefaultStreamCacheProvider(ImageInputStreamSpi provider) {
+        return provider != null && provider.getClass().getModule() == ImageIO.class.getModule()
+                && provider.getInputClass() == InputStream.class;
     }
 
     private static BufferedImage readOwnedImageInput(ImageInputStream input) throws IOException {

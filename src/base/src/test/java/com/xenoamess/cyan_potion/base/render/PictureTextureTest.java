@@ -16,6 +16,7 @@ import javax.imageio.metadata.IIOMetadata;
 import javax.imageio.spi.IIORegistry;
 import javax.imageio.spi.ImageInputStreamSpi;
 import javax.imageio.spi.ImageReaderSpi;
+import javax.imageio.stream.FileCacheImageInputStream;
 import javax.imageio.stream.FileImageInputStream;
 import javax.imageio.stream.ImageInputStream;
 import javax.imageio.stream.MemoryCacheImageInputStream;
@@ -51,6 +52,7 @@ import java.util.jar.JarOutputStream;
 import java.util.zip.CRC32;
 import java.util.zip.ZipEntry;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -283,6 +285,67 @@ class PictureTextureTest {
             ImageIO.setUseCache(oldUseCache);
         }
         Files.move(archive, directory.resolve("released large image resources.jar"));
+    }
+
+    @Test
+    void largeArchivesHonorCustomImageIoProviders(@TempDir Path directory) throws Exception {
+        Path classes = directory.resolve("classes");
+        Path packageDirectory = copyClasspathAnchor(classes);
+        Path resource = packageDirectory.resolve("picture.png");
+        int[] pixels = writePicture(resource);
+        try (var output = Files.newByteChannel(resource, StandardOpenOption.WRITE)) {
+            output.position(4L * 1024 * 1024);
+            output.write(ByteBuffer.wrap(new byte[]{0}));
+        }
+        Path archive = directory.resolve("image providers.jar");
+        writeClasspathArchive(classes, packageDirectory, archive, ZipEntry.DEFLATED);
+        String entry = classes.relativize(resource).toString().replace('\\', '/');
+        var registry = IIORegistry.getDefaultInstance();
+        boolean previousUseCache = ImageIO.getUseCache();
+        try (var loader = new URLClassLoader(new URL[]{archive.toUri().toURL()},
+                ClassLoader.getPlatformClassLoader());
+             var zipFile = ResourceManager.resolveFile("zip:" + archive.toUri() + "!/" + entry)) {
+            Class<?> anchor = loader.loadClass(ClasspathAnchor.class.getName());
+            ImageIO.setUseCache(true);
+            var result = new BufferedImage(1, 1, BufferedImage.TYPE_INT_RGB);
+            var reader = new FileTypeReader(result, FileCacheImageInputStream.class, 0x89);
+            var streamOpened = new AtomicBoolean();
+            var streams = new ImageInputStreamSpi("test", "1", InputStream.class) {
+                @Override public String getDescription(Locale locale) { return "Archive stream fixture"; }
+
+                @Override public ImageInputStream createInputStreamInstance(Object input, boolean useCache,
+                                                                            File cacheDir) {
+                    streamOpened.set(true);
+                    return new MemoryCacheImageInputStream((InputStream) input);
+                }
+            };
+            assertAll(
+                    () -> {
+                        registerFirstProvider(registry, reader, ImageReaderSpi.class);
+                        try {
+                            assertAll(
+                                    () -> assertSame(result, ImageDecoding.readResource(anchor, "picture.png")),
+                                    () -> assertSame(result, ImageDecoding.read(zipFile.getContent())));
+                        } finally {
+                            registry.deregisterServiceProvider(reader, ImageReaderSpi.class);
+                        }
+                    },
+                    () -> {
+                        registerFirstProvider(registry, streams, ImageInputStreamSpi.class);
+                        try {
+                            var image = ImageDecoding.readResource(anchor, "picture.png");
+                            assertArrayEquals(pixels, image.getRGB(0, 0, 2, 1, null, 0, 2));
+                            boolean jarUsedProvider = streamOpened.getAndSet(false);
+                            image = ImageDecoding.read(zipFile.getContent());
+                            assertArrayEquals(pixels, image.getRGB(0, 0, 2, 1, null, 0, 2));
+                            assertAll(() -> assertTrue(jarUsedProvider), () -> assertTrue(streamOpened.get()));
+                        } finally {
+                            registry.deregisterServiceProvider(streams, ImageInputStreamSpi.class);
+                        }
+                    });
+        } finally {
+            ImageIO.setUseCache(previousUseCache);
+        }
     }
 
     @Test
