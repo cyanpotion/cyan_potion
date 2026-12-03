@@ -3,6 +3,7 @@ package com.xenoamess.cyan_potion.base.render;
 import java.awt.Rectangle;
 import java.awt.image.BufferedImage;
 import java.awt.image.ComponentColorModel;
+import java.awt.image.DataBuffer;
 import java.awt.image.DirectColorModel;
 import java.awt.image.Raster;
 import java.util.Objects;
@@ -38,6 +39,10 @@ public final class ImagePixels {
         }
 
         Raster alpha = alphaRaster8Bit(image);
+        if (alpha != null && alpha.getTransferType() == DataBuffer.TYPE_BYTE) {
+            return byteAlphaBounds(alpha, x, y, width, height, minimumAlpha);
+        }
+
         int[] samples = new int[width];
         int left = width;
         int right = -1;
@@ -64,6 +69,49 @@ public final class ImagePixels {
         }
         if (right < 0) return new Rectangle(x, y, 0, 0);
         return new Rectangle(x + left, y + top, right - left + 1, bottom - top + 1);
+    }
+
+    private static Rectangle byteAlphaBounds(Raster alpha, int x, int y, int width, int height, int minimumAlpha) {
+        int endX = x + width;
+        int endY = y + height;
+        int left = endX;
+        int top = y;
+        for (; top < endY; top++) {
+            left = leftmostAlpha(alpha, top, x, endX, minimumAlpha);
+            if (left < endX) break;
+        }
+        if (top == endY) return new Rectangle(x, y, 0, 0);
+
+        int right = rightmostAlpha(alpha, top, left, endX - 1, minimumAlpha);
+        int bottom = endY - 1;
+        for (; bottom > top; bottom--) {
+            int first = leftmostAlpha(alpha, bottom, x, endX, minimumAlpha);
+            if (first == endX) continue;
+            left = Math.min(left, first);
+            right = rightmostAlpha(alpha, bottom, Math.max(right, first), endX - 1, minimumAlpha);
+            break;
+        }
+
+        // Once the vertical bounds are known, only samples outside the horizontal bounds can extend them.
+        for (int row = top + 1; row < bottom && (left > x || right < endX - 1); row++) {
+            left = leftmostAlpha(alpha, row, x, left, minimumAlpha);
+            right = rightmostAlpha(alpha, row, right, endX - 1, minimumAlpha);
+        }
+        return new Rectangle(left, top, right - left + 1, bottom - top + 1);
+    }
+
+    private static int leftmostAlpha(Raster alpha, int y, int start, int limit, int minimumAlpha) {
+        for (int x = start; x < limit; x++) {
+            if (alpha.getSample(x, y, 0) >= minimumAlpha) return x;
+        }
+        return limit;
+    }
+
+    private static int rightmostAlpha(Raster alpha, int y, int limit, int start, int minimumAlpha) {
+        for (int x = start; x > limit; x--) {
+            if (alpha.getSample(x, y, 0) >= minimumAlpha) return x;
+        }
+        return limit;
     }
 
     private static Raster alphaRaster8Bit(BufferedImage image) {

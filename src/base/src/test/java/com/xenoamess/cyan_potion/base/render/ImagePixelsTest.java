@@ -59,6 +59,20 @@ class ImagePixelsTest {
     }
 
     @Test
+    void findsHorizontalExtremesBetweenTheFirstAndLastOccupiedRows() {
+        for (int type : new int[]{BufferedImage.TYPE_4BYTE_ABGR_PRE, BufferedImage.TYPE_INT_ARGB}) {
+            var image = new BufferedImage(12, 10, type).getSubimage(2, 2, 8, 7);
+            image.setRGB(4, 1, 0x50ffffff);
+            image.setRGB(1, 2, 0x50ffffff);
+            image.setRGB(6, 3, 0x51ffffff);
+            image.setRGB(5, 5, 0x50ffffff);
+            var region = new Rectangle(1, 0, 6, 7);
+            assertEquals(new Rectangle(1, 1, 6, 5), ImagePixels.alphaBounds(image, region, 80));
+            assertEquals(new Rectangle(6, 3, 1, 1), ImagePixels.alphaBounds(image, region, 81));
+        }
+    }
+
+    @Test
     void honorsAnImageWithCustomArgbReads() {
         var image = new BufferedImage(6, 4, BufferedImage.TYPE_INT_RGB) {
             @Override public int getRGB(int x, int y) {
