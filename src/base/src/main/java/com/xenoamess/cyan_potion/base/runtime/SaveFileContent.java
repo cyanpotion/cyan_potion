@@ -142,6 +142,7 @@ final class RuntimeDocumentWriteBatch {
 @JsonSerialize(using = SaveFileContentSerializer.class)
 class SaveFileContent {
     private static final int LARGE_GENERATION_BYTES = 2 * 1024 * 1024;
+    private static final int GENERATION_READ_BUFFER_BYTES = 32 * 1024;
     private static final int GENERATION_TEXT_BUFFER_CHARS = 256 * 1024;
     private static final int STRING_READER_THRESHOLD_CHARS = 32 * 1024;
 
@@ -196,6 +197,7 @@ class SaveFileContent {
 
         private GenerationInput(InputStream input) {
             super(input);
+            recycler.releaseByteBuffer(BufferRecycler.BYTE_READ_IO_BUFFER, new byte[GENERATION_READ_BUFFER_BYTES]);
             // Keep typical large embedded documents in one segment for this parse.
             recycler.releaseCharBuffer(BufferRecycler.CHAR_TEXT_BUFFER, new char[GENERATION_TEXT_BUFFER_CHARS]);
         }
