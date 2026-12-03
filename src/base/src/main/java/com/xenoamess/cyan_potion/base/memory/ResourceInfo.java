@@ -67,9 +67,7 @@ class ResourceInfoSerializer extends JsonSerializer<ResourceInfo> {
         jsonGenerator.writeString(value.getResourceClass().getName());
         jsonGenerator.writeString(value.getType());
         jsonGenerator.writeString(value.getFileString());
-        for (String string : value.getValues()) {
-            jsonGenerator.writeString(string);
-        }
+        value.writeArguments(jsonGenerator);
         jsonGenerator.writeEndArray();
     }
 }
@@ -368,6 +366,12 @@ public final class ResourceInfo<T extends AbstractResource> {
      */
     public @NotNull String[] getValues() {
         return values.clone();
+    }
+
+    void writeArguments(JsonGenerator jsonGenerator) throws IOException {
+        for (String value : values) {
+            jsonGenerator.writeString(value);
+        }
     }
 
     /** Returns the number of descriptor arguments. */
