@@ -29,11 +29,14 @@ import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.core.JsonGenerator;
 import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.DeserializationConfig;
 import com.fasterxml.jackson.databind.DeserializationContext;
 import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.InjectableValues;
 import com.fasterxml.jackson.databind.JsonDeserializer;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.JsonSerializer;
+import com.fasterxml.jackson.databind.ObjectReader;
 import com.fasterxml.jackson.databind.SerializerProvider;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import com.fasterxml.jackson.databind.annotation.JsonSerialize;
@@ -156,6 +159,8 @@ public final class ResourceInfo<T extends AbstractResource> {
     @JsonIgnore
     private static final transient Logger LOGGER =
             LoggerFactory.getLogger(ResourceInfo.class);
+
+    private static volatile DescriptorReader cachedDescriptorReader;
 
     private static final ClassValue<DescriptorCache> DESCRIPTORS = new ClassValue<>() {
         @Override
@@ -316,10 +321,28 @@ public final class ResourceInfo<T extends AbstractResource> {
         return of(json, null);
     }
 
+    private record DescriptorReader(DeserializationConfig config, DeserializationContext context,
+                                    InjectableValues injectableValues, ObjectReader reader) {
+    }
+
+    private static ObjectReader descriptorReader() {
+        var mapper = getObjectMapper();
+        var config = mapper.getDeserializationConfig();
+        var context = mapper.getDeserializationContext();
+        var injectableValues = mapper.getInjectableValues();
+        var cached = cachedDescriptorReader;
+        if (cached == null || cached.config() != config || cached.context() != context
+                || cached.injectableValues() != injectableValues) {
+            var reader = mapper.readerFor(ResourceInfo.class).with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
+            cached = new DescriptorReader(config, context, injectableValues, reader);
+            cachedDescriptorReader = cached;
+        }
+        return cached.reader();
+    }
+
     static ResourceInfo<?> of(String json, Class<? extends AbstractResource> requestedClass) {
         try {
-            var reader = getObjectMapper().readerFor(ResourceInfo.class)
-                    .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
+            var reader = descriptorReader();
             if (requestedClass != null && requestedClass.getClassLoader() != ResourceInfo.class.getClassLoader()) {
                 reader = reader.withAttribute(ResourceInfoDeserializer.REQUESTED_RESOURCE_CLASS, requestedClass);
             }

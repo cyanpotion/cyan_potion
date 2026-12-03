@@ -1,5 +1,6 @@
 package com.xenoamess.cyan_potion.base.memory;
 
+import com.fasterxml.jackson.core.JsonParser;
 import com.xenoamess.cyan_potion.base.audio.WaveData;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
@@ -49,6 +50,26 @@ class ResourceInfoTest {
         assertEquals("second", descriptor.getValue(1));
         assertArrayEquals(new String[]{"original", "second"}, fromFactory.getValues());
         assertArrayEquals(new String[]{"original", "second"}, fromJson.getValues());
+    }
+
+    @Test
+    void cachedDescriptorReaderFollowsMapperConfigurationChanges() {
+        var mapper = getObjectMapper();
+        var original = mapper.getDeserializationConfig();
+        var descriptor = ResourceInfo.of(WaveData.class, "test", "configured.ogg");
+        String singleQuoted = descriptor.toString().replace('"', '\'');
+        assertSame(descriptor, ResourceInfo.of(descriptor.toString()));
+
+        try {
+            mapper.setConfig(original.with(JsonParser.Feature.ALLOW_SINGLE_QUOTES));
+            assertSame(descriptor, ResourceInfo.of(singleQuoted));
+            assertNull(ResourceInfo.of(singleQuoted + " null"));
+        } finally {
+            mapper.setConfig(original);
+        }
+
+        assertNull(ResourceInfo.of(singleQuoted));
+        assertSame(descriptor, ResourceInfo.of(descriptor.toString()));
     }
 
     @Test
