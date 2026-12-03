@@ -126,20 +126,25 @@ public final class ImageDecoding {
      * input order. Single-image batches and single-processor JVMs decode on the caller thread.
      * The workers claim the next image after finishing their current decode.
      * An observed decode failure ends the batch and requests interruption of outstanding workers.
+     * Interrupting the caller cancels a nonempty batch and preserves the caller's interrupt status.
      *
      * @param anchor the class used to resolve the resources
      * @param resourceNames the resource names, absolute or relative to the anchor
      * @return the decoded images indexed by their resource names
      * @throws IOException if a resource is missing, has no reader, or cannot be decoded
+     * @throws InterruptedIOException if the caller is interrupted
      */
     public static Map<String, BufferedImage> readResources(Class<?> anchor, List<String> resourceNames)
             throws IOException {
         Objects.requireNonNull(anchor);
         var names = List.copyOf(new LinkedHashSet<>(resourceNames));
         var images = new LinkedHashMap<String, BufferedImage>();
+        if (names.isEmpty()) return images;
+        checkBatchInterrupted();
         if (names.size() < BATCH_WORKERS || Runtime.getRuntime().availableProcessors() < BATCH_WORKERS) {
             for (String name : names) {
                 images.put(name, readRequiredResource(anchor, name));
+                checkBatchInterrupted();
             }
             return images;
         }
@@ -181,6 +186,7 @@ public final class ImageDecoding {
             } else {
                 awaitBatchWithDiagnostics(completion, names, activeReaders);
             }
+            checkBatchInterrupted();
             for (int i = 0; i < names.size(); i++) {
                 images.put(names.get(i), decoded[i]);
             }
@@ -199,6 +205,12 @@ public final class ImageDecoding {
         } finally {
             completion.cancel(false);
             executor.shutdownNow();
+        }
+    }
+
+    private static void checkBatchInterrupted() throws InterruptedIOException {
+        if (Thread.currentThread().isInterrupted()) {
+            throw new InterruptedIOException("Interrupted while decoding classpath images");
         }
     }
 

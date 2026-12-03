@@ -37,6 +37,7 @@ import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Iterator;
 import java.util.List;
@@ -789,6 +790,64 @@ class PictureTextureTest {
             for (BufferedImage image : images.values()) {
                 assertArrayEquals(pixels, image.getRGB(0, 0, 2, 1, null, 0, 2));
             }
+        }
+    }
+
+    @Test
+    void interruptedBatchCallerDoesNotLookUpImages(@TempDir Path directory) throws Exception {
+        Path packageDirectory = copyClasspathAnchor(directory);
+        writePicture(packageDirectory.resolve("first.png"));
+        writePicture(packageDirectory.resolve("second.png"));
+        var lookedUpImage = new AtomicBoolean();
+        try (var loader = new URLClassLoader(new URL[]{directory.toUri().toURL()},
+                ClassLoader.getPlatformClassLoader()) {
+            @Override public URL getResource(String name) {
+                if (name.endsWith(".png")) lookedUpImage.set(true);
+                return super.getResource(name);
+            }
+        }) {
+            var anchor = loader.loadClass(ClasspathAnchor.class.getName());
+            for (var names : List.of(List.of("first.png"), List.of("first.png", "second.png"))) {
+                try {
+                    Thread.currentThread().interrupt();
+                    assertThrows(InterruptedIOException.class, () -> ImageDecoding.readResources(anchor, names));
+                    assertTrue(Thread.currentThread().isInterrupted());
+                    assertFalse(lookedUpImage.get());
+                } finally {
+                    Thread.interrupted();
+                }
+            }
+            assertEquals(List.of("first.png", "second.png"),
+                    List.copyOf(ImageDecoding.readResources(anchor, List.of("first.png", "second.png")).keySet()));
+        }
+    }
+
+    @Test
+    void serialBatchStopsAfterTheCallingThreadIsInterruptedDuringDecode(@TempDir Path directory) throws Exception {
+        Path packageDirectory = copyClasspathAnchor(directory);
+        writePicture(packageDirectory.resolve("first.png"));
+        writePicture(packageDirectory.resolve("second.png"));
+        var lookups = new ArrayList<String>();
+        try (var loader = new URLClassLoader(new URL[]{directory.toUri().toURL()},
+                ClassLoader.getPlatformClassLoader()) {
+            @Override public URL getResource(String name) {
+                URL resource = super.getResource(name);
+                if (name.endsWith(".png")) lookups.add(name);
+                if (name.endsWith("/first.png")) Thread.currentThread().interrupt();
+                return resource;
+            }
+        }) {
+            var anchor = loader.loadClass(ClasspathAnchor.class.getName());
+            var names = Runtime.getRuntime().availableProcessors() == 1
+                    ? List.of("first.png", "second.png") : List.of("first.png");
+            try {
+                assertThrows(InterruptedIOException.class, () -> ImageDecoding.readResources(anchor, names));
+                assertTrue(Thread.currentThread().isInterrupted());
+            } finally {
+                Thread.interrupted();
+            }
+            assertEquals(1, lookups.size());
+            assertTrue(lookups.get(0).endsWith("/first.png"));
         }
     }
 
