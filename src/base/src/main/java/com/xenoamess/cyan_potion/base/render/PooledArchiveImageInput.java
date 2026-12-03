@@ -11,7 +11,7 @@ import java.util.concurrent.atomic.AtomicReference;
  * Seekable memory cache for archive validation. The caller owns the entry stream.
  * At most one idle cache is retained, and concurrent readers each own their blocks.
  */
-final class PooledArchiveImageInput extends ImageInputStreamImpl {
+final class PooledArchiveImageInput extends ImageInputStreamImpl implements ImageSourceFailure {
     private static final int BLOCK_SIZE = 8192;
     private static final int CACHED_BLOCKS = 128;
     private static final AtomicReference<ArrayList<byte[]>> IDLE = new AtomicReference<>();
@@ -95,6 +95,11 @@ final class PooledArchiveImageInput extends ImageInputStreamImpl {
     @Override
     public boolean isCachedMemory() {
         return true;
+    }
+
+    @Override
+    public IOException sourceFailure() {
+        return failure;
     }
 
     @Override

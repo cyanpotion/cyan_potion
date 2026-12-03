@@ -24,6 +24,7 @@ import java.awt.image.BufferedImage;
 import java.awt.image.Raster;
 import java.io.BufferedInputStream;
 import java.io.File;
+import java.io.FilterInputStream;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
@@ -111,7 +112,7 @@ public final class ImageDecoding {
             var imageInput = ImageIO.createImageInputStream(file);
             return readOwnedImageInput(imageInput,
                     imageInput != null && imageInput.getClass() == FileImageInputStream.class
-                            ? (FileImageInputStream) imageInput : null, ImageDecoding::readWholeImage);
+                            ? (FileImageInputStream) imageInput : null, null, ImageDecoding::readWholeImage);
         }
         try (var input = connection.getInputStream()) {
             // The standard file connection uses the file length and also initializes unused headers.
@@ -133,7 +134,8 @@ public final class ImageDecoding {
             long openedLength = source.length();
             if (openedLength < 0 || openedLength > MAX_MEMORY_CACHE_BYTES) return read(input, openedLength);
             // Reader detection and any custom reader use the usual memory image input.
-            return readOwnedImageInput(new ImageInput(input), source, ImageDecoding::readWholeImage);
+            var tracked = new ImageSource(input);
+            return readOwnedImageInput(new ImageInput(tracked), source, tracked, ImageDecoding::readWholeImage);
         }
     }
 
@@ -306,7 +308,7 @@ public final class ImageDecoding {
         try {
             cache = new BufferedDiskImageInput(input, directory);
         } catch (IOException | SecurityException unavailable) {
-            if (directory == null) return readOwnedImageInput(ImageIO.createImageInputStream(input), decode);
+            if (directory == null) return readWithConfiguredStreamCache(input, decode);
             try {
                 cache = new BufferedDiskImageInput(input, null);
             } catch (IOException | SecurityException fallbackUnavailable) {
@@ -376,11 +378,14 @@ public final class ImageDecoding {
                 ? openRandomAccess(content) : null;
         if (access != null) {
             try (access; var input = new LocalImageInput(access, HEADER_READ_BUFFER_BYTES)) {
-                return readSize(input);
+                return readSize(input, null);
             }
         }
-        try (var source = content.getInputStream(); var input = new MemoryCacheImageInputStream(source)) {
-            return readSize(input);
+        try (var source = content.getInputStream()) {
+            var tracked = new ImageSource(source);
+            try (var input = new MemoryCacheImageInputStream(tracked)) {
+                return readSize(input, tracked);
+            }
         }
     }
 
@@ -424,9 +429,12 @@ public final class ImageDecoding {
         return false;
     }
 
-    private static Dimension readSize(ImageInputStream input) throws IOException {
+    private static Dimension readSize(ImageInputStream input, ImageSource source) throws IOException {
         var readers = ImageIO.getImageReaders(input);
-        if (!readers.hasNext()) return null;
+        if (!readers.hasNext()) {
+            checkProbeReadFailure(input, source);
+            return null;
+        }
         try (var cleanup = new ReaderCleanup()) {
             var reader = cleanup.track(readers.next());
             reader.setInput(input, true, true);
@@ -475,7 +483,10 @@ public final class ImageDecoding {
         try (var access = content.getRandomAccessContent(RandomAccessMode.READ);
              var input = new LocalImageInput(access)) {
             var readers = ImageIO.getImageReaders(input);
-            if (!readers.hasNext()) return null;
+            if (!readers.hasNext()) {
+                checkProbeReadFailure(input, null);
+                return null;
+            }
             try (var cleanup = new ReaderCleanup()) {
                 var reader = cleanup.track(readers.next());
                 if (!isJdkPngReader(reader)) return null;
@@ -520,17 +531,35 @@ public final class ImageDecoding {
 
     private static <T> T read(InputStream input, long size, ImageRead<T> decode) throws IOException {
         if (size < 0 || size > MAX_MEMORY_CACHE_BYTES) {
-            return readOwnedImageInput(createStreamCache(input), decode);
+            return readWithConfiguredStreamCache(input, decode);
         }
-        return readOwnedImageInput(new ImageInput(input), decode);
+        var tracked = new ImageSource(input);
+        return readOwnedImageInput(new ImageInput(tracked), null, tracked, decode);
     }
 
-    private static ImageInputStream createStreamCache(InputStream input) throws IOException {
-        File directory = ImageIO.getCacheDirectory();
-        if (directory == null || !ImageIO.getUseCache()) return ImageIO.createImageInputStream(input);
+    private static <T> T readWithConfiguredStreamCache(InputStream input, ImageRead<T> decode) throws IOException {
         var provider = firstStreamCacheProvider(input);
-        return isDefaultStreamCacheProvider(provider) ? createDefaultStreamCache(provider, input, directory)
-                : ImageIO.createImageInputStream(input);
+        if (!isDefaultStreamCacheProvider(provider)) {
+            return readOwnedImageInput(ImageIO.createImageInputStream(input), decode);
+        }
+
+        // Preserve the selected provider and its input stream type during reader discovery.
+        var tracked = new ImageSource(input);
+        File directory = ImageIO.getCacheDirectory();
+        boolean useCache = ImageIO.getUseCache();
+        var cache = useCache && directory != null ? createDefaultStreamCache(provider, tracked, directory)
+                : createStreamCacheWithImageIoErrors(provider, tracked, useCache, directory);
+        return readOwnedImageInput(cache, null, tracked, decode);
+    }
+
+    private static ImageInputStream createStreamCacheWithImageIoErrors(ImageInputStreamSpi provider,
+                                                                       InputStream source, boolean useCache,
+                                                                       File directory) throws IOException {
+        try {
+            return provider.createInputStreamInstance(source, useCache, directory);
+        } catch (IOException failure) {
+            throw new IIOException("Can't create cache file!", failure);
+        }
     }
 
     private static ImageInputStreamSpi firstStreamCacheProvider(InputStream input) {
@@ -553,18 +582,21 @@ public final class ImageDecoding {
     }
 
     private static <T> T readOwnedImageInput(ImageInputStream input, ImageRead<T> decode) throws IOException {
-        return readOwnedImageInput(input, null, decode);
+        return readOwnedImageInput(input, null, null, decode);
     }
 
     private static <T> T readOwnedImageInput(ImageInputStream input, FileImageInputStream source,
-                                            ImageRead<T> decode) throws IOException {
+                                            ImageSource tracked, ImageRead<T> decode) throws IOException {
         if (input == null) throw new IIOException("Can't create an ImageInputStream!");
         // Close the input before disposing the reader, including when discovery or setup fails.
         try (var cleanup = new ReaderCleanup()) {
             boolean decoding = false;
             try (input) {
                 var readers = ImageIO.getImageReaders(input);
-                if (!readers.hasNext()) return null;
+                if (!readers.hasNext()) {
+                    checkProbeReadFailure(input, tracked);
+                    return null;
+                }
                 var reader = cleanup.track(readers.next());
                 var parameters = reader.getDefaultReadParam();
                 // Discover readers on the original stream. Third-party readers may rely on its concrete type.
@@ -580,6 +612,15 @@ public final class ImageDecoding {
                 if (decoding) throw new IIOException(failure.toString(), failure);
                 throw failure;
             }
+        }
+    }
+
+    private static void checkProbeReadFailure(ImageInputStream input, ImageSource tracked) throws IIOException {
+        // ImageIO allows a format probe to decline input by throwing IOException.
+        var failure = tracked == null ? null : tracked.readFailure;
+        if (failure == null && input instanceof ImageSourceFailure recording) failure = recording.sourceFailure();
+        if (failure != null) {
+            throw new IIOException("Cannot read the image source during format detection", failure);
         }
     }
 
@@ -680,6 +721,35 @@ public final class ImageDecoding {
         }
     }
 
+    /** Records failures from the source read primitives while leaving ordinary EOF to the reader. */
+    private static final class ImageSource extends FilterInputStream {
+        private IOException readFailure;
+
+        ImageSource(InputStream source) {
+            super(source);
+        }
+
+        @Override
+        public int read() throws IOException {
+            try {
+                return in.read();
+            } catch (IOException failure) {
+                if (readFailure == null) readFailure = failure;
+                throw failure;
+            }
+        }
+
+        @Override
+        public int read(byte[] bytes, int offset, int length) throws IOException {
+            try {
+                return in.read(bytes, offset, length);
+            } catch (IOException failure) {
+                if (readFailure == null) readFailure = failure;
+                throw failure;
+            }
+        }
+    }
+
     // Guard repeated close calls if an installed reader closes the stream itself.
     private static final class ImageInput extends MemoryCacheImageInputStream {
         private boolean closed;
@@ -708,7 +778,7 @@ public final class ImageDecoding {
     }
 
     /** A seekable view with one read buffer. The caller owns the underlying input. */
-    private static final class LocalImageInput extends ImageInputStreamImpl {
+    private static final class LocalImageInput extends ImageInputStreamImpl implements ImageSourceFailure {
         private static final int MAX_BUFFER_BYTES = 32 * 1024;
 
         private final BlockReader readBlock;
@@ -717,6 +787,7 @@ public final class ImageDecoding {
         private long bufferStart;
         private int bufferedLength;
         private boolean closed;
+        private IOException readFailure;
 
         LocalImageInput(RandomAccessContent access) throws IOException {
             this(access, MAX_BUFFER_BYTES);
@@ -756,7 +827,12 @@ public final class ImageDecoding {
             if (streamPos < bufferStart || streamPos - bufferStart >= bufferedLength) {
                 bufferStart = streamPos;
                 bufferedLength = 0;
-                bufferedLength = readBlock.read(streamPos, buffer);
+                try {
+                    bufferedLength = readBlock.read(streamPos, buffer);
+                } catch (IOException failure) {
+                    if (readFailure == null) readFailure = failure;
+                    throw failure;
+                }
             }
             return Math.max(0, bufferedLength - (int) (streamPos - bufferStart));
         }
@@ -780,6 +856,11 @@ public final class ImageDecoding {
             System.arraycopy(buffer, (int) (streamPos - bufferStart), bytes, offset, count);
             streamPos += count;
             return count;
+        }
+
+        @Override
+        public IOException sourceFailure() {
+            return readFailure;
         }
 
         @Override

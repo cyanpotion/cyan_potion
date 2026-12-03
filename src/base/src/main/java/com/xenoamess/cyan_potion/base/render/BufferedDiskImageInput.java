@@ -11,7 +11,7 @@ import java.nio.file.StandardOpenOption;
 import java.util.Objects;
 
 /** A seekable, disk-backed view of an archive entry. The caller owns the source stream. */
-final class BufferedDiskImageInput extends ImageInputStreamImpl {
+final class BufferedDiskImageInput extends ImageInputStreamImpl implements ImageSourceFailure {
     private static final int BLOCK_BYTES = 64 * 1024;
 
     private final InputStream source;
@@ -112,6 +112,11 @@ final class BufferedDiskImageInput extends ImageInputStreamImpl {
 
     @Override
     public boolean isCachedFile() { return true; }
+
+    @Override
+    public IOException sourceFailure() {
+        return readFailure;
+    }
 
     @Override
     public void close() throws IOException {

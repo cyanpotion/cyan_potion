@@ -2,6 +2,7 @@ package com.xenoamess.cyan_potion.base.render;
 
 import com.xenoamess.cyan_potion.base.memory.ResourceInfo;
 import com.xenoamess.cyan_potion.base.memory.ResourceManager;
+import org.apache.commons.vfs2.FileContent;
 import org.apache.commons.vfs2.VFS;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -29,6 +30,8 @@ import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InterruptedIOException;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Proxy;
 import java.net.URI;
 import java.net.URL;
 import java.net.URLClassLoader;
@@ -53,6 +56,7 @@ import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
 import java.util.zip.CRC32;
 import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -432,6 +436,114 @@ class PictureTextureTest {
                 return name.endsWith("/picture.png") ? resource : super.getResource(name);
             }
         };
+    }
+
+    @Test
+    void reportsZipReadFailuresDuringFormatDetection(@TempDir Path directory) throws IOException {
+        var picture = directory.resolve("picture.png");
+        writePicture(picture);
+        byte[] image = Files.readAllBytes(picture);
+        var zip = directory.resolve("images.zip");
+        try (var output = new ZipOutputStream(Files.newOutputStream(zip))) {
+            for (int encodedLength : new int[]{image.length, 192 * 1024}) {
+                output.putNextEntry(new ZipEntry(encodedLength + ".png"));
+                output.write(Arrays.copyOf(image, encodedLength));
+                output.closeEntry();
+            }
+        }
+
+        for (int encodedLength : new int[]{image.length, 192 * 1024}) {
+            try (var resource = VFS.getManager().resolveFile("zip:" + zip.toUri() + "!/" + encodedLength + ".png")) {
+                var content = resource.getContent();
+                for (ProbeOperation operation : List.<ProbeOperation>of(
+                        ImageDecoding::read, ImageDecoding::readSize, ImageDecoding::readValidatedSize)) {
+                    var failure = new IOException("Unable to read the archive entry");
+                    var input = new FailingImageSource(Arrays.copyOf(image, 5), failure);
+                    var errored = replaceImageSource(content, input);
+                    assertSame(failure, assertThrows(IIOException.class, () -> operation.read(errored)).getCause());
+                    assertTrue(input.closed);
+
+                    var unknown = replaceImageSource(content, new ByteArrayInputStream(new byte[]{47}));
+                    assertNull(operation.read(unknown));
+                }
+                assertEquals(new Dimension(2, 1), ImageDecoding.readValidatedSize(content));
+                assertFalse(content.isOpen());
+            }
+        }
+    }
+
+    @Test
+    void preservesSourceReadFailuresWithConfiguredDiskCaching(@TempDir Path directory) throws Exception {
+        Path classes = directory.resolve("classes");
+        copyClasspathAnchor(classes);
+        Path cache = Files.createDirectory(directory.resolve("cache"));
+        boolean oldUseCache = ImageIO.getUseCache();
+        var oldCache = ImageIO.getCacheDirectory();
+        var failure = new IOException("Unable to read the classpath resource");
+        var source = new FailingImageSource(new byte[0], failure);
+        URL resource = new URL(null, "picture:unavailable", new URLStreamHandler() {
+            @Override
+            protected URLConnection openConnection(URL url) {
+                return new URLConnection(url) {
+                    @Override public void connect() { }
+                    @Override public InputStream getInputStream() { return source; }
+                };
+            }
+        });
+        try (var loader = pictureResourceLoader(classes, resource)) {
+            ImageIO.setUseCache(true);
+            ImageIO.setCacheDirectory(cache.toFile());
+            Class<?> anchor = loader.loadClass(ClasspathAnchor.class.getName());
+            var reported = assertThrows(IIOException.class, () -> ImageDecoding.readResource(anchor, "picture.png"));
+            assertSame(failure, reported.getCause().getCause());
+            assertTrue(source.closed);
+            try (var files = Files.list(cache)) {
+                assertEquals(0, files.count());
+            }
+        } finally {
+            ImageIO.setUseCache(oldUseCache);
+            ImageIO.setCacheDirectory(oldCache);
+        }
+    }
+
+    @FunctionalInterface
+    private interface ProbeOperation {
+        Object read(FileContent content) throws IOException;
+    }
+
+    private static FileContent replaceImageSource(FileContent content, InputStream input) {
+        return FileContent.class.cast(Proxy.newProxyInstance(FileContent.class.getClassLoader(),
+                new Class<?>[]{FileContent.class}, (proxy, method, args) -> {
+                    if (method.getName().equals("getInputStream")) return input;
+                    try {
+                        return method.invoke(content, args);
+                    } catch (InvocationTargetException failure) {
+                        throw failure.getCause();
+                    }
+                }));
+    }
+
+    private static final class FailingImageSource extends InputStream {
+        private final ByteArrayInputStream prefix;
+        private final IOException failure;
+        private boolean closed;
+
+        FailingImageSource(byte[] prefix, IOException failure) {
+            this.prefix = new ByteArrayInputStream(prefix);
+            this.failure = failure;
+        }
+
+        @Override
+        public int read() throws IOException {
+            int value = prefix.read();
+            if (value < 0) throw failure;
+            return value;
+        }
+
+        @Override
+        public void close() {
+            closed = true;
+        }
     }
 
     @Test
