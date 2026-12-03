@@ -41,6 +41,7 @@ public final class AutomationBridge implements AutoCloseable {
     private static final System.Logger LOGGER = System.getLogger(AutomationBridge.class.getName());
     private static final long REQUEST_TIMEOUT_NANOS = TimeUnit.SECONDS.toNanos(10);
     private static final Duration SCREENSHOT_CAPTURE_TIMEOUT = Duration.ofSeconds(20);
+    private static final int JOB_QUEUE_LIMIT = 128;
     public static final ObjectMapper JSON = new ObjectMapper();
     static final String EVENT_STREAM_HEADER = "Cyan-Potion-Event-Stream";
     static final String EVENT_GAP_HEADER = "Cyan-Potion-First-Retained-Event";
@@ -63,7 +64,9 @@ public final class AutomationBridge implements AutoCloseable {
     private final HttpServer server;
     private final java.util.concurrent.ExecutorService workers;
     private final Thread shutdownHook;
-    private final ArrayBlockingQueue<Job> jobs = new ArrayBlockingQueue<>(128);
+    // The bridge monitor guards the queue and updates to its idle fast path.
+    private final ArrayDeque<Job> jobs = new ArrayDeque<>(JOB_QUEUE_LIMIT);
+    private volatile boolean jobsPending;
     private final Semaphore screenshotSlots = new Semaphore(2);
     private final ArrayDeque<ObjectNode> events = new ArrayDeque<>();
     private final String eventStreamId = UUID.randomUUID().toString();
@@ -335,7 +338,9 @@ public final class AutomationBridge implements AutoCloseable {
     }
 
     private synchronized boolean enqueue(Job job) {
-        if (closed || !jobs.offer(job)) return false;
+        if (closed || jobs.size() == JOB_QUEUE_LIMIT) return false;
+        jobs.addLast(job);
+        jobsPending = true;
         if (screenshotDraw != null && isScreenshot(job) && job.remainingNanos(System.nanoTime()) > 0) {
             for (Job queued : jobs) {
                 if (!isScreenshot(queued)) return true;
@@ -358,7 +363,7 @@ public final class AutomationBridge implements AutoCloseable {
             return null;
         }
         if (mode == DrainMode.AFTER_DRAW && screenshotDraw == null) startScreenshotDraw(now);
-        jobs.remove();
+        removeFirstJob();
         job.draw = mode == DrainMode.AFTER_DRAW ? screenshotDraw : null;
         job.owner = Thread.currentThread();
         job.startedAt = now;
@@ -371,10 +376,15 @@ public final class AutomationBridge implements AutoCloseable {
         if (closed) return null;
         Job job = jobs.peek();
         while (job != null && job.remainingNanos(now) <= 0) {
-            jobs.remove();
+            removeFirstJob();
             job = jobs.peek();
         }
         return job;
+    }
+
+    private void removeFirstJob() {
+        jobs.removeFirst();
+        if (jobs.isEmpty()) jobsPending = false;
     }
 
     private synchronized boolean cancelBeforeStart(Job job) {
@@ -382,6 +392,7 @@ public final class AutomationBridge implements AutoCloseable {
             return false;
         }
         jobs.remove(job);
+        if (jobs.isEmpty()) jobsPending = false;
         job.result.cancel(false);
         return true;
     }
@@ -428,13 +439,14 @@ public final class AutomationBridge implements AutoCloseable {
 
     /** Call once per frame, on the thread which owns game state and the GL context. */
     public void drain() {
-        drain(DrainMode.ALL, null);
+        if (jobsPending) drain(DrainMode.ALL, null);
     }
 
     /** Runs queued requests up to the first screenshot, which must observe the upcoming draw. */
     public boolean drainBeforeDraw() {
+        if (!jobsPending) return false;
         drain(DrainMode.BEFORE_DRAW, null);
-        return isScreenshot(jobs.peek()) && markScreenshotDraw();
+        return jobsPending && markScreenshotDraw();
     }
 
     private synchronized boolean markScreenshotDraw() {
@@ -661,6 +673,11 @@ public final class AutomationBridge implements AutoCloseable {
             }
             closed = true;
             finishScreenshotDraw();
+            Job job;
+            while ((job = jobs.pollFirst()) != null) {
+                job.result.completeExceptionally(new IllegalStateException("Engine closed"));
+            }
+            jobsPending = false;
         }
         // HTTP shutdown can consume an interrupt while waiting for its dispatcher.
         boolean interruptedOnEntry = Thread.interrupted();
@@ -670,8 +687,6 @@ public final class AutomationBridge implements AutoCloseable {
             } catch (IllegalStateException | SecurityException ignored) {
                 // JVM shutdown or restricted hook access must not stop session cleanup.
             }
-            Job job;
-            while ((job = jobs.poll()) != null) job.result.completeExceptionally(new IllegalStateException("Engine closed"));
             server.stop(0);
             workers.shutdownNow();
             try {

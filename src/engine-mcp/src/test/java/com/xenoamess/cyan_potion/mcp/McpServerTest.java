@@ -1661,8 +1661,16 @@ class McpServerTest {
         field.setAccessible(true);
         Queue<?> queue = (Queue<?>) field.get(bridge);
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
-        while (queue.size() < count && System.nanoTime() < deadline) LockSupport.parkNanos(100_000);
-        assertEquals(count, queue.size(), "HTTP requests did not enter the frame queue");
+        while (true) {
+            synchronized (bridge) {
+                int size = queue.size();
+                if (size >= count || System.nanoTime() >= deadline) {
+                    assertEquals(count, size, "HTTP requests did not enter the frame queue");
+                    return;
+                }
+            }
+            LockSupport.parkNanos(100_000);
+        }
     }
 
     @Test void expiredScreenshotsCannotStartWhileHttpCancellationWaits(@TempDir Path directory) throws Exception {
