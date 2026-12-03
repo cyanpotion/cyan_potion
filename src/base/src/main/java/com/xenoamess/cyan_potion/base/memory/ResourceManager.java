@@ -895,7 +895,10 @@ public class ResourceManager extends SubManager {
     public record Usage(long residentBytes, int residentResources, long registeredResourceKeys) { }
 
     public synchronized Usage usage() {
-        long keys = defaultResourcesURIMap.values().stream().mapToLong(ConcurrentHashMap::mappingCount).sum();
+        long keys = 0;
+        for (var registrations : defaultResourcesURIMap.values()) {
+            keys += registrations.mappingCount();
+        }
         return new Usage(totalMemorySize, residentSizes.size(), keys);
     }
 
