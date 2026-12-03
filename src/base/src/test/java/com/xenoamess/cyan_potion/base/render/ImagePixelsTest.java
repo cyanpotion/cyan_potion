@@ -28,6 +28,7 @@ class ImagePixelsTest {
                 new BufferedImage(17, 11, BufferedImage.TYPE_INT_ARGB_PRE),
                 new BufferedImage(17, 11, BufferedImage.TYPE_3BYTE_BGR),
                 new BufferedImage(17, 11, BufferedImage.TYPE_BYTE_INDEXED, indexed),
+                new BufferedImage(17, 11, BufferedImage.TYPE_BYTE_BINARY, indexed),
                 new BufferedImage(wide, wide.createCompatibleWritableRaster(17, 11), false, null));
 
         for (BufferedImage image : images) {

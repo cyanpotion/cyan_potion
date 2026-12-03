@@ -5,6 +5,7 @@ import java.awt.image.BufferedImage;
 import java.awt.image.ComponentColorModel;
 import java.awt.image.DataBuffer;
 import java.awt.image.DirectColorModel;
+import java.awt.image.IndexColorModel;
 import java.awt.image.Raster;
 import java.util.Objects;
 
@@ -43,6 +44,14 @@ public final class ImagePixels {
             return byteAlphaBounds(alpha, x, y, width, height, minimumAlpha);
         }
 
+        IndexColorModel palette = null;
+        Raster indexed = null;
+        if (alpha == null && image.getClass() == BufferedImage.class
+                && (image.getType() == BufferedImage.TYPE_BYTE_INDEXED || image.getType() == BufferedImage.TYPE_BYTE_BINARY)
+                && image.getColorModel().getClass() == IndexColorModel.class) {
+            palette = (IndexColorModel) image.getColorModel();
+            indexed = image.getRaster();
+        }
         int[] samples = new int[width];
         int left = width;
         int right = -1;
@@ -51,6 +60,11 @@ public final class ImagePixels {
         for (int row = 0; row < height; row++) {
             if (alpha != null) {
                 alpha.getSamples(x, y + row, width, 1, 0, samples);
+            } else if (palette != null) {
+                indexed.getSamples(x, y + row, width, 1, 0, samples);
+                for (int column = 0; column < width; column++) {
+                    samples[column] = palette.getAlpha(samples[column]);
+                }
             } else {
                 for (int column = 0; column < width; column++) {
                     samples[column] = image.getRGB(x + column, y + row) >>> 24;
