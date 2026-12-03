@@ -18,6 +18,7 @@ import javax.imageio.spi.ImageReaderSpi;
 import javax.imageio.stream.FileImageInputStream;
 import javax.imageio.stream.ImageInputStream;
 import javax.imageio.stream.MemoryCacheImageInputStream;
+import java.awt.Dimension;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.FileNotFoundException;
@@ -104,6 +105,27 @@ class PictureTextureTest {
                 assertEquals(-1, texture.getGlTexture2DInt());
             }
             assertTrue(resources.getInMemoryResources().isEmpty());
+        }
+    }
+
+    @Test
+    void readsDimensionsAfterLargeJpegMetadataAndReleasesTheFile(@TempDir Path directory) throws IOException {
+        Path jpeg = directory.resolve("source.jpg");
+        assertTrue(ImageIO.write(new BufferedImage(37, 19, BufferedImage.TYPE_INT_RGB), "jpeg", jpeg.toFile()));
+        byte[] image = Files.readAllBytes(jpeg);
+        byte[] metadata = new byte[48 * 1024];
+        Path padded = directory.resolve("padded.jpg");
+        try (var output = Files.newOutputStream(padded)) {
+            output.write(image, 0, 2);
+            // Insert an APP15 segment after the JPEG start marker, before the frame header.
+            byte[] marker = ByteBuffer.allocate(4).putShort((short) 0xffef).putShort((short) (metadata.length + 2)).array();
+            output.write(marker);
+            output.write(metadata);
+            output.write(image, 2, image.length - 2);
+        }
+        try (var file = ResourceManager.resolveFile(padded.toUri().toString())) {
+            assertEquals(new Dimension(37, 19), ImageDecoding.readSize(file.getContent()));
+            Files.move(padded, directory.resolve("read.jpg"));
         }
     }
 

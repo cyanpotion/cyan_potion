@@ -48,6 +48,7 @@ public final class ImageDecoding {
     private static final long MAX_MEMORY_CACHE_BYTES = 4L * 1024 * 1024;
     private static final int MIN_SEEKABLE_FILE_BYTES = 128 * 1024;
     private static final int ARCHIVE_READ_BUFFER_BYTES = 64 * 1024;
+    private static final int HEADER_READ_BUFFER_BYTES = 512;
     private static final int PNG_INTERLACE_OFFSET = 28;
     private static final int BATCH_WORKERS = 2;
     private static final int BATCH_STALL_SECONDS = 5;
@@ -305,20 +306,11 @@ public final class ImageDecoding {
      * @throws IOException if the file cannot be read or decoded
      */
     public static BufferedImage read(FileContent content) throws IOException {
-        var file = content.getFile();
-        if ("file".equals(file.getName().getScheme())
-                && file.getFileSystem().hasCapability(Capability.RANDOM_ACCESS_READ)) {
-            RandomAccessContent access;
-            try {
-                access = content.getRandomAccessContent(RandomAccessMode.READ);
-            } catch (FileSystemException unavailable) {
-                return readStream(content);
-            }
-            try (access; var input = new LocalImageInput(access)) {
-                return ImageIO.read(input);
-            }
+        var access = openLocalRandomAccess(content);
+        if (access == null) return readStream(content);
+        try (access; var input = new LocalImageInput(access)) {
+            return ImageIO.read(input);
         }
-        return readStream(content);
     }
 
     /**
@@ -329,16 +321,37 @@ public final class ImageDecoding {
      * @throws IOException if the input or dimensions cannot be read
      */
     public static Dimension readSize(FileContent content) throws IOException {
-        try (var source = content.getInputStream(); var input = new MemoryCacheImageInputStream(source)) {
-            var readers = ImageIO.getImageReaders(input);
-            if (!readers.hasNext()) return null;
-            var reader = readers.next();
-            try {
-                reader.setInput(input, true, true);
-                return new Dimension(reader.getWidth(0), reader.getHeight(0));
-            } finally {
-                reader.dispose();
+        var access = openLocalRandomAccess(content);
+        if (access != null) {
+            try (access; var input = new LocalImageInput(access, HEADER_READ_BUFFER_BYTES)) {
+                return readSize(input);
             }
+        }
+        try (var source = content.getInputStream(); var input = new MemoryCacheImageInputStream(source)) {
+            return readSize(input);
+        }
+    }
+
+    private static RandomAccessContent openLocalRandomAccess(FileContent content) {
+        var file = content.getFile();
+        if (!"file".equals(file.getName().getScheme())
+                || !file.getFileSystem().hasCapability(Capability.RANDOM_ACCESS_READ)) return null;
+        try {
+            return content.getRandomAccessContent(RandomAccessMode.READ);
+        } catch (FileSystemException unavailable) {
+            return null;
+        }
+    }
+
+    private static Dimension readSize(ImageInputStream input) throws IOException {
+        var readers = ImageIO.getImageReaders(input);
+        if (!readers.hasNext()) return null;
+        var reader = readers.next();
+        try {
+            reader.setInput(input, true, true);
+            return new Dimension(reader.getWidth(0), reader.getHeight(0));
+        } finally {
+            reader.dispose();
         }
     }
 
@@ -533,25 +546,29 @@ public final class ImageDecoding {
         private boolean closed;
 
         LocalImageInput(RandomAccessContent access) throws IOException {
-            this(blockReader(access), access::length);
+            this(access, MAX_BUFFER_BYTES);
+        }
+
+        LocalImageInput(RandomAccessContent access, int bufferBytes) throws IOException {
+            this(blockReader(access), access::length, bufferBytes);
         }
 
         LocalImageInput(ImageInputStream input, FileImageInputStream source) throws IOException {
             this((position, bytes) -> {
                 source.seek(position);
                 return source.read(bytes);
-            }, source::length);
+            }, source::length, MAX_BUFFER_BYTES);
             seek(input.getStreamPosition());
             flushBefore(input.getFlushedPosition());
             setBitOffset(input.getBitOffset());
             setByteOrder(input.getByteOrder());
         }
 
-        private LocalImageInput(BlockReader readBlock, SourceLength sourceLength) {
+        private LocalImageInput(BlockReader readBlock, SourceLength sourceLength, int bufferBytes) {
             this.readBlock = readBlock;
             this.sourceLength = sourceLength;
             long length = length();
-            buffer = new byte[length < 0 ? MAX_BUFFER_BYTES : (int) Math.min(MAX_BUFFER_BYTES, Math.max(1, length))];
+            buffer = new byte[length < 0 ? bufferBytes : (int) Math.min(bufferBytes, Math.max(1, length))];
         }
 
         private static BlockReader blockReader(RandomAccessContent access) throws IOException {
