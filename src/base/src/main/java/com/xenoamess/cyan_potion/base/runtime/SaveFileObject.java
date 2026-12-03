@@ -95,6 +95,8 @@ public class SaveFileObject {
     static final String STATUS_FILE_NAME = "status";
     private static final String SLOT_LOCK_FILE_NAME = ".save-slot.lock";
     private static final long WINDOWS_LOCK_RETRY_NANOS = TimeUnit.MILLISECONDS.toNanos(1);
+    private static final long WINDOWS_FAST_LOCK_WAIT_NANOS = TimeUnit.MILLISECONDS.toNanos(64);
+    private static final long WINDOWS_SLOW_LOCK_RETRY_NANOS = TimeUnit.MILLISECONDS.toNanos(8);
     private static final int VALID_ALTERNATE_GENERATION_MASK = (1 << SAVE_FILE_OBJECT_NUM) - 1;
     private static volatile StatusReadConfig statusReadConfig;
 
@@ -591,6 +593,7 @@ public class SaveFileObject {
             return channel.lock(0, Long.MAX_VALUE, shared);
         }
         // A blocking Windows file lock can also block the thread that interrupts its waiter.
+        long firstMissAt = 0;
         while (!Thread.currentThread().isInterrupted()) {
             FileLock access = channel.tryLock(0, Long.MAX_VALUE, shared);
             if (access != null) {
@@ -598,7 +601,10 @@ public class SaveFileObject {
                 // The enclosing resource closes the channel and releases a lock won during interruption.
                 break;
             }
-            LockSupport.parkNanos(WINDOWS_LOCK_RETRY_NANOS);
+            long now = System.nanoTime();
+            if (firstMissAt == 0) firstMissAt = now;
+            LockSupport.parkNanos(now - firstMissAt < WINDOWS_FAST_LOCK_WAIT_NANOS
+                    ? WINDOWS_LOCK_RETRY_NANOS : WINDOWS_SLOW_LOCK_RETRY_NANOS);
         }
         throw new FileLockInterruptionException();
     }
