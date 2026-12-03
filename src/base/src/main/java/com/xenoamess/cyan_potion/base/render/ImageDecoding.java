@@ -339,7 +339,7 @@ public final class ImageDecoding {
      * @throws IOException if the file cannot be read or decoded
      */
     public static BufferedImage read(FileContent content) throws IOException {
-        return read(content, ImageDecoding::readWholeImage);
+        return read(content, ImageDecoding::readWholeImage, false);
     }
 
     /**
@@ -352,12 +352,12 @@ public final class ImageDecoding {
      * @throws IOException if the input cannot be read or decoded
      */
     public static Dimension readValidatedSize(FileContent content) throws IOException {
-        return read(content, ImageDecoding::readDecodedSize);
+        return read(content, ImageDecoding::readDecodedSize, true);
     }
 
-    private static <T> T read(FileContent content, ImageRead<T> decode) throws IOException {
+    private static <T> T read(FileContent content, ImageRead<T> decode, boolean validation) throws IOException {
         var access = supportsBufferedLocalRead(content) ? openRandomAccess(content) : null;
-        if (access == null) return readStream(content, decode);
+        if (access == null) return readStream(content, decode, validation);
         try (access) {
             return readOwnedImageInput(new LocalImageInput(access), decode);
         }
@@ -493,7 +493,8 @@ public final class ImageDecoding {
         }
     }
 
-    private static <T> T readStream(FileContent content, ImageRead<T> decode) throws IOException {
+    private static <T> T readStream(FileContent content, ImageRead<T> decode, boolean validation)
+            throws IOException {
         var file = content.getFile();
         boolean archive = file.getFileSystem() instanceof ZipFileSystem;
         long size = -1;
@@ -505,6 +506,10 @@ public final class ImageDecoding {
             }
         }
         try (var input = content.getInputStream()) {
+            if (archive && validation && size >= MIN_SEEKABLE_FILE_BYTES && size <= MAX_MEMORY_CACHE_BYTES
+                    && !hasCustomImageReaders() && isDefaultStreamCacheProvider(firstStreamCacheProvider(input))) {
+                return readOwnedImageInput(new PooledArchiveImageInput(input), decode);
+            }
             return archive ? readArchive(input, size, decode) : read(input, size, decode);
         }
     }
@@ -628,7 +633,8 @@ public final class ImageDecoding {
 
     private static boolean supportsPngHeaderProbe(ImageInputStream input) {
         return input.getClass().getModule() == ImageIO.class.getModule()
-                || input instanceof ImageInput || input instanceof LocalImageInput || input instanceof BufferedDiskImageInput;
+                || input instanceof ImageInput || input instanceof LocalImageInput || input instanceof BufferedDiskImageInput
+                || input instanceof PooledArchiveImageInput;
     }
 
     private static int nonInterlacedPngColorType8(ImageInputStream input) throws IOException {
