@@ -122,7 +122,7 @@
         <!---->
         <!---->
         <!--maven plugins versions-->
-        <junit-jupiter.version>5.14.4</junit-jupiter.version>
+        <junit-jupiter.version>5.14.5</junit-jupiter.version>
         <maven-compiler-plugin.version>3.16.0</maven-compiler-plugin.version>
         <maven-dependency-plugin.version>3.11.0</maven-dependency-plugin.version>
         <maven-clean-plugin.version>3.5.0</maven-clean-plugin.version>
