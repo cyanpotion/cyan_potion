@@ -23,12 +23,11 @@ Spine module using:
 Use mvnw.cmd on Windows. The desktop rendering tests require a native interactive session
 and should be run separately from the headless build.
 
-This repository is the source of truth for the shared engine modules. Make engine fixes here
-first. Keep the existing module paths under src/ and use a real Git merge to bring a verified
-upstream commit into Civilization. The downstream sync guide documents the audited paths and
-the verification command.
+Develop, verify, and publish shared engine changes on `master`. Push the verified engine
+commit to Cyan Potion `master` first. Then update the `engine/cyan_potion` submodule pin
+on the game repository's `master` and verify the integrated build.
 
-[Downstream sync guide](https://github.com/xenoamess-s-civilization/xenoamess-s-civilization/blob/master/docs/engine-upstream-sync.md)
+[Game and engine development guide](https://github.com/xenoamess-s-civilization/xenoamess-s-civilization/blob/master/docs/engine-submodule.md)
 
 Introduction
 ----------
