@@ -12,7 +12,7 @@
     <artifactId>engine-spine</artifactId>
     <description>Optional Spine 4.2 renderer for cyan_potion desktop windows.</description>
     <properties>
-        <spine.version>4.2.12</spine.version>
+        <spine.version>4.3.5</spine.version>
         <gdx.version>1.14.2</gdx.version>
     </properties>
     <dependencies>
