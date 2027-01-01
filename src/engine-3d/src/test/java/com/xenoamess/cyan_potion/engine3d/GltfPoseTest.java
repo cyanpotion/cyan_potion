@@ -2,6 +2,8 @@ package com.xenoamess.cyan_potion.engine3d;
 
 import de.javagl.jgltf.model.GltfModels;
 import de.javagl.jgltf.model.NodeModel;
+import de.javagl.jgltf.model.impl.DefaultMeshModel;
+import de.javagl.jgltf.model.impl.DefaultNodeModel;
 import de.javagl.jgltf.model.io.GltfAssetReader;
 import org.joml.Vector3f;
 import org.junit.jupiter.api.Test;
@@ -15,6 +17,24 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 class GltfPoseTest {
+    @Test
+    void loadsNodeMatrixAndRestoresNodeWeightsOverMeshDefaults() {
+        var mesh = new DefaultMeshModel();
+        mesh.setWeights(new double[]{0.25});
+        var node = new DefaultNodeModel();
+        node.addMeshModel(mesh);
+        node.setMatrix(new double[]{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 1.5, -2, 0.75, 1});
+        assertArrayEquals(new float[]{0.25f}, new GltfPose(node, null).weights());
+
+        node.setWeights(new double[]{0.6});
+        var pose = new GltfPose(node, null);
+        pose.evaluate(1);
+        assertPosition(pose, 1.5f, -2, 0.75f);
+        pose.weights()[0] = 0;
+        pose.reset();
+        assertArrayEquals(new float[]{0.6f}, pose.weights());
+    }
+
     @Test
     void samplesJointAnimationAndSparseMorphsInAStandaloneAsset() throws Exception {
         var fixture = getClass().getResource("/sparse-skinned-triangle.gltf");

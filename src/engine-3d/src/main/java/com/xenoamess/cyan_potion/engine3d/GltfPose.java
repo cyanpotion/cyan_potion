@@ -9,6 +9,8 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 
+import static com.xenoamess.cyan_potion.engine3d.GltfAccess.floats;
+
 final class GltfPose {
     final Matrix4f global = new Matrix4f();
     private final Matrix4f local = new Matrix4f();
@@ -20,24 +22,21 @@ final class GltfPose {
 
     GltfPose(NodeModel node, GltfPose parent) {
         this.parent = parent;
-        matrix = node.getMatrix();
-        float[] weights = node.getWeights();
-        if (weights == null && !node.getMeshModels().isEmpty()) {
-            var mesh = node.getMeshModels().get(0);
-            weights = mesh.getWeights();
-            if (weights == null) {
-                weights = new float[mesh.getMeshPrimitiveModels().get(0).getTargets().size()];
-            }
-        }
+        matrix = node.getMatrix() == null ? null : floats(node.getMatrix());
         rest = new float[][] {
-                orDefault(node.getTranslation(), 0, 0, 0), orDefault(node.getRotation(), 0, 0, 0, 1),
-                orDefault(node.getScale(), 1, 1, 1), orDefault(weights)
+                floats(node.getTranslation(), 0, 0, 0), floats(node.getRotation(), 0, 0, 0, 1),
+                floats(node.getScale(), 1, 1, 1), initialWeights(node)
         };
         values = Arrays.stream(rest).map(float[]::clone).toArray(float[][]::new);
     }
 
-    private static float[] orDefault(float[] value, float... fallback) {
-        return value == null ? fallback : value;
+    private static float[] initialWeights(NodeModel node) {
+        if (node.getWeights() != null || node.getMeshModels().isEmpty()) {
+            return floats(node.getWeights());
+        }
+        var mesh = node.getMeshModels().get(0);
+        return mesh.getWeights() == null ? new float[mesh.getMeshPrimitiveModels().get(0).getTargets().size()]
+                : floats(mesh.getWeights());
     }
 
     float[] weights() {
@@ -100,7 +99,7 @@ final class GltfPose {
                 default -> throw new IllegalArgumentException("Unsupported glTF animation path " + channel.getPath());
             };
             var sampler = channel.getSampler();
-            return new Channel(GltfAccess.floats(sampler.getOutput()), GltfAccess.floats(sampler.getInput()),
+            return new Channel(floats(sampler.getOutput()), floats(sampler.getInput()),
                     pose.values[path], path == 1, sampler.getInterpolation());
         }
 

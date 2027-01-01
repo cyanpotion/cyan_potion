@@ -48,6 +48,18 @@ final class GltfAccess {
         throw new IllegalArgumentException("Expected an integer glTF accessor");
     }
 
+    // JglTF 3 exposes JSON properties as doubles. Convert once when loading the model.
+    static float[] floats(double[] values, float... fallback) {
+        if (values == null) {
+            return fallback;
+        }
+        float[] result = new float[values.length];
+        for (int i = 0; i < values.length; i++) {
+            result[i] = (float) values[i];
+        }
+        return result;
+    }
+
     static float[] floats(AccessorModel model) {
         var reader = new GltfAccess(model);
         int components = model.getElementType().getNumComponents();
