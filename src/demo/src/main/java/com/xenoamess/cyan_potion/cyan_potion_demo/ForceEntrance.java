@@ -25,6 +25,7 @@
 package com.xenoamess.cyan_potion.cyan_potion_demo;
 
 import com.xenoamess.cyan_potion.base.GameManager;
+import com.xenoamess.cyan_potion.base.setting_file.SettingsFiles;
 import com.xenoamess.cyan_potion.base.io.AtomicFile;
 import com.xenoamess.x8l.X8lTree;
 import com.xenoamess.x8l.dealers.JsonDealer;
@@ -55,19 +56,19 @@ public class ForceEntrance {
      */
     public static void main(String[] args) {
         Map<String, String> argsMap = GameManager.generateArgsMap(args);
-        argsMap.putIfAbsent("SettingFilePath", SETTINGS_BASE + ".x8l");
+        argsMap.computeIfAbsent("SettingFilePath", key -> SettingsFiles.defaultPath(SETTINGS_BASE));
         System.out.println(argsMap);
         new GameManager(argsMap).startup();
     }
 
     /**
-     * Exports the default X8L demo settings as JSON and XML.
+     * Exports legacy X8L as .legacy.json and .xml without replacing the active JSON settings.
      *
      * @throws UncheckedIOException if the settings cannot be read or exported
      */
     public static void generateJsonAndXml() {
         try {
-            Path json = exportTarget(".json");
+            Path json = exportTarget(".legacy.json");
             Path xml = exportTarget(".xml");
             X8lTree x8lTree = X8lTree.load(Path.of(SETTINGS_BASE + ".x8l"));
             x8lTree.trimForce();

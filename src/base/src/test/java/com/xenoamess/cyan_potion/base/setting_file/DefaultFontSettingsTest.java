@@ -24,7 +24,7 @@ class DefaultFontSettingsTest {
     void derivesPathsFromAResourceDirectoryWithoutATrailingSeparator() {
         GameSettings settings = readCommonSettings("defaultResourcesFolderPath=custom-assets");
         assertEquals("custom-assets/", settings.getDefaultResourcesFolderPath());
-        assertEquals("custom-assets/text/text.x8l", settings.getTextFilePath());
+        assertEquals("custom-assets/i18n/languages.json", settings.getTextFilePath());
         assertEquals("custom-assets/shaders/", settings.getShaderFolderPath());
         assertEquals("custom-assets/www/icon/icon.png", settings.getIconFilePath());
         assertEquals("custom-assets/www/fonts/SourceHanSans-Normal.ttc",
@@ -35,22 +35,22 @@ class DefaultFontSettingsTest {
     void retainsTheSpellingOfFileUriAndDriveRelativeResourceRoots() {
         GameSettings uriSettings = readCommonSettings("defaultResourcesFolderPath=file:///assets%%20and%%25");
         assertEquals("file:///assets%20and%25/", uriSettings.getDefaultResourcesFolderPath());
-        assertEquals("file:///assets%20and%25/text/text.x8l", uriSettings.getTextFilePath());
+        assertEquals("file:///assets%20and%25/i18n/languages.json", uriSettings.getTextFilePath());
 
         GameSettings driveSettings = readCommonSettings("defaultResourcesFolderPath=C:");
         assertEquals("C:", driveSettings.getDefaultResourcesFolderPath());
-        assertEquals("C:text/text.x8l", driveSettings.getTextFilePath());
+        assertEquals("C:i18n/languages.json", driveSettings.getTextFilePath());
 
         GameSettings windowsSettings = readCommonSettings("defaultResourcesFolderPath=C:\\assets\\");
         assertEquals("C:\\assets\\", windowsSettings.getDefaultResourcesFolderPath());
-        assertEquals("C:\\assets\\text/text.x8l", windowsSettings.getTextFilePath());
+        assertEquals("C:\\assets\\i18n/languages.json", windowsSettings.getTextFilePath());
     }
 
     @Test
     void usesWorkingDirectoryPathsForAnEmptyResourceRoot() {
         GameSettings settings = readCommonSettings("defaultResourcesFolderPath");
         assertEquals("", settings.getDefaultResourcesFolderPath());
-        assertEquals("text/text.x8l", settings.getTextFilePath());
+        assertEquals("i18n/languages.json", settings.getTextFilePath());
     }
 
     @Test

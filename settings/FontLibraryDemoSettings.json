@@ -1,0 +1,28 @@
+{
+  "settingFormatVersion": "0.3.0",
+  "commonSettings": {
+    "gameName": "CyanPotionFontLibraryDemo",
+    "titleTextID": "demo.fonts.title",
+    "language": "auto",
+    "runWithSteam": false,
+    "logoClassName": "com.xenoamess.cyan_potion.demo.FontLibraryScene"
+  },
+  "views": {
+    "logicWindowWidth": 960,
+    "logicWindowHeight": 660,
+    "realWindowWidth": 960,
+    "realWindowHeight": 660
+  },
+  "debug": true,
+  "codePlugins": [
+    {
+      "rightAfterResourceManagerCreate": "SimpleFunctionObject:com.xenoamess.cyan_potion.base.render.Texture:PUT_TEXTURE_LOADERS"
+    },
+    {
+      "rightAfterResourceManagerCreate": "SimpleFunctionObject:com.xenoamess.cyan_potion.base.audio.WaveData:PUT_WAVEDATA_LOADER_MUSIC"
+    },
+    {
+      "rightAfterResourceManagerCreate": "SimpleFunctionObject:com.xenoamess.cyan_potion.base.visual.Font:PUT_FONT_LOADER_TTF_FILE"
+    }
+  ]
+}

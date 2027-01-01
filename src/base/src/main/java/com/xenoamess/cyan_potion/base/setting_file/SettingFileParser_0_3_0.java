@@ -176,7 +176,7 @@ public class SettingFileParser_0_3_0 extends AbstractSettingFileParser {
         gameSettings.setGameVersion(getString(gameSettings.getCommonSettings(),
                 STRING_GAME_VERSION, "1.0"));
         gameSettings.setTextFilePath(getString(gameSettings.getCommonSettings(),
-                STRING_TEXT_FILE_PATH, gameSettings.getDefaultResourcesFolderPath() + "text/text.x8l"));
+                STRING_TEXT_FILE_PATH, gameSettings.getDefaultResourcesFolderPath() + "i18n/languages.json"));
         gameSettings.setShaderFolderPath(getString(gameSettings.getCommonSettings(),
                 STRING_SHADER_FOLDER_PATH, gameSettings.getDefaultResourcesFolderPath() + "shaders/"));
         gameSettings.setIconFilePath(getString(gameSettings.getCommonSettings(),

@@ -25,13 +25,14 @@
 package com.xenoamess.cyan_potion.demo;
 
 import com.xenoamess.cyan_potion.base.GameManager;
+import com.xenoamess.cyan_potion.base.setting_file.SettingsFiles;
 
 import java.nio.file.Path;
 import java.util.Map;
 
 /** Starts the Z-axis layering example in an engine window. */
 public final class ZAxisExample {
-    private static final String SETTINGS = "settings/ZAxisExampleSettings.x8l";
+    private static final String SETTINGS = "settings/ZAxisExampleSettings";
     private static final String SESSION = "src/demo/target/z-axis-automation-session.json";
 
     private ZAxisExample() {
@@ -39,7 +40,7 @@ public final class ZAxisExample {
 
     public static void main(String[] args) {
         Map<String, String> settings = GameManager.generateArgsMap(args);
-        settings.putIfAbsent("SettingFilePath", SETTINGS);
+        settings.computeIfAbsent("SettingFilePath", key -> SettingsFiles.defaultPath(SETTINGS));
         DemoSessionFile.validate(sessionFile(settings));
         new GameManager(settings).startup();
     }

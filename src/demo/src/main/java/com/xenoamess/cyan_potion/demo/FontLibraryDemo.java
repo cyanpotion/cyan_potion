@@ -1,6 +1,7 @@
 package com.xenoamess.cyan_potion.demo;
 
 import com.xenoamess.cyan_potion.base.GameManager;
+import com.xenoamess.cyan_potion.base.setting_file.SettingsFiles;
 
 import java.nio.file.Path;
 import java.util.Map;
@@ -12,7 +13,7 @@ public final class FontLibraryDemo {
 
     public static void main(String[] args) {
         Map<String, String> settings = GameManager.generateArgsMap(args);
-        settings.putIfAbsent("SettingFilePath", "settings/FontLibraryDemoSettings.x8l");
+        settings.computeIfAbsent("SettingFilePath", key -> SettingsFiles.defaultPath("settings/FontLibraryDemoSettings"));
         DemoSessionFile.validate(sessionFile(settings));
         new GameManager(settings).startup();
     }

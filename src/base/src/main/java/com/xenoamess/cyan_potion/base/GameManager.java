@@ -46,6 +46,7 @@ import com.xenoamess.cyan_potion.base.runtime.RuntimeManager;
 import com.xenoamess.cyan_potion.base.runtime.SaveManager;
 import com.xenoamess.cyan_potion.base.setting_file.GameSettings;
 import com.xenoamess.cyan_potion.base.setting_file.SettingFileParsers;
+import com.xenoamess.cyan_potion.base.setting_file.SettingsFiles;
 import com.xenoamess.cyan_potion.base.steam.SteamManager;
 import com.xenoamess.cyan_potion.base.visual.Font;
 import com.xenoamess.cyan_potion.base.visual.FontLibrary;
@@ -558,7 +559,7 @@ public class GameManager implements Closeable {
         LOGGER.debug("SettingsFilePath : {}", settingFilePath);
 
         try {
-            X8lTree settingsTree = X8lTree.load(ResourceManager.resolveFile(settingFilePath));
+            X8lTree settingsTree = SettingsFiles.load(settingFilePath);
             settingsTree.trimForce();
             X8lTree patch = dataCenter.getPatchSettingsTree();
             if (patch != null) {
@@ -580,7 +581,8 @@ public class GameManager implements Closeable {
     }
 
     private String settingFilePath() {
-        return getString(getArgsMap(), "SettingFilePath", "settings/DefaultSettings.x8l");
+        String explicit = getString(getArgsMap(), "SettingFilePath");
+        return explicit == null ? SettingsFiles.defaultPath("settings/DefaultSettings") : explicit;
     }
 
     /**

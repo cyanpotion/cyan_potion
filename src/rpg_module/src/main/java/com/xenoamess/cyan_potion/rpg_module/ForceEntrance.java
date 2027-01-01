@@ -25,6 +25,7 @@
 package com.xenoamess.cyan_potion.rpg_module;
 
 import com.xenoamess.cyan_potion.base.GameManager;
+import com.xenoamess.cyan_potion.base.setting_file.SettingsFiles;
 
 import java.util.Map;
 
@@ -36,15 +37,15 @@ import java.util.Map;
  */
 public class ForceEntrance {
     /**
-     * Starts the game with the supplied options. Pass {@code SettingFilePath=path/to/game-settings.x8l}
+     * Starts the game with the supplied options. Pass {@code SettingFilePath=path/to/game-settings.json}
      * as one argument to select a configuration. When omitted, the launcher looks for
-     * {@code settings/RpgModuleSettings.x8l} in the game's working directory.
+     * {@code settings/RpgModuleSettings.json} in the game's working directory.
      *
      * @param args game options in {@code key=value} form
      */
     public static void main(String[] args) {
         Map<String, String> argsMap = GameManager.generateArgsMap(args);
-        argsMap.putIfAbsent("SettingFilePath", "settings/RpgModuleSettings.x8l");
+        argsMap.computeIfAbsent("SettingFilePath", key -> SettingsFiles.defaultPath("settings/RpgModuleSettings"));
         GameManager gameManager = new GameManager(argsMap);
         gameManager.startup();
     }

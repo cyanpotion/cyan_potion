@@ -34,6 +34,11 @@ public final class GameLanguages {
         String engine = options.get("engineI18nPath");
         if (engine != null && !engine.isBlank()) JsonPacks.read(builder, path(engine), true, warnings);
         String source = settings.getTextFilePath();
+        String resources = settings.getDefaultResourcesFolderPath();
+        if (!options.containsKey("textFilePath") && source.equals(resources + "i18n/languages.json")
+                && Files.notExists(path(source)) && Files.isRegularFile(path(resources + "text/text.x8l"))) {
+            source = resources + "text/text.x8l";
+        }
         if (source.toLowerCase(Locale.ROOT).endsWith(".x8l")) {
             LegacyTranslations.read(builder, source);
         } else {

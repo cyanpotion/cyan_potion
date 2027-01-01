@@ -1,5 +1,5 @@
 # cyan_potion_demo
-game demo for [cyan_potion](https://github.com/cyanpotion/cyan_potion) game engine 1.9.0 (rpg_module)
+game demo for [cyan_potion](https://github.com/cyanpotion/cyan_potion) game engine (rpg_module)
 
 ![image](demo.gif)
 
@@ -14,7 +14,7 @@ From the repository root in PowerShell, use the project Maven Wrapper to build t
 $wrapper = if ($IsMacOS -or $IsLinux) { './mvnw' } else { '.\mvnw.cmd' }
 & $wrapper -B -pl src/demo -am package '-Dmaven.javadoc.skip=true' '-Dmaven.source.skip=true'
 . ./scripts/runtime-classpath.ps1
-$demoClasspath = Get-RuntimeClassPath -Module demo -LocalModules @('base', 'coordinate', 'rpg_module', 'engine-mcp', 'engine-3d', 'engine-live2d')
+$demoClasspath = Get-RuntimeClassPath -Module demo -LocalModules @('i18n', 'base', 'coordinate', 'rpg_module', 'engine-mcp', 'engine-3d', 'engine-live2d')
 $windowJvmOptions = @(Get-RuntimeWindowJvmOptions)
 ```
 
@@ -28,7 +28,7 @@ Start the RPG demo in a native engine window.
 ./scripts/run-rpg-demo.ps1
 ```
 
-The launcher defaults to `settings/RpgModuleDemoSettings.x8l`. To use another settings file, pass `SettingFilePath=path` as one argument. The chosen file controls Steam initialization and the engine's debug setting. Set `<debug=0>>` to disable debug event logging and LWJGL diagnostics.
+The launcher reads `settings/RpgModuleDemoSettings.json` by default. If the JSON file is absent it also accepts the old `.x8l` file. Pass `SettingFilePath=path` to choose an explicit file. Set `"debug": false` to disable debug event logging, F5 translation reloads and LWJGL diagnostics. Pass `Language=zh-CN` to try the Chinese pack. The legacy export helper writes `.legacy.json` and `.xml` beside the old X8L file.
 
 On Windows, `src\demo\Test.bat` launches the built RPG demo using `JAVA_HOME` or Java on `PATH`. It starts from the repository root, so relative settings and resource paths resolve there even when you invoke the batch file from another directory.
 

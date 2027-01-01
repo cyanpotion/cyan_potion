@@ -31,10 +31,10 @@ class ForceEntranceTest {
     Path gameDirectory;
 
     @Test
-    void usesTheDefaultX8lWithoutRewritingOtherSettingsFormats() throws Exception {
+    void prefersDefaultJsonWithoutRewritingOtherSettingsFormats() throws Exception {
         Path settings = defaultSettings();
 
-        assertReadsTextPath("default-test-text.x8l");
+        assertReadsTextPath("json-test-text.x8l");
         assertOtherFormatsPreserved(settings);
     }
 
@@ -76,7 +76,8 @@ class ForceEntranceTest {
     void rejectsADirectoryExportTargetAndWritesBothFormatsOnRetry() throws Exception {
         Path settings = Files.createDirectory(gameDirectory.resolve("settings"));
         Path source = settings.resolve("RpgModuleDemoSettings.x8l");
-        Path json = settings.resolve("RpgModuleDemoSettings.json");
+        Path json = settings.resolve("RpgModuleDemoSettings.legacy.json");
+        Path active = Files.writeString(settings.resolve("RpgModuleDemoSettings.json"), "active settings");
         Path xml = Files.createDirectory(settings.resolve("RpgModuleDemoSettings.xml"));
         Path marker = Files.writeString(xml.resolve("keep.txt"), "directory contents");
         String textPath = "配置文本.x8l";
@@ -103,7 +104,9 @@ class ForceEntranceTest {
         }
         assertArrayEquals(x8l, Files.readAllBytes(source));
         try (var files = Files.list(settings)) {
-            assertEquals(List.of("RpgModuleDemoSettings.json", "RpgModuleDemoSettings.x8l", "RpgModuleDemoSettings.xml"),
+            assertEquals("active settings", Files.readString(active));
+            assertEquals(List.of("RpgModuleDemoSettings.json", "RpgModuleDemoSettings.legacy.json",
+                            "RpgModuleDemoSettings.x8l", "RpgModuleDemoSettings.xml"),
                     files.map(path -> path.getFileName().toString()).sorted().toList());
         }
     }
@@ -138,10 +141,15 @@ class ForceEntranceTest {
         assertTrue(output.contains("RPG demo debug settings game=" + expected + " lwjgl=" + expected), () -> output);
     }
 
+    private static final String JSON_SETTINGS = """
+            {"settingFormatVersion":"0.3.0","commonSettings":{"gameName":"DemoEntryTest",
+                "runWithSteam":false,"textFilePath":"json-test-text.x8l"}}
+            """;
+
     private Path defaultSettings() throws IOException {
         Path settings = Files.createDirectory(gameDirectory.resolve("settings"));
         writeSettings(settings.resolve("RpgModuleDemoSettings.x8l"), "default-test-text.x8l");
-        Files.writeString(settings.resolve("RpgModuleDemoSettings.json"), "existing JSON settings");
+        Files.writeString(settings.resolve("RpgModuleDemoSettings.json"), JSON_SETTINGS);
         Files.writeString(settings.resolve("RpgModuleDemoSettings.xml"), "existing XML settings");
         return settings;
     }
@@ -195,7 +203,7 @@ class ForceEntranceTest {
     }
 
     private static void assertOtherFormatsPreserved(Path settings) throws IOException {
-        assertEquals("existing JSON settings", Files.readString(settings.resolve("RpgModuleDemoSettings.json")));
+        assertEquals(JSON_SETTINGS, Files.readString(settings.resolve("RpgModuleDemoSettings.json")));
         assertEquals("existing XML settings", Files.readString(settings.resolve("RpgModuleDemoSettings.xml")));
     }
 }

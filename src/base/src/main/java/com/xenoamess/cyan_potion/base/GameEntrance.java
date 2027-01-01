@@ -34,9 +34,8 @@ public class GameEntrance {
     /**
      * Starts a game on the calling thread using the supplied options.
      * Pass {@code SettingFilePath} as a single {@code key=value} argument to select its configuration.
-     * From the repository root, {@code SettingFilePath=settings/ChessSettings.x8l} starts the chess example
-     * when its module and runtime dependencies are on the classpath.
-     * Without a path, the engine looks for a game-supplied {@code settings/DefaultSettings.x8l}.
+     * Without a path, the engine looks for a game-supplied {@code settings/DefaultSettings.json}
+     * and falls back to {@code settings/DefaultSettings.x8l} when only the legacy file exists.
      *
      * @param args game options in {@code key=value} form
      */

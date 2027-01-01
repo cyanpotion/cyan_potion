@@ -1,0 +1,15 @@
+{
+  "defaultLanguage": "en",
+  "languages": {
+    "en": {
+      "name": "English"
+    },
+    "zh-CN": {
+      "name": "简体中文",
+      "fallback": [
+        "en"
+      ],
+      "wordWrap": false
+    }
+  }
+}
