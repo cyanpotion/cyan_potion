@@ -131,7 +131,6 @@
         <maven-clean-plugin.version>3.5.0</maven-clean-plugin.version>
         <maven-antrun-plugin.version>3.2.0</maven-antrun-plugin.version>
         <maven-deploy-plugin.version>3.2.0</maven-deploy-plugin.version>
-        <maven-enforcer-plugin.version>3.4.1</maven-enforcer-plugin.version>
         <maven-gpg-plugin.version>3.2.8</maven-gpg-plugin.version>
         <maven-javadoc-plugin.version>3.12.0</maven-javadoc-plugin.version>
         <maven-project-info-reports-plugin.version>3.9.0</maven-project-info-reports-plugin.version>
@@ -827,6 +826,21 @@
                 <artifactId>maven-enforcer-plugin</artifactId>
                 <version>${maven-enforcer-plugin.version}</version>
                 <executions>
+                    <execution>
+                        <id>require-upper-bound-dependencies</id>
+                        <phase>validate</phase>
+                        <goals>
+                            <goal>enforce</goal>
+                        </goals>
+                        <configuration>
+                            <rules>
+                                <requireUpperBoundDeps>
+                                    <!-- Include test and provided dependencies as well. -->
+                                    <excludedScopes/>
+                                </requireUpperBoundDeps>
+                            </rules>
+                        </configuration>
+                    </execution>
                     <execution>
                         <id>require-jdk-25</id>
                         <goals>
