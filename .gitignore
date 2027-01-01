@@ -43,6 +43,8 @@ replay_pid*
 
 # project settings
 
+/user/i18n/
+
 /lwjgl3-master/
 
 #/resources

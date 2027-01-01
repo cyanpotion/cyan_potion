@@ -11,6 +11,14 @@ and have no way to exclude it.
 
 A lightweight 2d game engine in java.
 
+Language packs and settings
+---------------------------
+
+Launchers prefer JSON settings and still accept X8L. The [language pack guide](src/i18n/README.md)
+shows how to change a single line in `user/i18n`, add a language, reload the UI and convert legacy text.
+The [RPG demo settings](settings/RpgModuleDemoSettings.json) and [demo translations](resources/i18n)
+are editable UTF-8 files.
+
 Building and integrating Cyan Potion
 ------------------------------------
 
