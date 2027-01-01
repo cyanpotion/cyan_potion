@@ -82,11 +82,27 @@ public class ConsoleEvent implements Event {
      */
     @Override
     public Set<Event> apply(GameManager gameManager) {
-        //TODO should add some real console methods here.
-        // If anyone do have any idea about how it shall design,
-        // please just open issue. Thx.
-        if (gameManager.getDataCenter().getGameSettings().isDebug()) {
+        if (gameManager.getDataCenter().isDebugEnabled()) {
             LOGGER.debug("{}", this);
+            var texts = gameManager.getI18n();
+            if (texts != null && command.startsWith("i18n.")) {
+                String[] parts = command.strip().split("\\s+", 2);
+                String argument = parts.length == 2 ? parts[1] : "";
+                switch (parts[0]) {
+                    case "i18n.reload" -> gameManager.reloadTranslations();
+                    case "i18n.language" -> {
+                        if (!argument.isEmpty() && !texts.setLanguage(argument)) {
+                            LOGGER.warn("Unknown language {}", argument);
+                        }
+                        LOGGER.info("Language {} in {}", texts.language(), texts.catalog().languages().keySet());
+                    }
+                    case "i18n.showKeys" -> texts.setShowKeys(!texts.showKeys());
+                    case "i18n.missing" -> LOGGER.info("Missing translations {}", texts.missing());
+                    case "i18n.audit" -> texts.audit().forEach(LOGGER::warn);
+                    case "i18n.source" -> LOGGER.info("{} = {}", argument, texts.resolve(argument));
+                    default -> LOGGER.warn("Unknown translation command {}", parts[0]);
+                }
+            }
         }
         return new HashSet<>();
     }

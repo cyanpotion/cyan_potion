@@ -8,7 +8,8 @@ import com.xenoamess.cyan_potion.base.io.input.mouse.MouseButtonEvent;
 import com.xenoamess.cyan_potion.base.memory.ResourceInfo;
 import com.xenoamess.cyan_potion.base.render.FramebufferCapture;
 import com.xenoamess.cyan_potion.base.setting_file.GameSettings;
-import com.xenoamess.multi_language.MultiLanguageStructure;
+import com.xenoamess.cyan_potion.i18n.Catalog;
+import com.xenoamess.cyan_potion.i18n.I18n;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.joml.Vector2f;
@@ -27,7 +28,6 @@ import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.List;
 
-import static com.xenoamess.multi_language.MultiLanguageStructure.ENGLISH;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -630,10 +630,8 @@ class NativeFontRenderingTest {
         settings.setIconFilePath(assets.resolve("www/icon/icon.png").toUri().toString());
         settings.setShaderFolderPath(assets.resolve("shaders").toUri().toString());
         manager.getDataCenter().setGameSettings(settings);
-        MultiLanguageStructure text = new MultiLanguageStructure();
-        text.putText(ENGLISH, "font-test", "Cyan Potion font test");
-        text.setCurrentLanguage(ENGLISH);
-        manager.getDataCenter().setTextStructure(text);
+        var text = new I18n(new Catalog.Builder().put("en", "font-test", "Cyan Potion font test", "fixture").build());
+        manager.getDataCenter().setI18n(text);
         window.setLogicWindowSize(320, 180);
         window.setRealWindowSize(320, 180);
     }

@@ -568,10 +568,10 @@ public class GameWindow extends SubManager implements AbstractMutableArea {
             setRealWindowSize(settings.getRealWindowWidth(), settings.getRealWindowHeight());
         }
 
-        // Create the window
+        titleRevision = getGameManager().getI18n().revision();
         setWindow(glfwCreateWindow(this.getRealWindowWidth(),
                 this.getRealWindowHeight(),
-                this.getGameManager().getDataCenter().getTextStructure().getText(settings.getTitleTextID()),
+                translatedTitle(),
                 isFullScreen() ? primaryMonitor : NULL, NULL));
 
         if (getWindow() == 0L) {
@@ -823,11 +823,21 @@ public class GameWindow extends SubManager implements AbstractMutableArea {
                 getRealWindowWidth(), getRealWindowHeight(), getFramebufferWidth(), getFramebufferHeight());
     }
 
-    /**
-     * <p>update.</p>
-     */
+    private long titleRevision;
+
+    String translatedTitle() {
+        var settings = getGameManager().getDataCenter().getGameSettings();
+        String key = settings.getTitleTextID();
+        return key == null || key.isEmpty() ? settings.getGameName() : getGameManager().getI18n().get(key);
+    }
+
     @Override
     public void update() {
+        var i18n = getGameManager().getI18n();
+        if (getWindow() != NULL && i18n != null && titleRevision != i18n.revision()) {
+            titleRevision = i18n.revision();
+            GLFW.glfwSetWindowTitle(getWindow(), translatedTitle());
+        }
         if (desktopInputEnabled) {
             this.updateMousePos();
         }

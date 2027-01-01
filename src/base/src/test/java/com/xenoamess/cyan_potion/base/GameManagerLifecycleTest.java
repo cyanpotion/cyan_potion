@@ -11,7 +11,8 @@ import com.xenoamess.cyan_potion.base.runtime.SaveManager;
 import com.xenoamess.cyan_potion.base.setting_file.GameSettings;
 import com.xenoamess.cyan_potion.base.steam.SteamManager;
 import com.xenoamess.cyan_potion.base.visual.Font;
-import com.xenoamess.multi_language.MultiLanguageStructure;
+import com.xenoamess.cyan_potion.i18n.Catalog;
+import com.xenoamess.cyan_potion.i18n.I18n;
 import org.apache.commons.lang3.tuple.Pair;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
@@ -42,7 +43,6 @@ import java.util.function.Function;
 import static com.xenoamess.commons.as_final_field.AsFinalFieldUtils.asFinalFieldSet;
 import static com.xenoamess.cyan_potion.base.plugins.CodePluginPosition.rightAfterResourceManagerCreate;
 import static com.xenoamess.cyan_potion.base.plugins.CodePluginPosition.rightBeforeUpdate;
-import static com.xenoamess.multi_language.MultiLanguageStructure.ENGLISH;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -843,10 +843,8 @@ class GameManagerLifecycleTest {
 
         @Override
         protected void loadText() {
-            var text = new MultiLanguageStructure();
-            text.putText(ENGLISH, "lifecycle", "Cyan Potion lifecycle test");
-            text.setCurrentLanguage(ENGLISH);
-            getDataCenter().setTextStructure(text);
+            var text = new I18n(new Catalog.Builder().put("en", "lifecycle", "Cyan Potion lifecycle test", "fixture").build());
+            getDataCenter().setI18n(text);
         }
 
         @Override

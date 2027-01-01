@@ -49,8 +49,8 @@ import com.xenoamess.cyan_potion.base.setting_file.SettingFileParsers;
 import com.xenoamess.cyan_potion.base.steam.SteamManager;
 import com.xenoamess.cyan_potion.base.visual.Font;
 import com.xenoamess.cyan_potion.base.visual.FontLibrary;
-import com.xenoamess.multi_language.MultiLanguageStructure;
-import com.xenoamess.multi_language.MultiLanguageX8lFileUtil;
+import com.xenoamess.cyan_potion.base.localization.GameLanguages;
+import com.xenoamess.cyan_potion.i18n.I18n;
 import com.xenoamess.x8l.ContentNode;
 import com.xenoamess.x8l.X8lTree;
 import lombok.AccessLevel;
@@ -72,6 +72,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
@@ -150,6 +151,8 @@ public class GameManager implements Closeable {
     @EqualsAndHashCode.Exclude
     @ToString.Exclude
     private Font startupFont;
+    private Font languageFont;
+    private long languageRevision = -1;
 
     @EqualsAndHashCode.Exclude
     @ToString.Exclude
@@ -524,6 +527,24 @@ public class GameManager implements Closeable {
             startupFont.startLoad();
             Font.setCurrentFont(startupFont);
         }
+        updateLanguageFont();
+    }
+
+    private void updateLanguageFont() {
+        I18n i18n = getI18n();
+        if (i18n == null || languageRevision == i18n.revision()) return;
+        languageRevision = i18n.revision();
+        String name = i18n.settings().font();
+        Font next = null;
+        if (!name.isBlank() && !"default".equals(name)) {
+            try {
+                next = getFontLibrary().load(name);
+            } catch (RuntimeException failure) {
+                LOGGER.warn("Cannot load font {} for {}", name, i18n.language(), failure);
+            }
+        }
+        if (next != null || languageFont != null) Font.setCurrentFont(next == null ? startupFont : next);
+        languageFont = next;
     }
 
     /**
@@ -598,37 +619,31 @@ public class GameManager implements Closeable {
     }
 
 
-    /**
-     * Loads the configured text and selects a supported language. Selection tries the active Steam game language,
-     * the configured language, and English in that order.
-     */
+    /** Loads explicit player settings before Steam, system locale and the game's default. */
     protected void loadText() {
-        MultiLanguageX8lFileUtil multiLanguageUtil = new MultiLanguageX8lFileUtil();
-        String textFilePath = getDataCenter().getGameSettings().getTextFilePath();
+        GameSettings settings = getDataCenter().getGameSettings();
+        String steam = getSteamManager().isRunWithSteam() ? new SteamApps().getCurrentGameLanguage() : null;
         try {
-            multiLanguageUtil.loadFromMerge(ResourceManager.resolveFile(textFilePath));
+            getDataCenter().setI18n(GameLanguages.open(settings, getArgsMap().get("Language"), steam, Locale.getDefault()));
         } catch (IOException | RuntimeException failure) {
-            throw new IllegalStateException("Cannot load game text from " + textFilePath, failure);
+            throw new IllegalStateException("Cannot load game text from " + settings.getTextFilePath(), failure);
         }
+    }
 
-        MultiLanguageStructure multiLanguageStructure = multiLanguageUtil.parse();
+    public I18n getI18n() {
+        return getDataCenter().getI18n();
+    }
 
-        String settingLanguage = this.getDataCenter().getGameSettings().getSettingLanguage();
-
-        String steamLanguage = "";
-        if (this.getSteamManager().isRunWithSteam()) {
-            steamLanguage = new SteamApps().getCurrentGameLanguage();
+    /** Leaves the active catalog in place if any file fails to reload. */
+    public boolean reloadTranslations() {
+        if (getI18n() == null) return false;
+        try {
+            getI18n().reload();
+            return true;
+        } catch (IOException | RuntimeException failure) {
+            LOGGER.warn("Could not reload translations", failure);
+            return false;
         }
-
-        if (!multiLanguageStructure.setCurrentLanguage(steamLanguage)) {
-            if (!multiLanguageStructure.setCurrentLanguage(settingLanguage)) {
-                LOGGER.error("Lack language : {} . Please change the [language] in settings.", settingLanguage);
-                LOGGER.error("We will have to use english instead here.");
-                multiLanguageStructure.setCurrentLanguage(MultiLanguageStructure.ENGLISH);
-            }
-        }
-
-        this.getDataCenter().setTextStructure(multiLanguageStructure);
     }
 
 
@@ -717,6 +732,8 @@ public class GameManager implements Closeable {
     }
 
     private void clearStartupFont() {
+        if (languageFont != null && Font.getCurrentFont() == languageFont) Font.setCurrentFont(null);
+        languageFont = null;
         Font font = startupFont;
         startupFont = null;
         if (font != null) {
@@ -1158,6 +1175,7 @@ public class GameManager implements Closeable {
      * <p>update.</p>
      */
     protected void update() {
+        updateLanguageFont();
         this.getGamepadInputManager().update();
         this.getGameWindow().update();
         this.getGameWindowComponentTree().update();

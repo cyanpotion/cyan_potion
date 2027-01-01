@@ -120,7 +120,6 @@
         <!---->
         <!--home made libraries versions-->
         <commonx.version>0.13.1</commonx.version>
-        <multi_language.version>0.47.3</multi_language.version>
         <x8l.version>2.3.9</x8l.version>
         <SDL_GameControllerDB_Util.version>1.9.202201107</SDL_GameControllerDB_Util.version>
         <!---->
@@ -662,17 +661,6 @@
                 <groupId>com.xenoamess</groupId>
                 <artifactId>x8l</artifactId>
                 <version>${x8l.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.xenoamess</groupId>
-                <artifactId>multi_language</artifactId>
-                <version>${multi_language.version}</version>
-                <exclusions>
-                    <exclusion>
-                        <groupId>com.xenoamess</groupId>
-                        <artifactId>x8l</artifactId>
-                    </exclusion>
-                </exclusions>
             </dependency>
             <dependency>
                 <groupId>org.slf4j</groupId>

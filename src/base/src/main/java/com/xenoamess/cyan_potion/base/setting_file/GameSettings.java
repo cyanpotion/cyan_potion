@@ -26,7 +26,6 @@ package com.xenoamess.cyan_potion.base.setting_file;
 
 import com.xenoamess.cyan_potion.base.plugins.CodePluginPosition;
 import com.xenoamess.cyan_potion.base.visual.Font;
-import com.xenoamess.multi_language.MultiLanguageStructure;
 import com.xenoamess.x8l.X8lTree;
 import lombok.Data;
 import org.apache.commons.lang3.tuple.Pair;
@@ -69,11 +68,7 @@ public class GameSettings {
     //commonSettings----------
 
     /**
-     * ID of title text of game window.
-     * get title text with it from MultiLanguageStructure.
-     *
-     * @see MultiLanguageStructure#getText(String)
-     * @see MultiLanguageStructure#getText(String, String)
+     * Translation key of the game window title. An empty key uses the game name.
      */
     private String titleTextID;
 
@@ -94,12 +89,12 @@ public class GameSettings {
     private String defaultResourcesFolderPath;
 
     /**
-     * path of text file
+     * Language pack directory, languages.json manifest, or legacy X8L text file.
      */
     private String textFilePath;
 
     /**
-     * path of text file
+     * Path of shader directory.
      */
     private String shaderFolderPath;
 

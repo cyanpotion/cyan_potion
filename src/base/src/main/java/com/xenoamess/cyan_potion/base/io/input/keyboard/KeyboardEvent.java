@@ -213,6 +213,9 @@ public class KeyboardEvent implements Event {
     public Set<Event> apply(GameManager gameManager) {
         if (gameManager.getDataCenter().isDebugEnabled()) {
             LOGGER.debug("{}", this);
+            if (key == org.lwjgl.glfw.GLFW.GLFW_KEY_F5 && action == GLFW_PRESS && mods == 0) {
+                gameManager.reloadTranslations();
+            }
         }
         switch (getAction()) {
             case GLFW_RELEASE:

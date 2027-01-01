@@ -4,7 +4,8 @@ import com.xenoamess.cyan_potion.base.GameManager;
 import com.xenoamess.cyan_potion.base.GameWindow;
 import com.xenoamess.cyan_potion.base.memory.ResourceInfo;
 import com.xenoamess.cyan_potion.base.visual.Font;
-import com.xenoamess.multi_language.MultiLanguageStructure;
+import com.xenoamess.cyan_potion.i18n.Catalog;
+import com.xenoamess.cyan_potion.i18n.I18n;
 import org.junit.jupiter.api.Test;
 import org.lwjgl.stb.STBTTAlignedQuad;
 
@@ -337,7 +338,7 @@ class TextBoxLayoutTest {
     @Test
     void existingTextBoxUsesTheCurrentLanguageForEachLayout() {
         TextBox box = narrowTextBox();
-        MultiLanguageStructure texts = box.getGameWindow().getGameManager().getDataCenter().getTextStructure();
+        I18n texts = box.getGameWindow().getGameManager().getDataCenter().getI18n();
         try (Font font = fixtureFont(box)) {
             float realWidth = font.measureText("A B", 0).width() * font.getScale(20) + 1;
             box.setWidth(realWidth * 2);
@@ -345,11 +346,11 @@ class TextBoxLayoutTest {
             List<Glyph> english = layout(box, font, "A \nBC");
             assertEquals(english, layout(box, font, "A BC"));
 
-            assertTrue(texts.setCurrentLanguage(MultiLanguageStructure.SCHINESE));
+            assertTrue(texts.setLanguage("zh-CN"));
             List<Glyph> chinese = layout(box, font, "A B\nC");
             assertEquals(chinese, layout(box, font, "A BC"));
 
-            assertTrue(texts.setCurrentLanguage(MultiLanguageStructure.ENGLISH));
+            assertTrue(texts.setLanguage("en"));
             assertEquals(english, layout(box, font, "A BC"));
         }
     }
@@ -357,19 +358,19 @@ class TextBoxLayoutTest {
     @Test
     void explicitWordWrappingSurvivesLanguageChanges() {
         TextBox box = narrowTextBox();
-        MultiLanguageStructure texts = box.getGameWindow().getGameManager().getDataCenter().getTextStructure();
+        I18n texts = box.getGameWindow().getGameManager().getDataCenter().getI18n();
         try (Font font = fixtureFont(box)) {
             float realWidth = font.measureText("A B", 0).width() * font.getScale(20) + 1;
             box.setWidth(realWidth * 2);
             box.setWordWrap(true);
 
             List<Glyph> wordWrapped = layout(box, font, "A \nBC");
-            assertTrue(texts.setCurrentLanguage(MultiLanguageStructure.SCHINESE));
+            assertTrue(texts.setLanguage("zh-CN"));
             assertEquals(wordWrapped, layout(box, font, "A BC"));
 
             box.setWordWrap(false);
             List<Glyph> codePointWrapped = layout(box, font, "A B\nC");
-            assertTrue(texts.setCurrentLanguage(MultiLanguageStructure.ENGLISH));
+            assertTrue(texts.setLanguage("en"));
             assertEquals(codePointWrapped, layout(box, font, "A BC"));
         }
     }
@@ -380,7 +381,7 @@ class TextBoxLayoutTest {
         TextBox box = new TextBox(new GameWindow(manager));
         assertFalse(box.isWordWrap());
 
-        manager.getDataCenter().setTextStructure(testLanguages());
+        manager.getDataCenter().setI18n(testLanguages());
         assertTrue(box.isWordWrap());
     }
 
@@ -439,12 +440,10 @@ class TextBoxLayoutTest {
         }
     }
 
-    private static MultiLanguageStructure testLanguages() {
-        MultiLanguageStructure texts = new MultiLanguageStructure();
-        texts.putText(MultiLanguageStructure.ENGLISH, "text-box-test", "Text box layout");
-        texts.putText(MultiLanguageStructure.SCHINESE, "text-box-test", "\u6587\u672C\u6846");
-        texts.setCurrentLanguage(MultiLanguageStructure.ENGLISH);
-        return texts;
+    private static I18n testLanguages() {
+        return new I18n(new Catalog.Builder()
+                .put("en", "text-box-test", "Text box layout", "fixture")
+                .put("zh-CN", "text-box-test", "文本框", "fixture").build());
     }
 
     private static TextBox fractionallyScaledTextBox(int rows) {
@@ -466,7 +465,7 @@ class TextBoxLayoutTest {
 
     private static TextBox narrowTextBox() {
         GameManager manager = new GameManager();
-        manager.getDataCenter().setTextStructure(testLanguages());
+        manager.getDataCenter().setI18n(testLanguages());
         Font.PUT_FONT_LOADER_TTF_FILE.apply(manager);
         GameWindow window = new GameWindow(manager);
         window.setLogicWindowSize(200, 100);

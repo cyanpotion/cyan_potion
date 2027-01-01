@@ -28,7 +28,7 @@ import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.xenoamess.commons.as_final_field.AsFinalField;
 import com.xenoamess.cyan_potion.base.setting_file.GameSettings;
-import com.xenoamess.multi_language.MultiLanguageStructure;
+import com.xenoamess.cyan_potion.i18n.I18n;
 import com.xenoamess.x8l.X8lTree;
 import lombok.EqualsAndHashCode;
 import lombok.Getter;
@@ -113,7 +113,7 @@ public class DataCenter extends SubManager {
 
     @Getter
     @Setter
-    private MultiLanguageStructure textStructure;
+    private I18n i18n;
 
     @Getter
     @Setter

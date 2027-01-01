@@ -26,7 +26,7 @@ package com.xenoamess.cyan_potion.base.game_window_components.controllable_game_
 
 import com.xenoamess.cyan_potion.base.GameWindow;
 import com.xenoamess.cyan_potion.base.visual.Font;
-import com.xenoamess.multi_language.MultiLanguageStructure;
+import com.xenoamess.cyan_potion.i18n.I18n;
 import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import lombok.Setter;
@@ -68,9 +68,38 @@ public class TextBox extends AbstractControllableGameWindowComponent {
 
     private Boolean wordWrapOverride;
 
-    @Getter
-    @Setter
     private String contentString = "";
+    @Getter
+    private String textKey;
+    private Object[] textArguments;
+    private long textRevision = -1;
+
+    /** A literal replaces the previous translation binding. */
+    public void setContentString(String text) {
+        textKey = null;
+        textArguments = null;
+        contentString = text;
+    }
+
+    /** Bind to a translation, optionally supplying alternating ICU argument names and values. */
+    public void setTextKey(String key, Object... arguments) {
+        textKey = java.util.Objects.requireNonNull(key);
+        textArguments = arguments.clone();
+        textRevision = -1;
+    }
+
+    public String getContentString() {
+        if (textKey != null) {
+            I18n texts = getGameWindow().getGameManager().getI18n();
+            if (texts == null) return "[" + textKey + "]";
+            long revision = texts.revision();
+            if (textRevision != revision) {
+                contentString = textArguments.length == 0 ? texts.get(textKey) : texts.format(textKey, textArguments);
+                textRevision = revision;
+            }
+        }
+        return contentString;
+    }
 
     @Getter
     @Setter
@@ -99,12 +128,8 @@ public class TextBox extends AbstractControllableGameWindowComponent {
         if (wordWrapOverride != null) {
             return wordWrapOverride;
         }
-        MultiLanguageStructure texts = getGameWindow().getGameManager().getDataCenter().getTextStructure();
-        if (texts == null) {
-            return false;
-        }
-        String language = texts.getCurrentLanguage();
-        return language != null && texts.ifLanguageNeedWordWrap(language);
+        I18n texts = getGameWindow().getGameManager().getI18n();
+        return texts != null && texts.settings().wordWrap();
     }
 
     /**

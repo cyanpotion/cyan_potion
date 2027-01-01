@@ -403,8 +403,8 @@
             </exclusions>
         </dependency>
         <dependency>
-            <groupId>com.xenoamess</groupId>
-            <artifactId>multi_language</artifactId>
+            <groupId>${project.groupId}</groupId>
+            <artifactId>i18n</artifactId>
         </dependency>
         <dependency>
             <groupId>org.slf4j</groupId>

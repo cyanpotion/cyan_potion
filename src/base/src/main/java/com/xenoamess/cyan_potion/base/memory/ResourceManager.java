@@ -95,6 +95,24 @@ public class ResourceManager extends SubManager {
 
     private volatile long maxTextureSize;
 
+    /** Resolves an image, voice or subtitle path against the active language chain, then the original. */
+    public String localizedPath(String relativePath) {
+        String root = getGameManager().getDataCenter().getGameSettings().getDefaultResourcesFolderPath();
+        var i18n = getGameManager().getI18n();
+        if (i18n != null) {
+            for (String tag : i18n.lookupOrder()) {
+                String candidate = root + "localized/" + tag + "/" + relativePath;
+                FileObject file = resolveFile(candidate);
+                try {
+                    if (file != null && file.isFile()) return candidate;
+                } catch (IOException failure) {
+                    LOGGER.warn("Cannot inspect localized resource {}", candidate, failure);
+                }
+            }
+        }
+        return root + relativePath;
+    }
+
     @Getter
     private static final StandardFileSystemManager FILE_SYSTEM_MANAGER = loadFileSystemManager();
 

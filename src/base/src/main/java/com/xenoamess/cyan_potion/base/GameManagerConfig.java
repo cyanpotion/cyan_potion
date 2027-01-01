@@ -261,7 +261,7 @@ public class GameManagerConfig {
     /**
      * The title text's ID.
      *
-     * @see com.xenoamess.multi_language
+     * @see com.xenoamess.cyan_potion.i18n.I18n
      * @see GameManager
      */
     public static final String STRING_TITLE_TEXT_ID = "titleTextID";
@@ -269,7 +269,7 @@ public class GameManagerConfig {
     /**
      * The game name.
      *
-     * @see com.xenoamess.multi_language
+     * @see com.xenoamess.cyan_potion.i18n.I18n
      * @see GameManager
      */
     public static final String STRING_GAME_NAME = "gameName";
@@ -277,7 +277,7 @@ public class GameManagerConfig {
     /**
      * The game version.
      *
-     * @see com.xenoamess.multi_language
+     * @see com.xenoamess.cyan_potion.i18n.I18n
      * @see GameManager
      */
     public static final String STRING_GAME_VERSION = "gameVersion";
@@ -434,7 +434,7 @@ public class GameManagerConfig {
      * will load it from settings.
      * if settings does not describe about this, then will load from steam_appid.txt.
      *
-     * @see com.xenoamess.multi_language
+     * @see com.xenoamess.cyan_potion.i18n.I18n
      * @see GameManager
      */
     public static final String STRING_STEAM_APPID = "steam_appid";
