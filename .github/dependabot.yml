@@ -9,6 +9,10 @@ updates:
       timezone: "Asia/Shanghai"
     target-branch: "master"
     open-pull-requests-limit: 10
+    ignore:
+      # The Spine runtime must match the 4.2 editor exports used by engine-spine.
+      - dependency-name: "com.esotericsoftware.spine:spine-libgdx"
+        versions: ["[4.3,)"]
     commit-message:
       prefix: "build(deps)"
       prefix-development: "build(deps-dev)"
