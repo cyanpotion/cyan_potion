@@ -103,6 +103,7 @@
         <commons-collections.version>3.2.2</commons-collections.version>
         <dom4j.version>2.1.5</dom4j.version>
         <jackson.version>2.23.1</jackson.version>
+        <icu4j.version>79.1</icu4j.version>
         <joml.version>1.10.9</joml.version>
         <log4j.version>2.26.1</log4j.version>
         <lwjgl.version>3.4.3</lwjgl.version>
@@ -458,6 +459,11 @@
             </dependency>
             <dependency>
                 <groupId>${project.groupId}</groupId>
+                <artifactId>i18n</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>${project.groupId}</groupId>
                 <artifactId>base</artifactId>
                 <version>${project.version}</version>
             </dependency>
@@ -625,6 +631,11 @@
                 </exclusions>
             </dependency>
 
+            <dependency>
+                <groupId>com.ibm.icu</groupId>
+                <artifactId>icu4j</artifactId>
+                <version>${icu4j.version}</version>
+            </dependency>
             <dependency>
                 <groupId>com.fasterxml.jackson</groupId>
                 <artifactId>jackson-bom</artifactId>
