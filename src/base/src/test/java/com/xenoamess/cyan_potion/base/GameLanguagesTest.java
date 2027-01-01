@@ -4,6 +4,7 @@ import com.xenoamess.cyan_potion.base.console.ConsoleEvent;
 import com.xenoamess.cyan_potion.base.game_window_components.controllable_game_window_components.TextBox;
 import com.xenoamess.cyan_potion.base.localization.GameLanguages;
 import com.xenoamess.cyan_potion.base.localization.LegacyTranslations;
+import com.xenoamess.cyan_potion.base.localization.TranslationWatcher;
 import com.xenoamess.cyan_potion.base.setting_file.GameSettings;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -81,6 +82,30 @@ class GameLanguagesTest {
             assertEquals("自定义 [title]", window.translatedTitle());
             assertEquals("literal", box.getContentString());
         }
+    }
+
+    @Test
+    void watcherTracksNewNestedOverridesAndKeepsTheLastValidSnapshot() throws Exception {
+        write("pack/en/ui.json", "{\"title\":\"Game\"}");
+        var settings = settings(root.resolve("pack"));
+        var texts = GameLanguages.open(settings, "en", null, Locale.US);
+        var watcher = new TranslationWatcher(settings, texts);
+        watcher.run();
+        assertEquals(0, texts.revision());
+        Path file = write("user/en/nested/one.json", "{\"title\":\"Mine\"}");
+        watcher.run();
+        assertEquals("Mine", texts.get("title"));
+        Files.writeString(file, "{");
+        watcher.run();
+        watcher.run();
+        assertEquals(1, texts.revision());
+        assertEquals("Mine", texts.get("title"));
+        Files.writeString(file, "{\"title\":\"Restored\"}");
+        watcher.run();
+        assertEquals("Restored", texts.get("title"));
+        Files.delete(file);
+        watcher.run();
+        assertEquals("Game", texts.get("title"));
     }
 
     @Test

@@ -11,6 +11,8 @@ import java.io.IOException;
 import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.function.Consumer;
 
@@ -30,31 +32,49 @@ public final class GameLanguages {
 
     private static Catalog load(GameSettings settings, Consumer<String> warnings) throws IOException {
         var builder = new Catalog.Builder();
+        for (Layer layer : layers(settings)) {
+            if (layer.legacy()) {
+                LegacyTranslations.read(builder, layer.source());
+            } else {
+                JsonPacks.read(builder, layer.root(), layer.optional(), warnings);
+            }
+        }
+        return builder.build();
+    }
+
+    record Layer(String source, boolean optional) {
+        boolean legacy() {
+            return !optional && source.toLowerCase(Locale.ROOT).endsWith(".x8l");
+        }
+
+        Path root() throws IOException {
+            Path root = path(source).toAbsolutePath();
+            if (!optional && root.endsWith("languages.json")) {
+                if (!Files.isRegularFile(root)) throw new IOException("Missing language manifest " + root);
+                return root.getParent();
+            }
+            return root;
+        }
+    }
+
+    static List<Layer> layers(GameSettings settings) {
         var options = settings.getCommonSettings();
+        var layers = new ArrayList<Layer>();
         String engine = options.get("engineI18nPath");
-        if (engine != null && !engine.isBlank()) JsonPacks.read(builder, path(engine), true, warnings);
+        if (engine != null && !engine.isBlank()) layers.add(new Layer(engine, true));
         String source = settings.getTextFilePath();
         String resources = settings.getDefaultResourcesFolderPath();
         if (!options.containsKey("textFilePath") && source.equals(resources + "i18n/languages.json")
                 && Files.notExists(path(source)) && Files.isRegularFile(path(resources + "text/text.x8l"))) {
             source = resources + "text/text.x8l";
         }
-        if (source.toLowerCase(Locale.ROOT).endsWith(".x8l")) {
-            LegacyTranslations.read(builder, source);
-        } else {
-            Path root = path(source).toAbsolutePath();
-            if (root.getFileName().toString().equals("languages.json")) {
-                if (!Files.isRegularFile(root)) throw new IOException("Missing language manifest " + root);
-                root = root.getParent();
-            }
-            JsonPacks.read(builder, root, false, warnings);
-        }
+        layers.add(new Layer(source, false));
         for (String mod : options.getOrDefault("modI18nPaths", "").split(";")) {
-            if (!mod.isBlank()) JsonPacks.read(builder, path(mod.strip()), true, warnings);
+            if (!mod.isBlank()) layers.add(new Layer(mod.strip(), true));
         }
         String user = options.getOrDefault("userI18nPath", "user/i18n");
-        if (!user.isBlank()) JsonPacks.read(builder, path(user), true, warnings);
-        return builder.build();
+        if (!user.isBlank()) layers.add(new Layer(user, true));
+        return layers;
     }
 
     private static Path path(String source) {

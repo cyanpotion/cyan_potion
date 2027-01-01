@@ -39,6 +39,8 @@ import com.xenoamess.cyan_potion.base.io.input.gamepad.GamepadInputManager;
 import com.xenoamess.cyan_potion.base.io.input.key.Keymap;
 import com.xenoamess.cyan_potion.base.io.input.keyboard.CharEvent;
 import com.xenoamess.cyan_potion.base.io.input.keyboard.TextEvent;
+import com.xenoamess.cyan_potion.base.localization.GameLanguages;
+import com.xenoamess.cyan_potion.base.localization.TranslationWatcher;
 import com.xenoamess.cyan_potion.base.memory.ResourceManager;
 import com.xenoamess.cyan_potion.base.plugins.CodePluginManager;
 import com.xenoamess.cyan_potion.base.plugins.CodePluginPosition;
@@ -50,7 +52,6 @@ import com.xenoamess.cyan_potion.base.setting_file.SettingsFiles;
 import com.xenoamess.cyan_potion.base.steam.SteamManager;
 import com.xenoamess.cyan_potion.base.visual.Font;
 import com.xenoamess.cyan_potion.base.visual.FontLibrary;
-import com.xenoamess.cyan_potion.base.localization.GameLanguages;
 import com.xenoamess.cyan_potion.i18n.I18n;
 import com.xenoamess.x8l.ContentNode;
 import com.xenoamess.x8l.X8lTree;
@@ -72,11 +73,12 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.LongConsumer;
@@ -152,6 +154,8 @@ public class GameManager implements Closeable {
     @EqualsAndHashCode.Exclude
     @ToString.Exclude
     private Font startupFont;
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
     private Font languageFont;
     private long languageRevision = -1;
 
@@ -629,6 +633,14 @@ public class GameManager implements Closeable {
             getDataCenter().setI18n(GameLanguages.open(settings, getArgsMap().get("Language"), steam, Locale.getDefault()));
         } catch (IOException | RuntimeException failure) {
             throw new IllegalStateException("Cannot load game text from " + settings.getTextFilePath(), failure);
+        }
+        if (settings.isDebug() && GameManagerConfig.getBoolean(settings.getCommonSettings(), "watchTranslations")) {
+            try {
+                var watcher = new TranslationWatcher(settings, getI18n());
+                getScheduledExecutorService().scheduleWithFixedDelay(watcher, 1, 1, TimeUnit.SECONDS);
+            } catch (IOException | RuntimeException failure) {
+                LOGGER.warn("Translation monitoring unavailable, use F5 to reload", failure);
+            }
         }
     }
 
