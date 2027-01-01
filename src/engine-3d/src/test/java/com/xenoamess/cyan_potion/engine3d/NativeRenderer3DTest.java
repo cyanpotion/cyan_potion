@@ -35,6 +35,37 @@ class NativeRenderer3DTest {
     }
 
     @Test
+    void drawsSkinnedGltfWithDefaultMaterialAndSparseMorph() throws Exception {
+        Path gltf = Path.of(getClass().getResource("/sparse-skinned-triangle.gltf").toURI());
+        withContext(() -> {
+            glViewport(0, 0, 64, 64);
+            glDrawBuffer(GL_BACK);
+            glReadBuffer(GL_BACK);
+            glClearColor(0, 0, 0, 1);
+            // Center the origin by canceling the equally weighted joints' translation.
+            var world = new Matrix4f().translation(-0.5f, -1, -1.5f);
+            var projection = new Matrix4f();
+            var camera = new Vector3f(0, 0, 2);
+            try (var renderer = assertDoesNotThrow(() -> new GltfRenderer(gltf)); var stack = MemoryStack.stackPush()) {
+                var pixel = stack.malloc(4);
+                glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+                renderer.draw(projection, world, camera);
+                glReadPixels(38, 38, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel);
+                assertNotEquals(0, pixel.get(0), "Inside the bind pose triangle");
+                glReadPixels(52, 48, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel);
+                assertEquals(0, pixel.get(0), "Outside the bind pose triangle");
+
+                renderer.setMorphWeight(2, 0, 1);
+                glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+                renderer.draw(projection, world, camera);
+                glReadPixels(52, 48, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel);
+                assertNotEquals(0, pixel.get(0), "Inside the morphed triangle");
+                assertEquals(GL_NO_ERROR, glGetError());
+            }
+        });
+    }
+
+    @Test
     void sortsBlendedGltfBackToFrontAndKeepsDepthTiesInSceneOrder(@TempDir Path directory) throws Exception {
         ByteBuffer positions = ByteBuffer.allocate(36).order(ByteOrder.LITTLE_ENDIAN);
         for (float coordinate : new float[]{-.8f, -.8f, 0, .8f, -.8f, 0, 0, .8f, 0}) {

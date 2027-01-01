@@ -4,11 +4,12 @@ import com.xenoamess.cyan_potion.base.render.ModelRenderContext;
 import de.javagl.jgltf.model.GltfModels;
 import de.javagl.jgltf.model.MaterialModel;
 import de.javagl.jgltf.model.NodeModel;
+import de.javagl.jgltf.model.PbrMaterialModel;
 import de.javagl.jgltf.model.SkinModel;
 import de.javagl.jgltf.model.TextureModel;
+import de.javagl.jgltf.model.impl.DefaultPbrMaterialModel;
 import de.javagl.jgltf.model.io.GltfAssetReader;
 import de.javagl.jgltf.model.io.v2.GltfAssetV2;
-import de.javagl.jgltf.model.v2.MaterialModelV2;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
 import org.joml.Vector3f;
@@ -151,8 +152,8 @@ public final class GltfRenderer implements AutoCloseable {
                     var source = primitive.getMaterialModel();
                     var material = materials.get(source);
                     if (material == null) {
-                        var v2 = source == null ? new MaterialModelV2() : (MaterialModelV2) source;
-                        material = new GltfMaterial(v2, this::uploadTexture);
+                        var pbr = source == null ? new DefaultPbrMaterialModel() : (PbrMaterialModel) source;
+                        material = new GltfMaterial(pbr, this::uploadTexture);
                         materials.put(source, material);
                     }
                     var geometry = new GltfPrimitive(primitive, material, jointCount);
@@ -349,9 +350,10 @@ public final class GltfRenderer implements AutoCloseable {
                 throw new IllegalArgumentException("The GPU texture buffer cannot hold the glTF skin palette");
             }
             inverseBind = new Matrix4f[joints.size()];
+            var accessor = source.getInverseBindMatrices();
+            float[] matrices = accessor == null ? null : GltfAccess.floats(accessor);
             for (int i = 0; i < inverseBind.length; i++) {
-                inverseBind[i] = source.getInverseBindMatrices() == null ? new Matrix4f()
-                        : new Matrix4f().set(source.getInverseBindMatrix(i, new float[16]));
+                inverseBind[i] = matrices == null ? new Matrix4f() : new Matrix4f().set(matrices, i * 16);
             }
             texture = glGenTextures();
             buffer = glGenBuffers();

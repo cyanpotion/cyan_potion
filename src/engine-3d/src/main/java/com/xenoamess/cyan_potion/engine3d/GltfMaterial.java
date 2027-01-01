@@ -1,11 +1,14 @@
 package com.xenoamess.cyan_potion.engine3d;
 
+import de.javagl.jgltf.model.PbrMaterialModel;
+import de.javagl.jgltf.model.TextureInfoModel;
 import de.javagl.jgltf.model.TextureModel;
-import de.javagl.jgltf.model.v2.MaterialModelV2;
+import de.javagl.jgltf.model.impl.DefaultPbrMetallicRoughnessModel;
 
 import java.io.IOException;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 import static org.lwjgl.opengl.GL33.*;
 
@@ -28,20 +31,23 @@ final class GltfMaterial {
     final int alphaMode;
     final boolean doubleSided;
 
-    GltfMaterial(MaterialModelV2 material, TextureLoader loader) throws IOException {
-        doubleSided = material.isDoubleSided();
-        alphaMode = switch (material.getAlphaMode()) {
+    GltfMaterial(PbrMaterialModel material, TextureLoader loader) throws IOException {
+        // JglTF leaves omitted properties null, including the entire metallic-roughness block.
+        var pbr = Objects.requireNonNullElseGet(material.getPbrMetallicRoughnessModel(),
+                DefaultPbrMetallicRoughnessModel::new);
+        doubleSided = Boolean.TRUE.equals(material.isDoubleSided());
+        alphaMode = switch (Objects.requireNonNullElse(material.getAlphaMode(), PbrMaterialModel.AlphaMode.OPAQUE)) {
             case OPAQUE -> 0;
             case MASK -> 1;
             case BLEND -> 2;
         };
-        cutoff = material.getAlphaCutoff();
-        base = material.getBaseColorFactor();
-        emissive = material.getEmissiveFactor();
-        metallic = material.getMetallicFactor();
-        roughness = material.getRoughnessFactor();
-        normal = material.getNormalTexture() != null ? material.getNormalScale() : 0;
-        occlusion = material.getOcclusionStrength();
+        cutoff = factor(material.getAlphaCutoff(), 0.5f);
+        base = GltfAccess.floats(pbr.getBaseColorFactor(), 1, 1, 1, 1);
+        emissive = GltfAccess.floats(material.getEmissiveFactor(), 0, 0, 0);
+        metallic = factor(pbr.getMetallicFactor(), 1);
+        roughness = factor(pbr.getRoughnessFactor(), 1);
+        normal = material.getNormalTexture() == null ? 0 : factor(material.getNormalScale(), 1);
+        occlusion = factor(material.getOcclusionStrength(), 1);
         var extensions = material.getExtensions();
         unlit = extensions != null && extensions.containsKey("KHR_materials_unlit");
         Map<?, ?> spec = extensions != null && extensions.get("KHR_materials_specular") instanceof Map<?, ?> info
@@ -54,19 +60,23 @@ final class GltfMaterial {
             specularColor = new float[]{1, 1, 1};
         }
         textures = new int[]{
-                load(loader, material.getBaseColorTexture(), material.getBaseColorTexcoord(), true),
-                load(loader, material.getMetallicRoughnessTexture(), material.getMetallicRoughnessTexcoord(), false),
-                load(loader, material.getNormalTexture(), material.getNormalTexcoord(), false),
-                load(loader, material.getOcclusionTexture(), material.getOcclusionTexcoord(), false),
-                load(loader, material.getEmissiveTexture(), material.getEmissiveTexcoord(), true)
+                load(loader, pbr.getBaseColorTexture(), true),
+                load(loader, pbr.getMetallicRoughnessTexture(), false),
+                load(loader, material.getNormalTexture(), false),
+                load(loader, material.getOcclusionTexture(), false),
+                load(loader, material.getEmissiveTexture(), true)
         };
     }
 
-    private static int load(TextureLoader loader, TextureModel texture, Integer uv, boolean srgb) throws IOException {
-        if (texture != null && uv != null && uv != 0) {
+    private static float factor(Double value, float fallback) {
+        return value == null ? fallback : value.floatValue();
+    }
+
+    private static int load(TextureLoader loader, TextureInfoModel info, boolean srgb) throws IOException {
+        if (info != null && info.getTexCoord() != null && info.getTexCoord() != 0) {
             throw new IOException("Only TEXCOORD_0 is supported on glTF materials");
         }
-        return loader.upload(texture, srgb);
+        return loader.upload(info == null ? null : info.getTextureModel(), srgb);
     }
 
     void bind(Uniforms uniforms) {
