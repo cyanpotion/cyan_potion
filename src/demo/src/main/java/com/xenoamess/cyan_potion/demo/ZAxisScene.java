@@ -49,7 +49,6 @@ import static com.xenoamess.cyan_potion.mcp.AutomationBridge.JSON;
 import static org.lwjgl.glfw.GLFW.GLFW_MOUSE_BUTTON_LEFT;
 import static org.lwjgl.glfw.GLFW.GLFW_PRESS;
 import static org.lwjgl.glfw.GLFW.GLFW_RELEASE;
-import static org.lwjgl.glfw.GLFW.glfwSetWindowTitle;
 import static org.lwjgl.opengl.GL11.GL_COLOR_BUFFER_BIT;
 import static org.lwjgl.opengl.GL11.glClear;
 import static org.lwjgl.opengl.GL11.glClearColor;
@@ -57,21 +56,19 @@ import static org.lwjgl.opengl.GL11.glClearColor;
 /** Displays overlapping panels and reports the layer that receives the click. */
 public final class ZAxisScene extends AbstractGameWindowComponent implements AutomationTarget {
     private static final String CLICK = "ui_click";
-    private static final String NO_SELECTION = "Click a panel to see which layer receives it";
     private static final Vector4fc CAPTION_COLOR = new Vector4f(0.9f, 0.94f, 1, 1);
 
     private final AutomationBridge bridge;
-    private final DemoCaption layersCaption = new DemoCaption(20, 518, 20, CAPTION_COLOR,
-            "Z layers: 0, 10, 20, 1000");
-    private final DemoCaption selectionCaption = new DemoCaption(20, 552, 20, CAPTION_COLOR,
-            NO_SELECTION);
+    private final DemoCaption layersCaption = new DemoCaption(20, 518, 20, CAPTION_COLOR, "");
+    private final DemoCaption selectionCaption = new DemoCaption(20, 552, 20, CAPTION_COLOR, "");
     private Integer lastClickedZ;
     private boolean dispatchingMcpClick;
 
     public ZAxisScene(GameWindow window) throws IOException {
         super(window);
         setCoordinateSystemMode(CoordinateSystemMode.Z_AXIS_MODE);
-        glfwSetWindowTitle(window.getWindow(), "Cyan Potion Z-Axis Example");
+        layersCaption.setTextKey("layers.order");
+        selectionCaption.setTextKey("layers.help");
         bridge = new AutomationBridge(this, ZAxisExample.sessionFile(getGameManager().getArgsMap()), 0);
     }
 
@@ -141,7 +138,8 @@ public final class ZAxisScene extends AbstractGameWindowComponent implements Aut
 
     private void setClickedLayer(Integer z) {
         lastClickedZ = z;
-        selectionCaption.setText(z == null ? NO_SELECTION : "Clicked layer: Z = " + z);
+        if (z == null) selectionCaption.setTextKey("layers.help");
+        else selectionCaption.setTextKey("layers.selection", "z", z.toString());
     }
 
     @Override
@@ -152,7 +150,7 @@ public final class ZAxisScene extends AbstractGameWindowComponent implements Aut
 
     @Override
     public boolean draw() {
-        Font font = Font.getDefaultFont();
+        Font font = Font.getCurrentFont();
         if (font != null && font.isInMemory()) {
             GameWindow window = getGameWindow();
             layersCaption.draw(window, font);

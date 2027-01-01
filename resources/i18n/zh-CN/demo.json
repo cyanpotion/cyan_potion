@@ -3,5 +3,14 @@
   "demo.physics.title": "Cyan Potion 物理演示",
   "demo.layers.title": "Cyan Potion 图层演示",
   "demo.fonts.title": "Cyan Potion 字体库",
-  "demo.model.title": "白起  C 切换外套  V 切换视角  空格 切换姿势"
+  "demo.model.title": "白起  C 切换外套  V 切换视角  空格 切换姿势",
+  "demo.model.dual": "白起  C 外套  V 视角  空格 姿势   |   Delta  1 重置  2 眨眼  3 外套  4 动作",
+  "physics.tick": "物理演示   第 {tick} 步",
+  "physics.rope": "柔性绳索",
+  "physics.controls": "空格 单步   回车 前进 60 步   R 重置",
+  "layers.order": "图层顺序：0、10、20、1000",
+  "layers.help": "点击色块，查看哪个图层接收了点击",
+  "layers.selection": "选中的图层：Z = {z}",
+  "fonts.heading": "中文字体库",
+  "fonts.controls": "Page Up / Page Down 翻页"
 }

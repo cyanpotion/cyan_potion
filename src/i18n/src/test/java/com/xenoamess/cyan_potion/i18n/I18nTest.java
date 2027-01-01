@@ -120,6 +120,19 @@ class I18nTest {
     }
 
     @Test
+    void invalidPlayerPatternUsesTheNextReadableLanguageForBoundText() {
+        var texts = new I18n(new Catalog.Builder()
+                .put("en", "name", "Hello {who}", "original")
+                .put("de", "name", "{who", "mod").build());
+        var binding = new LocalizedText("name", "who", "Sam");
+        texts.setLanguage("de");
+        assertEquals("Hello Sam", binding.resolve(texts));
+        assertEquals("{who", texts.get("name"));
+        var other = new I18n(new Catalog.Builder().put("en", "name", "Hi {who}", "fixture").build());
+        assertEquals("Hi Sam", binding.resolve(other));
+    }
+
+    @Test
     void formatsUsingTheResolvedLanguageAndAuditsArgumentNames() {
         var i18n = new I18n(new Catalog.Builder()
                 .put("en", "loot", "{name} got {n, plural, one{# coin} other{# coins}}", "game")

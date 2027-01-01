@@ -25,7 +25,6 @@ import static com.xenoamess.cyan_potion.mcp.AutomationBridge.JSON;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_PAGE_DOWN;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_PAGE_UP;
 import static org.lwjgl.glfw.GLFW.GLFW_PRESS;
-import static org.lwjgl.glfw.GLFW.glfwSetWindowTitle;
 import static org.lwjgl.opengl.GL11.GL_COLOR_BUFFER_BIT;
 import static org.lwjgl.opengl.GL11.glClear;
 import static org.lwjgl.opengl.GL11.glClearColor;
@@ -43,8 +42,8 @@ public final class FontLibraryScene extends AbstractGameWindowComponent implemen
     private final Font interfaceFont;
     private final Texture white;
     private final AutomationBridge bridge;
-    private final DemoCaption title = new DemoCaption(42, 28, 32, INK, "中文字体库");
-    private final DemoCaption controls = new DemoCaption(42, 614, 20, MUTED, "Page Up / Page Down 翻页");
+    private final DemoCaption title = new DemoCaption(42, 28, 32, INK, "");
+    private final DemoCaption controls = new DemoCaption(42, 614, 20, MUTED, "");
     private final DemoCaption pagination = new DemoCaption(835, 43, 20, ACCENT, "");
     private List<Card> cards = List.of();
     private int page;
@@ -55,7 +54,8 @@ public final class FontLibraryScene extends AbstractGameWindowComponent implemen
         interfaceFont = library.load("source-han-sans");
         white = Colors.RESOURCE_INFO_WHITE.fetchResource(getResourceManager());
         showPage(1);
-        glfwSetWindowTitle(window.getWindow(), "Cyan Potion Font Library");
+        title.setTextKey("fonts.heading");
+        controls.setTextKey("fonts.controls");
         bridge = new AutomationBridge(this, FontLibraryDemo.sessionFile(getGameManager().getArgsMap()), 0);
     }
 

@@ -3,5 +3,14 @@
   "demo.physics.title": "Cyan Potion Physics Demo",
   "demo.layers.title": "Cyan Potion Z-Axis Example",
   "demo.fonts.title": "Cyan Potion Font Library",
-  "demo.model.title": "BaiQi  C: Coat  V: View  Space: Pose"
+  "demo.model.title": "BaiQi  C: Coat  V: View  Space: Pose",
+  "demo.model.dual": "BaiQi  C: Coat  V: View  Space: Pose   |   Delta  1: Reset  2: Blink  3: Coat  4: Motion",
+  "physics.tick": "Physics demo   Tick {tick}",
+  "physics.rope": "Flexible rope",
+  "physics.controls": "Space  Step   Enter  Step 60   R  Reset",
+  "layers.order": "Z layers: 0, 10, 20, 1000",
+  "layers.help": "Click a panel to see which layer receives it",
+  "layers.selection": "Clicked layer: Z = {z}",
+  "fonts.heading": "Chinese Font Library",
+  "fonts.controls": "Page Up / Page Down to browse"
 }

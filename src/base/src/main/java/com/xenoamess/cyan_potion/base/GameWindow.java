@@ -825,6 +825,12 @@ public class GameWindow extends SubManager implements AbstractMutableArea {
 
     private long titleRevision;
 
+    /** Select a new title binding. Native updates run on the next window update. */
+    public void setTitleKey(String key) {
+        getGameManager().getDataCenter().getGameSettings().setTitleTextID(key);
+        titleRevision = -1;
+    }
+
     String translatedTitle() {
         var settings = getGameManager().getDataCenter().getGameSettings();
         String key = settings.getTitleTextID();

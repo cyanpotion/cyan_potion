@@ -2,6 +2,7 @@ package com.xenoamess.cyan_potion.base;
 
 import com.xenoamess.cyan_potion.base.exceptions.FailToCreateGLFWWindowException;
 import com.xenoamess.cyan_potion.base.game_window_components.AbstractGameWindowComponent;
+import com.xenoamess.cyan_potion.base.io.input.keyboard.KeyboardEvent;
 import com.xenoamess.cyan_potion.base.render.Bindable;
 import com.xenoamess.cyan_potion.base.render.Model;
 import com.xenoamess.cyan_potion.base.render.Texture;
@@ -14,7 +15,9 @@ import com.xenoamess.x8l.X8lTree;
 import org.joml.Vector3f;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.junit.jupiter.api.io.TempDir;
 import org.lwjgl.BufferUtils;
+import org.lwjgl.glfw.GLFW;
 import org.lwjgl.glfw.GLFWErrorCallback;
 import org.lwjgl.glfw.GLFWJoystickCallback;
 import org.lwjgl.opengl.GL;
@@ -93,6 +96,33 @@ import static org.lwjgl.opengl.GL11.glTexImage2D;
 
 @EnabledIfEnvironmentVariable(named = "CYAN_POTION_NATIVE_TESTS", matches = "true")
 class GameWindowLifecycleTest {
+    @Test
+    void hiddenWindowFollowsLanguageAndDebugReload(@TempDir Path directory) throws Exception {
+        var settings = new GameSettings(null);
+        settings.setDebug(true);
+        settings.setSettingLanguage("en");
+        settings.setTextFilePath(directory.toString());
+        Files.writeString(Files.createDirectory(directory.resolve("en")).resolve("ui.json"),
+                "{\"window-test\":\"Window\"}");
+        Path file = Files.writeString(Files.createDirectory(directory.resolve("zh-CN")).resolve("ui.json"),
+                "{\"window-test\":\"窗口\"}");
+        try (GameWindow window = createWindow(settings)) {
+            var manager = window.getGameManager();
+            manager.loadText();
+            manager.getGameWindowComponentTree().init();
+            window.init();
+            assertEquals("Window", GLFW.glfwGetWindowTitle(window.getWindow()));
+            assertTrue(manager.getI18n().setLanguage("zh-CN"));
+            window.update();
+            assertEquals("窗口", GLFW.glfwGetWindowTitle(window.getWindow()));
+            Files.writeString(file, "{\"window-test\":\"本地修改\"}");
+            new KeyboardEvent(window.getWindow(), GLFW.GLFW_KEY_F5, 0, GLFW.GLFW_PRESS, 0).apply(manager);
+            window.update();
+            assertEquals("本地修改", GLFW.glfwGetWindowTitle(window.getWindow()));
+            assertFalse(window.isShowing());
+        }
+    }
+
     @Test
     void queriesTheDriverTextureLimitAfterAnEarlierQueryWithoutAContext() throws Exception {
         try (GameWindow window = createWindow()) {

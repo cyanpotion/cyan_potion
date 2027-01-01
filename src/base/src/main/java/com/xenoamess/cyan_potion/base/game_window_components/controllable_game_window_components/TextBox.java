@@ -27,6 +27,7 @@ package com.xenoamess.cyan_potion.base.game_window_components.controllable_game_
 import com.xenoamess.cyan_potion.base.GameWindow;
 import com.xenoamess.cyan_potion.base.visual.Font;
 import com.xenoamess.cyan_potion.i18n.I18n;
+import com.xenoamess.cyan_potion.i18n.LocalizedText;
 import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import lombok.Setter;
@@ -69,36 +70,25 @@ public class TextBox extends AbstractControllableGameWindowComponent {
     private Boolean wordWrapOverride;
 
     private String contentString = "";
-    @Getter
-    private String textKey;
-    private Object[] textArguments;
-    private long textRevision = -1;
+    private LocalizedText binding;
 
     /** A literal replaces the previous translation binding. */
     public void setContentString(String text) {
-        textKey = null;
-        textArguments = null;
+        binding = null;
         contentString = text;
+    }
+
+    public String getTextKey() {
+        return binding == null ? null : binding.key();
     }
 
     /** Bind to a translation, optionally supplying alternating ICU argument names and values. */
     public void setTextKey(String key, Object... arguments) {
-        textKey = java.util.Objects.requireNonNull(key);
-        textArguments = arguments.clone();
-        textRevision = -1;
+        binding = new LocalizedText(key, arguments);
     }
 
     public String getContentString() {
-        if (textKey != null) {
-            I18n texts = getGameWindow().getGameManager().getI18n();
-            if (texts == null) return "[" + textKey + "]";
-            long revision = texts.revision();
-            if (textRevision != revision) {
-                contentString = textArguments.length == 0 ? texts.get(textKey) : texts.format(textKey, textArguments);
-                textRevision = revision;
-            }
-        }
-        return contentString;
+        return binding == null ? contentString : binding.resolve(getGameWindow().getGameManager().getI18n());
     }
 
     @Getter

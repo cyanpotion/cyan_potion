@@ -5,6 +5,8 @@ import com.xenoamess.cyan_potion.base.GameWindow;
 import com.xenoamess.cyan_potion.base.memory.ResourceInfo;
 import com.xenoamess.cyan_potion.base.visual.Colors;
 import com.xenoamess.cyan_potion.base.visual.Font;
+import com.xenoamess.cyan_potion.i18n.Catalog;
+import com.xenoamess.cyan_potion.i18n.I18n;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -12,6 +14,26 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 
 class DemoCaptionTest {
+    @Test
+    void changingLanguageReusesTheLayoutAndReplacesItsText() {
+        try (var manager = new GameManager(); var font = new MeasuringFont(manager, 8)) {
+            var window = new GameWindow(manager);
+            var texts = new I18n(new Catalog.Builder()
+                    .put("en", "step", "Tick {n}", "fixture")
+                    .put("zh-CN", "step", "第 {n} 步", "fixture").build());
+            manager.getDataCenter().setI18n(texts);
+            var caption = new DemoCaption(0, 0, 20, Colors.WHITE, "");
+            caption.setTextKey("step", "n", 2);
+            var layout = caption.prepare(window, font);
+            assertEquals("Tick 2", layout.getText());
+            texts.setLanguage("zh-CN");
+            assertSame(layout, caption.prepare(window, font));
+            assertEquals("第 2 步", layout.getText());
+            caption.setText("literal");
+            assertEquals("literal", caption.prepare(window, font).getText());
+        }
+    }
+
     @Test
     void doesNotReuseThePreviousCenterWhenTheCurrentViewportHasNoValidAnchor() {
         try (var manager = new GameManager(); var font = new MeasuringFont(manager, 8)) {

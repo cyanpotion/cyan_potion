@@ -87,11 +87,9 @@ public final class ModelRenderingScene extends AbstractGameWindowComponent imple
             }
             throw failure;
         }
-        String controls = "BaiQi  C: Coat  V: View  Space: Pose";
-        if (delta != null) {
-            controls += "   |   Delta  1: Reset  2: Blink  3: Coat  4: Motion";
+        if (delta != null && "demo.model.title".equals(getGameManager().getDataCenter().getGameSettings().getTitleTextID())) {
+            window.setTitleKey("demo.model.dual");
         }
-        glfwSetWindowTitle(window.getWindow(), controls);
     }
 
     @Override

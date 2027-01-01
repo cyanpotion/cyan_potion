@@ -133,10 +133,19 @@ public final class I18n {
     /** ICU named arguments, including plural and select. Plain get() never interprets braces. */
     public String format(String key, Map<String, ?> arguments) {
         State current = state;
-        Catalog.Translation value = current.resolve(key);
-        if (value == null) return current.display(key, null);
-        MessageFormat format = new MessageFormat(value.text(), Locale.forLanguageTag(value.language()));
-        return current.display(key, format.format(arguments));
+        for (String tag : current.order) {
+            Catalog.Translation value = current.catalog.entries(tag).get(key);
+            if (value == null) continue;
+            try {
+                MessageFormat format = new MessageFormat(value.text(), Locale.forLanguageTag(tag));
+                return current.display(key, format.format(arguments));
+            } catch (IllegalArgumentException | IndexOutOfBoundsException failure) {
+                if (current.missing.add(tag + "/" + key)) {
+                    LOG.log(System.Logger.Level.WARNING, "Invalid message " + key + " in " + value.source(), failure);
+                }
+            }
+        }
+        return current.display(key, null);
     }
 
     public String format(String key, Object... pairs) {

@@ -28,7 +28,6 @@ import static org.lwjgl.glfw.GLFW.GLFW_KEY_ENTER;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_R;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_SPACE;
 import static org.lwjgl.glfw.GLFW.GLFW_PRESS;
-import static org.lwjgl.glfw.GLFW.glfwSetWindowTitle;
 
 /** Draws fixtures from the fixed-step world and hosts its MCP session. */
 public final class PhysicsDemoScene extends AbstractGameWindowComponent {
@@ -38,17 +37,15 @@ public final class PhysicsDemoScene extends AbstractGameWindowComponent {
     private static final Vector4fc FLOOR = new Vector4f(0.34f, 0.43f, 0.54f, 1);
     private static final Vector4fc ROPE = new Vector4f(0.48f, 0.84f, 0.98f, 1);
     private static final Vector4fc LABEL = new Vector4f(0.78f, 0.84f, 0.92f, 1);
-    private static final String TICK_CAPTION = "Physics demo   Tick ";
 
     private final PhysicsDemoSession session;
     private final AutomationBridge bridge;
     private final Texture white;
     private final Model circle;
     private final RopeLayout ropeLayout = new RopeLayout();
-    private final DemoCaption tickCaption = new DemoCaption(32, 26, 20, LABEL, TICK_CAPTION + 0);
-    private final DemoCaption ropeCaption = new DemoCaption(512, 116, 16, LABEL, "Flexible rope");
-    private final DemoCaption controlsCaption = new DemoCaption(32, 544, 16, LABEL,
-            "Space  Step   Enter  Step 60   R  Reset");
+    private final DemoCaption tickCaption = new DemoCaption(32, 26, 20, LABEL, "");
+    private final DemoCaption ropeCaption = new DemoCaption(512, 116, 16, LABEL, "");
+    private final DemoCaption controlsCaption = new DemoCaption(32, 544, 16, LABEL, "");
     private long captionTick;
     private boolean closed;
 
@@ -59,7 +56,9 @@ public final class PhysicsDemoScene extends AbstractGameWindowComponent {
     public PhysicsDemoScene(GameWindow window) throws IOException {
         super(window);
         Path sessionFile = PhysicsDemo.sessionFile(getGameManager().getArgsMap());
-        glfwSetWindowTitle(window.getWindow(), "Cyan Potion Physics Demo");
+        tickCaption.setTextKey("physics.tick", "tick", 0);
+        ropeCaption.setTextKey("physics.rope");
+        controlsCaption.setTextKey("physics.controls");
         white = Colors.RESOURCE_INFO_WHITE.fetchResource(getResourceManager());
         circle = createCircle();
         session = new PhysicsDemoSession(this::capture);
@@ -130,12 +129,12 @@ public final class PhysicsDemoScene extends AbstractGameWindowComponent {
 
         renderRope(window);
 
-        Font font = Font.getDefaultFont();
+        Font font = Font.getCurrentFont();
         if (font != null && font.isInMemory()) {
             long tick = session.tick();
             if (captionTick != tick) {
                 captionTick = tick;
-                tickCaption.setText(TICK_CAPTION + tick);
+                tickCaption.setTextKey("physics.tick", "tick", tick);
             }
             tickCaption.draw(window, font);
             ropeCaption.draw(window, font);
