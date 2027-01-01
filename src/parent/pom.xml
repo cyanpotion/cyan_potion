@@ -98,7 +98,10 @@
         <httpclient.version>4.5.14</httpclient.version>
         <jcip-annotations.version>1.0</jcip-annotations.version>
         <annotations.version>26.1.0</annotations.version>
-        <dom4j.version>2.1.1</dom4j.version>
+        <commons-text.version>1.15.0</commons-text.version>
+        <commons-beanutils.version>1.11.0</commons-beanutils.version>
+        <commons-collections.version>3.2.2</commons-collections.version>
+        <dom4j.version>2.1.5</dom4j.version>
         <jackson.version>2.23.1</jackson.version>
         <joml.version>1.10.9</joml.version>
         <log4j.version>2.26.1</log4j.version>
@@ -575,6 +578,26 @@
                         <artifactId>slf4j-nop</artifactId>
                     </exclusion>
                 </exclusions>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.commons</groupId>
+                <artifactId>commons-text</artifactId>
+                <version>${commons-text.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>commons-beanutils</groupId>
+                <artifactId>commons-beanutils</artifactId>
+                <version>${commons-beanutils.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>commons-collections</groupId>
+                <artifactId>commons-collections</artifactId>
+                <version>${commons-collections.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.dom4j</groupId>
+                <artifactId>dom4j</artifactId>
+                <version>${dom4j.version}</version>
             </dependency>
             <dependency>
                 <groupId>org.apache.commons</groupId>
